@@ -1,10 +1,8 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
-import {
-  type BillingIdentities,
-  readBillingIdentitiesThrough,
-} from '@/modules/metering/public/billing-statement';
+import { readBillingIdentitiesThrough } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
+import { type BillingIdentities } from '@/modules/metering/public/billing-statement';
 import {
   RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,

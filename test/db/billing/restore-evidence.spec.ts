@@ -43,9 +43,32 @@ const allowance: {
     sharedReserved: number;
   } | null;
 } = { value: null };
+// Like the admission repository, the budget counts the real rows, so a
+// restored older database visibly lowers what is consumed.
 const budget: RestoreSandboxBudget = {
-  allowanceFor: async () => allowance.value,
+  allowanceFor: async (organizationId) => {
+    if (allowance.value === null) return null;
+    const reserved = await countedRows(
+      `SELECT count(*)::int AS count FROM sandbox_dispatch_reservations
+       WHERE organization_id = $1 AND status = 'reserved'
+         AND month_start = DATE '2026-12-01'`,
+      [organizationId],
+    );
+    const sharedReserved = await countedRows(
+      `SELECT count(*)::int AS count FROM sandbox_dispatch_reservations
+       WHERE status = 'reserved' AND month_start = DATE '2026-12-01'`,
+    );
+    return { ...allowance.value, reserved, sharedReserved };
+  },
 };
+
+async function countedRows(
+  sql: string,
+  values: readonly unknown[] = [],
+): Promise<number> {
+  const result = await controlPlane.query<{ count: number }>(sql, [...values]);
+  return result.rows[0]?.count ?? 0;
+}
 
 const APPLY = { waivers: [] } as const;
 
@@ -243,13 +266,20 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
         'DELETE FROM dispatch_attempts WHERE organization_id = $1',
         [ORG],
       );
+      // Both stores: the surviving quota counter goes too.
+      await redis.del(quotaKeyForMonth(ORG, MONTH));
     });
+    expect(baseline.quota).not.toEqual([]);
+    expect(await redis.get(quotaKeyForMonth(ORG, MONTH))).toBeNull();
 
     const lines = (await store.check(baseline, NOW)).lines.join('\n');
 
     expect(lines).toContain('"event":"restore_evidence_usage"');
     expect(lines).toContain('"event":"restore_evidence_inventory_gap"');
     expect(lines).toContain('"kind":"dispatch"');
+    // A missing counter is missing, never zero.
+    expect(lines).toContain('"event":"restore_evidence_quota"');
+    expect(lines).toContain('"outcome":"missing"');
   });
 
   it('reinserts a missing Sandbox reservation by request_id, idempotently', async () => {
@@ -557,9 +587,15 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     ).toMatchObject({ rows: [{ requests: -1 }] });
   });
 
-  it('does not replenish a spent Sandbox unit, including a dispatched failure', async () => {
-    // The Organization and the shared environment are both at their limit,
-    // and one dispatched request failed after taking its unit.
+  it('does not replenish spent Sandbox units at the Organization and shared 500 limits', async () => {
+    // The Organization is at its own limit and the environment is at the
+    // shared 500, with one dispatched failure and one dispatched timeout.
+    allowance.value = {
+      monthlyLimit: 10,
+      reserved: 0,
+      sharedMonthlyLimit: 500,
+      sharedReserved: 0,
+    };
     await controlPlane.query(
       `INSERT INTO sandbox_dispatch_reservations
          (request_id, organization_id, month_start, pool, status)
@@ -572,7 +608,7 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
          (request_id, organization_id, month_start, pool, status)
        SELECT 'req_shared_' || n, 'org_shared_' || n, DATE '2026-12-01',
               'customer', 'reserved'
-       FROM generate_series(1, 480) AS n`,
+       FROM generate_series(1, 490) AS n`,
     );
     await controlPlane.query(
       `INSERT INTO dispatch_attempts (
@@ -580,9 +616,13 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
          created_at, unknown_after, outcome)
        VALUES (gen_random_uuid(), 'req_spent_1', $1, 'writing.task2.grade',
                'production', '2026-12-20T09:20:00.000Z',
+               '2026-12-20T09:30:00.000Z', 'outcome_unknown'),
+              (gen_random_uuid(), 'req_spent_2', $1, 'writing.task2.grade',
+               'production', '2026-12-20T09:20:00.000Z',
                '2026-12-20T09:30:00.000Z', 'outcome_unknown')`,
       [ORG],
     );
+
     const captured = await store.readEvidence({
       from: RESTORE_POINT,
       to: CAPTURED_AT,
@@ -592,13 +632,24 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       window: { from: RESTORE_POINT, to: CAPTURED_AT },
       sandbox: captured.sandbox,
     });
-    expect(captured.sandbox.reserved.rows.length).toBeGreaterThanOrEqual(11);
+    // The capture records the effective limits and the consumed counts.
+    expect(captured.sandbox.allowance.effective).toContainEqual(
+      expect.objectContaining({
+        organizationId: ORG,
+        monthlyLimit: 10,
+        reserved: 10,
+        sharedMonthlyLimit: 500,
+        sharedReserved: 500,
+      }),
+    );
 
-    // The restore returns an older database: ten reservations are gone.
+    // The restore returns an older database: two spent units are gone, so
+    // admission would see 8 and 498 free without the baseline.
     await controlPlane.query(
       `DELETE FROM sandbox_dispatch_reservations
        WHERE request_id IN ('req_spent_1', 'req_spent_2')`,
     );
+    expect((await budget.allowanceFor(ORG))?.reserved).toBe(8);
     const checked = (await store.check(baseline, NOW)).lines.join('\n');
     expect(checked).toContain('"kind":"missing_reservation"');
 
@@ -610,5 +661,6 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
            AND status = 'reserved'`,
       ),
     ).toMatchObject({ rows: [{ count: 2 }] });
+    expect((await budget.allowanceFor(ORG))?.reserved).toBe(10);
   });
 });

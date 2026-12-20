@@ -1,6 +1,9 @@
+import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
 import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import type { RestoreApplyStep } from './restore-apply-plan';
+import type { RestoreBillingClosure } from './restore-baseline';
 import type { RestoreQueryClient } from './restore-postgres-evidence';
 import {
   type RestoreRedisClient,
@@ -35,7 +38,8 @@ const ADJUSTMENT_INSERT_SQL = `
 
 const CLOSURES_FOR_MONTH_SQL = `
   SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
-         total_requests
+         billable_requests, adjustment_requests, total_requests, closed_by,
+         actor_source
   FROM billing_month_closures
   WHERE organization_id = $1 AND billing_month = $2::date AND operation = $3
 `;
@@ -192,18 +196,10 @@ export async function performRestoreApplyStep(
       // a different total is a conflict. Another operation's closure in the
       // month never blocks reinserting this missing one.
       if (existing.length > 0) {
-        // Equal total: the row is already there (idempotent retry). A
-        // different one was closed again after the restore: a conflict.
-        const stored = existing[0];
-        const storedTotal =
-          typeof stored === 'object' && stored !== null
-            ? (stored as Record<string, unknown>)['total_requests']
-            : undefined;
-        if (
-          typeof storedTotal === 'bigint'
-            ? Number(storedTotal) !== closure.totalRequests
-            : storedTotal !== closure.totalRequests
-        ) {
+        // Same Organization, month and operation: idempotent only when every
+        // stored field matches the baseline. A different total, count or actor
+        // is a month closed differently, which stops recovery.
+        if (!sameClosure(existingClosure(existing[0]), closure)) {
           throw new RestoreConflictError('billing_closure');
         }
         return {
@@ -269,6 +265,68 @@ export async function performRestoreApplyStep(
       outcome: rows.length > 0 ? 'reinserted' : 'already_present',
     };
   });
+}
+
+/** One closure row read with narrow field checks, never a broad cast. */
+interface StoredClosure {
+  readonly organizationId: string;
+  readonly month: string;
+  readonly operation: string;
+  readonly billableRequests: number;
+  readonly adjustmentRequests: number;
+  readonly totalRequests: number;
+  readonly closedBy: string;
+  readonly actorSource: string;
+}
+
+function storedField(value: unknown, field: string): string {
+  if (!isRecord(value) || typeof value[field] !== 'string') {
+    throw internalError(`billing closure field ${field} is invalid`);
+  }
+  return value[field];
+}
+
+function storedCount(value: unknown, field: string): number {
+  const raw = isRecord(value) ? value[field] : undefined;
+  const parsed =
+    typeof raw === 'bigint'
+      ? Number(raw)
+      : typeof raw === 'number'
+        ? raw
+        : Number.NaN;
+  if (!Number.isSafeInteger(parsed)) {
+    throw internalError(`billing closure field ${field} is invalid`);
+  }
+  return parsed;
+}
+
+function existingClosure(value: unknown): StoredClosure {
+  return {
+    organizationId: storedField(value, 'organization_id'),
+    month: storedField(value, 'month'),
+    operation: storedField(value, 'operation'),
+    billableRequests: storedCount(value, 'billable_requests'),
+    adjustmentRequests: storedCount(value, 'adjustment_requests'),
+    totalRequests: storedCount(value, 'total_requests'),
+    closedBy: storedField(value, 'closed_by'),
+    actorSource: storedField(value, 'actor_source'),
+  };
+}
+
+function sameClosure(
+  stored: StoredClosure,
+  baseline: RestoreBillingClosure,
+): boolean {
+  return (
+    stored.organizationId === baseline.organizationId &&
+    stored.month === baseline.month &&
+    stored.operation === baseline.operation &&
+    stored.billableRequests === baseline.billableRequests &&
+    stored.adjustmentRequests === baseline.adjustmentRequests &&
+    stored.totalRequests === baseline.totalRequests &&
+    stored.closedBy === baseline.closedBy &&
+    stored.actorSource === baseline.actorSource
+  );
 }
 
 // Raise-only in one script: ARGV[1]=count, ARGV[2]=ttl.

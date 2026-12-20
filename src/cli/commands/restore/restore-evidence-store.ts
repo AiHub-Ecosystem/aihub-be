@@ -43,6 +43,11 @@ export interface RestoreCapturedEvidence {
   readonly billing: RestoreBaseline['billing'];
   readonly requests: RestoreBaseline['requests'];
   readonly dispatchAttempts: RestoreBaseline['dispatchAttempts'];
+  /**
+   * Evidence a source could not provide (a dump has no Redis). It is reported
+   * as unknown, so it can only be cleared by reconciliation or a waiver.
+   */
+  readonly unavailable?: readonly string[];
 }
 
 export interface RestoreEvidenceReport {

@@ -2,7 +2,6 @@ import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
-import { readBillingIdentitiesThrough } from '@/modules/metering/billing/application/billing-identities';
 import {
   type BillingActorSource,
   type BillingAdjustmentRecord,
@@ -19,6 +18,7 @@ import {
   type NewBillingAdjustment,
   parseBillingMonth,
 } from '@/modules/metering/billing/application/billing-statement';
+import { readBillingIdentitiesThrough } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
@@ -382,7 +382,12 @@ export class PostgresBillingStatementRepository
     await this.client.$transaction(async (transaction) => {
       await lockBillingMonth(transaction, organizationId, month);
       if (guard !== undefined) {
-        await guard(await readBillingIdentitiesThrough(transaction));
+        await guard(
+          await readBillingIdentitiesThrough(transaction, {
+            organizationId,
+            month: month.label,
+          }),
+        );
       }
       const lines = decide(
         await readSnapshot(transaction, month, organizationId),
@@ -415,7 +420,12 @@ export class PostgresBillingStatementRepository
     return this.client.$transaction(async (transaction) => {
       await lockBillingMonth(transaction, input.organizationId, input.month);
       if (guard !== undefined) {
-        await guard(await readBillingIdentitiesThrough(transaction));
+        await guard(
+          await readBillingIdentitiesThrough(transaction, {
+            organizationId: input.organizationId,
+            month: input.month.label,
+          }),
+        );
       }
       const existing = await transaction.billingAdjustment.findUnique({
         where: { id: input.id },

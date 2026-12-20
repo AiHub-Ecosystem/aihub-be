@@ -19,6 +19,11 @@ import type {
   RestoreEvidenceReport,
   RestoreEvidenceStore,
 } from './restore-evidence-store';
+import {
+  boundedUnknownLines,
+  settledBaseline,
+  unavailableLines,
+} from './restore-evidence-unknowns';
 import { compareBillingAgainstBaseline } from './restore-guard';
 import {
   type RestoreQueryClient,
@@ -27,6 +32,7 @@ import {
 } from './restore-postgres-evidence';
 import {
   type RestoreSandboxComparison,
+  compareBilling,
   compareIdempotency,
   compareQuota,
   compareSandbox,
@@ -103,7 +109,8 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     window: RestoreBaselineWindow,
   ): Promise<RestoreCapturedEvidence> {
     // Dump-sourced evidence never mixes scratch Postgres with live Redis: the
-    // dump holds no Redis state, so the counters are an explicit unknown.
+    // dump holds no Redis state, so the counters are an explicit unknown
+    // (reported by check as unavailable, never as an empty section).
     const quota =
       this.input.dumpSourced === true
         ? []
@@ -115,7 +122,17 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       allowanceFor: async (organizationId) =>
         this.input.sandbox.allowanceFor(organizationId),
     });
-    return { quota, ...evidence };
+    return {
+      quota,
+      ...evidence,
+      ...(this.input.dumpSourced === true
+        ? {
+            unavailable: [
+              'quota: dump source has no Redis state; restore Redis counters from live state or waive',
+            ],
+          }
+        : {}),
+    };
   }
 
   /**
@@ -357,8 +374,60 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       lines: [
         ...checkRestoreEvidence(baseline, state, now).lines,
         ...boundedUnknownLines(baseline),
+        ...unavailableLines(baseline),
+        ...(await this.billingCheckLines(baseline)),
       ],
     };
+  }
+
+  /**
+   * Billing gaps in check, read-only: a closure or adjustment the baseline
+   * holds and this database lost (or closed with another total) is an unknown
+   * the gate must see, not something only apply notices.
+   */
+  private async billingCheckLines(
+    baseline: RestoreBaseline,
+  ): Promise<string[]> {
+    const identities = await readBillingIdentities(this.input.database);
+    const comparison = compareBilling(baseline, {
+      closures: identities.closures,
+      adjustments: identities.adjustments,
+      closureTotals: new Map(
+        identities.closures.map(
+          (row) =>
+            [
+              `${row.organizationId}\u0000${row.month}\u0000${row.operation}`,
+              row.totalRequests,
+            ] as const,
+        ),
+      ),
+    });
+    return [
+      ...comparison.missing.map((row) =>
+        JSON.stringify({
+          event: 'restore_evidence_billing',
+          kind: row.kind,
+          organization_id: row.organizationId,
+          month: row.month,
+          ...(row.operation === undefined ? {} : { operation: row.operation }),
+          ...(row.id === undefined ? {} : { id: row.id }),
+          ...(row.reason === undefined ? {} : { reason: row.reason }),
+          status: 'unknown',
+        }),
+      ),
+      ...comparison.closureDifferences.map((row) =>
+        JSON.stringify({
+          event: 'restore_evidence_billing',
+          kind: 'closure',
+          organization_id: row.organizationId,
+          month: row.month,
+          operation: row.operation,
+          baseline_total: row.baselineTotal,
+          current_total: row.currentTotal,
+          status: 'unknown',
+        }),
+      ),
+    ];
   }
 
   async apply(
@@ -455,74 +524,17 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       after.state,
       now,
     );
-    lines.push(...post.lines, ...boundedUnknownLines(baseline), summary);
+    lines.push(
+      ...post.lines,
+      ...boundedUnknownLines(baseline),
+      ...unavailableLines(baseline),
+      ...(await this.billingCheckLines(baseline)),
+      summary,
+    );
     return {
       lines,
       appliedSteps: settled,
       ...(stop === undefined ? {} : { stopped: stop }),
     };
   }
-}
-
-/**
- * The baseline without the rows whose idempotent effects are settled, so a
- * re-run does not report them as unknown again. Only rows a step names are
- * dropped; every other row stays.
- */
-function settledBaseline(
-  baseline: RestoreBaseline,
-  applied: ReadonlySet<string>,
-): RestoreBaseline {
-  const settled = (kind: string, ...parts: readonly string[]): boolean =>
-    applied.has(`${kind}:${parts.join(':')}`);
-  return {
-    ...baseline,
-    quota: baseline.quota.filter(
-      (row) => !settled('quota', row.organizationId, row.month),
-    ),
-    sandbox: {
-      ...baseline.sandbox,
-      reserved: {
-        ...baseline.sandbox.reserved,
-        rows: baseline.sandbox.reserved.rows.filter(
-          (row) => !settled('sandbox', row.requestId),
-        ),
-      },
-    },
-    billing: {
-      closures: baseline.billing.closures.filter(
-        (row) =>
-          !settled('closure', row.organizationId, row.month, row.operation),
-      ),
-      adjustments: baseline.billing.adjustments.filter(
-        (row) => !settled('adjustment', row.id),
-      ),
-    },
-  };
-}
-
-/**
- * The rows a bounded inventory could not list: unknown, never absent, so no
- * reader treats the baseline as complete beyond its bound.
- */
-function boundedUnknownLines(baseline: RestoreBaseline): string[] {
-  const lines: string[] = [];
-  for (const [kind, inventory] of [
-    ['sandbox_reserved', baseline.sandbox.reserved],
-    ['sandbox_released', baseline.sandbox.released],
-    ['idempotency', baseline.idempotency],
-  ] as const) {
-    const unknown = inventory.total - inventory.rows.length;
-    if (unknown > 0) {
-      lines.push(
-        JSON.stringify({
-          event: 'restore_evidence_baseline_truncated',
-          kind,
-          unknown_rows: unknown,
-          status: 'unknown',
-        }),
-      );
-    }
-  }
-  return lines;
 }

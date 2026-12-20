@@ -104,6 +104,13 @@ export function parseRestoreBaseline(value: unknown): RestoreBaseline {
     ...(entry['operational'] === undefined
       ? {}
       : { operational: operationalEntry(entry['operational']) }),
+    ...(entry['unavailable'] === undefined
+      ? {}
+      : {
+          unavailable: rows(entry['unavailable'], 'unavailable', (item) =>
+            text(item, 'unavailable'),
+          ),
+        }),
   };
 }
 

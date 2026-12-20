@@ -90,10 +90,13 @@ function idempotencyLines(
     rows
       // A pending row that completed after the snapshot is the provider result
       // the baseline cannot recreate: reported as unknown, never rewritten.
+      // A decisive row (completed or failed) now in another state is a state
+      // conflict, also unknown. Only a pending row still pending is quiet.
       .filter(
         (row) =>
-          row.outcome === 'completed_after_snapshot' ||
-          row.outcome !== 'state_changed',
+          row.outcome !== 'state_changed' ||
+          row.record.state !== 'pending' ||
+          row.currentState !== 'pending',
       )
       .map((row) =>
         JSON.stringify({
@@ -109,6 +112,9 @@ function idempotencyLines(
                 provider_completion_after_snapshot: true,
                 response_recreated: false,
               }
+            : {}),
+          ...(row.outcome === 'state_changed'
+            ? { state_conflict: true, response_recreated: false }
             : {}),
         }),
       )

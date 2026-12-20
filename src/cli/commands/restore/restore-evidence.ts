@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import {
   RESTORE_BASELINE_SCHEMA_VERSION,
   type RestoreBaseline,
@@ -328,8 +329,10 @@ function label(
 }
 
 function jsonRecord(line: string): Record<string, unknown> | undefined {
-  const value: unknown = JSON.parse(line);
-  return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
-    : undefined;
+  try {
+    const value: unknown = JSON.parse(line);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }

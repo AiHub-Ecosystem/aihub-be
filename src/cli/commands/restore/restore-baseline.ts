@@ -160,6 +160,11 @@ export interface RestoreBaseline {
   readonly dispatchAttempts: RestoreInventory<RestoreDispatchInventoryRow>;
   /** Apply outcomes and the operator's waivers, so a rerun can resume. */
   readonly operational?: RestoreOperationalEvidence;
+  /**
+   * Evidence the capturing source could not provide (a dump has no Redis).
+   * Each is reported as unknown by check and apply, never as an empty section.
+   */
+  readonly unavailable?: readonly string[];
 }
 
 /** The effective allowance and consumed Sandbox counts at capture time. */

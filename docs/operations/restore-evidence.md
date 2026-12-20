@@ -39,9 +39,14 @@ with the fence held for the whole sequence.
    cannot be read, restore the latest R2 dump into a scratch database and
    capture from it instead with `--source dump --dump <object name>
 --scratch-database <scratch db>`; the command refuses unless the connection
-   really reaches that scratch restore. That is weaker evidence, and check or
-   apply asks you to acknowledge it with `--acknowledge-dump-source true
---dump-source-reason <why> --admission-policy <how admission is held>`.
+   really reaches that scratch restore, and it reads no live Redis. A dump
+   holds no Redis state, so the quota section is recorded as an explicit
+   unknown (`restore_evidence_unavailable`): the gate cannot clear on it until
+   an operator reconciles the counters from surviving Redis or waives that
+   label with a reason and the admission policy. `--check` may inspect a dump
+   baseline as it is; only `--apply` asks you to acknowledge the weaker source
+   with `--acknowledge-dump-source true --dump-source-reason <why>
+--admission-policy <how admission is held>`.
 
 3. **Build, swap and validate.** As in `deploy-vps.md`, recording
    `restore-validate-swap --restore-point <dump stamp>`.

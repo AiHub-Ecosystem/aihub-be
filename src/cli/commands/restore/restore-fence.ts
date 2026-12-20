@@ -48,20 +48,33 @@ function markerValue(content: string, key: string): string | undefined {
 }
 
 /**
- * The held fence, or undefined when none is. An unreadable marker counts as
- * held: the CLI must not write during a restore because a read failed.
+ * The held fence, or undefined when none is. A marker that exists but cannot
+ * be read is not absent: it throws, so a guarded write fails closed instead of
+ * running while a restore marker it could not read is in place. No marker at
+ * all is the ordinary case and stays `undefined`.
  */
 export function readRestoreFence(
   env: NodeJS.ProcessEnv = process.env,
 ): RestoreFenceMarker | undefined {
   const path = fencePath(env);
   if (path === '') return undefined;
-  let content: string;
   try {
     if (!lstatSync(path).isFile()) return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_IO_FAILED',
+      'the restore fence marker exists but cannot be read; refusing to guess',
+    );
+  }
+  let content: string;
+  try {
     content = readFileSync(path, 'utf8');
   } catch {
-    return undefined;
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_IO_FAILED',
+      'the restore fence marker exists but cannot be read; refusing to guess',
+    );
   }
   return {
     path,
