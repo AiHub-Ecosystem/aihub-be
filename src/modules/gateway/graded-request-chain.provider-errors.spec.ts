@@ -100,6 +100,42 @@ describe('graded request chain', () => {
     }
   });
 
+  it('rejects a response that ignores an explicit exercise type without storing a replay (#2184)', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v2/create-micro-exercise' })
+        .reply(200, fixture('micro-multiple_choice_single.response.json'));
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/micro-exercises',
+        headers: { 'idempotency-key': 'explicit-type-mismatch' },
+        payload: { ...microExerciseRequest, exercise_type: 'short_writing' },
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/create-micro-exercise' })
+      .reply(200, fixture('micro-short_writing.response.json'));
+    const matching = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/writing/micro-exercises',
+      headers: { 'idempotency-key': 'explicit-type-match' },
+      payload: { ...microExerciseRequest, exercise_type: 'short_writing' },
+    });
+    expect(matching.statusCode).toBe(200);
+    expect(matching.json()).toMatchObject({
+      data: { meta: { type: 'short_writing' } },
+    });
+  });
+
   it('rejects a practice answer key outside the options without storing a replay', async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       harness.mockAgent

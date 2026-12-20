@@ -236,9 +236,19 @@ export const createMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-
       );
     },
 
-    parseResponse: (response) => {
+    parseResponse: (response, input) => {
       const data = parseMicroExerciseResponse(response.body);
       requireFiniteChoiceAnswerKeys(data);
+      // An explicit type is a selection; only an omitted or null one lets the
+      // provider choose (#2184).
+      if (
+        input?.exercise_type != null &&
+        data.meta.type !== input.exercise_type
+      ) {
+        throw contractViolation(
+          'response exercise type does not match the explicitly requested type',
+        );
+      }
       return data;
     },
     parseError: parseWritingExerciseError,
