@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
@@ -36,6 +37,10 @@ const OTHER_USER = { organizationId: ORG, endUserId: 'learner-real-other' };
 const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
+};
+const OTHER_USER_SAME_ORG = {
+  organizationId: ORG,
+  endUserId: 'learner-real-other',
 };
 
 describe('end-user erasure sweep with real stores', () => {
@@ -114,6 +119,16 @@ describe('end-user erasure sweep with real stores', () => {
         ),
         pendingIdempotency: (subject) =>
           new PostgresIdempotencySubjectErasure(runtime).countPending(subject),
+        writingPracticeAssignments: countedErasureStep(
+          async (subject, limit) =>
+            await new PostgresWritingPracticeRouting(
+              runtime,
+            ).eraseSubjectAssignments(subject, limit),
+        ),
+        practiceUpstreams: async (key) =>
+          await new PostgresWritingPracticeRouting(
+            runtime,
+          ).listSubjectUpstreams(key),
         writingChartUploads: reportedErasureStep(
           async (subject, limit) =>
             await new EraseWritingChartUploads(
@@ -417,5 +432,71 @@ describe('end-user erasure sweep with real stores', () => {
       );
     }
     expect(bucket.published.has('published_sandbox')).toBe(false);
+  });
+
+  it('erases the subject in both environments and keeps another Organization and End-User in both', async () => {
+    await store.start({
+      ...SUBJECT,
+      reason: 'two-environment-proof',
+      requestedBy: 'operator',
+    });
+    // One row per environment for the subject, and the same identifier under
+    // another Organization or as another End-User, in both databases.
+    for (const runtime of [client, sandboxClient]) {
+      const idempotencyStore = new PostgresIdempotencyRepository(runtime);
+      await completedIdempotencyRecord(
+        idempotencyStore,
+        'req_subject',
+        SUBJECT,
+      );
+      await completedIdempotencyRecord(
+        idempotencyStore,
+        'req_other_user',
+        OTHER_USER_SAME_ORG,
+      );
+      await completedIdempotencyRecord(
+        idempotencyStore,
+        'req_other_org',
+        SAME_ID_OTHER_ORG,
+      );
+    }
+    await sandboxPool.query(
+      `INSERT INTO writing_practice_session_assignments
+         (session_key, organization_id, end_user_id, use_dev)
+       VALUES ('session_two_env_subject', $1, $2, false),
+              ('session_two_env_other_user', $1, $3, false),
+              ('session_two_env_other_org', $4, $2, false)`,
+      [ORG, SUBJECT.endUserId, OTHER_USER_SAME_ORG.endUserId, OTHER_ORG],
+    );
+
+    // The assignment step is held by the control-plane Writing provider
+    // step, so the control plane must sweep too.
+    await sweepAll(['production', 'sandbox', 'control_plane']);
+
+    for (const runtime of [pool, sandboxPool]) {
+      const rows = await runtime.query<{ request_id: string }>(
+        `SELECT request_id FROM idempotency_records
+         WHERE organization_id = ANY($1) ORDER BY request_id`,
+        [[ORG, OTHER_ORG]],
+      );
+      expect(rows.rows.map((row) => row.request_id)).toEqual([
+        'req_other_org',
+        'req_other_user',
+      ]);
+    }
+    const assignments = await sandboxPool.query<{ session_key: string }>(
+      `SELECT session_key FROM writing_practice_session_assignments
+       WHERE organization_id = ANY($1) ORDER BY session_key`,
+      [[ORG, OTHER_ORG]],
+    );
+    expect(assignments.rows.map((row) => row.session_key)).toEqual([
+      'session_two_env_other_org',
+      'session_two_env_other_user',
+    ]);
+    await sandboxPool.query(
+      `DELETE FROM writing_practice_session_assignments
+       WHERE organization_id = ANY($1)`,
+      [[ORG, OTHER_ORG]],
+    );
   });
 });
