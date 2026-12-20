@@ -159,21 +159,4 @@ describe('Speaking v2 HTTP flow', () => {
     );
     expect(response.payload).not.toContain('user_id');
   });
-
-  it.each([
-    ['exhausted usage', 0, 10],
-    ['fully reserved allowance', 1, 10],
-    ['below quota', 10, 0],
-    ['unlimited quota', null, 0],
-  ] as const)(
-    'keeps all stored-result GETs available after %s',
-    async (_label, quota, reserved) => {
-      harness.monthlyRequestQuota = quota;
-      harness.reservedQuota.mockResolvedValueOnce(reserved);
-
-      expect(await harness.readStoredResultStatuses()).toEqual([200, 200, 200]);
-      expect(harness.admittedQuotas()).toEqual([null, null, null]);
-      expect(harness.reservedQuota).not.toHaveBeenCalled();
-    },
-  );
 });

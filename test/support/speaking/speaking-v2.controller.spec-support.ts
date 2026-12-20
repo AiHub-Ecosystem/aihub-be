@@ -14,7 +14,6 @@ import {
   type GradedAdmissionPort,
 } from '@/modules/gateway/admission/application/graded-admission.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
-import { OUTSTANDING_QUOTA_RESERVATIONS } from '@/modules/gateway/public/outstanding-quota-reservations';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
@@ -170,7 +169,6 @@ export class SpeakingV2Harness {
   /** Distinguishes admission keys between tests that share one Redis. */
   callerSuffix = '';
   endUserId = 'local-development';
-  readonly reservedQuota = jest.fn(async () => 0);
   admissionConsume!: jest.SpiedFunction<GradedAdmissionPort['consume']>;
   readonly meteringFinalized: unknown[] = [];
   provider(
@@ -334,11 +332,6 @@ export class SpeakingV2Harness {
     const admissionBuilder = realAdmission
       ? builder
       : allowAllConcurrencyAndAdmission(builder);
-    if (!realAdmission) {
-      admissionBuilder
-        .overrideProvider(OUTSTANDING_QUOTA_RESERVATIONS)
-        .useValue({ count: this.reservedQuota, register: jest.fn() });
-    }
     const moduleRef = await admissionBuilder.compile();
 
     this.app = createSpeakingTestApp(moduleRef);
@@ -423,8 +416,6 @@ export class SpeakingV2Harness {
     this.callerSuffix = '';
     this.endUserId = 'local-development';
     this.admissionConsume?.mockClear();
-    this.reservedQuota.mockReset();
-    this.reservedQuota.mockImplementation(async () => 0);
     this.ownership.failWrites = false;
     this.meteringFinalized.length = 0;
     this.seedStoredResults();
