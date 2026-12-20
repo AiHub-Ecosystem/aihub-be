@@ -15,7 +15,12 @@ function notFound(): AppError {
 }
 
 export class GetSpeakingGradingJob {
-  constructor(private readonly repository: SpeakingGradingJobRepositoryPort) {}
+  constructor(
+    private readonly repository: Pick<
+      SpeakingGradingJobRepositoryPort,
+      'findOwned'
+    >,
+  ) {}
 
   async execute(input: {
     readonly owner: SpeakingGradingJobOwner;

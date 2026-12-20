@@ -96,7 +96,10 @@ function questionRequest(
 
 export class SubmitSpeakingGradingJob {
   constructor(
-    private readonly repository: SpeakingGradingJobRepositoryPort,
+    private readonly repository: Pick<
+      SpeakingGradingJobRepositoryPort,
+      'createWithAdmission'
+    >,
     private readonly queue: SpeakingGradingJobQueuePort,
     private readonly audio: SpeakingAudioUploadRepositoryPort,
     private readonly admission: GradedAdmissionPort,
