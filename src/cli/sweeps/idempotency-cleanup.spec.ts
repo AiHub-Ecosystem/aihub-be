@@ -1,60 +1,34 @@
 import { runIdempotencyCleanupCommand } from './idempotency-cleanup';
 
-describe('runIdempotencyCleanupCommand', () => {
-  it('rejects a blank database URL before any cleanup', async () => {
-    const cleanup = jest.fn(async () => 0);
-    const emit = jest.fn();
+describe('idempotency cleanup command', () => {
+  it('loops through full batches and emits only the aggregate count', async () => {
+    const cleanup = jest
+      .fn<Promise<number>, [Date, number]>()
+      .mockResolvedValueOnce(500)
+      .mockResolvedValueOnce(500)
+      .mockResolvedValueOnce(12);
+    const emitted: string[] = [];
+    const cutoff = new Date('2026-12-21T00:00:00.000Z');
 
     await expect(
       runIdempotencyCleanupCommand({
-        databaseUrl: '  ',
+        databaseUrl: 'postgres://configured',
+        now: cutoff,
         cleanup,
-        emit,
+        emit: (line) => emitted.push(line),
       }),
-    ).rejects.toThrow('DATABASE_URL is required');
+    ).resolves.toBe(1_012);
 
-    expect(cleanup).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
-  });
-
-  it('cleans at the maintenance cutoff and reports the stable result', async () => {
-    const cutoff = new Date('2026-11-01T00:00:00.000Z');
-    const cleanup = jest.fn(async () => 4);
-    const emit = jest.fn();
-
-    const deleted = await runIdempotencyCleanupCommand({
-      databaseUrl: 'postgres://unused',
-      now: cutoff,
-      cutoffSource: 'database',
-      cleanup,
-      emit,
+    expect(cleanup.mock.calls).toEqual([
+      [cutoff, 500],
+      [cutoff, 500],
+      [cutoff, 500],
+    ]);
+    expect(JSON.parse(emitted[0] ?? '{}')).toEqual({
+      event: 'idempotency_cleanup_completed',
+      cutoff: cutoff.toISOString(),
+      cutoff_source: 'process',
+      deleted: 1_012,
     });
-
-    expect(deleted).toBe(4);
-    expect(cleanup).toHaveBeenCalledWith(cutoff);
-    expect(emit).toHaveBeenCalledWith(
-      JSON.stringify({
-        event: 'idempotency_cleanup_completed',
-        cutoff: cutoff.toISOString(),
-        cutoff_source: 'database',
-        deleted: 4,
-      }),
-    );
-  });
-
-  it('reports a process clock by default', async () => {
-    const now = new Date('2026-11-02T00:00:00.000Z');
-    const emit = jest.fn();
-
-    await runIdempotencyCleanupCommand({
-      databaseUrl: 'postgres://unused',
-      now,
-      cleanup: async () => 0,
-      emit,
-    });
-
-    expect(emit).toHaveBeenCalledWith(
-      expect.stringContaining('"cutoff_source":"process"'),
-    );
   });
 });

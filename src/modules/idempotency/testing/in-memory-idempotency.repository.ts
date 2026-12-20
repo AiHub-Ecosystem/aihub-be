@@ -164,7 +164,7 @@ export class InMemoryIdempotencyRepository
     return Promise.resolve();
   }
 
-  cleanupExpired(): Promise<number> {
+  cleanupExpired(_cutoff?: Date, _batchSize?: number): Promise<number> {
     const now = new Date(this.clock());
     let count = 0;
     for (const [key, record] of this.records) {

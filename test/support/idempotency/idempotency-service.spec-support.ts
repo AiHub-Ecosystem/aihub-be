@@ -41,7 +41,7 @@ export class FakeRepository implements IdempotencyRepositoryPort {
     return Promise.resolve();
   }
 
-  cleanupExpired(): Promise<number> {
+  cleanupExpired(_cutoff?: Date, _batchSize?: number): Promise<number> {
     return Promise.resolve(0);
   }
 
@@ -80,7 +80,7 @@ export class AtomicRepository implements IdempotencyRepositoryPort {
     return Promise.resolve();
   }
 
-  cleanupExpired(): Promise<number> {
+  cleanupExpired(_cutoff?: Date, _batchSize?: number): Promise<number> {
     return Promise.resolve(0);
   }
 }

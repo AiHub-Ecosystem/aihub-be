@@ -137,7 +137,7 @@ export class ManagementRepository implements IdempotencyRepositoryPort {
     this.records.delete(this.key(input));
   }
 
-  async cleanupExpired(): Promise<number> {
+  async cleanupExpired(_cutoff?: Date, _batchSize?: number): Promise<number> {
     return 0;
   }
 

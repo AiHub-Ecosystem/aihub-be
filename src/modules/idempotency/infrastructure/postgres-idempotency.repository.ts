@@ -162,10 +162,20 @@ const DELETE_SQL = `
 `;
 
 export const IDEMPOTENCY_RETENTION_CLEANUP_SQL = `
-  DELETE FROM idempotency_records
-  WHERE expires_at <= COALESCE($1::timestamptz, now())
-  RETURNING request_id
+  WITH expired AS MATERIALIZED (
+    SELECT ctid
+    FROM idempotency_records
+    WHERE expires_at <= COALESCE($1::timestamptz, now())
+    ORDER BY expires_at
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+  )
+  DELETE FROM idempotency_records AS record
+  USING expired
+  WHERE record.ctid = expired.ctid
+  RETURNING record.request_id
 `;
+export const IDEMPOTENCY_RETENTION_BATCH_SIZE = 500;
 function repositoryError(message: string, cause?: unknown): AppError {
   return new AppError({
     code: 'INTERNAL_ERROR',
@@ -434,9 +444,12 @@ export class PostgresIdempotencyRepository
   }
 
   /** Fleet-wide retention sweep: it spans Organizations, so it stays off the seam. */
-  async cleanupExpired(cutoff?: Date): Promise<number> {
+  async cleanupExpired(
+    cutoff?: Date,
+    batchSize = IDEMPOTENCY_RETENTION_BATCH_SIZE,
+  ): Promise<number> {
     const rows = await this.scoped(null, async (query) =>
-      query(IDEMPOTENCY_RETENTION_CLEANUP_SQL, [cutoff ?? null]),
+      query(IDEMPOTENCY_RETENTION_CLEANUP_SQL, [cutoff ?? null, batchSize]),
     );
     return rows.length;
   }

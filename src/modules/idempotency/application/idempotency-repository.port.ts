@@ -86,7 +86,7 @@ export interface IdempotencyRepositoryPort {
   complete(input: CompleteIdempotencyInput): Promise<unknown>;
   markFailed(input: IdempotencyAttemptInput): Promise<void>;
   delete(input: IdempotencyAttemptInput): Promise<void>;
-  cleanupExpired(cutoff?: Date): Promise<number>;
+  cleanupExpired(cutoff?: Date, batchSize?: number): Promise<number>;
 }
 
 export const IDEMPOTENCY_REPOSITORY = Symbol('IDEMPOTENCY_REPOSITORY');

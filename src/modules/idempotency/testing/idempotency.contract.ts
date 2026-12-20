@@ -152,7 +152,7 @@ export function idempotencyRepositoryContract(
 
   it('cleanupExpired removes expired records', async () => {
     await repo.reserve(baseInput({ expiresAt: new Date(Date.now() - 1000) }));
-    const count = await repo.cleanupExpired();
+    const count = await repo.cleanupExpired(undefined, 1);
     expect(count).toBe(1);
   });
 }

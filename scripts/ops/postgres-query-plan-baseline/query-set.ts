@@ -238,7 +238,7 @@ export function baselineQueries(now: Date): readonly BaselineQuery[] {
     {
       name: 'Expired idempotency cleanup',
       sql: IDEMPOTENCY_RETENTION_CLEANUP_SQL,
-      parameters: [],
+      parameters: [cutoff, BASELINE.retentionBatchSize],
       tables: ['idempotency_records'],
       expectedIndexes: ['idempotency_records_expires_idx'],
       mutates: true,

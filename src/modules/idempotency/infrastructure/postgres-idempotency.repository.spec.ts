@@ -3,14 +3,14 @@ import type { PrismaClient } from '@prisma-client/client';
 import { PostgresIdempotencyRepository } from './postgres-idempotency.repository';
 
 class QueueClient {
-  readonly queries: { values: readonly unknown[] }[] = [];
+  readonly queries: { text: string; values: readonly unknown[] }[] = [];
 
   constructor(private readonly responses: readonly (readonly unknown[])[]) {}
 
   async $queryRawUnsafe<T>(query: string, ...values: unknown[]): Promise<T> {
     // The Organization seam declares the tenant first; it is not a repository statement.
     if (query.includes('set_config')) return [] as T;
-    this.queries.push({ values });
+    this.queries.push({ text: query, values });
     return (this.responses[this.queries.length - 1] ?? []) as T;
   }
 
@@ -301,13 +301,18 @@ describe('PostgresIdempotencyRepository', () => {
     });
   });
 
-  it('deletes expired records in one cleanup query', async () => {
-    const client = new QueueClient([[{ request_id: 'req_expired' }]]);
+  it('deletes expired records in one bounded cleanup batch', async () => {
+    const client = new QueueClient([
+      [{ request_id: 'req_expired' }],
+      [{ request_id: 'req_expired_2' }],
+    ]);
     const repository = repositoryOver(client);
     const cutoff = new Date('2026-10-01T00:00:00.000Z');
 
-    await expect(repository.cleanupExpired(cutoff)).resolves.toBe(1);
-    expect(client.queries).toHaveLength(1);
-    expect(client.queries[0]?.values).toEqual([cutoff]);
+    await expect(repository.cleanupExpired(cutoff, 1)).resolves.toBe(1);
+    await expect(repository.cleanupExpired(cutoff, 1)).resolves.toBe(1);
+    expect(client.queries).toHaveLength(2);
+    expect(client.queries[0]?.values).toEqual([cutoff, 1]);
+    expect(client.queries[0]?.text).toContain('FOR UPDATE SKIP LOCKED');
   });
 });

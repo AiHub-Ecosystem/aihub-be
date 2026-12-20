@@ -113,6 +113,38 @@ describe('Postgres idempotency management scope', () => {
     ]);
   });
 
+  it('prunes expired records in bounded batches and preserves pending and live rows', async () => {
+    const base = reserveInput('usr_owner', 'req_cleanup');
+    await repository.reserve({ ...base, idempotencyKey: 'expired-1' });
+    await repository.reserve({ ...base, idempotencyKey: 'expired-2' });
+    await repository.reserve({ ...base, idempotencyKey: 'expired-3' });
+    await repository.reserve({ ...base, idempotencyKey: 'pending' });
+    await repository.reserve({ ...base, idempotencyKey: 'live' });
+    await pool.query(
+      `UPDATE idempotency_records
+       SET expires_at = now() - interval '1 hour'
+       WHERE idempotency_key IN ('expired-1', 'expired-2', 'expired-3')`,
+    );
+    await pool.query(
+      `UPDATE idempotency_records
+       SET expires_at = now() + interval '1 hour'
+       WHERE idempotency_key IN ('pending', 'live')`,
+    );
+
+    await expect(repository.cleanupExpired(undefined, 2)).resolves.toBe(2);
+    await expect(repository.cleanupExpired(undefined, 2)).resolves.toBe(1);
+    await expect(repository.cleanupExpired(undefined, 2)).resolves.toBe(0);
+
+    const remaining = await pool.query<{
+      readonly idempotency_key: string;
+    }>(
+      'SELECT idempotency_key FROM idempotency_records ORDER BY idempotency_key',
+    );
+    expect(
+      remaining.rows.map(({ idempotency_key }) => idempotency_key),
+    ).toEqual(['live', 'pending']);
+  });
+
   it('keeps the same key independent across callers and Organizations', async () => {
     await expect(
       repository.reserve(reserveInput('usr_owner', 'req_owner')),
