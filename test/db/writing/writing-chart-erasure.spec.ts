@@ -1,12 +1,11 @@
-import { ulid } from 'ulid';
-
 import { WRITING_CHART_UPLOAD_URL_TTL_SECONDS } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
-import {
-  writingChartPublishedKey,
-  writingChartStagingKey,
-} from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
-import { ChartBucket } from './support/chart-bucket';
+import {
+  ChartBucket,
+  type ChartUploadSeed,
+  type StoredChartUpload,
+  storeChartUpload,
+} from './support/chart-bucket';
 import { useChartDatabase } from './support/chart-database';
 
 // Writing chart erasure (#1550) removes one Organization and End-User ID
@@ -18,7 +17,6 @@ const ORGANIZATION_ID = 'org_chart_erasure';
 const OTHER_ORGANIZATION_ID = 'org_chart_erasure_other';
 const END_USER_ID = 'learner-erasure';
 const NOW = new Date('2026-11-30T12:00:00.000Z');
-const HOUR_MS = 60 * 60 * 1000;
 const URL_TTL_MS = WRITING_CHART_UPLOAD_URL_TTL_SECONDS * 1_000;
 
 const database = useChartDatabase();
@@ -30,53 +28,23 @@ beforeEach(async () => {
   );
 });
 
-interface StoredUpload {
-  readonly assetId: string;
-  readonly stagingKey: string;
-  readonly publishedKey: string;
-}
-
 /** Inserts an upload row and adds its objects to the bucket. */
 async function storeUpload(
   bucket: ChartBucket,
-  input: {
-    readonly organizationId?: string;
-    readonly endUserId?: string;
-    readonly environment?: 'production' | 'sandbox';
-    readonly status: 'open' | 'rejected' | 'publishing' | 'published';
-    readonly expiresAt?: Date;
-    readonly publicationStartedAt?: Date | null;
-  },
-): Promise<StoredUpload> {
-  const assetId = `chart_${ulid(NOW.getTime() - 2 * HOUR_MS)}`;
-  const stagingKey = writingChartStagingKey(assetId);
-  const publishedKey = writingChartPublishedKey(assetId);
-  const published = input.status === 'published';
-  await database().pool.query(
-    `INSERT INTO writing_chart_uploads (
-       id, organization_id, end_user_id, environment, staging_key,
-       published_key, content_type, byte_size, status, image_url, created_at,
-       expires_at, published_at, retention_expires_at, publication_started_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, 'image/png', 1, $7, $8, $9, $10, $11, $12, $13)`,
-    [
-      assetId,
-      input.organizationId ?? ORGANIZATION_ID,
-      input.endUserId ?? END_USER_ID,
-      input.environment ?? 'production',
-      stagingKey,
-      publishedKey,
-      input.status,
-      published ? `https://s3.wispace.app/charts/${publishedKey}` : null,
-      new Date(NOW.getTime() - 2 * HOUR_MS),
-      input.expiresAt ?? new Date(NOW.getTime() - HOUR_MS),
-      published ? new Date(NOW.getTime() - HOUR_MS) : null,
-      published ? new Date(NOW.getTime() + HOUR_MS) : null,
-      input.publicationStartedAt ?? null,
-    ],
+  input: ChartUploadSeed,
+): Promise<StoredChartUpload> {
+  const upload = await storeChartUpload(
+    database().pool,
+    {
+      organizationId: ORGANIZATION_ID,
+      endUserId: END_USER_ID,
+      ...input,
+    },
+    NOW,
   );
-  bucket.staged.add(stagingKey);
-  if (published) bucket.published.add(publishedKey);
-  return { assetId, stagingKey, publishedKey };
+  bucket.staged.add(upload.stagingKey);
+  if (input.status === 'published') bucket.published.add(upload.publishedKey);
+  return upload;
 }
 
 async function rowExists(assetId: string): Promise<boolean> {
@@ -87,7 +55,7 @@ async function rowExists(assetId: string): Promise<boolean> {
   return rowCount === 1;
 }
 
-function objectsExist(bucket: ChartBucket, upload: StoredUpload): boolean {
+function objectsExist(bucket: ChartBucket, upload: StoredChartUpload): boolean {
   return (
     bucket.staged.has(upload.stagingKey) ||
     bucket.published.has(upload.publishedKey)

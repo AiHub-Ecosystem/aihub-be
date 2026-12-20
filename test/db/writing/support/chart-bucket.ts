@@ -1,10 +1,71 @@
+import { ulid } from 'ulid';
+
 import type { WritingChartUploadStoragePort } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
+import {
+  writingChartPublishedKey,
+  writingChartStagingKey,
+} from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
+
+export interface ChartUploadSeed {
+  readonly organizationId?: string;
+  readonly endUserId?: string;
+  readonly environment?: 'production' | 'sandbox';
+  readonly status: 'open' | 'rejected' | 'publishing' | 'published';
+  readonly expiresAt?: Date;
+  readonly publicationStartedAt?: Date | null;
+}
+
+export interface StoredChartUpload {
+  readonly assetId: string;
+  readonly stagingKey: string;
+  readonly publishedKey: string;
+}
 
 export const CHART_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
   'base64',
 );
 export const BUCKET = 'aihub-writing-charts';
+
+/**
+ * Inserts one chart upload row directly, so a spec controls status and
+ * timestamps without driving the upload flow, and returns its keys.
+ */
+export async function storeChartUpload(
+  pool: {
+    query(text: string, values: readonly unknown[]): Promise<unknown>;
+  },
+  input: ChartUploadSeed,
+  now: Date,
+): Promise<StoredChartUpload> {
+  const assetId = `chart_${ulid(now.getTime() - 2 * 60 * 60_000)}`;
+  const stagingKey = writingChartStagingKey(assetId);
+  const publishedKey = writingChartPublishedKey(assetId);
+  const published = input.status === 'published';
+  await pool.query(
+    `INSERT INTO writing_chart_uploads (
+       id, organization_id, end_user_id, environment, staging_key,
+       published_key, content_type, byte_size, status, image_url, created_at,
+       expires_at, published_at, retention_expires_at, publication_started_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 'image/png', 1, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      assetId,
+      input.organizationId ?? 'org_chart_seed',
+      input.endUserId ?? 'learner-seed',
+      input.environment ?? 'production',
+      stagingKey,
+      publishedKey,
+      input.status,
+      published ? `https://s3.wispace.app/charts/${publishedKey}` : null,
+      new Date(now.getTime() - 2 * 60 * 60_000),
+      input.expiresAt ?? new Date(now.getTime() - 60 * 60_000),
+      published ? new Date(now.getTime() - 60 * 60_000) : null,
+      published ? new Date(now.getTime() + 60 * 60_000) : null,
+      input.publicationStartedAt ?? null,
+    ],
+  );
+  return { assetId, stagingKey, publishedKey };
+}
 
 /** An in-memory object store the Writing chart service publishes to. */
 export class ChartBucket {
