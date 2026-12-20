@@ -16,9 +16,10 @@ import {
   type BillingStatementRepositoryPort,
   type BillingUsageRow,
   type NewBillingAdjustment,
+  type ScopedBillingIdentities,
   parseBillingMonth,
 } from '@/modules/metering/billing/application/billing-statement';
-import { readBillingIdentitiesThrough } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
+import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
@@ -370,7 +371,7 @@ export class PostgresBillingStatementRepository
     organizationId: string,
     actor: string,
     decide: (snapshot: BillingSnapshot) => readonly BillingStatementLine[],
-    guard?: (identities: BillingIdentities) => Promise<void>,
+    guard?: (identities: ScopedBillingIdentities) => Promise<void>,
   ): Promise<void> {
     // One transaction: a month is closed for an Organization with all of its
     // operations or not at all. The primary key refuses a second close. Under
@@ -382,12 +383,13 @@ export class PostgresBillingStatementRepository
     await this.client.$transaction(async (transaction) => {
       await lockBillingMonth(transaction, organizationId, month);
       if (guard !== undefined) {
-        await guard(
-          await readBillingIdentitiesThrough(transaction, {
+        await guard({
+          ...(await new PostgresBillingIdentityReader(transaction).read({
             organizationId,
             month: month.label,
-          }),
-        );
+          })),
+          scope: { organizationId, month: month.label },
+        });
       }
       const lines = decide(
         await readSnapshot(transaction, month, organizationId),
@@ -412,7 +414,7 @@ export class PostgresBillingStatementRepository
 
   async addAdjustment(
     input: NewBillingAdjustment,
-    guard?: (identities: BillingIdentities) => Promise<void>,
+    guard?: (identities: ScopedBillingIdentities) => Promise<void>,
   ): Promise<BillingAdjustmentWriteResult> {
     // The closed-month check and the insert hold the lock a close takes before
     // it reads totals, so an adjustment is either in the closed totals or
@@ -420,12 +422,16 @@ export class PostgresBillingStatementRepository
     return this.client.$transaction(async (transaction) => {
       await lockBillingMonth(transaction, input.organizationId, input.month);
       if (guard !== undefined) {
-        await guard(
-          await readBillingIdentitiesThrough(transaction, {
+        await guard({
+          ...(await new PostgresBillingIdentityReader(transaction).read({
             organizationId: input.organizationId,
             month: input.month.label,
-          }),
-        );
+          })),
+          scope: {
+            organizationId: input.organizationId,
+            month: input.month.label,
+          },
+        });
       }
       const existing = await transaction.billingAdjustment.findUnique({
         where: { id: input.id },
@@ -480,7 +486,7 @@ export class PostgresBillingStatementRepository
   }
 
   async readBillingIdentities(): Promise<BillingIdentities> {
-    return readBillingIdentitiesThrough(this.client);
+    return new PostgresBillingIdentityReader(this.client).read();
   }
 
   async close(): Promise<void> {

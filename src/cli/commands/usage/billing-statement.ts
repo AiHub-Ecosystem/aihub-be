@@ -9,11 +9,11 @@ import {
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import {
   type BillingAdjustmentTarget,
-  type BillingIdentities,
   type BillingStatement,
   BillingStatementError,
   type BillingStatementRepositoryPort,
   BillingStatementService,
+  type ScopedBillingIdentities,
   parseBillingMonth,
 } from '@/modules/metering/public/billing-statement';
 
@@ -208,7 +208,9 @@ async function closed<T>(
 async function requireBaselineRows(
   baseline: RestoreBaseline | undefined,
   emit: (line: string) => void,
-): Promise<((identities: BillingIdentities) => Promise<void>) | undefined> {
+): Promise<
+  ((identities: ScopedBillingIdentities) => Promise<void>) | undefined
+> {
   if (baseline === undefined) {
     // While a fence holds, a billing write without a baseline is refused: the
     // baseline is the only account of the restore's lost window.
@@ -221,11 +223,13 @@ async function requireBaselineRows(
     return undefined;
   }
   // The guard runs under the close's own month lock and transaction, so a
-  // concurrent close or adjustment cannot slip between the check and the write.
+  // concurrent close or adjustment cannot slip between the check and the
+  // write. It compares only the baseline rows of the locked Organization and
+  // month, never every row of the whole baseline (ADR-0273).
   return async (identities) => {
     refuseOnMissingBaselineRows(
       'billing:statement',
-      compareBillingAgainstBaseline(baseline, identities),
+      compareBillingAgainstBaseline(baseline, identities, identities.scope),
       emit,
     );
   };

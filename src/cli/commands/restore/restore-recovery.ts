@@ -5,7 +5,6 @@ import type {
   RestoreRequestInventoryRow,
   RestoreUsageCount,
 } from './restore-baseline';
-import type { RestoreBaselineGuardCurrent } from './restore-guard';
 /**
  * What the restore lost, kind by kind (#2440, ADR-0275). A comparison never
  * reads a lost value as zero: a missing row is `unknown`, and only the
@@ -163,6 +162,8 @@ export type RestoreIdempotencyOutcome =
   | 'unexpired_pending'
   /** Never rewritten: a replay is preserved, a lost result stays unknown. */
   | 'state_changed'
+  /** The same decisive state survived: nothing to report. */
+  | 'unchanged'
   /**
    * The baseline had a pending row and the restored record is completed: the
    * provider result landed after the snapshot. Shown as unknown, never
@@ -219,7 +220,8 @@ export function compareIdempotency(
       return {
         record,
         currentState: row.state,
-        outcome: 'state_changed',
+        // Equal surviving states are quiet: nothing was lost or changed.
+        outcome: row.state === record.state ? 'unchanged' : 'state_changed',
       };
     }
     return {
@@ -347,81 +349,4 @@ export function compareInventory(
         : 0,
     },
   };
-}
-
-export interface RestoreBillingComparison {
-  readonly missing: readonly {
-    readonly kind: 'closure' | 'adjustment';
-    readonly organizationId: string;
-    readonly month: string;
-    readonly operation?: string;
-    readonly id?: string;
-    readonly reason?: 'missing' | 'conflict';
-  }[];
-  readonly closureDifferences: readonly {
-    readonly organizationId: string;
-    readonly month: string;
-    readonly operation: string;
-    readonly baselineTotal: number;
-    readonly currentTotal: number;
-  }[];
-}
-
-/** Baseline billing rows this database lost, or closed with another total. */
-export function compareBilling(
-  baseline: RestoreBaseline,
-  current: RestoreBaselineGuardCurrent & {
-    readonly closureTotals: ReadonlyMap<string, number>;
-  },
-): RestoreBillingComparison {
-  const closures = new Set(
-    current.closures.map(
-      (row) => `${row.organizationId}\u0000${row.month}\u0000${row.operation}`,
-    ),
-  );
-  const adjustments = new Set(
-    current.adjustments.map(
-      (row) => `${row.id}\u0000${row.organizationId}\u0000${row.month}`,
-    ),
-  );
-  const missing: RestoreBillingComparison['missing'][number][] = [];
-  const closureDifferences: RestoreBillingComparison['closureDifferences'][number][] =
-    [];
-  for (const row of baseline.billing.closures) {
-    const key = `${row.organizationId}\u0000${row.month}\u0000${row.operation}`;
-    if (!closures.has(key)) {
-      missing.push({
-        kind: 'closure',
-        organizationId: row.organizationId,
-        month: row.month,
-        operation: row.operation,
-        reason: 'missing',
-      });
-      continue;
-    }
-    const stored = current.closureTotals.get(key);
-    if (stored !== undefined && stored !== row.totalRequests) {
-      closureDifferences.push({
-        organizationId: row.organizationId,
-        month: row.month,
-        operation: row.operation,
-        baselineTotal: row.totalRequests,
-        currentTotal: stored,
-      });
-    }
-  }
-  for (const row of baseline.billing.adjustments) {
-    if (
-      !adjustments.has(`${row.id}\u0000${row.organizationId}\u0000${row.month}`)
-    ) {
-      missing.push({
-        kind: 'adjustment',
-        organizationId: row.organizationId,
-        month: row.month,
-        id: row.id,
-        reason: 'missing',
-      });
-    }
-  }
-  return { missing, closureDifferences };
 }

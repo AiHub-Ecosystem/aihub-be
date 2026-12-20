@@ -11,6 +11,7 @@ import {
   type RestoreUsageCount,
 } from './restore-baseline';
 import {
+  billingAdjustmentTarget,
   count,
   invalid,
   month,
@@ -220,7 +221,7 @@ export function adjustmentRow(value: unknown): RestoreBillingAdjustment {
     operation: text(entry['operation'], 'billing.adjustments.operation'),
     requests: signed(entry['requests'], 'billing.adjustments.requests'),
     reason: text(entry['reason'], 'billing.adjustments.reason'),
-    corrects: entry['corrects'],
+    corrects: billingAdjustmentTarget(entry['corrects']),
     actor: text(entry['actor'], 'billing.adjustments.actor'),
     actorSource: text(entry['actorSource'], 'billing.adjustments.actorSource'),
     createdAt: timestamp(entry['createdAt'], 'billing.adjustments.createdAt'),

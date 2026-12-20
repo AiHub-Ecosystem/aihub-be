@@ -1,3 +1,5 @@
+import { canonicalJson } from '@/common/serialization/canonical-json';
+import type { BillingIdentities } from '@/modules/metering/public/billing-statement';
 import { type RestoreBaseline } from './restore-baseline';
 import { parseRestoreBaselineText } from './restore-baseline-parser';
 import { readRestoreFence, readSafeBaselineFile } from './restore-fence';
@@ -31,28 +33,19 @@ export function restoreGuardRequired(
 export type RestoreBaselineGuardedCommand =
   (typeof RESTORE_BASELINE_GUARDED_COMMANDS)[number];
 
-export interface RestoreBaselineGuardCurrent {
-  readonly closures: readonly {
-    readonly organizationId: string;
-    readonly month: string;
-    readonly operation: string;
-    readonly totalRequests: number;
-  }[];
-  readonly adjustments: readonly {
-    readonly id: string;
-    readonly organizationId: string;
-    readonly month: string;
-  }[];
-}
+/** The billing feature's typed identity, so the guard compares exact rows. */
+export type RestoreBaselineGuardCurrent = BillingIdentities;
 
 export interface RestoreBaselineGuardDifference {
   readonly kind: 'closure' | 'adjustment';
   readonly organizationId: string;
   readonly month: string;
-  /** `missing` is a lost row; `conflict` is a row that exists with another total. */
+  /** `missing` is a lost row; `conflict` is a row that exists with other values. */
   readonly reason?: 'missing' | 'conflict';
   readonly operation?: string;
   readonly id?: string;
+  /** The identity field that differs for a conflict, when it is not the total. */
+  readonly field?: string;
   readonly baselineTotal?: number;
   readonly currentTotal?: number;
 }
@@ -78,19 +71,69 @@ export function adjustmentKey(row: {
   return `${row.id}\u0000${row.organizationId}\u0000${row.month}`;
 }
 
+/**
+ * The fields that make one closure row exactly itself. Any difference is a
+ * month closed differently, never a row to reinsert over (ADR-0273).
+ */
+function closureDifference(
+  baseline: RestoreBaseline['billing']['closures'][number],
+  current: RestoreBaselineGuardCurrent['closures'][number],
+): string | undefined {
+  if (baseline.billableRequests !== current.billableRequests) {
+    return 'billable_requests';
+  }
+  if (baseline.adjustmentRequests !== current.adjustmentRequests) {
+    return 'adjustment_requests';
+  }
+  if (baseline.totalRequests !== current.totalRequests) return 'total_requests';
+  if (baseline.closedBy !== current.closedBy) return 'closed_by';
+  if (baseline.actorSource !== current.actorSource) return 'actor_source';
+  if (Date.parse(baseline.closedAt) !== Date.parse(current.closedAt)) {
+    return 'closed_at';
+  }
+  return undefined;
+}
+
+/** The fields that make one adjustment row exactly itself. */
+function adjustmentDifference(
+  baseline: RestoreBaseline['billing']['adjustments'][number],
+  current: RestoreBaselineGuardCurrent['adjustments'][number],
+): string | undefined {
+  if (baseline.operation !== current.operation) return 'operation';
+  if (baseline.requests !== current.requests) return 'requests';
+  if (baseline.reason !== current.reason) return 'reason';
+  if (canonicalJson(baseline.corrects) !== canonicalJson(current.corrects)) {
+    return 'corrects';
+  }
+  if (baseline.actor !== current.actor) return 'actor';
+  if (baseline.actorSource !== current.actorSource) return 'actor_source';
+  if (Date.parse(baseline.createdAt) !== Date.parse(current.createdAt)) {
+    return 'created_at';
+  }
+  return undefined;
+}
+
 /** Baseline rows missing from the current set, never the reverse. */
 export function compareBillingAgainstBaseline(
   baseline: Pick<RestoreBaseline, 'billing'>,
   current: RestoreBaselineGuardCurrent,
+  /** The Organization and month the locked read covers; omit for all rows. */
+  scope?: { readonly organizationId: string; readonly month: string },
 ): RestoreBaselineGuardResult {
+  const inScope = (row: {
+    readonly organizationId: string;
+    readonly month: string;
+  }): boolean =>
+    scope === undefined ||
+    (row.organizationId === scope.organizationId && row.month === scope.month);
   const closures = new Map(
-    current.closures.map(
-      (row) => [closureKey(row), row.totalRequests] as const,
-    ),
+    current.closures.map((row) => [closureKey(row), row] as const),
   );
-  const adjustments = new Set(current.adjustments.map(adjustmentKey));
+  const adjustments = new Map(
+    current.adjustments.map((row) => [adjustmentKey(row), row] as const),
+  );
   const missing: RestoreBaselineGuardDifference[] = [];
-  for (const row of baseline.billing.closures) {
+  for (const row of baseline.billing.closures.filter(inScope)) {
     const stored = closures.get(closureKey(row));
     if (stored === undefined) {
       missing.push({
@@ -100,8 +143,10 @@ export function compareBillingAgainstBaseline(
         operation: row.operation,
         reason: 'missing',
       });
-    } else if (stored !== row.totalRequests) {
-      // A closed month whose totals changed is a conflict: reinserting the
+    } else {
+      const field = closureDifference(row, stored);
+      if (field === undefined) continue;
+      // A closed month whose values changed is a conflict: reinserting the
       // baseline row would hide it, so recovery stops and an operator decides.
       missing.push({
         kind: 'closure',
@@ -109,19 +154,35 @@ export function compareBillingAgainstBaseline(
         month: row.month,
         operation: row.operation,
         reason: 'conflict',
+        field,
         baselineTotal: row.totalRequests,
-        currentTotal: stored,
+        currentTotal: stored.totalRequests,
       });
     }
   }
-  for (const row of baseline.billing.adjustments) {
-    if (!adjustments.has(adjustmentKey(row))) {
+  for (const row of baseline.billing.adjustments.filter(inScope)) {
+    const stored = adjustments.get(adjustmentKey(row));
+    if (stored === undefined) {
       missing.push({
         kind: 'adjustment',
         organizationId: row.organizationId,
         month: row.month,
         id: row.id,
         reason: 'missing',
+      });
+      continue;
+    }
+    const field = adjustmentDifference(row, stored);
+    if (field !== undefined) {
+      // The append-only table cannot be updated, so a reused ID holding other
+      // values is a conflict: reinserting would be a no-op and hide it.
+      missing.push({
+        kind: 'adjustment',
+        organizationId: row.organizationId,
+        month: row.month,
+        id: row.id,
+        reason: 'conflict',
+        field,
       });
     }
   }
@@ -162,6 +223,7 @@ export function refuseOnMissingBaselineRows(
         ...(difference.reason === undefined
           ? {}
           : { reason: difference.reason }),
+        ...(difference.field === undefined ? {} : { field: difference.field }),
         ...(difference.baselineTotal === undefined
           ? {}
           : {

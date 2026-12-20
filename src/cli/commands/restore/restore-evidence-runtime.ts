@@ -2,6 +2,7 @@ import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-me
 import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
 import { internalError } from '@/common/errors/app-error';
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import {
   RestoreEvidenceCliStore,
   type RestoreSandboxBudget,
@@ -69,6 +70,7 @@ export async function withRestoreEvidenceStore<T>(
         redis,
         redisDatabase: redisDatabaseOf(input.redisUrl),
         sandbox,
+        billingIdentities: new PostgresBillingIdentityReader(prisma),
         dumpSourced,
       }),
     );

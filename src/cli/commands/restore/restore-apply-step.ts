@@ -2,8 +2,12 @@ import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
 import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { RAISE_ONLY_SCRIPT } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 import type { RestoreApplyStep } from './restore-apply-plan';
-import type { RestoreBillingClosure } from './restore-baseline';
+import type {
+  RestoreBillingAdjustment,
+  RestoreBillingClosure,
+} from './restore-baseline';
 import type { RestoreQueryClient } from './restore-postgres-evidence';
 import {
   type RestoreRedisClient,
@@ -45,7 +49,8 @@ const CLOSURES_FOR_MONTH_SQL = `
 `;
 
 const ADJUSTMENT_BY_ID_SQL = `
-  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
+  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month,
+         operation, requests, reason, corrects, actor, actor_source, created_at
   FROM billing_adjustments
   WHERE id = $1
 `;
@@ -240,11 +245,12 @@ export async function performRestoreApplyStep(
       adjustment.id,
     );
     if (existing.length > 0) {
-      return {
-        kind: step.kind,
-        id: adjustment.id,
-        outcome: 'already_present',
-      };
+      // A reused ID is idempotent only when it holds the same adjustment.
+      // Any difference is a conflict, as the normal adjustment path refuses.
+      if (!sameAdjustment(existing[0], adjustment)) {
+        throw new RestoreConflictError('billing_adjustment');
+      }
+      return { kind: step.kind, id: adjustment.id, outcome: 'already_present' };
     }
     const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
       ADJUSTMENT_INSERT_SQL,
@@ -265,6 +271,31 @@ export async function performRestoreApplyStep(
       outcome: rows.length > 0 ? 'reinserted' : 'already_present',
     };
   });
+}
+
+function storedOptionalField(
+  value: unknown,
+  field: string,
+): string | undefined {
+  if (!isRecord(value) || value[field] === null) return undefined;
+  return storedField(value, field);
+}
+
+function sameAdjustment(
+  stored: unknown,
+  baseline: RestoreBillingAdjustment,
+): boolean {
+  return (
+    storedField(stored, 'id') === baseline.id &&
+    storedField(stored, 'organization_id') === baseline.organizationId &&
+    storedField(stored, 'month') === baseline.month &&
+    storedField(stored, 'operation') === baseline.operation &&
+    storedCount(stored, 'requests') === baseline.requests &&
+    storedField(stored, 'reason') === baseline.reason &&
+    storedField(stored, 'actor') === baseline.actor &&
+    storedField(stored, 'actor_source') === baseline.actorSource &&
+    storedOptionalField(stored, 'created_at') === baseline.createdAt
+  );
 }
 
 /** One closure row read with narrow field checks, never a broad cast. */
@@ -328,11 +359,3 @@ function sameClosure(
     stored.actorSource === baseline.actorSource
   );
 }
-
-// Raise-only in one script: ARGV[1]=count, ARGV[2]=ttl.
-const RAISE_ONLY_SCRIPT = `
-local current = redis.call('GET', KEYS[1])
-if current and tonumber(current) > tonumber(ARGV[1]) then return 0 end
-redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
-return 1
-`;

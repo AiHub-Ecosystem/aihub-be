@@ -116,6 +116,11 @@ function idempotencyLines(
           ...(row.outcome === 'state_changed'
             ? { state_conflict: true, response_recreated: false }
             : {}),
+          ...(row.outcome === 'state_changed' ||
+          row.outcome === 'completed_after_snapshot' ||
+          row.outcome === 'missing'
+            ? { status: 'unknown' }
+            : {}),
         }),
       )
   );
@@ -200,7 +205,12 @@ export function checkRestoreEvidence(
   const unknown =
     quota.filter((row) => row.outcome !== 'preserved').length +
     sandbox.length +
-    idempotency.filter((row) => row.outcome !== 'state_changed').length +
+    idempotency.filter(
+      (row) =>
+        row.outcome === 'state_changed' ||
+        row.outcome === 'completed_after_snapshot' ||
+        row.outcome === 'missing',
+    ).length +
     usage.length +
     inventory.gaps.length +
     inventory.unknownCounts.requests +

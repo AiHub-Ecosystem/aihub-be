@@ -97,3 +97,32 @@ export function inventory<T>(
   const truncated = entry['truncated'];
   return { total, rows: parsed, truncated };
 }
+
+/**
+ * The stored `corrects` target, validated strictly: either a non-empty list of
+ * request ids or a period with two ISO instants in order. It is non-secret
+ * evidence, so no other shape is accepted from a baseline file.
+ */
+export function billingAdjustmentTarget(value: unknown): unknown {
+  const entry = record(value, 'billing.adjustments.corrects');
+  const requestIds = entry['request_ids'];
+  if (requestIds !== undefined) {
+    const ids = rows(
+      requestIds,
+      'billing.adjustments.corrects.request_ids',
+      (item) => text(item, 'billing.adjustments.corrects.request_ids'),
+    );
+    if (ids.length === 0) invalid('billing.adjustments.corrects.request_ids');
+    return { request_ids: ids };
+  }
+  const period = record(entry['period'], 'billing.adjustments.corrects.period');
+  const from = timestamp(
+    period['from'],
+    'billing.adjustments.corrects.period.from',
+  );
+  const to = timestamp(period['to'], 'billing.adjustments.corrects.period.to');
+  if (Date.parse(from) >= Date.parse(to)) {
+    invalid('billing.adjustments.corrects.period');
+  }
+  return { period: { from, to } };
+}

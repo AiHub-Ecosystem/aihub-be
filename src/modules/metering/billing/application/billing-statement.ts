@@ -228,7 +228,7 @@ export interface BillingStatementRepositoryPort {
      * there, so a restore-baseline guard sees the same state the close will
      * (#2440). A throw aborts the close.
      */
-    guard?: (identities: BillingIdentities) => Promise<void>,
+    guard?: (identities: ScopedBillingIdentities) => Promise<void>,
   ): Promise<void>;
   /** Refuses a month already closed for the Organization. */
   addAdjustment(
@@ -239,7 +239,7 @@ export interface BillingStatementRepositoryPort {
      * a restore-baseline guard sees the same state the adjustment will
      * (#2440). A throw aborts the adjustment.
      */
-    guard?: (identities: BillingIdentities) => Promise<void>,
+    guard?: (identities: ScopedBillingIdentities) => Promise<void>,
   ): Promise<BillingAdjustmentWriteResult>;
   /**
    * Current closure and adjustment identities, for the restore baseline
@@ -251,17 +251,36 @@ export interface BillingStatementRepositoryPort {
   close?(): Promise<void>;
 }
 
+export interface ScopedBillingIdentities extends BillingIdentities {
+  /** The Organization and month the locked read covered. */
+  readonly scope: { readonly organizationId: string; readonly month: string };
+}
+
 export interface BillingIdentities {
   readonly closures: readonly {
     readonly organizationId: string;
     readonly month: string;
     readonly operation: string;
+    readonly billableRequests: number;
+    readonly adjustmentRequests: number;
     readonly totalRequests: number;
+    readonly closedBy: string;
+    readonly actorSource: string;
+    /** ISO-8601, so a restored closure with another timestamp conflicts. */
+    readonly closedAt: string;
   }[];
   readonly adjustments: readonly {
     readonly id: string;
     readonly organizationId: string;
     readonly month: string;
+    readonly operation: string;
+    readonly requests: number;
+    readonly reason: string;
+    /** The stored `corrects` JSON, validated where a baseline is read. */
+    readonly corrects: unknown;
+    readonly actor: string;
+    readonly actorSource: string;
+    readonly createdAt: string;
   }[];
 }
 
@@ -464,7 +483,7 @@ export interface BillingStatementRequest {
   /** Present to close the month as this actor. */
   readonly closeAs?: string;
   /** Runs under each close's month lock before it reads totals (#2440). */
-  readonly guard?: (identities: BillingIdentities) => Promise<void>;
+  readonly guard?: (identities: ScopedBillingIdentities) => Promise<void>;
   readonly now: Date;
 }
 
@@ -559,7 +578,7 @@ export class BillingStatementService {
 
   async adjust(
     input: NewBillingAdjustment,
-    guard?: (identities: BillingIdentities) => Promise<void>,
+    guard?: (identities: ScopedBillingIdentities) => Promise<void>,
   ): Promise<'created' | 'reused'> {
     if (
       !/^badj_[0-9A-HJKMNP-TV-Z]{26}$/.test(input.id) ||

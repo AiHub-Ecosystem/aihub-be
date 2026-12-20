@@ -59,8 +59,16 @@ export function readRestoreFence(
   const path = fencePath(env);
   if (path === '') return undefined;
   try {
-    if (!lstatSync(path).isFile()) return undefined;
+    // A symlink or a directory at the marker path is not absent: it is a
+    // marker that cannot be trusted, so it fails closed.
+    if (!lstatSync(path).isFile()) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the restore fence marker is a symlink or not a regular file; refusing to guess',
+      );
+    }
   } catch (error) {
+    if (error instanceof RestoreBaselineError) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_IO_FAILED',

@@ -10,34 +10,46 @@ import {
 } from './restore-guard';
 
 const baseline = exampleBaseline();
-const closure = baseline.billing.closures[0];
-const adjustment = baseline.billing.adjustments[0];
+
+function fixtureClosure() {
+  const row = baseline.billing.closures[0];
+  if (row === undefined) throw new Error('fixture has no closure');
+  return row;
+}
+
+function fixtureAdjustment() {
+  const row = baseline.billing.adjustments[0];
+  if (row === undefined) throw new Error('fixture has no adjustment');
+  return row;
+}
+
+function currentRows() {
+  return {
+    closures: [fixtureClosure()],
+    adjustments: [fixtureAdjustment()],
+  };
+}
 
 describe('compareBillingAgainstBaseline', () => {
   it('clears when every baseline row is present, with extras allowed', () => {
+    const rows = currentRows();
     expect(
       compareBillingAgainstBaseline(baseline, {
         closures: [
-          {
-            organizationId: closure?.organizationId ?? '',
-            month: closure?.month ?? '',
-            operation: closure?.operation ?? '',
-            totalRequests: closure?.totalRequests ?? 0,
-          },
+          ...rows.closures,
           {
             organizationId: 'org_b',
             month: '2026-12',
             operation: 'x',
+            billableRequests: 1,
+            adjustmentRequests: 0,
             totalRequests: 1,
+            closedBy: 'ops-bob',
+            actorSource: 'self_declared_operator',
+            closedAt: '2026-12-01T00:00:00.000Z',
           },
         ],
-        adjustments: [
-          {
-            id: adjustment?.id ?? '',
-            organizationId: adjustment?.organizationId ?? '',
-            month: adjustment?.month ?? '',
-          },
-        ],
+        adjustments: rows.adjustments,
       }),
     ).toEqual({ blocked: false, missing: [] });
   });
@@ -52,38 +64,92 @@ describe('compareBillingAgainstBaseline', () => {
       blocked: true,
       missing: [
         { kind: 'closure', operation: 'writing.task2.grade' },
-        { kind: 'adjustment', id: adjustment?.id },
+        { kind: 'adjustment', id: fixtureAdjustment().id },
       ],
     });
   });
 
   it('blocks a closure whose total changed instead of reinserting it', () => {
+    const rows = currentRows();
     expect(
       compareBillingAgainstBaseline(baseline, {
-        closures: [
-          {
-            organizationId: closure?.organizationId ?? '',
-            month: closure?.month ?? '',
-            operation: closure?.operation ?? '',
-            totalRequests: 99,
-          },
-        ],
-        adjustments: [
-          {
-            id: adjustment?.id ?? '',
-            organizationId: adjustment?.organizationId ?? '',
-            month: adjustment?.month ?? '',
-          },
-        ],
+        closures: [{ ...fixtureClosure(), totalRequests: 99 }],
+        adjustments: rows.adjustments,
       }).missing,
     ).toEqual([
       expect.objectContaining({
         kind: 'closure',
         reason: 'conflict',
+        field: 'total_requests',
         baselineTotal: 2,
         currentTotal: 99,
       }),
     ]);
+  });
+
+  it('blocks a closure with the same total but another timestamp or actor', () => {
+    const rows = currentRows();
+    for (const changed of [
+      { closedAt: '2026-12-02T00:00:00.000Z' },
+      { closedBy: 'ops-bob' },
+      { billableRequests: 9 },
+      { adjustmentRequests: 9 },
+      { actorSource: 'user_session' },
+    ]) {
+      expect(
+        compareBillingAgainstBaseline(baseline, {
+          closures: [{ ...fixtureClosure(), ...changed }],
+          adjustments: rows.adjustments,
+        }).missing,
+      ).toEqual([
+        expect.objectContaining({ kind: 'closure', reason: 'conflict' }),
+      ]);
+    }
+  });
+
+  it('blocks a reused adjustment ID that holds different values', () => {
+    const rows = currentRows();
+    for (const changed of [
+      { requests: 5 },
+      { reason: 'other reason' },
+      { corrects: { request_ids: ['req_other'] } },
+      { actor: 'ops-bob' },
+      { actorSource: 'user_session' },
+      { createdAt: '2026-12-02T00:00:00.000Z' },
+      { operation: 'writing.task1.grade' },
+    ]) {
+      expect(
+        compareBillingAgainstBaseline(baseline, {
+          closures: rows.closures,
+          adjustments: [{ ...fixtureAdjustment(), ...changed }],
+        }).missing,
+      ).toEqual([
+        expect.objectContaining({
+          kind: 'adjustment',
+          reason: 'conflict',
+          id: fixtureAdjustment().id,
+        }),
+      ]);
+    }
+  });
+
+  it('compares only the locked Organization and month when a scope is given', () => {
+    const inScope = fixtureClosure();
+    // A row from another Organization/month is not this write's concern.
+    expect(
+      compareBillingAgainstBaseline(
+        { billing: { closures: [inScope], adjustments: [] } },
+        { closures: [inScope], adjustments: [] },
+        { organizationId: 'org_other', month: '2026-12' },
+      ),
+    ).toEqual({ blocked: false, missing: [] });
+    expect(
+      compareBillingAgainstBaseline(
+        { billing: { closures: [inScope], adjustments: [] } },
+        { closures: [], adjustments: [] },
+        { organizationId: inScope.organizationId, month: inScope.month },
+      ).blocked,
+    ).toBe(true);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   restoreGuardRequired,
 } from '@/cli/commands/restore/restore-guard';
 import { internalError } from '@/common/errors/app-error';
+import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import {
   UsagePruneError,
   type UsageRetentionPort,
@@ -139,11 +140,13 @@ async function openUsageRetentionRepository(
   emit: (line: string) => void,
 ): Promise<UsageRetentionPort> {
   try {
-    return (
-      input.repository ??
-      new PostgresUsageRetentionRepository(
-        await createOperatorMeteringClient(databaseUrl),
-      )
+    if (input.repository !== undefined) return input.repository;
+    const client = await createOperatorMeteringClient(databaseUrl);
+    // Composition root: the billing identity adapter is built here and
+    // handed over as the typed port, so retention never imports it.
+    return new PostgresUsageRetentionRepository(
+      client,
+      new PostgresBillingIdentityReader(client),
     );
   } catch {
     const error = new UsagePruneError(

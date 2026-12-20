@@ -8,6 +8,10 @@ import {
 } from '@/cli/commands/restore/restore-evidence-cli-store';
 import { compareBillingAgainstBaseline } from '@/cli/commands/restore/restore-guard';
 import type { RestoreRedisClient } from '@/cli/commands/restore/restore-redis-evidence';
+import {
+  type BillingIdentityQueryClient,
+  PostgresBillingIdentityReader,
+} from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
 import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { exampleBaseline } from '../../support/restore/restore-baseline.fixture';
@@ -70,6 +74,16 @@ async function countedRows(
   return result.rows[0]?.count ?? 0;
 }
 
+/** The pool as the billing adapter's raw reader, for spec-side composition. */
+function poolReader(pool: Pool): BillingIdentityQueryClient {
+  return {
+    $queryRawUnsafe: async (query: string, ...values: unknown[]) => {
+      const result = await pool.query<Record<string, unknown>>(query, values);
+      return result.rows;
+    },
+  };
+}
+
 const APPLY = { waivers: [] } as const;
 
 function redisClient(): RestoreRedisClient {
@@ -101,6 +115,11 @@ beforeAll(async () => {
     redis: redisClient(),
     redisDatabase: 14,
     sandbox: budget,
+    // The spec writes rows through the pg pool, so the shared store reads
+    // billing through that same pool and every test sees committed state.
+    billingIdentities: new PostgresBillingIdentityReader(
+      poolReader(controlPlane),
+    ),
   });
 });
 
@@ -454,6 +473,7 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       redis: redisClient(),
       redisDatabase: 14,
       sandbox: budget,
+      billingIdentities: new PostgresBillingIdentityReader(client),
     });
 
     const lines = (
@@ -662,5 +682,98 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       ),
     ).toMatchObject({ rows: [{ count: 2 }] });
     expect((await budget.allowanceFor(ORG))?.reserved).toBe(10);
+  });
+
+  it('stops on an existing adjustment ID that holds different values', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      // The restored database holds another adjustment under the same ID:
+      // the append-only table cannot be updated, so it is replaced.
+      await controlPlane.query('TRUNCATE billing_adjustments');
+      await controlPlane.query(
+        `INSERT INTO billing_adjustments (
+           id, organization_id, billing_month, operation, requests, reason,
+           corrects, actor, actor_source)
+         VALUES ('badj_01J8QK3M7XW2P5NRTVA9BCDEFG', $1, DATE '2026-11-01',
+                 'writing.task2.grade', -2, 'different reason',
+                 '{"request_ids": ["req_restore_1"]}', 'ops-bob',
+                 'self_declared_operator')`,
+        [ORG],
+      );
+    });
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
+    // A reused ID with another value is a conflict, never already present.
+    expect(lines).toContain('"event":"restore_evidence_apply_conflict"');
+    expect(lines).toContain('"kind":"billing_adjustment"');
+    expect(
+      await controlPlane.query(
+        `SELECT requests FROM billing_adjustments WHERE id = 'badj_01J8QK3M7XW2P5NRTVA9BCDEFG'`,
+      ),
+    ).toMatchObject({ rows: [{ requests: -2 }] });
+  });
+
+  it('reinserts a missing closure operation while another one in the month survives', async () => {
+    await seedUsage();
+    await controlPlane.query(
+      `INSERT INTO billing_month_closures (
+         organization_id, billing_month, operation, billable_requests,
+         adjustment_requests, total_requests, closed_by, actor_source)
+       VALUES ($1, DATE '2026-11-01', 'writing.task1.grade', 1, 0, 1,
+               'ops-alice', 'self_declared_operator')`,
+      [ORG],
+    );
+    const baseline = await captureThenRestore(async () => {
+      // The restored database kept only the other operation's closure: the
+      // append-only table cannot be deleted from, so it is rebuilt.
+      const surviving = (
+        await controlPlane.query<{
+          billable_requests: number;
+          adjustment_requests: number;
+          total_requests: number;
+          closed_by: string;
+          actor_source: string;
+        }>(
+          `SELECT billable_requests, adjustment_requests, total_requests,
+                  closed_by, actor_source
+           FROM billing_month_closures WHERE operation = 'writing.task1.grade'`,
+        )
+      ).rows[0];
+      if (surviving === undefined) {
+        throw new Error('the surviving closure was not found');
+      }
+      await controlPlane.query('TRUNCATE billing_month_closures');
+      await controlPlane.query(
+        `INSERT INTO billing_month_closures (
+           organization_id, billing_month, operation, billable_requests,
+           adjustment_requests, total_requests, closed_by, actor_source)
+         VALUES ($1, DATE '2026-11-01', 'writing.task1.grade', $2, $3, $4, $5, $6)`,
+        [
+          ORG,
+          surviving.billable_requests,
+          surviving.adjustment_requests,
+          surviving.total_requests,
+          surviving.closed_by,
+          surviving.actor_source,
+        ],
+      );
+    });
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
+    expect(lines).toContain('"kind":"billing_closure"');
+    expect(
+      await controlPlane.query(
+        `SELECT operation FROM billing_month_closures
+         WHERE organization_id = $1 ORDER BY operation`,
+        [ORG],
+      ),
+    ).toMatchObject({
+      rows: [
+        { operation: 'writing.task1.grade' },
+        { operation: 'writing.task2.grade' },
+      ],
+    });
   });
 });

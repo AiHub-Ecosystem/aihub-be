@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import type { BillingIdentityReader } from '@/modules/metering/public/billing-statement';
 import { planRestoreApply, restoreStepLabel } from './restore-apply-plan';
 import {
   RestoreConflictError,
@@ -27,12 +28,10 @@ import {
 import { compareBillingAgainstBaseline } from './restore-guard';
 import {
   type RestoreQueryClient,
-  readBillingIdentities,
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
 import {
   type RestoreSandboxComparison,
-  compareBilling,
   compareIdempotency,
   compareQuota,
   compareSandbox,
@@ -63,6 +62,8 @@ export interface RestoreEvidenceCliStoreInput {
   readonly redis: RestoreRedisClient;
   readonly redisDatabase: number | undefined;
   readonly sandbox: RestoreSandboxBudget;
+  /** The billing identity port, composed at the CLI root (#2440). */
+  readonly billingIdentities: BillingIdentityReader;
   /** True when the baseline reads a scratch restore of a dump. */
   readonly dumpSourced?: boolean;
 }
@@ -382,28 +383,15 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
 
   /**
    * Billing gaps in check, read-only: a closure or adjustment the baseline
-   * holds and this database lost (or closed with another total) is an unknown
-   * the gate must see, not something only apply notices.
+   * holds and this database lost, or one it holds with other exact values, is
+   * an unknown the gate must see, not something only apply notices.
    */
   private async billingCheckLines(
     baseline: RestoreBaseline,
   ): Promise<string[]> {
-    const identities = await readBillingIdentities(this.input.database);
-    const comparison = compareBilling(baseline, {
-      closures: identities.closures,
-      adjustments: identities.adjustments,
-      closureTotals: new Map(
-        identities.closures.map(
-          (row) =>
-            [
-              `${row.organizationId}\u0000${row.month}\u0000${row.operation}`,
-              row.totalRequests,
-            ] as const,
-        ),
-      ),
-    });
-    return [
-      ...comparison.missing.map((row) =>
+    const identities = await this.input.billingIdentities.read();
+    return compareBillingAgainstBaseline(baseline, identities).missing.map(
+      (row) =>
         JSON.stringify({
           event: 'restore_evidence_billing',
           kind: row.kind,
@@ -412,22 +400,16 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
           ...(row.operation === undefined ? {} : { operation: row.operation }),
           ...(row.id === undefined ? {} : { id: row.id }),
           ...(row.reason === undefined ? {} : { reason: row.reason }),
+          ...(row.field === undefined ? {} : { field: row.field }),
+          ...(row.baselineTotal === undefined
+            ? {}
+            : {
+                baseline_total: row.baselineTotal,
+                current_total: row.currentTotal,
+              }),
           status: 'unknown',
         }),
-      ),
-      ...comparison.closureDifferences.map((row) =>
-        JSON.stringify({
-          event: 'restore_evidence_billing',
-          kind: 'closure',
-          organization_id: row.organizationId,
-          month: row.month,
-          operation: row.operation,
-          baseline_total: row.baselineTotal,
-          current_total: row.currentTotal,
-          status: 'unknown',
-        }),
-      ),
-    ];
+    );
   }
 
   async apply(
@@ -437,7 +419,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     options: RestoreApplyOptions,
   ): Promise<RestoreEvidenceReport> {
     const { tables, state } = await this.currentState(baseline);
-    const identities = await readBillingIdentities(this.input.database);
+    const identities = await this.input.billingIdentities.read();
     // Missing rows are reinserted; a closure whose total changed is a
     // conflict the plan keeps as a stop, never a row it reinserts over.
     const billingMissing = compareBillingAgainstBaseline(

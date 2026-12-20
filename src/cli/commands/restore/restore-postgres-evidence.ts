@@ -1,8 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
-import { readBillingIdentitiesThrough } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
-import { type BillingIdentities } from '@/modules/metering/public/billing-statement';
 import {
   RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,
@@ -15,6 +13,7 @@ import {
   type RestoreSandboxReservation,
   type RestoreUsageCount,
 } from './restore-baseline';
+import { billingAdjustmentTarget } from './restore-baseline-fields';
 import { sandboxInventory } from './restore-evidence-report';
 
 /**
@@ -470,7 +469,7 @@ export async function readRestoreUsageEvidence(
       operation: text(entry['operation'], 'operation'),
       requests: signed(entry['requests'], 'requests'),
       reason: text(entry['reason'], 'reason'),
-      corrects: entry['corrects'],
+      corrects: billingAdjustmentTarget(entry['corrects']),
       actor: text(entry['actor'], 'actor'),
       actorSource: text(entry['actor_source'], 'actor_source'),
       createdAt: iso(entry['created_at'], 'created_at'),
@@ -492,11 +491,4 @@ export async function readRestoreUsageEvidence(
     idempotency,
     billing: { closures, adjustments },
   };
-}
-
-/** Current closure/adjustment identities, through the billing-owned seam. */
-export async function readBillingIdentities(
-  client: RestoreQueryClient,
-): Promise<BillingIdentities> {
-  return readBillingIdentitiesThrough(client);
 }

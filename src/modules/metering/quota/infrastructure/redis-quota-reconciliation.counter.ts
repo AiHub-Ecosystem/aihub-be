@@ -12,7 +12,8 @@ import { QUOTA_TTL_SECONDS } from './redis-quota-counter';
 // Compare-and-set: the read and the write run as one script, so a counter
 // incremented between them is never lowered. ARGV[1]=count, ARGV[2]=ttl.
 // Returns 1 when written, 0 when a higher or equal value survived.
-const RAISE_ONLY_SCRIPT = `
+// The restore apply step reuses this exact script, not a second copy.
+export const RAISE_ONLY_SCRIPT = `
 local current = redis.call('GET', KEYS[1])
 if current and tonumber(current) > tonumber(ARGV[1]) then return 0 end
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])

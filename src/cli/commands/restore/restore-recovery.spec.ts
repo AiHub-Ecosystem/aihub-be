@@ -126,6 +126,45 @@ describe('compareIdempotency', () => {
       'missing',
     );
   });
+
+  it('keeps an equal surviving decisive state quiet and marks a real change', () => {
+    const completed = exampleBaseline({
+      idempotency: {
+        total: 1,
+        truncated: false,
+        rows: [
+          {
+            operation: 'writing.task2.grade',
+            organizationId: 'org_a',
+            actorScope: '',
+            keySha256: 'a'.repeat(64),
+            state: 'completed',
+            expiresAt: '2026-12-20T12:00:00.000Z',
+          },
+        ],
+      },
+    });
+    const key = ['org_a', 'writing.task2.grade', '', 'a'.repeat(64)].join(
+      '\u0000',
+    );
+    const expiresAt = new Date('2026-12-20T12:00:00.000Z');
+    expect(
+      compareIdempotency(
+        completed,
+        new Map([
+          [key, { state: 'completed', expiresAt, responseStatus: 200 }],
+        ]),
+        NOW,
+      )[0]?.outcome,
+    ).toBe('unchanged');
+    expect(
+      compareIdempotency(
+        completed,
+        new Map([[key, { state: 'failed', expiresAt, responseStatus: null }]]),
+        NOW,
+      )[0]?.outcome,
+    ).toBe('state_changed');
+  });
 });
 
 describe('compareUsage', () => {

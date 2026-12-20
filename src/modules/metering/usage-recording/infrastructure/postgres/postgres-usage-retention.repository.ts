@@ -2,8 +2,10 @@ import { isUsableCount } from '@/common/counts/is-usable-count';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDateOrIso } from '@/common/postgres/row-readers';
-import type { BillingIdentities } from '@/modules/metering/billing/application/billing-identities';
-import { readBillingIdentitiesThrough } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
+import type {
+  BillingIdentities,
+  BillingIdentityReader,
+} from '@/modules/metering/billing/application/billing-identities';
 import {
   type UsageRetentionBatch,
   type UsageRetentionBatchRequest,
@@ -86,7 +88,11 @@ function countValue(value: string): number {
 }
 
 export class PostgresUsageRetentionRepository implements UsageRetentionPort {
-  constructor(private readonly client: PrismaMeteringClient) {}
+  constructor(
+    private readonly client: PrismaMeteringClient,
+    /** Composed by the caller: billing is read only through its port. */
+    private readonly billingIdentities?: BillingIdentityReader,
+  ) {}
 
   async pruneBatch(
     request: UsageRetentionBatchRequest,
@@ -151,8 +157,12 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
   }
 
   async readBillingIdentities(): Promise<BillingIdentities> {
-    // The billing feature owns these tables and their SQL (#2440).
-    return readBillingIdentitiesThrough(this.client);
+    // The billing feature owns these tables and their SQL (#2440); this
+    // feature only consumes its typed port, never its infrastructure.
+    if (this.billingIdentities === undefined) {
+      throw internalError('billing identity reader is not configured');
+    }
+    return this.billingIdentities.read();
   }
 
   async close(): Promise<void> {
