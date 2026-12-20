@@ -45,13 +45,19 @@ with the fence held for the whole sequence.
    secrets):
 
    ```sh
-   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub-restore-evidence
+   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
+   # Compose creates a missing bind source as root, but the one-off runs as
+   # 10001, so the directory must exist and belong to it first.
+   sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
      scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
      --restore-point <Restore point ISO> \
      --out /evidence/restore-baseline.json
    ```
+
+   Every later check and apply one-off reads the same directory, so it must
+   keep that ownership for the whole restore.
 
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis

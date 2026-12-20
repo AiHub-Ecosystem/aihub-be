@@ -1866,7 +1866,10 @@ from `~/.aihub-backup.env` (default `aihub-db`).
    secrets):
 
    ```sh
-   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub-restore-evidence
+   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
+   # Compose creates a missing bind source as root, but the one-off runs as
+   # 10001, so the directory must exist and belong to it first.
+   sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
      scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
