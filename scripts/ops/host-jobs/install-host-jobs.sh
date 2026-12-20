@@ -167,6 +167,22 @@ drain_host_jobs() {
   done
 }
 
+# #2451: after the schedule is installed or restored, one catch-up backup runs
+# only when hourly evidence is stale. The backup takes its own lock and rechecks
+# freshness under it, and it refuses while the restore fence holds, so this can
+# never duplicate a concurrent cron run or touch a half-restored database. A
+# failed catch-up is reported but does not undo the committed schedule: release
+# status and backup status stay separate.
+run_backup_catch_up() {
+  local backup="$APP_DIR/scripts/ops/backups/backup-postgres.sh"
+  [[ -x "$backup" ]] || return 0
+  if ! "$backup" catch-up; then
+    printf 'warning: the post-install backup catch-up failed; the schedule stays installed and backup freshness will alert (see %s)\n' \
+      "${AIHUB_BACKUP_LOG:-$HOME/aihub-postgres-backup.log}" >&2
+  fi
+  return 0
+}
+
 case "$command" in
   suspend)
     if [[ -e "$state_dir" || -L "$state_dir" ]]; then
@@ -232,6 +248,7 @@ case "$command" in
     rm -rf -- "$state_dir"
     clear_suspension
     printf 'restored the previous AIHUB host-job crontab\n'
+    run_backup_catch_up
     exit 0
     ;;
   install) ;;
@@ -372,3 +389,4 @@ if [[ -d "$state_dir" ]]; then
 fi
 clear_suspension
 printf 'installed AIHUB scheduled jobs from %s\n' "$APP_DIR"
+run_backup_catch_up

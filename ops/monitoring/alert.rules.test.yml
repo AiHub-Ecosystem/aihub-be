@@ -1628,3 +1628,85 @@ tests:
               summary: "AIHUB JWKS resolver hit its process-wide ceiling"
               description: "aihub-app of aihub-production-app refused JWKS resolutions three or more times in ten minutes because all 8 resolver slots were held (ADR-0255 section 8). This is local capacity, not a customer endpoint failure: the caller received a retryable 503 IDENTITY_JWKS_SOURCE_UNAVAILABLE and the log line carries diagnostic identity:jwks_resolver_full. Check which customer JWKS sources are slow to answer and hold slots. Threshold is provisional pending #903 and #2423 calibration."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#jwks-resolver-capacity
+
+  # #2451: cadence freshness is per cadence and per database, and it uses the
+  # older covered Restore point. t=0 is 2026-12-19T12:00:00Z; the daily window
+  # is 26 h (93600 s). aihub's daily point is 25 h old and aihub_sandbox's is
+  # 27 h old, so max by (cadence) is the older one and daily fires; hourly
+  # (fresh) stays quiet. A later hourly success does not clear daily.
+  - interval: 1h
+    input_series:
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="hourly"}'
+        values: "8400x27"
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="daily"}'
+        values: "93600x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="hourly",database="aihub"}'
+        values: "97200x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="hourly",database="aihub_sandbox"}'
+        values: "97200x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub"}'
+        values: "7200x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub_sandbox"}'
+        values: "0x27"
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+            exp_annotations:
+              summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+              description: "The daily backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # A task that never succeeded still alerts once its activation is older than
+  # its window: monthly activated at t=0 has no covered point, and at 32 days
+  # the 2764800 s window is exceeded.
+  - interval: 24h
+    input_series:
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="monthly"}'
+        values: "2764800x40"
+      - series: 'aihub_backup_cadence_activated_timestamp_seconds{cadence="monthly",database="aihub"}'
+        values: "3600x40"
+      - series: 'aihub_backup_cadence_activated_timestamp_seconds{cadence="monthly",database="aihub_sandbox"}'
+        values: "3600x40"
+    alert_rule_test:
+      - eval_time: 744h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts: []
+      - eval_time: 792h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: monthly
+            exp_annotations:
+              summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+              description: "The monthly backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # #2451: a missing period is a gap, not a success; the alert follows the
+  # count and clears only when every period is repaired or acknowledged.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_backup_cadence_missing_periods{cadence="daily",database="aihub"}'
+        values: "0 1x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBPostgresBackupMissingPeriod
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AIHUBPostgresBackupMissingPeriod
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+              database: aihub
+            exp_annotations:
+              summary: "An AIHUB Postgres backup period is missing"
+              description: "1 daily period(s) for aihub have no complete dump/manifest pair. Repair each from its original hourly pair or acknowledge it with a reason; a later dump cannot relabel them."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
