@@ -148,15 +148,25 @@ export class PostgresWritingPracticeExerciseRepository
     return row === null ? undefined : toSnapshot(row);
   }
 
-  async eraseByEndUser(subject: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
-    const result = await this.client.writingPracticeExercise.deleteMany({
+  async eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    const rows = await this.client.writingPracticeExercise.findMany({
       where: {
         organizationId: subject.organizationId,
         endUserId: subject.endUserId,
       },
+      select: { exerciseId: true },
+      orderBy: { exerciseId: 'asc' },
+      take: limit,
+    });
+    if (rows.length === 0) return 0;
+    const result = await this.client.writingPracticeExercise.deleteMany({
+      where: { exerciseId: { in: rows.map((row) => row.exerciseId) } },
     });
     return result.count;
   }

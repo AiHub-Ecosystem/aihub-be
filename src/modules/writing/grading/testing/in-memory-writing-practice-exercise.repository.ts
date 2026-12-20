@@ -119,21 +119,27 @@ export class InMemoryWritingPracticeExerciseRepository
     return Promise.resolve(clone(found));
   }
 
-  eraseByEndUser(subject: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
-    let erased = 0;
-    for (const [key, snapshot] of this.byIdentity) {
-      if (
-        snapshot.organizationId === subject.organizationId &&
-        snapshot.endUserId === subject.endUserId
-      ) {
-        this.byIdentity.delete(key);
-        this.byId.delete(snapshot.exerciseId);
-        erased += 1;
-      }
+  eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    const selected = [...this.byId.values()]
+      .filter(
+        (snapshot) =>
+          snapshot.organizationId === subject.organizationId &&
+          snapshot.endUserId === subject.endUserId,
+      )
+      .sort((left, right) => left.exerciseId.localeCompare(right.exerciseId))
+      .slice(0, limit);
+    for (const snapshot of selected) {
+      this.byIdentity.delete(
+        InMemoryWritingPracticeExerciseRepository.identityKey(snapshot),
+      );
+      this.byId.delete(snapshot.exerciseId);
     }
-    return Promise.resolve(erased);
+    return Promise.resolve(selected.length);
   }
 }

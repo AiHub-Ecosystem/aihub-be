@@ -144,11 +144,11 @@ export async function createOperatorEndUserErasureClient(
         ).eraseSubjectAssignments(subject, limit),
     ),
     writingPracticeExercises: countedErasureStep(
-      async (subject) =>
+      async (subject, limit) =>
         (
           await new EraseWritingPracticeExercises(
             new PostgresWritingPracticeExerciseRepository(runtime.prisma),
-          ).execute(subject)
+          ).execute(subject, limit)
         ).erased,
     ),
     writingPracticeAttempts: countedErasureStep(

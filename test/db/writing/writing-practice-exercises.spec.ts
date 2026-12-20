@@ -316,22 +316,31 @@ describe('writing practice exercises (real Postgres)', () => {
 
     const erase = new EraseWritingPracticeExercises(exercises);
     await expect(
-      erase.execute({
-        organizationId: OTHER_ORGANIZATION_ID,
-        endUserId: END_USER_ID,
-      }),
+      erase.execute(
+        {
+          organizationId: OTHER_ORGANIZATION_ID,
+          endUserId: END_USER_ID,
+        },
+        10,
+      ),
     ).resolves.toEqual({ erased: 0 });
     await expect(
-      erase.execute({
-        organizationId: ORGANIZATION_ID,
-        endUserId: END_USER_ID,
-      }),
+      erase.execute(
+        {
+          organizationId: ORGANIZATION_ID,
+          endUserId: END_USER_ID,
+        },
+        10,
+      ),
     ).resolves.toEqual({ erased: 2 });
     await expect(
-      erase.execute({
-        organizationId: ORGANIZATION_ID,
-        endUserId: END_USER_ID,
-      }),
+      erase.execute(
+        {
+          organizationId: ORGANIZATION_ID,
+          endUserId: END_USER_ID,
+        },
+        10,
+      ),
     ).resolves.toEqual({ erased: 0 });
     const attempts = await pool.query<{ count: string }>(
       `SELECT count(*) FROM writing_practice_attempts
@@ -383,10 +392,13 @@ describe('writing practice exercises (real Postgres)', () => {
     ]);
 
     // Erasing the exercise cascades to its attempts.
-    await exercises.eraseByEndUser({
-      organizationId: ORGANIZATION_ID,
-      endUserId: END_USER_ID,
-    });
+    await exercises.eraseByEndUser(
+      {
+        organizationId: ORGANIZATION_ID,
+        endUserId: END_USER_ID,
+      },
+      10,
+    );
     const afterErase = await pool.query(
       'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
       [ORGANIZATION_ID],
