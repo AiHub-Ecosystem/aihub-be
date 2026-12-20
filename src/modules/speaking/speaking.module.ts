@@ -13,6 +13,10 @@ import {
 } from '@/modules/gateway/public/graded-pipeline';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
+import {
+  REQUEST_ENVIRONMENT_CONFIG,
+  type RequestEnvironmentConfig,
+} from '@/modules/identity/shared/application/request-environment-config.port';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
   PersistenceModule,
@@ -22,10 +26,11 @@ import {
 import { SEAWEEDFS_S3_CLIENT } from '@/modules/secrets/application/seaweedfs-s3-client.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import {
+  SpeakingAudioCleanupSource,
   SpeakingAudioCoreRepositoryAdapter,
-  SpeakingAudioCoreStorageAdapter,
 } from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
 import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
+import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import {
   SPEAKING_AUDIO_ASSET_STORAGE,
   SPEAKING_AUDIO_UPLOAD_CLOCK,
@@ -103,6 +108,13 @@ import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership
     SpeakingGradingJobsController,
   ],
   providers: [
+    {
+      provide: REQUEST_ENVIRONMENT_CONFIG,
+      inject: [appConfig.KEY],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+      ): RequestEnvironmentConfig => configuration,
+    },
     ...SPEAKING_GRADING_JOB_PROVIDERS,
     {
       provide: SPEAKING_V2_RESULT_OWNERSHIP,
@@ -215,7 +227,7 @@ import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership
         storage: SpeakingAudioAssetStoragePort,
       ) => {
         return new UploadSessionSweep(
-          new SpeakingAudioCoreRepositoryAdapter(repository),
+          new SpeakingAudioCleanupSource(repository),
           new SpeakingAudioCoreStorageAdapter(storage),
           { orphanGraceMs: SPEAKING_AUDIO_ORPHAN_GRACE_MS },
           DELETION_CEILING,

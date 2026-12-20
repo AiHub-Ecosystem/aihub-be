@@ -47,8 +47,6 @@ function setup() {
     beginPublication: jest.fn(async () => 'started' as const),
     markPublished: jest.fn(async () => published),
     releasePublication: jest.fn(async () => undefined),
-    cleanupCandidates: jest.fn(async () => []),
-    removeCleanupCandidate: jest.fn(async () => true),
   };
   const storage = {
     createUploadUrl: jest.fn(async () => ({

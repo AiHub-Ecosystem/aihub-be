@@ -4,10 +4,8 @@ import {
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import { UploadSessionSweep } from '@/modules/uploads/public';
-import {
-  SpeakingAudioCoreRepositoryAdapter,
-  SpeakingAudioCoreStorageAdapter,
-} from './speaking-audio-upload-session.adapters';
+import { SpeakingAudioCleanupSource } from './speaking-audio-upload-session.adapters';
+import { SpeakingAudioCoreStorageAdapter } from './speaking-audio-upload-storage-adapter';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
@@ -54,7 +52,7 @@ function makeSweep(
 ): SpeakingAudioUploadSweep {
   return new SpeakingAudioUploadSweep(
     new UploadSessionSweep(
-      new SpeakingAudioCoreRepositoryAdapter(
+      new SpeakingAudioCleanupSource(
         repository as SpeakingAudioUploadRepositoryPort,
       ),
       new SpeakingAudioCoreStorageAdapter(

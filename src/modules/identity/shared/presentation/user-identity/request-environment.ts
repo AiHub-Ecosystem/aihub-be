@@ -1,10 +1,10 @@
 import type { FastifyRequest } from 'fastify';
 
 import { AppError } from '@/common/errors/app-error';
-import {
-  PUBLIC_API_SERVERS,
-  type RuntimeConfiguration,
-} from '@/config/runtime-configuration';
+import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
+import type { RequestEnvironmentConfig } from '@/modules/identity/shared/application/request-environment-config.port';
+
+export type { RequestEnvironmentConfig } from '@/modules/identity/shared/application/request-environment-config.port';
 
 export type AihubEnvironment =
   | 'development'
@@ -17,24 +17,6 @@ const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
 function normalizeHostname(hostname: string): string {
   return hostname.trim().toLowerCase().replace(/\.$/, '');
 }
-
-export type RequestEnvironmentConfig = Pick<
-  RuntimeConfiguration,
-  | 'NODE_ENV'
-  | 'AIHUB_ALLOW_UNAUTHENTICATED_DEV'
-  | 'AIHUB_RUNTIME_DATABASE_SCOPE'
-  | 'AIHUB_PRODUCTION_HOST'
-  | 'AIHUB_STAGING_HOST'
-  | 'AIHUB_DEVELOPMENT_HOST'
-  | 'AIHUB_SANDBOX_HOST'
-> &
-  Partial<
-    Pick<
-      RuntimeConfiguration,
-      | 'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID'
-      | 'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH'
-    >
-  >;
 
 function configuredHosts(
   config: RequestEnvironmentConfig,

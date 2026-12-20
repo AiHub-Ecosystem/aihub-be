@@ -4,6 +4,7 @@ import type {
   WritingChartUploadRepositoryPort,
   WritingChartUploadStoragePort,
 } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
+import { WritingChartCleanupSource } from './writing-chart-upload.cleanup';
 import { WritingChartUploadSweep } from './writing-chart-upload.sweep';
 
 const candidates: WritingChartCleanupCandidate[] = [
@@ -42,9 +43,13 @@ function makeSweep() {
   >;
   return {
     sweep: new WritingChartUploadSweep(
-      new UploadSessionSweep(repository, storage, {
-        orphanGraceMs: 24 * 60 * 60 * 1000,
-      }),
+      new UploadSessionSweep(
+        new WritingChartCleanupSource(repository),
+        storage,
+        {
+          orphanGraceMs: 24 * 60 * 60 * 1000,
+        },
+      ),
     ),
     repository,
     storage,

@@ -7,7 +7,6 @@ import {
   avatarObjectKey,
 } from '@/modules/avatar/domain/avatar';
 import type {
-  UploadSessionCleanupCandidate as CleanupBase,
   UploadSessionIntent as IntentBase,
   UploadSessionLookup as LookupBase,
   UploadSessionOwner as OwnerBase,
@@ -16,7 +15,6 @@ import type {
 } from '@/modules/uploads/public';
 
 type CorePublished = PubBase<AvatarContentType, 'production'>;
-type CoreCandidate = CleanupBase<'production'>;
 type CoreIntent = IntentBase<AvatarContentType, 'production'>;
 type CoreLookup = LookupBase<AvatarContentType, 'production'>;
 type CoreOwner = OwnerBase<'production'>;
@@ -324,13 +322,5 @@ export class AvatarCoreRepositoryAdapter
     const settled = this.storage?.takeSettledWrite(key);
     if (settled === true || beforeStorageWrite)
       await this.repository.settlePublicWrite(key);
-  }
-
-  async cleanupCandidates(): Promise<readonly CoreCandidate[]> {
-    return [];
-  }
-
-  async removeCleanupCandidate(): Promise<boolean> {
-    return true;
   }
 }

@@ -5,11 +5,11 @@ import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook'
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import { WritingEmbedEntryQuerySchema } from '@/contracts/writing/v2/exercises';
 import { resolveAihubEnvironment } from '@/modules/identity/public/request-environment';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
-  RUNTIME_PRESENTATION_CONFIGURATION,
-  type RuntimePresentationConfiguration,
-} from '@/modules/secrets/application/runtime-connection-configuration.port';
+  REQUEST_ENVIRONMENT_CONFIG,
+  type RequestEnvironmentConfig,
+} from '@/modules/identity/shared/application/request-environment-config.port';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   WRITING_EMBED_BUNDLE_STORAGE,
   type WritingEmbedBundleStoragePort,
@@ -86,8 +86,8 @@ export class WritingEmbedController {
     private readonly embedConfigs: WritingEmbedConfigRepositoryPort,
     @Inject(WRITING_EMBED_BUNDLE_STORAGE)
     private readonly bundle: WritingEmbedBundleStoragePort,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
-    private readonly config: RuntimePresentationConfiguration,
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
+    private readonly config: RequestEnvironmentConfig,
   ) {}
 
   @Get('embed/writing-micro/v1')

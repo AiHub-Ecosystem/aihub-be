@@ -2205,7 +2205,11 @@ login `aihub_sandbox_runtime`, the `redis-sandbox` URL, and separate User
 Access JWT, sandbox assertion, email-outbox, MFA, SeaweedFS, Resend and
 web-session credentials. The `ai-speaking`, `ai-writing` and
 `legacy-content-backend` bundles remain copies of the Production values until
-#2374 and #2121 replace them. Provision with a non-root operator session:
+#2481, #2482 and #2483 replace them. The helper refuses any other Sandbox value
+that repeats a Production one, so the operator session also needs read access
+to `secret/aihub/production/*`
+([`ops/vault/README.md`](../../ops/vault/README.md)). Provision with a non-root
+operator session:
 
 ```sh
 AIHUB_VAULT_PROVISION_ALLOW=true AIHUB_VAULT_ENVIRONMENT=sandbox AIHUB_VAULT_CREDENTIALS_DIR=/secure/aihub/sandbox AIHUB_VAULT_AGENT_CIDR=172.16.2.1/32 AIHUB_VAULT_SECRET_ID_FILE=/srv/aihub/secrets/vault-sandbox-secret-id   node ops/vault/provision-runtime-secrets.mjs

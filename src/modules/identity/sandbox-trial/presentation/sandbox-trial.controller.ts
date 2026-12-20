@@ -25,11 +25,11 @@ import {
   SANDBOX_TRIAL_ISSUER,
   sandboxTrialRefused,
 } from '@/modules/identity/sandbox-trial/application/issue-sandbox-trial';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import {
   type RequestEnvironmentConfig,
   resolveAihubEnvironment,
 } from '@/modules/identity/shared/presentation/user-identity/request-environment';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { SandboxTrialClientGuard } from './sandbox-trial-client.guard';
 import { recordSandboxTrialIssuance } from './sandbox-trial-issuance-metric';
 
@@ -39,7 +39,7 @@ export class SandboxTrialController {
   constructor(
     @Inject(SANDBOX_TRIAL_ISSUER)
     private readonly issuer: IssueSandboxTrial,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly configuration: RequestEnvironmentConfig,
   ) {}
 

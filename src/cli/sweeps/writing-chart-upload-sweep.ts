@@ -4,6 +4,7 @@ import { createCliWritingChartStorage } from '@/cli/clients/storage/writing-char
 import { UploadSessionSweep } from '@/modules/uploads/public';
 import {
   WRITING_CHART_ORPHAN_GRACE_MS,
+  WritingChartCleanupSource,
   type WritingChartUploadRepositoryPort,
   type WritingChartUploadStoragePort,
   WritingChartUploadSweep,
@@ -51,7 +52,7 @@ export async function runWritingChartUploadSweepCommand(
     storage = createCliWritingChartStorage(environment);
   }
   const sweep = new WritingChartUploadSweep(
-    new UploadSessionSweep(repository, storage, {
+    new UploadSessionSweep(new WritingChartCleanupSource(repository), storage, {
       orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
     }),
   );

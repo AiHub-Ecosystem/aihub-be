@@ -10,6 +10,7 @@ export {
 } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 export { EraseWritingChartUploads } from '@/modules/writing/chart-uploads/application/lifecycle/erase-writing-chart-uploads';
 export { WritingChartUploadSweep } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-upload.sweep';
+export { WritingChartCleanupSource } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-upload.cleanup';
 export type {
   WritingChartUploadRepositoryPort,
   WritingChartUploadStoragePort,

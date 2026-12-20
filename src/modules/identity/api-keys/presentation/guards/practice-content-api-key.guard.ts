@@ -14,9 +14,9 @@ import {
   authenticateApiKey,
   forbidden,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/user-identity/request-environment';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
 export const PRACTICE_CONTENT_API_KEY_SCOPES = [
   'practice.read',
@@ -30,7 +30,7 @@ export class PracticeContentApiKeyGuard implements CanActivate {
   constructor(
     @Inject(API_KEY_AUTHENTICATOR)
     private readonly authenticator: ApiKeyAuthenticatorPort,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly configuration: RequestEnvironmentConfig,
   ) {}
 

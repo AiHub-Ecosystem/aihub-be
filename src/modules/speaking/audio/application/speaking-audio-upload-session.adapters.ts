@@ -13,7 +13,11 @@ import {
   type SpeakingAudioUploadIntent,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import type { UploadSessionRepositoryPort } from '@/modules/uploads/public';
+import type {
+  UploadSessionCleanupRepositoryPort,
+  UploadSessionCleanupStoragePort,
+  UploadSessionRepositoryPort,
+} from '@/modules/uploads/public';
 
 type LegacyGateOutcome =
   | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
@@ -276,6 +280,12 @@ export class SpeakingAudioCoreRepositoryAdapter
       this.pending.delete(owner.assetId);
     }
   }
+}
+
+export class SpeakingAudioCleanupSource
+  implements UploadSessionCleanupRepositoryPort<SpeakingAudioEnvironment>
+{
+  constructor(private readonly repository: SpeakingAudioUploadRepositoryPort) {}
 
   async cleanupCandidates(input: {
     readonly now: Date;
@@ -352,27 +362,77 @@ export class SpeakingAudioCoreRepositoryAdapter
     return claimed ? { ...candidate, claimId } : undefined;
   }
 
-  async removeCleanupCandidate(candidate: CoreCandidate): Promise<boolean> {
+  async removeCleanupCandidate(
+    candidate: CoreCandidate,
+    storage: UploadSessionCleanupStoragePort<SpeakingAudioEnvironment>,
+  ): Promise<'deleted' | 'skipped' | 'failed'> {
     const row = speakingCleanupCandidate(candidate);
     if (row === undefined || candidate.orphanBefore === undefined) {
-      return false;
+      return 'skipped';
     }
+    let failed = false;
+    if (candidate.stagingKey !== undefined) {
+      try {
+        await storage.deleteStagingObject({
+          environment: candidate.environment,
+          stagingKey: candidate.stagingKey,
+        });
+      } catch {
+        failed = true;
+      }
+    }
+    try {
+      await storage.deletePublishedObject({
+        environment: candidate.environment,
+        publishedKey: candidate.publishedKey,
+      });
+    } catch {
+      failed = true;
+    }
+    if (candidate.extraPublishedKey !== undefined) {
+      try {
+        await storage.deletePublishedObject({
+          environment: candidate.environment,
+          publishedKey: candidate.extraPublishedKey,
+        });
+      } catch {
+        failed = true;
+      }
+    }
+    if (storage.listPublishedKeysUnder !== undefined) {
+      try {
+        const prefix = `${candidate.publishedKey}/`;
+        const leftovers = await storage.listPublishedKeysUnder({
+          environment: candidate.environment,
+          prefix,
+        });
+        for (const key of leftovers) {
+          if (key === candidate.extraPublishedKey) continue;
+          await storage.deletePublishedObject({
+            environment: candidate.environment,
+            publishedKey: key,
+          });
+        }
+      } catch {
+        failed = true;
+      }
+    }
+    if (failed) return 'failed';
     if (this.repository.removeDurableCleanupCandidate !== undefined) {
-      if (candidate.claimId === undefined) return false;
-      return this.repository.removeDurableCleanupCandidate({
+      if (candidate.claimId === undefined) return 'skipped';
+      const removed = await this.repository.removeDurableCleanupCandidate({
         candidate: row,
         expiredBefore: candidate.orphanBefore,
         claimId: candidate.claimId,
       });
+      return removed ? 'deleted' : 'skipped';
     }
     const intent = speakingCleanupIntent(candidate);
-    return intent === undefined
-      ? false
-      : this.repository.removeCleanupCandidate({
-          intent,
-          expiredBefore: candidate.orphanBefore,
-        });
+    if (intent === undefined) return 'skipped';
+    const removed = await this.repository.removeCleanupCandidate({
+      intent,
+      expiredBefore: candidate.orphanBefore,
+    });
+    return removed ? 'deleted' : 'skipped';
   }
 }
-
-export { SpeakingAudioCoreStorageAdapter } from './speaking-audio-upload-storage-adapter';

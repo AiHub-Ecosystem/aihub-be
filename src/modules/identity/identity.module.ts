@@ -42,6 +42,10 @@ import {
   IDENTITY_POSTGRES_READINESS,
   type IdentityPostgresReadiness,
 } from './public/postgres-readiness';
+import {
+  REQUEST_ENVIRONMENT_CONFIG,
+  type RequestEnvironmentConfig,
+} from './shared/application/request-environment-config.port';
 
 import { ApiKeyAuthenticator } from './api-keys/application/authentication/api-key-authenticator';
 import {
@@ -247,6 +251,13 @@ type IdentityTransactionClient = ReturnType<
     OrganizationIdentityConfigController,
   ],
   providers: [
+    {
+      provide: REQUEST_ENVIRONMENT_CONFIG,
+      inject: [appConfig.KEY],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+      ): RequestEnvironmentConfig => configuration,
+    },
     SandboxManagementGuard,
     IdentityConfigSaveGuard,
     AuthorizeCreateOrganizationApiKeyHandler,
@@ -736,6 +747,7 @@ type IdentityTransactionClient = ReturnType<
     ORGANIZATION_AUDIT_RECORDER,
     ORGANIZATION_MEMBERSHIP,
     USER_IDENTITY_RESOLVER,
+    REQUEST_ENVIRONMENT_CONFIG,
   ],
 })
 export class IdentityModule {}

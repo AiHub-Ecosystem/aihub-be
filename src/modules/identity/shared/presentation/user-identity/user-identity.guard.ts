@@ -14,6 +14,7 @@ import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
 import { endUserErasureInProgress } from '@/common/errors/end-user-erasure-in-progress';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import { REQUIRED_OPERATION_METADATA } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import {
   USER_IDENTITY_RESOLVER,
@@ -24,7 +25,6 @@ import {
   END_USER_ERASURE_FENCE,
   type EndUserErasureFencePort,
 } from '@/modules/privacy/public/end-user-erasure-fence';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
@@ -43,7 +43,7 @@ export class UserIdentityGuard implements CanActivate {
     private readonly reflector: Reflector,
     @Inject(USER_IDENTITY_RESOLVER)
     private readonly resolver: UserIdentityResolverPort,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly configuration: RequestEnvironmentConfig | undefined,
     @Inject(END_USER_ERASURE_FENCE)
     private readonly fence: EndUserErasureFencePort,

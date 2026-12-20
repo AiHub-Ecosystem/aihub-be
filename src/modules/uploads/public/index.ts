@@ -6,6 +6,9 @@ export {
   type UploadSessionVerificationPort,
 } from '@/modules/uploads/application/upload-session.verification';
 export type {
+  UploadSessionCleanupOutcome,
+  UploadSessionCleanupRepositoryPort,
+  UploadSessionCleanupStoragePort,
   UploadSessionRepositoryPort,
   UploadSessionServicePort,
   UploadSessionStoragePort,

@@ -3,7 +3,7 @@ import {
   DELETION_CEILING,
   SPEAKING_AUDIO_ORPHAN_GRACE_MS,
   type SpeakingAudioAssetStoragePort,
-  SpeakingAudioCoreRepositoryAdapter,
+  SpeakingAudioCleanupSource,
   SpeakingAudioCoreStorageAdapter,
   type SpeakingAudioUploadRepositoryPort,
   SpeakingAudioUploadSweep,
@@ -51,7 +51,7 @@ export async function runSpeakingAudioUploadSweepCommand(
   const storage = input.storage ?? createCliSpeakingAudioAssetStorage();
   const sweep = new SpeakingAudioUploadSweep(
     new UploadSessionSweep(
-      new SpeakingAudioCoreRepositoryAdapter(
+      new SpeakingAudioCleanupSource(
         repository as unknown as SpeakingAudioUploadRepositoryPort,
       ),
       new SpeakingAudioCoreStorageAdapter(storage),

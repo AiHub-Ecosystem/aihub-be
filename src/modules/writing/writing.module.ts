@@ -17,6 +17,10 @@ import {
   ORGANIZATION_AUDIT_RECORDER,
   type OrganizationAuditRecorderPort,
 } from '@/modules/identity/public/organization-audit';
+import {
+  REQUEST_ENVIRONMENT_CONFIG,
+  type RequestEnvironmentConfig,
+} from '@/modules/identity/shared/application/request-environment-config.port';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
@@ -36,6 +40,7 @@ import {
 } from '@/modules/uploads/public';
 import { UploadsModule } from '@/modules/uploads/uploads.module';
 import { EraseWritingChartUploads } from './chart-uploads/application/lifecycle/erase-writing-chart-uploads';
+import { WritingChartCleanupSource } from './chart-uploads/application/lifecycle/writing-chart-upload.cleanup';
 import { WritingChartUploadSweep } from './chart-uploads/application/lifecycle/writing-chart-upload.sweep';
 import {
   writingChartUploadSessionPolicy,
@@ -118,6 +123,13 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingChartUploadController,
   ],
   providers: [
+    {
+      provide: REQUEST_ENVIRONMENT_CONFIG,
+      inject: [appConfig.KEY],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+      ): RequestEnvironmentConfig => configuration,
+    },
     SuccessEnvelopeInterceptor,
     {
       provide: WRITING_PRACTICE_EXERCISE_REPOSITORY,
@@ -293,9 +305,13 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         repository: WritingChartUploadRepositoryPort,
         storage: WritingChartUploadStoragePort,
       ) =>
-        new UploadSessionSweep(repository, storage, {
-          orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
-        }),
+        new UploadSessionSweep(
+          new WritingChartCleanupSource(repository),
+          storage,
+          {
+            orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
+          },
+        ),
     },
     {
       provide: WRITING_CHART_UPLOAD_SERVICE,
