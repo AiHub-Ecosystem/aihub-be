@@ -94,6 +94,7 @@ describe('Speaking v2 HTTP flow', () => {
     });
     const identity = grade.headers['x-user-identity'];
     if (typeof identity !== 'string') throw new Error('Missing generated ID');
+    expect(identity).toMatch(/^guest_/);
     expect(headerOf(harness.outboundHeaders, 'x-aihub-user-id')).toBe(identity);
 
     const url = `/v2/ielts/speaking/responses/${encodeURIComponent(resultId)}`;

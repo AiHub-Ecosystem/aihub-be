@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { isModelOperation } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import {
   type ConcurrencyLease,
@@ -110,7 +110,7 @@ export function createAdmissionGate(
       // confirmed completed replay is still served (ADR-0260), so the replay
       // callback decides as it does at the quota stage.
       const noProductionAccess =
-        OPERATION_CATALOG[request.operation].meteringMode === 'model' &&
+        isModelOperation(request.operation) &&
         hasNoProductionAccess({
           environment: request.environment,
           monthlyRequestQuota: request.requestedInput.monthlyRequestQuota,

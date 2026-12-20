@@ -275,7 +275,7 @@ export class SpeakingV2Harness {
       aiSpeakingFixture('grading-v2-not-found.404.json'),
     );
 
-    const builder = overrideOpenEndUserErasureFence(
+    let builder = overrideOpenEndUserErasureFence(
       Test.createTestingModule({ imports: [AppModule] }),
     )
       .overrideProvider(API_KEY_AUTHENTICATOR)
@@ -296,18 +296,6 @@ export class SpeakingV2Harness {
           allowedEnvironments: [environment],
         }),
       } satisfies ApiKeyAuthenticatorPort)
-      .overrideProvider(USER_IDENTITY_RESOLVER)
-      .useValue({
-        resolve: async ({
-          organizationId,
-          value,
-        }: Parameters<UserIdentityResolverPort['resolve']>[0]) => ({
-          userId: value ?? this.endUserId,
-          organizationId,
-          scopes: [],
-          mode: 'declared_id' as const,
-        }),
-      })
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
       .useValue({ findActiveByOrganizationId: async () => null })
       .overrideProvider(SPEAKING_V2_RESULT_OWNERSHIP)
@@ -328,6 +316,21 @@ export class SpeakingV2Harness {
           this.meteringFinalized.push(record);
         },
       });
+    // Stub-mode specs keep the real resolver, which generates a guest id when
+    // no x-user-identity is sent; only real admission needs a fixed caller.
+    if (realAdmission) {
+      builder = builder.overrideProvider(USER_IDENTITY_RESOLVER).useValue({
+        resolve: async ({
+          organizationId,
+          value,
+        }: Parameters<UserIdentityResolverPort['resolve']>[0]) => ({
+          userId: value ?? this.endUserId,
+          organizationId,
+          scopes: [],
+          mode: 'declared_id' as const,
+        }),
+      });
+    }
     const admissionBuilder = realAdmission
       ? builder
       : allowAllConcurrencyAndAdmission(builder);
