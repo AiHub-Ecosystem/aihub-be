@@ -13,6 +13,7 @@ import {
   type RestoreSandboxReservation,
   type RestoreUsageCount,
 } from './restore-baseline';
+import { sandboxInventory } from './restore-evidence-report';
 
 /**
  * Reads and writes the PostgreSQL half of the restore evidence (#2440). Every
@@ -479,18 +480,11 @@ export async function readRestoreUsageEvidence(
     requests,
     dispatchAttempts,
     sandbox: {
-      reserved: {
-        total: sandboxRowsParsed.filter((entry) => entry.status === 'reserved')
-          .length,
-        rows: sandboxRowsParsed.filter((entry) => entry.status === 'reserved'),
-        truncated: sandboxRowsParsed.length < sandboxTotal,
-      },
-      released: {
-        total: sandboxRowsParsed.filter((entry) => entry.status === 'released')
-          .length,
-        rows: sandboxRowsParsed.filter((entry) => entry.status === 'released'),
-        truncated: sandboxRowsParsed.length < sandboxTotal,
-      },
+      // The overall read is bounded, so the split of the sampled rows is what
+      // is known exactly; the tail beyond the bound stays unknown, and
+      // truncation is the same fact for both statuses.
+      reserved: sandboxInventory(sandboxRowsParsed, 'reserved', sandboxTotal),
+      released: sandboxInventory(sandboxRowsParsed, 'released', sandboxTotal),
       allowance,
     },
     idempotency,

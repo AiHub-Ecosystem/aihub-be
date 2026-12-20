@@ -222,6 +222,13 @@ export interface BillingStatementRepositoryPort {
     organizationId: string,
     actor: string,
     decide: (snapshot: BillingSnapshot) => readonly BillingStatementLine[],
+    /**
+     * Runs inside the close's transaction, after its month lock and before
+     * the totals are read, with the closure and adjustment identities read
+     * there, so a restore-baseline guard sees the same state the close will
+     * (#2440). A throw aborts the close.
+     */
+    guard?: (identities: BillingIdentities) => Promise<void>,
   ): Promise<void>;
   /** Refuses a month already closed for the Organization. */
   addAdjustment(
@@ -234,14 +241,6 @@ export interface BillingStatementRepositoryPort {
    * the command fails closed when a baseline is supplied and it is absent.
    */
   readBillingIdentities?(): Promise<BillingIdentities>;
-  /**
-   * Runs a read in the Organization transaction seam, so it sees what RLS
-   * lets that Organization see (#785, ADR-0109). Optional for a double.
-   */
-  inOrganizationTransaction?<T>(
-    organizationId: string,
-    work: () => Promise<T>,
-  ): Promise<T>;
   close?(): Promise<void>;
 }
 
@@ -457,6 +456,8 @@ export interface BillingStatementRequest {
   readonly organizationId?: string;
   /** Present to close the month as this actor. */
   readonly closeAs?: string;
+  /** Runs under each close's month lock before it reads totals (#2440). */
+  readonly guard?: (identities: BillingIdentities) => Promise<void>;
   readonly now: Date;
 }
 
@@ -503,6 +504,7 @@ export class BillingStatementService {
             );
             return current.closed.length > 0 ? [] : current.lines;
           },
+          request.guard,
         );
       } catch (error) {
         // The cause stays out of the message: it can carry database text.

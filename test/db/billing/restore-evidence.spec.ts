@@ -295,7 +295,8 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     const applied = (
       await store.apply(baseline, NOW, 'ops-alice', APPLY)
     ).lines.join('\n');
-    expect(applied).not.toContain('resurrected_released');
+    // Never released automatically: the operator is told to review it.
+    expect(applied).toContain('"kind":"resurrected_released"');
     expect(
       await controlPlane.query(
         `SELECT status FROM sandbox_dispatch_reservations WHERE request_id = 'req_sandbox_released'`,
@@ -382,7 +383,11 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       await store.apply(baseline, NOW, 'ops-alice', APPLY)
     ).lines.join('\n');
 
-    expect(lines).toContain('"outcome":"conflict_month_closed"');
+    // A month closed again differently is a stop, not a completed step: the
+    // apply reports the conflict as unresolved and retryable.
+    expect(lines).toContain('"event":"restore_evidence_apply_conflict"');
+    expect(lines).toContain('"status":"unknown"');
+    expect(lines).toContain('"stopped":true');
     expect(
       await controlPlane.query(
         'SELECT total_requests FROM billing_month_closures WHERE organization_id = $1',

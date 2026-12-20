@@ -90,6 +90,10 @@ export function inventory<T>(
   const total = count(entry['total'], `${field}.total`);
   const parsed = rows(entry['rows'], `${field}.rows`, read);
   if (parsed.length > total) invalid(`${field}.rows`);
-  if (entry['truncated'] !== parsed.length < total) invalid(`${field}`);
-  return { total, rows: parsed, truncated: parsed.length < total };
+  if (typeof entry['truncated'] !== 'boolean') invalid(`${field}`);
+  // A section shorter than its total must say it is truncated; a sampled one
+  // may also carry an unknown tail, which stays explicit in `truncated`.
+  if (parsed.length < total && !entry['truncated']) invalid(`${field}`);
+  const truncated = entry['truncated'];
+  return { total, rows: parsed, truncated };
 }

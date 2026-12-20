@@ -47,6 +47,10 @@ export interface RestoreCapturedEvidence {
 
 export interface RestoreEvidenceReport {
   readonly lines: readonly string[];
+  /** Canonical labels of the idempotent effects this run settled. */
+  readonly appliedSteps?: readonly string[];
+  /** A conflicting row stopped recovery; the step stays retryable. */
+  readonly stopped?: 'conflict' | 'failed';
 }
 
 export interface RestoreApplyOptions {

@@ -1,5 +1,6 @@
 export {
   type BillingAdjustmentTarget,
+  type BillingIdentities,
   BillingStatementError,
   type BillingStatement,
   type BillingStatementRepositoryPort,

@@ -175,9 +175,9 @@ async function runWithStore(
   }
   const baseline = parseRestoreBaselineText(readSafeBaselineFile(path));
   requireHeldFence(input.env ?? process.env, baseline.restorePoint);
-  if (baseline.source.kind === 'dump') {
-    // A dump-sourced baseline only inspects evidence; using it to clear the
-    // gate needs the operator's explicit acknowledgement of the weaker source.
+  // A dump baseline is inspectable with --check; only apply needs the
+  // operator's explicit acknowledgement of the weaker source.
+  if (input.mode === 'apply' && baseline.source.kind === 'dump') {
     if (input.acknowledgeDumpSource !== true) {
       throw internalError(
         'a dump-sourced baseline needs --acknowledge-dump-source true with --dump-source-reason and --admission-policy',
@@ -212,11 +212,12 @@ async function runWithStore(
   }
 
   const appliedAt = now();
-  const report = await store.apply(baseline, appliedAt, actor, {
-    waivers: requestedWaivers(input, actor, appliedAt),
-  });
+  const waivers = requestedWaivers(input, actor, appliedAt);
+  const report = await store.apply(baseline, appliedAt, actor, { waivers });
   for (const line of report.lines) emit(line);
-  const gate = emitGate(baseline, report.lines, emit);
+  // A waiver clears only its matching unresolved item, and a stopped apply is
+  // never cleared: the post-apply evidence is re-derived by the store.
+  const gate = emitGate(baseline, report.lines, emit, waivers);
   // Record what this run settled, so a retry resumes instead of repeating.
   writeAtomicBaseline({
     path,
@@ -224,16 +225,15 @@ async function runWithStore(
       {
         ...baseline,
         operational: operationalEvidence(baseline, {
-          appliedSteps: report.lines
-            .map((line) => appliedStepLabel(line))
-            .filter((label): label is string => label !== undefined),
+          appliedSteps: report.appliedSteps ?? [],
+          waivers,
         }),
       },
       null,
       2,
     )}\n`,
   });
-  if (!gate.cleared) {
+  if (!gate.cleared || report.stopped !== undefined) {
     throw new RestoreEvidenceGateError(gate.open);
   }
   return baseline;
@@ -248,12 +248,14 @@ function emitGate(
   baseline: RestoreBaseline,
   lines: readonly string[],
   emit: (line: string) => void,
+  waivers: readonly RestoreWaiver[] = [],
 ): ReturnType<typeof evaluateRestoreGate> {
   const gate = evaluateRestoreGate(
     baseline,
     lines
       .map((line) => unknownLabel(line))
       .filter((label): label is string => label !== undefined),
+    waivers,
   );
   emit(
     JSON.stringify({
@@ -309,28 +311,12 @@ function unknownLabel(line: string): string | undefined {
   return label(record, record['kind'] ?? record['event'] ?? record['outcome']);
 }
 
-function appliedStepLabel(line: string): string | undefined {
-  const record = jsonRecord(line);
-  if (record?.['event'] !== 'restore_evidence_apply') {
-    return undefined;
-  }
-  return label(
-    record,
-    record['kind'],
-    record['request_id'] ??
-      record['id'] ??
-      record['operation'] ??
-      record['month'],
-  );
-}
-
 function label(
   record: Record<string, unknown>,
   kind: unknown,
   id: unknown = record['request_id'] ??
     record['organization_id'] ??
-    record['id'] ??
-    record['key_sha256'],
+    record['id'],
 ): string | undefined {
   return typeof kind === 'string'
     ? `${kind}${typeof id === 'string' ? `:${id}` : ''}`

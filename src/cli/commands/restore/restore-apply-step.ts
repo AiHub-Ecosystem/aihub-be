@@ -62,6 +62,14 @@ export interface RestoreApplyStepStores {
   readonly redis: RestoreRedisClient;
 }
 
+/** A conflicting row: recovery stops and the step stays retryable. */
+export class RestoreConflictError extends Error {
+  constructor(readonly kind: RestoreApplyStep['kind']) {
+    super(`${kind} conflicts with a row written after the restore`);
+    this.name = 'RestoreConflictError';
+  }
+}
+
 /**
  * Performs one ordered step with an idempotent effect (#2440, ADR-0275): a
  * retry after a partial apply sees the effect already done and skips it.
@@ -162,7 +170,6 @@ export async function performRestoreApplyStep(
     return {
       kind: step.kind,
       operation: step.record.operation,
-      key_sha256: step.record.keySha256,
       outcome: rows.length > 0 ? 'marked_failed' : 'already_settled',
     };
   }
@@ -181,13 +188,7 @@ export async function performRestoreApplyStep(
       );
       // A month closed again after the restore is a conflict, not a row to add.
       if (existing.length > 0) {
-        return {
-          kind: step.kind,
-          organization_id: closure.organizationId,
-          month: closure.month,
-          operation: closure.operation,
-          outcome: 'conflict_month_closed',
-        };
+        throw new RestoreConflictError('billing_closure');
       }
       const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
         CLOSURE_INSERT_SQL,

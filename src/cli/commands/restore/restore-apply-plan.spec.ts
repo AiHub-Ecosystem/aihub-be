@@ -1,5 +1,5 @@
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
-import { planRestoreApply } from './restore-apply-plan';
+import { planRestoreApply, restoreStepLabel } from './restore-apply-plan';
 
 const baseline = exampleBaseline();
 
@@ -67,5 +67,40 @@ describe('planRestoreApply', () => {
         billingMissing: [],
       }),
     ).toEqual([]);
+  });
+
+  it('labels each step with its canonical, non-sensitive identity', () => {
+    const [quota] = planRestoreApply(baseline, {
+      quota: [
+        {
+          organizationId: 'org_a',
+          month: '2026-12',
+          baseline: 5,
+          outcome: 'missing',
+        },
+      ],
+      sandbox: [],
+      idempotency: [],
+      billingMissing: [],
+    });
+    expect(quota === undefined ? undefined : restoreStepLabel(quota)).toBe(
+      'quota:org_a:2026-12',
+    );
+    const [idempotency] = planRestoreApply(baseline, {
+      quota: [],
+      sandbox: [],
+      idempotency: [
+        {
+          record: baseline.idempotency.rows[0] as never,
+          currentState: 'pending',
+          outcome: 'expired_pending',
+        },
+      ],
+      billingMissing: [],
+    });
+    // The label carries no key hash, so no report can leak one.
+    expect(
+      idempotency === undefined ? undefined : restoreStepLabel(idempotency),
+    ).toBe('idempotency:org_a:writing.task2.grade:');
   });
 });

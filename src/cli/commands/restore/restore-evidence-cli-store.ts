@@ -1,7 +1,10 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import { planRestoreApply } from './restore-apply-plan';
-import { performRestoreApplyStep } from './restore-apply-step';
+import { planRestoreApply, restoreStepLabel } from './restore-apply-plan';
+import {
+  RestoreConflictError,
+  performRestoreApplyStep,
+} from './restore-apply-step';
 import type {
   RestoreBaseline,
   RestoreBaselineWindow,
@@ -374,9 +377,10 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const appliedSteps = new Set(baseline.operational?.appliedSteps ?? []);
 
     const lines: string[] = [];
-    let stop = false;
+    const settled: string[] = [];
+    let stop: 'conflict' | 'failed' | undefined;
     for (const step of steps) {
-      const label = stepLabel(step);
+      const label = restoreStepLabel(step);
       if (appliedSteps.has(label)) {
         // A completed idempotent effect from an earlier run is skipped, so a
         // retry resumes instead of repeating it.
@@ -402,49 +406,49 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       try {
         const outcome = await performRestoreApplyStep(step, this.input);
         appliedSteps.add(label);
+        settled.push(label);
         lines.push(
           JSON.stringify({ event: 'restore_evidence_apply', ...outcome }),
         );
-      } catch {
-        stop = true;
+      } catch (error) {
+        // A conflict is a stop, never a completed step: the row stays missing
+        // from the baseline and the next retry plans it again.
+        stop = error instanceof RestoreConflictError ? 'conflict' : 'failed';
         lines.push(
           JSON.stringify({
-            event: 'restore_evidence_apply_failed',
+            event:
+              stop === 'conflict'
+                ? 'restore_evidence_apply_conflict'
+                : 'restore_evidence_apply_failed',
             kind: step.kind,
+            step: label,
+            // A stopped step is unresolved, never a completed effect.
+            status: 'unknown',
             retryable: true,
           }),
         );
       }
     }
-    lines.push(
-      JSON.stringify({
-        event: 'restore_evidence_apply_summary',
-        restore_point: baseline.restorePoint,
-        steps: appliedSteps.size,
-        stopped: stop,
-        actor,
-        waivers: options.waivers.length,
-        usage_policy:
-          'no usage row is invented; the lost window stays unknown until reconciled',
-      }),
-    );
-    return { lines };
-  }
-}
-
-/** A stable label for one idempotent effect, recorded in the baseline. */
-function stepLabel(step: ReturnType<typeof planRestoreApply>[number]): string {
-  switch (step.kind) {
-    case 'quota':
-      return `quota:${step.organizationId}:${step.month}`;
-    case 'sandbox_reservation':
-      return `sandbox:${step.reservation.requestId}`;
-    case 'idempotency_failed':
-      return `idempotency:${step.record.keySha256}`;
-    case 'billing_closure':
-      return `closure:${step.closure.organizationId}:${step.closure.month}:${step.closure.operation}`;
-    case 'billing_adjustment':
-      return `adjustment:${step.adjustment.id}`;
+    const summary = JSON.stringify({
+      event: 'restore_evidence_apply_summary',
+      restore_point: baseline.restorePoint,
+      steps: appliedSteps.size,
+      stopped: stop !== undefined,
+      actor,
+      waivers: options.waivers.length,
+      usage_policy:
+        'no usage row is invented; the lost window stays unknown until reconciled',
+    });
+    // The state after apply, from the same comparison a check runs, so an
+    // apply cannot report the gate cleared while unknown evidence remains.
+    const after = await this.currentState(baseline);
+    const post = checkRestoreEvidence(baseline, after.state, now);
+    lines.push(...post.lines, ...boundedUnknownLines(baseline), summary);
+    return {
+      lines,
+      appliedSteps: settled,
+      ...(stop === undefined ? {} : { stopped: stop }),
+    };
   }
 }
 

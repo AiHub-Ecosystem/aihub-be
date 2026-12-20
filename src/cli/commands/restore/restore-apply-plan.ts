@@ -115,3 +115,24 @@ export function planRestoreApply(
   }
   return steps;
 }
+
+/**
+ * The one label for a step's idempotent effect, written to the baseline and
+ * read back on retry. Both sites use this function so a partial run resumes.
+ */
+export function restoreStepLabel(step: RestoreApplyStep): string {
+  switch (step.kind) {
+    case 'quota':
+      return `quota:${step.organizationId}:${step.month}`;
+    case 'sandbox_reservation':
+      return `sandbox:${step.reservation.requestId}`;
+    case 'idempotency_failed':
+      // Bounded identity only: operation, Organization and actor scope. The
+      // key hash stays in the baseline for matching, never in a report.
+      return `idempotency:${step.record.organizationId}:${step.record.operation}:${step.record.actorScope}`;
+    case 'billing_closure':
+      return `closure:${step.closure.organizationId}:${step.closure.month}:${step.closure.operation}`;
+    case 'billing_adjustment':
+      return `adjustment:${step.adjustment.id}`;
+  }
+}

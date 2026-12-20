@@ -1,4 +1,8 @@
-import type { RestoreBaseline } from './restore-baseline';
+import type {
+  RestoreBaseline,
+  RestoreInventory,
+  RestoreSandboxReservation,
+} from './restore-baseline';
 import {
   type RestoreIdempotencyComparison,
   type RestoreInventoryGap,
@@ -11,6 +15,23 @@ import {
   compareSandbox,
   compareUsage,
 } from './restore-recovery';
+
+/**
+ * One bounded Sandbox inventory split by status: the sampled rows are what is
+ * known exactly, and the overall bound's tail stays unknown for both.
+ */
+export function sandboxInventory(
+  sampled: readonly RestoreSandboxReservation[],
+  status: RestoreSandboxReservation['status'],
+  overallTotal: number,
+): RestoreInventory<RestoreSandboxReservation> {
+  const rows = sampled.filter((entry) => entry.status === status);
+  return {
+    total: rows.length,
+    rows,
+    truncated: sampled.length < overallTotal,
+  };
+}
 
 /**
  * The observed state a check compares a baseline against, and the JSON lines
@@ -79,7 +100,6 @@ function idempotencyLines(
           event: 'restore_evidence_idempotency',
           operation: row.record.operation,
           organization_id: row.record.organizationId,
-          key_sha256: row.record.keySha256,
           baseline_state: row.record.state,
           current_state: row.currentState,
           outcome: row.outcome,
