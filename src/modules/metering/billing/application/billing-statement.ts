@@ -227,7 +227,28 @@ export interface BillingStatementRepositoryPort {
   addAdjustment(
     input: NewBillingAdjustment,
   ): Promise<BillingAdjustmentWriteResult>;
+  /**
+   * Current closure and adjustment identities, for the restore baseline
+   * guard (#2440): a supplied baseline refuses a write while one of its rows
+   * is missing here. Optional so a test double without it still compiles;
+   * the command fails closed when a baseline is supplied and it is absent.
+   */
+  readBillingIdentities?(): Promise<BillingIdentities>;
   close?(): Promise<void>;
+}
+
+export interface BillingIdentities {
+  readonly closures: readonly {
+    readonly organizationId: string;
+    readonly month: string;
+    readonly operation: string;
+    readonly totalRequests: number;
+  }[];
+  readonly adjustments: readonly {
+    readonly id: string;
+    readonly organizationId: string;
+    readonly month: string;
+  }[];
 }
 
 function key(organizationId: string, operation: string): string {

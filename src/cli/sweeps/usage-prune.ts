@@ -1,4 +1,8 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
+import {
+  compareBillingAgainstBaseline,
+  refuseOnMissingBaselineRows,
+} from '@/cli/commands/restore/restore-guard';
 import { internalError } from '@/common/errors/app-error';
 import {
   UsagePruneError,
@@ -183,6 +187,33 @@ async function runUsagePrunePreview(
   }
 }
 
+/**
+ * A prune deletes usage and dispatch evidence, which a restore baseline may
+ * still need to reconcile a lost window (#2440): with a baseline supplied, it
+ * refuses while a closure or adjustment of that baseline is missing.
+ */
+async function requireBaselineRows(
+  input: UsagePruneCliInput,
+  repository: UsageRetentionPort,
+  emit: (line: string) => void,
+): Promise<void> {
+  if (input.baseline === undefined) return;
+  if (repository.readBillingIdentities === undefined) {
+    throw new UsagePruneError(
+      'DATABASE_FAILURE',
+      'usage retention cannot read billing identities for the restore guard',
+    );
+  }
+  refuseOnMissingBaselineRows(
+    'usage:prune',
+    compareBillingAgainstBaseline(
+      input.baseline,
+      await repository.readBillingIdentities(),
+    ),
+    emit,
+  );
+}
+
 async function runUsageRetention(
   input: UsagePruneCliInput,
   repository: UsageRetentionPort,
@@ -326,6 +357,7 @@ export async function runUsagePruneCommand(
     clock,
     emit,
   );
+  await requireBaselineRows(input, repository, emit);
 
   if (dryRun) {
     return runUsagePrunePreview(input, repository, clock, emit);

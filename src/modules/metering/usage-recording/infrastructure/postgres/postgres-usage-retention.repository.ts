@@ -49,6 +49,19 @@ const USAGE_RETENTION_PREVIEW_SQL = `
     (SELECT count(*)::text FROM undelivered_responses WHERE created_at < $1) AS undelivered_responses
 `;
 
+const BILLING_IDENTITIES_CLOSURES_SQL = `
+  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
+         total_requests
+  FROM billing_month_closures
+  ORDER BY organization_id, billing_month, operation
+`;
+
+const BILLING_IDENTITIES_ADJUSTMENTS_SQL = `
+  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
+  FROM billing_adjustments
+  ORDER BY organization_id, billing_month, id
+`;
+
 function cursorFromRow(value: unknown): UsageRetentionCursor {
   if (!isRecord(value) || typeof value['request_id'] !== 'string') {
     throw internalError('usage retention row is invalid');
@@ -145,6 +158,46 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
       usageRecords: countValue(row.usage_records),
       dispatchAttempts: countValue(row.dispatch_attempts),
       undeliveredResponses: countValue(row.undelivered_responses),
+    };
+  }
+
+  async readBillingIdentities(): Promise<{
+    readonly closures: readonly {
+      readonly organizationId: string;
+      readonly month: string;
+      readonly operation: string;
+      readonly totalRequests: number;
+    }[];
+    readonly adjustments: readonly {
+      readonly id: string;
+      readonly organizationId: string;
+      readonly month: string;
+    }[];
+  }> {
+    const read = (value: unknown, field: string): string => {
+      if (!isRecord(value) || typeof value[field] !== 'string') {
+        throw internalError('billing identity row is invalid');
+      }
+      return value[field];
+    };
+    const closures = await this.client.$queryRawUnsafe<readonly unknown[]>(
+      BILLING_IDENTITIES_CLOSURES_SQL,
+    );
+    const adjustments = await this.client.$queryRawUnsafe<readonly unknown[]>(
+      BILLING_IDENTITIES_ADJUSTMENTS_SQL,
+    );
+    return {
+      closures: closures.map((row) => ({
+        organizationId: read(row, 'organization_id'),
+        month: read(row, 'month'),
+        operation: read(row, 'operation'),
+        totalRequests: Number(read(row, 'total_requests')),
+      })),
+      adjustments: adjustments.map((row) => ({
+        id: read(row, 'id'),
+        organizationId: read(row, 'organization_id'),
+        month: read(row, 'month'),
+      })),
     };
   }
 

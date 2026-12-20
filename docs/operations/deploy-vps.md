@@ -1862,13 +1862,15 @@ from `~/.aihub-backup.env` (default `aihub-db`).
    with the one-off container from the preamble:
 
    ```sh
-   # restore:evidence ships in #2440; until it exists, waive this step.
-   ./scripts/ops/backups/restore-fence.sh waive baseline-capture --reason '<why>'
+   scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
+     --restore-point <Restore point ISO> --out /evidence/restore-baseline.json
    ```
 
-   When #2440 ships, run its `--capture` mode instead and record the step.
-   The capture reads the live database and Redis while they are still
-   readable; when they are not, #2440 falls back to the latest dump.
+   Record the step. The capture reads the live database and Redis while they
+   are still readable; when they are not, restore the latest dump into a
+   scratch database and capture with `--source dump --dump <object name>`.
+   See [`restore-evidence.md`](restore-evidence.md) for the baseline contents
+   and the full gate checklist.
 
 3. **Build the restored database beside the live one.** Check free disk
    first — the cluster temporarily holds a second copy of the database:
@@ -2008,8 +2010,9 @@ from `~/.aihub-backup.env` (default `aihub-db`).
      Ships in #2439; waive with a reason until then.
    - `restore-evidence` — `restore:evidence --apply` plus
      `quota:reconcile --target <tier> --never-lower true`, so the restored
-     database never lowers a surviving quota counter (#2440). Waive with
-     a reason until #2440 ships.
+     database never lowers a surviving quota counter (#2440). Record it only
+     once every remaining unknown is reconciled, or waived with a reason and
+     the admission policy for it ([`restore-evidence.md`](restore-evidence.md)).
 
    Record each step as it completes, for example
    `./scripts/ops/backups/restore-fence.sh record session-token-reset`.

@@ -20,6 +20,8 @@ interface QuotaReconciliationCliInput {
   readonly requestedMonth?: string;
   readonly now?: Date;
   readonly dryRun?: boolean;
+  /** The restore path: raise a counter, never lower a surviving one. */
+  readonly neverLower?: boolean;
   readonly emit?: (line: string) => void;
 }
 
@@ -53,6 +55,17 @@ export function formatQuotaReconciliationEvent(
       redis_count: event.redisCount,
       drift_requests: event.driftRequests,
       threshold_requests: event.thresholdRequests,
+    });
+  }
+
+  if (event.type === 'never_lower') {
+    return JSON.stringify({
+      event: 'quota_reconcile_never_lower',
+      organization_id: event.organizationId,
+      month: event.month,
+      postgres_count: event.postgresCount,
+      redis_count: event.redisCount,
+      outcome: event.outcome,
     });
   }
 
@@ -144,7 +157,10 @@ export async function runQuotaReconciliationCommand(
     summary = await service.reconcile(
       input.requestedMonth,
       (event) => emit(formatQuotaReconciliationEvent(event)),
-      { dryRun: input.dryRun === true },
+      {
+        dryRun: input.dryRun === true,
+        ...(input.neverLower === true ? { neverLower: true } : {}),
+      },
     );
   } catch (error) {
     // Preserve the reconciliation error; cleanup failures must not replace

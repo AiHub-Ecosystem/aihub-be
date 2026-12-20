@@ -14,6 +14,14 @@ export interface QuotaCounterReadRequest {
   readonly month: string;
 }
 
+/**
+ * `null` is a missing key, which is not zero usage; a plain counter read that
+ * wants zero keeps its own default.
+ */
+export interface QuotaCounterNullableReadPort {
+  readNullable(request: QuotaCounterReadRequest): Promise<number | null>;
+}
+
 export interface QuotaCounterOverwritePort {
   read(request: QuotaCounterReadRequest): Promise<number>;
   overwrite(request: QuotaCounterOverwriteRequest): Promise<void>;

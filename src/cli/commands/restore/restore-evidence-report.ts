@@ -1,0 +1,185 @@
+import type { RestoreBaseline } from './restore-baseline';
+import {
+  type RestoreIdempotencyComparison,
+  type RestoreInventoryGap,
+  type RestoreQuotaComparison,
+  type RestoreSandboxComparison,
+  type RestoreUsageGap,
+  compareIdempotency,
+  compareInventory,
+  compareQuota,
+  compareSandbox,
+  compareUsage,
+} from './restore-recovery';
+
+/**
+ * The observed state a check compares a baseline against, and the JSON lines
+ * it prints. Aggregate counts alone cannot prove absence (ADR-0275), so every
+ * line names the kind it reports and the rows it proved.
+ */
+export interface RestoreCurrentState {
+  readonly quota: ReadonlyMap<string, number | null>;
+  readonly sandbox: Parameters<typeof compareSandbox>[1];
+  readonly idempotency: Parameters<typeof compareIdempotency>[1];
+  readonly usage: Parameters<typeof compareUsage>[1];
+  readonly requests: ReadonlySet<string>;
+  readonly dispatchAttempts: ReadonlySet<string>;
+}
+
+export interface RestoreCheckSummary {
+  readonly unknown: number;
+  readonly preserved: number;
+  readonly gaps: number;
+}
+
+function quotaLines(rows: readonly RestoreQuotaComparison[]): string[] {
+  return rows.map((row) =>
+    JSON.stringify({
+      event: 'restore_evidence_quota',
+      organization_id: row.organizationId,
+      month: row.month,
+      baseline: row.baseline,
+      current: row.current,
+      outcome: row.outcome,
+    }),
+  );
+}
+
+function sandboxLines(rows: readonly RestoreSandboxComparison[]): string[] {
+  return rows.map((row) =>
+    JSON.stringify({
+      event: 'restore_evidence_sandbox',
+      kind: row.kind,
+      ...(row.requestId === undefined ? {} : { request_id: row.requestId }),
+      ...(row.organizationId === undefined
+        ? {}
+        : { organization_id: row.organizationId }),
+      ...(row.monthStart === undefined ? {} : { month_start: row.monthStart }),
+      ...(row.baseline === undefined ? {} : { baseline: row.baseline }),
+      ...(row.current === undefined ? {} : { current: row.current }),
+      unknown: row.kind !== 'missing_reservation',
+    }),
+  );
+}
+
+function idempotencyLines(
+  rows: readonly RestoreIdempotencyComparison[],
+): string[] {
+  return rows
+    .filter((row) => row.outcome !== 'state_changed')
+    .map((row) =>
+      JSON.stringify({
+        event: 'restore_evidence_idempotency',
+        operation: row.record.operation,
+        organization_id: row.record.organizationId,
+        key_sha256: row.record.keySha256,
+        baseline_state: row.record.state,
+        current_state: row.currentState,
+        outcome: row.outcome,
+        at_most_once_held: false,
+      }),
+    );
+}
+
+function usageLines(rows: readonly RestoreUsageGap[]): string[] {
+  return rows.map((row) =>
+    JSON.stringify({
+      event: 'restore_evidence_usage',
+      organization_id: row.organizationId,
+      operation: row.operation,
+      month: row.month,
+      baseline_success: row.baselineSuccess,
+      current_success: row.currentSuccess,
+      baseline_billable: row.baselineBillable,
+      current_billable: row.currentBillable,
+      status: 'unknown',
+      policy:
+        'no usage row is invented; a human billing:adjust compensates after review',
+    }),
+  );
+}
+
+function inventoryLines(
+  gaps: readonly RestoreInventoryGap[],
+  unknownCounts: {
+    readonly requests: number;
+    readonly dispatchAttempts: number;
+  },
+): string[] {
+  const lines = gaps.map((gap) =>
+    JSON.stringify({
+      event: 'restore_evidence_inventory_gap',
+      kind: gap.kind,
+      id: gap.id,
+      organization_id: gap.organizationId,
+      operation: gap.operation,
+      created_at: gap.createdAt,
+      status: 'unknown',
+    }),
+  );
+  for (const [kind, unknown] of [
+    ['request', unknownCounts.requests],
+    ['dispatch', unknownCounts.dispatchAttempts],
+  ] as const) {
+    if (unknown > 0) {
+      lines.push(
+        JSON.stringify({
+          event: 'restore_evidence_inventory_truncated',
+          kind,
+          unknown_rows: unknown,
+          status: 'unknown',
+        }),
+      );
+    }
+  }
+  return lines;
+}
+
+/** Compares one baseline with the current state and prints every gap. */
+export function checkRestoreEvidence(
+  baseline: RestoreBaseline,
+  current: RestoreCurrentState,
+  now: Date,
+): {
+  readonly lines: readonly string[];
+  readonly summary: RestoreCheckSummary;
+} {
+  const quota = compareQuota(baseline, current.quota);
+  const sandbox = compareSandbox(baseline, current.sandbox);
+  const idempotency = compareIdempotency(baseline, current.idempotency, now);
+  const usage = compareUsage(baseline, current.usage);
+  const inventory = compareInventory(baseline, current);
+
+  const lines = [
+    ...quotaLines(quota),
+    ...sandboxLines(sandbox),
+    ...idempotencyLines(idempotency),
+    ...usageLines(usage),
+    ...inventoryLines(inventory.gaps, inventory.unknownCounts),
+  ];
+  const unknown =
+    quota.filter((row) => row.outcome !== 'preserved').length +
+    sandbox.length +
+    idempotency.filter((row) => row.outcome !== 'state_changed').length +
+    usage.length +
+    inventory.gaps.length +
+    inventory.unknownCounts.requests +
+    inventory.unknownCounts.dispatchAttempts;
+  const summary: RestoreCheckSummary = {
+    unknown,
+    preserved: quota.filter((row) => row.outcome === 'preserved').length,
+    gaps: usage.length + inventory.gaps.length + sandbox.length,
+  };
+  lines.push(
+    JSON.stringify({
+      event: 'restore_evidence_check_summary',
+      restore_point: baseline.restorePoint,
+      source: baseline.source.kind,
+      unknown: summary.unknown,
+      preserved: summary.preserved,
+      gaps: summary.gaps,
+      status: summary.unknown === 0 ? 'reconciled' : 'unknown',
+    }),
+  );
+  return { lines, summary };
+}

@@ -1,0 +1,227 @@
+import { createHash } from 'node:crypto';
+import {
+  constants,
+  closeSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+
+import { RestoreBaselineError } from './restore-baseline';
+
+/**
+ * The restore fence marker (#2436, shared with `restore-fence.sh`): a
+ * `key=value` file in the deployment directory. `restore:evidence` reads it
+ * the way the shell script writes it, so both agree on the Restore point.
+ */
+export const RESTORE_FENCE_MARKER_NAME = '.aihub-restore-fence';
+
+export interface RestoreFenceMarker {
+  readonly path: string;
+  readonly restorePoint: string | undefined;
+  readonly fenceTime: string | undefined;
+}
+
+function fencePath(env: NodeJS.ProcessEnv): string {
+  const configured = env['AIHUB_RESTORE_FENCE_MARKER']?.trim() ?? '';
+  if (configured !== '') return configured;
+  const appDir = env['APP_DIR']?.trim() ?? '';
+  if (appDir !== '') return join(appDir, RESTORE_FENCE_MARKER_NAME);
+  return join(
+    env['HOME'] ?? env['USERPROFILE'] ?? '',
+    RESTORE_FENCE_MARKER_NAME,
+  );
+}
+
+function markerValue(content: string, key: string): string | undefined {
+  const line = content
+    .split(/\r?\n/)
+    .find((entry) => entry.startsWith(`${key}=`));
+  const value = line?.slice(key.length + 1).trim();
+  return value === undefined || value === '' ? undefined : value;
+}
+
+/**
+ * The held fence, or undefined when none is. An unreadable marker counts as
+ * held: the CLI must not write during a restore because a read failed.
+ */
+export function readRestoreFence(
+  env: NodeJS.ProcessEnv = process.env,
+): RestoreFenceMarker | undefined {
+  const path = fencePath(env);
+  if (path === '') return undefined;
+  let content: string;
+  try {
+    if (!lstatSync(path).isFile()) return undefined;
+    content = readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+  return {
+    path,
+    restorePoint: markerValue(content, 'restore_point'),
+    fenceTime: markerValue(content, 'fence_time'),
+  };
+}
+
+/**
+ * Check and apply run after a restore, so they must see the fence, the
+ * Restore point recorded on it, and a baseline captured for that same point.
+ */
+export function requireHeldFence(
+  env: NodeJS.ProcessEnv,
+  baselineRestorePoint: string,
+): RestoreFenceMarker {
+  const marker = readRestoreFence(env);
+  if (marker === undefined) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      'the restore fence does not hold; run restore-fence.sh fence first',
+    );
+  }
+  if (marker.restorePoint === undefined) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'the restore fence has no Restore point; record it with restore-fence.sh record --restore-point',
+    );
+  }
+  if (Date.parse(marker.restorePoint) !== Date.parse(baselineRestorePoint)) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'the baseline Restore point does not match the restore fence',
+    );
+  }
+  return marker;
+}
+
+const READ_FLAGS = constants.O_RDONLY;
+
+/**
+ * One file read refused when any component on the way to it is a symlink or
+ * the file is not a regular one: a baseline path must not be redirected.
+ */
+export function readSafeBaselineFile(path: string): string {
+  if (path.trim() === '') {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      '--baseline is required',
+    );
+  }
+  const absolute = resolve(path);
+  try {
+    let component = dirname(absolute);
+    for (;;) {
+      if (lstatSync(component).isSymbolicLink()) {
+        throw new RestoreBaselineError(
+          'RESTORE_BASELINE_PATH_UNSAFE',
+          'the baseline path goes through a symlink',
+        );
+      }
+      if (component === dirname(component)) break;
+      component = dirname(component);
+    }
+    if (lstatSync(absolute).isSymbolicLink()) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the baseline path is a symlink',
+      );
+    }
+    const descriptor = openSync(absolute, READ_FLAGS);
+    try {
+      if (!fstatSync(descriptor).isFile()) {
+        throw new RestoreBaselineError(
+          'RESTORE_BASELINE_PATH_UNSAFE',
+          'the baseline path is not a regular file',
+        );
+      }
+      return readFileSync(descriptor, 'utf8');
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch (error) {
+    if (error instanceof RestoreBaselineError) throw error;
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_IO_FAILED',
+      'the baseline file could not be read',
+    );
+  }
+}
+
+export interface AtomicBaselineWrite {
+  readonly path: string;
+  readonly content: string;
+  /** Directory override for specs; production writes beside the target. */
+  readonly directory?: string;
+}
+
+/**
+ * Writes the baseline atomically and privately: a mode-0600 temporary file in
+ * the same directory, flushed, then renamed over the target. A reader never
+ * sees a partial file, and a crash leaves either the old file or the new one.
+ */
+export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
+  const target = resolve(input.path);
+  const directory = input.directory ?? dirname(target);
+  if (
+    lstatExists(target) &&
+    (lstatSync(target).isSymbolicLink() || !lstatSync(target).isFile())
+  ) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      'the baseline target is a symlink or not a regular file',
+    );
+  }
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (
+    !resolve(directory).startsWith(resolve(dirname(target)) + sep) &&
+    resolve(directory) !== resolve(dirname(target))
+  ) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      'the baseline directory is outside the target directory',
+    );
+  }
+  const name = target.split(sep).pop() ?? 'baseline.json';
+  const temporary = join(
+    directory,
+    `.${name}.${process.pid}.${createHash('sha256').update(String(Date.now())).digest('hex').slice(0, 8)}.tmp`,
+  );
+  const descriptor = openSync(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+    0o600,
+  );
+  try {
+    writeFileSync(descriptor, input.content, 'utf8');
+    closeSync(descriptor);
+    renameSync(temporary, target);
+  } catch (error) {
+    try {
+      closeSync(descriptor);
+    } catch {
+      // Already closed by the success path.
+    }
+    rmSync(temporary, { force: true });
+    if (error instanceof RestoreBaselineError) throw error;
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_IO_FAILED',
+      'the baseline file could not be written',
+    );
+  }
+  return target;
+}
+
+function lstatExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}

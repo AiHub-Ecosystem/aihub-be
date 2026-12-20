@@ -1,3 +1,4 @@
+import type { RestoreBaseline } from '@/cli/commands/restore/restore-guard';
 import { internalError } from '@/common/errors/app-error';
 import {
   USAGE_PRUNE_BATCH_SIZE,
@@ -10,6 +11,8 @@ import type { WritingChartRevocationAuditRepositoryPort } from '@/modules/writin
 
 export interface UsagePruneCliInput {
   readonly databaseUrl: string;
+  /** A restore baseline: refuse to prune while one of its rows is missing. */
+  readonly baseline?: RestoreBaseline;
   readonly dryRun?: boolean;
   readonly cutoffSource?: 'process' | 'database';
   readonly now?: Date;

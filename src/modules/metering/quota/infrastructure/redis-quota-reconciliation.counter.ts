@@ -22,13 +22,18 @@ export class RedisQuotaReconciliationCounter
   ) {}
 
   async read(request: QuotaCounterReadRequest): Promise<number> {
+    return (await this.readNullable(request)) ?? 0;
+  }
+
+  /** A missing key stays `null`: the restore must not read it as zero. */
+  async readNullable(request: QuotaCounterReadRequest): Promise<number | null> {
     if (this.client === undefined) {
       throw internalError('Redis quota counter is unavailable');
     }
     const value = await this.client.get(
       quotaKeyForMonth(request.organizationId, request.month),
     );
-    if (value === null) return 0;
+    if (value === null) return null;
 
     const count = Number(value);
     if (!/^(0|[1-9]\d*)$/.test(value) || !isUsableCount(count)) {

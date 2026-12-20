@@ -641,6 +641,7 @@ describe('operator CLI safety', () => {
         'operation:suspend',
         'quota:reconcile',
         'registrations:sweep',
+        'restore:evidence',
         'session:revoke-all-refresh',
         'speaking:audio-upload-sweep',
         'token:invalidate-all',
@@ -664,6 +665,11 @@ describe('operator CLI safety', () => {
     ).toBe(false);
     expect(
       isMutatingCommand('billing:statement', new Map([['close', 'TRUE']])),
+    ).toBe(true);
+    // --check only reads; --apply is the writing mode of restore:evidence.
+    expect(isMutatingCommand('restore:evidence', new Map())).toBe(false);
+    expect(
+      isMutatingCommand('restore:evidence', new Map([['apply', 'true']])),
     ).toBe(true);
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');

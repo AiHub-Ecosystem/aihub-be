@@ -1,0 +1,304 @@
+import type {
+  RestoreBaseline,
+  RestoreDispatchInventoryRow,
+  RestoreIdempotencyRecord,
+  RestoreRequestInventoryRow,
+  RestoreUsageCount,
+} from './restore-baseline';
+/**
+ * What the restore lost, kind by kind (#2440, ADR-0275). A comparison never
+ * reads a lost value as zero: a missing row is `unknown`, and only the
+ * outcomes below say what apply may do about it.
+ */
+
+export interface RestoreQuotaComparison {
+  readonly organizationId: string;
+  readonly month: string;
+  readonly baseline: number;
+  readonly current: number | null;
+  readonly outcome: 'preserved' | 'missing' | 'lower';
+}
+
+export function compareQuota(
+  baseline: RestoreBaseline,
+  current: ReadonlyMap<string, number | null>,
+): readonly RestoreQuotaComparison[] {
+  return baseline.quota.map((row) => {
+    const value = current.get(`${row.organizationId}:${row.month}`);
+    const observed = value === undefined ? null : value;
+    return {
+      organizationId: row.organizationId,
+      month: row.month,
+      baseline: row.count,
+      current: observed,
+      outcome:
+        observed === null
+          ? 'missing'
+          : observed >= row.count
+            ? 'preserved'
+            : 'lower',
+    };
+  });
+}
+
+export interface RestoreSandboxComparison {
+  readonly kind:
+    | 'missing_reservation'
+    | 'resurrected_released'
+    | 'missing_allowance_default'
+    | 'missing_allowance_override'
+    | 'allowance_conflict';
+  readonly requestId?: string;
+  readonly organizationId?: string;
+  readonly monthStart?: string;
+  readonly baseline?: number;
+  readonly current?: number;
+}
+
+export interface RestoreSandboxCurrent {
+  readonly reserved: ReadonlySet<string>;
+  readonly released: ReadonlySet<string>;
+  readonly defaults: ReadonlyMap<string, number>;
+  readonly overrides: ReadonlyMap<string, number>;
+}
+
+export function compareSandbox(
+  baseline: RestoreBaseline,
+  current: RestoreSandboxCurrent,
+): readonly RestoreSandboxComparison[] {
+  const differences: RestoreSandboxComparison[] = [];
+  for (const row of baseline.sandbox.reserved) {
+    if (!current.reserved.has(row.requestId)) {
+      differences.push({
+        kind: 'missing_reservation',
+        requestId: row.requestId,
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+      });
+    }
+  }
+  // A released unit the restore brought back reserved is never released
+  // automatically: the Organization may already have spent it.
+  for (const row of baseline.sandbox.released) {
+    if (current.reserved.has(row.requestId)) {
+      differences.push({
+        kind: 'resurrected_released',
+        requestId: row.requestId,
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+      });
+    }
+  }
+  for (const row of baseline.sandbox.allowance.defaults) {
+    const value = current.defaults.get(row.monthStart);
+    if (value === undefined) {
+      differences.push({
+        kind: 'missing_allowance_default',
+        monthStart: row.monthStart,
+        baseline: row.allowance,
+      });
+    } else if (value !== row.allowance) {
+      differences.push({
+        kind: 'allowance_conflict',
+        monthStart: row.monthStart,
+        baseline: row.allowance,
+        current: value,
+      });
+    }
+  }
+  for (const row of baseline.sandbox.allowance.overrides) {
+    const value = current.overrides.get(
+      `${row.organizationId}:${row.monthStart}`,
+    );
+    if (value === undefined) {
+      differences.push({
+        kind: 'missing_allowance_override',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: row.allowance,
+      });
+    } else if (value !== row.allowance) {
+      differences.push({
+        kind: 'allowance_conflict',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: row.allowance,
+        current: value,
+      });
+    }
+  }
+  return differences;
+}
+
+export type RestoreIdempotencyOutcome =
+  /** Apply may write a non-dispatch tombstone: expired and still pending. */
+  | 'expired_pending'
+  /** Never touched: the request may still be running. */
+  | 'unexpired_pending'
+  /** Never rewritten: a replay is preserved, a lost result stays unknown. */
+  | 'state_changed'
+  /** Unknown: the row is gone, so a retry may dispatch again. */
+  | 'missing';
+
+export interface RestoreIdempotencyComparison {
+  readonly record: RestoreIdempotencyRecord;
+  readonly currentState: 'pending' | 'completed' | 'failed' | null;
+  readonly outcome: RestoreIdempotencyOutcome;
+}
+
+export function idempotencyIdentity(record: {
+  readonly operation: string;
+  readonly organizationId: string;
+  readonly actorScope: string;
+  readonly keySha256: string;
+}): string {
+  return [
+    record.organizationId,
+    record.operation,
+    record.actorScope,
+    record.keySha256,
+  ].join('\u0000');
+}
+
+export function compareIdempotency(
+  baseline: RestoreBaseline,
+  current: ReadonlyMap<
+    string,
+    {
+      readonly state: 'pending' | 'completed' | 'failed';
+      readonly expiresAt: Date;
+    }
+  >,
+  now: Date,
+): readonly RestoreIdempotencyComparison[] {
+  return baseline.idempotency.map((record) => {
+    const row = current.get(idempotencyIdentity(record));
+    if (row === undefined) {
+      return { record, currentState: null, outcome: 'missing' };
+    }
+    if (record.state !== 'pending' || row.state !== 'pending') {
+      return {
+        record,
+        currentState: row.state,
+        outcome: 'state_changed',
+      };
+    }
+    return {
+      record,
+      currentState: row.state,
+      outcome:
+        row.expiresAt.getTime() <= now.getTime()
+          ? 'expired_pending'
+          : 'unexpired_pending',
+    };
+  });
+}
+
+export interface RestoreUsageGap {
+  readonly organizationId: string;
+  readonly operation: string;
+  readonly month: string;
+  readonly baselineSuccess: number;
+  readonly currentSuccess: number;
+  readonly baselineBillable: number;
+  readonly currentBillable: number;
+}
+
+export function compareUsage(
+  baseline: RestoreBaseline,
+  current: readonly RestoreUsageCount[],
+): readonly RestoreUsageGap[] {
+  const byKey = new Map(
+    current.map((row) => [
+      `${row.organizationId}\u0000${row.operation}\u0000${row.month}`,
+      row,
+    ]),
+  );
+  const gaps: RestoreUsageGap[] = [];
+  for (const row of baseline.usage) {
+    const now = byKey.get(
+      `${row.organizationId}\u0000${row.operation}\u0000${row.month}`,
+    ) ?? { success: 0, billable: 0 };
+    if (now.success < row.success || now.billable < row.billable) {
+      gaps.push({
+        organizationId: row.organizationId,
+        operation: row.operation,
+        month: row.month,
+        baselineSuccess: row.success,
+        currentSuccess: now.success,
+        baselineBillable: row.billable,
+        currentBillable: now.billable,
+      });
+    }
+  }
+  return gaps;
+}
+
+/**
+ * Request and dispatch rows the baseline holds and the restore lost. The
+ * inventory is bounded: a truncated baseline proves presence only, so the
+ * caller reports that the count beyond the limit is unknown, not zero.
+ */
+export interface RestoreInventoryGap {
+  readonly kind: 'request' | 'dispatch';
+  readonly id: string;
+  readonly organizationId: string;
+  readonly operation: string;
+  readonly createdAt: string;
+}
+
+export function compareInventory(
+  baseline: RestoreBaseline,
+  current: {
+    readonly requests: ReadonlySet<string>;
+    readonly dispatchAttempts: ReadonlySet<string>;
+  },
+): {
+  readonly gaps: readonly RestoreInventoryGap[];
+  readonly unknownCounts: {
+    readonly requests: number;
+    readonly dispatchAttempts: number;
+  };
+} {
+  const gaps: RestoreInventoryGap[] = [];
+  const requestGap = baseline.requests.rows.filter(
+    (row: RestoreRequestInventoryRow) => !current.requests.has(row.requestId),
+  );
+  for (const row of requestGap) {
+    gaps.push({
+      kind: 'request',
+      id: row.requestId,
+      organizationId: row.organizationId,
+      operation: row.operation,
+      createdAt: row.createdAt,
+    });
+  }
+  const dispatchGap = baseline.dispatchAttempts.rows.filter(
+    (row: RestoreDispatchInventoryRow) =>
+      !current.dispatchAttempts.has(row.attemptId),
+  );
+  for (const row of dispatchGap) {
+    gaps.push({
+      kind: 'dispatch',
+      id: row.attemptId,
+      organizationId: row.organizationId,
+      operation: row.operation,
+      createdAt: row.createdAt,
+    });
+  }
+  return {
+    gaps,
+    unknownCounts: {
+      requests: baseline.requests.truncated
+        ? Math.max(0, baseline.requests.total - baseline.requests.rows.length)
+        : 0,
+      dispatchAttempts: baseline.dispatchAttempts.truncated
+        ? Math.max(
+            0,
+            baseline.dispatchAttempts.total -
+              baseline.dispatchAttempts.rows.length,
+          )
+        : 0,
+    },
+  };
+}

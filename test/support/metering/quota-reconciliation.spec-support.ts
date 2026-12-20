@@ -28,7 +28,14 @@ export class FakeCounter implements QuotaCounterOverwritePort {
   failOrganizationId: string | undefined;
 
   async read(request: QuotaCounterReadRequest): Promise<number> {
-    return this.values.get(`${request.organizationId}:${request.month}`) ?? 0;
+    return (await this.readNullable(request)) ?? 0;
+  }
+
+  /** A missing key is `null`, so a spec can tell it from a stored zero. */
+  async readNullable(request: QuotaCounterReadRequest): Promise<number | null> {
+    return (
+      this.values.get(`${request.organizationId}:${request.month}`) ?? null
+    );
   }
 
   async overwrite(request: QuotaCounterOverwriteRequest): Promise<void> {

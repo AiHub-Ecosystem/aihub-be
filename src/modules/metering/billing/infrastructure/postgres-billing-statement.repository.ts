@@ -8,6 +8,7 @@ import {
   type BillingAdjustmentTarget,
   type BillingAdjustmentWriteResult,
   type BillingClosureRecord,
+  type BillingIdentities,
   type BillingMonth,
   type BillingOrganizationTerms,
   type BillingSnapshot,
@@ -96,6 +97,20 @@ const ORGANIZATION_TERMS_SQL = `
   FROM organizations
   WHERE $1::text IS NULL OR id = $1
   ORDER BY id
+`;
+
+// Identities only: the restore guard compares sets, never totals or reasons.
+const BILLING_IDENTITIES_CLOSURES_SQL = `
+  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
+         total_requests
+  FROM billing_month_closures
+  ORDER BY organization_id, billing_month, operation
+`;
+
+const BILLING_IDENTITIES_ADJUSTMENTS_SQL = `
+  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
+  FROM billing_adjustments
+  ORDER BY organization_id, billing_month, id
 `;
 
 function count(value: unknown, field: string): number {
@@ -457,6 +472,28 @@ export class PostgresBillingStatementRepository
         adjustment: existingAdjustment(duplicate),
       };
     }, ADJUSTMENT_TRANSACTION_OPTIONS);
+  }
+
+  async readBillingIdentities(): Promise<BillingIdentities> {
+    const closures = await this.client.$queryRawUnsafe<
+      readonly Record<string, unknown>[]
+    >(BILLING_IDENTITIES_CLOSURES_SQL);
+    const adjustments = await this.client.$queryRawUnsafe<
+      readonly Record<string, unknown>[]
+    >(BILLING_IDENTITIES_ADJUSTMENTS_SQL);
+    return {
+      closures: closures.map((row) => ({
+        organizationId: text(row['organization_id'], 'organization_id'),
+        month: text(row['month'], 'month'),
+        operation: text(row['operation'], 'operation'),
+        totalRequests: signedCount(row['total_requests'], 'total_requests'),
+      })),
+      adjustments: adjustments.map((row) => ({
+        id: text(row['id'], 'id'),
+        organizationId: text(row['organization_id'], 'organization_id'),
+        month: text(row['month'], 'month'),
+      })),
+    };
   }
 
   async close(): Promise<void> {

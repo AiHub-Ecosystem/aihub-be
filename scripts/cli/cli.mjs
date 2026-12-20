@@ -184,6 +184,18 @@ const quotaReconciliationDescriptor = cliRunnerDescriptor(
   'runQuotaReconciliationCommand',
   'quota reconciliation command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-guard').readSuppliedBaseline>} */
+const restoreGuardDescriptor = cliRunnerDescriptor(
+  'commands/restore/restore-guard',
+  'readSuppliedBaseline',
+  'restore baseline guard is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-evidence').runRestoreEvidenceCommand>} */
+const restoreEvidenceDescriptor = cliRunnerDescriptor(
+  'commands/restore/restore-evidence',
+  'runRestoreEvidenceCommand',
+  'restore evidence command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/redis-ttl-audit').runRedisTtlAuditCommand>} */
 const redisTtlAuditDescriptor = cliRunnerDescriptor(
   'commands/redis-ttl-audit',
@@ -565,6 +577,16 @@ async function runQuotaReconciliation(input) {
     }
     throw error;
   }
+}
+
+/**
+ * The `--baseline` a guarded command was given, read through the runner
+ * descriptor so a built CLI uses `dist/` and a source run uses tsx.
+ * @param {string} path
+ */
+async function readSuppliedBaseline(path) {
+  const read = await loadCliRunner(restoreGuardDescriptor);
+  return read(path);
 }
 
 /** @type {Record<DatabaseUrlKey, string | undefined>} */
@@ -1201,6 +1223,7 @@ async function reconcileQuotaCommand(options) {
     databaseUrl,
     redisUrl,
     dryRun: booleanOption(options, 'dry-run'),
+    neverLower: booleanOption(options, 'never-lower'),
   });
 }
 
@@ -1739,6 +1762,51 @@ async function purgeIdentityCacheCommand(options) {
   });
 }
 
+// Records, checks or conservatively recovers the usage, quota, Sandbox,
+// idempotency and billing evidence a restore loses (#2440, ADR-0265,
+// ADR-0275). `--capture` runs before the restore, while the stores are still
+// readable; `--check` and `--apply` run after it, with the fence still held.
+/** @param {CliOptions} options */
+async function restoreEvidenceCommand(options) {
+  const actor = requiredOption(options, 'actor');
+  const capture = booleanOption(options, 'capture');
+  const apply = booleanOption(options, 'apply');
+  if (capture && apply) usageError();
+  const mode = capture ? 'capture' : apply ? 'apply' : 'check';
+  const databaseUrl = process.env.DATABASE_URL ?? '';
+  const redisUrl = process.env.REDIS_URL ?? '';
+  if (mode !== 'capture') {
+    const safety = await prepareOperatorMutation('restore:evidence', options);
+    if (safety?.previewed === true) return;
+  }
+  await runCliCommand(restoreEvidenceDescriptor, {
+    databaseUrl,
+    redisUrl,
+    actor,
+    mode,
+    ...(options.has('out') ? { out: requiredOption(options, 'out') } : {}),
+    ...(options.has('baseline')
+      ? { baseline: requiredOption(options, 'baseline') }
+      : {}),
+    ...(options.has('restore-point')
+      ? { restorePoint: requiredOption(options, 'restore-point') }
+      : {}),
+    ...(options.has('source')
+      ? {
+          sourceKind: options.get('source') === 'dump' ? 'dump' : 'live',
+        }
+      : {}),
+    ...(options.has('dump') ? { dump: requiredOption(options, 'dump') } : {}),
+    acknowledgeDumpSource: booleanOption(options, 'acknowledge-dump-source'),
+    ...(options.has('dump-source-reason')
+      ? { dumpSourceReason: requiredOption(options, 'dump-source-reason') }
+      : {}),
+    ...(options.has('admission-policy')
+      ? { admissionPolicy: requiredOption(options, 'admission-policy') }
+      : {}),
+  });
+}
+
 // Deletes Avatar objects that no record names once they are old enough
 // (ADR-0068). `--dry-run true` reports without deleting. The summary is one
 // JSON line, and any failed public or staging delete makes the exit status
@@ -2089,6 +2157,13 @@ async function pruneUsageCommand(options) {
   await runUsagePrune({
     databaseUrl,
     dryRun,
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+          ),
+        }
+      : {}),
     clock: () => safety.maintenanceClock.now,
     cutoffSource: safety.maintenanceClock.source,
   });
@@ -2161,6 +2236,13 @@ async function billingStatementCommand(options) {
   const input = {
     databaseUrl: process.env.DATABASE_URL ?? '',
     month: requiredOption(options, 'month'),
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+          ),
+        }
+      : {}),
     ...(options.has('org')
       ? { organizationId: requiredOption(options, 'org') }
       : {}),
@@ -2197,6 +2279,13 @@ async function billingAdjustCommand(options) {
     requests: Number(rawRequests),
     reason: requiredOption(options, 'reason'),
     actor: requiredOption(options, 'actor'),
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+          ),
+        }
+      : {}),
     corrects: byIds
       ? { requestIds: listOption(options, 'request-ids', '') }
       : {
@@ -2377,6 +2466,10 @@ async function main() {
   }
   if (command === 'identity:cache-purge') {
     await purgeIdentityCacheCommand(options);
+    return;
+  }
+  if (command === 'restore:evidence') {
+    await restoreEvidenceCommand(options);
     return;
   }
   if (command === 'avatar:sweep') {

@@ -1,0 +1,427 @@
+import type { Pool } from 'pg';
+import { ulid } from 'ulid';
+
+import type { RestoreBaseline } from '@/cli/commands/restore/restore-baseline';
+import {
+  RestoreEvidenceCliStore,
+  type RestoreSandboxBudget,
+} from '@/cli/commands/restore/restore-evidence-cli-store';
+import type { RestoreRedisClient } from '@/cli/commands/restore/restore-redis-evidence';
+import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
+import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { exampleBaseline } from '../../support/restore/restore-baseline.fixture';
+
+import {
+  createSandboxTestRedis,
+  createTestPool,
+  testDatabaseUrl,
+} from '../shared/database';
+import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+
+// #2440: the restore evidence store over real PostgreSQL and Redis. The
+// "restore" is modelled by deleting rows a later snapshot had, so every
+// scenario is the same comparison an operator runs after a real one.
+
+const ORG = 'org_restore_evidence';
+const CREATOR = `usr_${ulid()}`;
+const MONTH = '2026-12';
+const RESTORE_POINT = '2026-12-20T09:00:00.000Z';
+const CAPTURED_AT = '2026-12-20T10:00:00.000Z';
+const NOW = new Date('2026-12-20T10:05:00.000Z');
+
+let controlPlane: Pool;
+let redis: ReturnType<typeof createSandboxTestRedis>;
+let client: ReturnType<typeof createFixturePrismaClient>;
+let store: RestoreEvidenceCliStore;
+
+const allowance: {
+  value: {
+    monthlyLimit: number;
+    reserved: number;
+    sharedMonthlyLimit: number;
+    sharedReserved: number;
+  } | null;
+} = { value: null };
+const budget: RestoreSandboxBudget = {
+  allowanceFor: async () => allowance.value,
+};
+
+function redisClient(): RestoreRedisClient {
+  return {
+    scan: async (cursor, match, pattern, count, size) =>
+      redis.scan(cursor, match, pattern, count, size),
+    mget: async (keys) => redis.mget(...keys),
+    get: async (key) => redis.get(key),
+    set: async (key, value, mode, seconds) =>
+      redis.set(key, value, mode, seconds),
+    quit: async () => undefined,
+  };
+}
+
+beforeAll(async () => {
+  controlPlane = createTestPool();
+  redis = createSandboxTestRedis();
+  if (redis.status !== 'ready') {
+    await new Promise<void>((resolve, reject) => {
+      redis.once('ready', () => resolve());
+      redis.once('error', reject);
+    });
+  }
+  client = createFixturePrismaClient(testDatabaseUrl());
+  store = new RestoreEvidenceCliStore({
+    database: client,
+    redis: redisClient(),
+    redisDatabase: 14,
+    sandbox: budget,
+  });
+});
+
+afterAll(async () => {
+  await client.close();
+  redis.disconnect();
+  await controlPlane.end();
+});
+
+beforeEach(async () => {
+  await controlPlane.query(
+    `INSERT INTO organizations (id, name, status)
+     VALUES ($1, $1, 'active') ON CONFLICT DO NOTHING`,
+    [ORG],
+  );
+  await controlPlane.query(
+    `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+     VALUES ($1, $1, 'active', now(), now()) ON CONFLICT DO NOTHING`,
+    [CREATOR],
+  );
+  // TRUNCATE is how the billing specs reset: the append-only triggers guard
+  // UPDATE and DELETE only.
+  await controlPlane.query(
+    `TRUNCATE usage_records, dispatch_attempts, idempotency_records,
+       billing_month_closures, billing_adjustments`,
+  );
+  await controlPlane.query(
+    'DELETE FROM sandbox_dispatch_reservations WHERE organization_id = $1',
+    [ORG],
+  );
+  await controlPlane.query('DELETE FROM sandbox_allowance_overrides');
+  await controlPlane.query('DELETE FROM sandbox_allowance_defaults');
+  await controlPlane.query(
+    `INSERT INTO sandbox_allowance_defaults (month_start, allowance)
+     VALUES (DATE '2026-12-01', 5)`,
+  );
+  const keys = await redis.keys('aihub:v1:quota:*');
+  if (keys.length > 0) await redis.del(...keys);
+  allowance.value = {
+    monthlyLimit: 5,
+    reserved: 0,
+    sharedMonthlyLimit: 500,
+    sharedReserved: 0,
+  };
+});
+
+async function seedUsage(): Promise<void> {
+  for (const requestId of ['req_restore_1', 'req_restore_2']) {
+    await controlPlane.query(
+      `INSERT INTO usage_records (
+         request_id, organization_id, api_key_id, service, operation, environment,
+         outcome, http_status, billable_requests, metering_status, total_ms, created_at)
+       VALUES ($1, $2, 'ak_restore', 'writing', 'writing.task2.grade',
+               'production', 'success', 200, 1, 'not_applicable', 10, $3)`,
+      [requestId, ORG, '2026-12-20T09:30:00.000Z'],
+    );
+    await controlPlane.query(
+      `INSERT INTO dispatch_attempts (
+         attempt_id, request_id, organization_id, operation, environment,
+         created_at, unknown_after, outcome)
+       VALUES (gen_random_uuid(), $1, $2, 'writing.task2.grade', 'production',
+               $3, $3::timestamptz + interval '5 minutes', 'response_received')`,
+      [requestId, ORG, '2026-12-20T09:30:00.000Z'],
+    );
+  }
+}
+
+async function seedIdempotency(): Promise<void> {
+  for (const [key, expiresAt] of [
+    ['idem-expired', '2026-12-20T10:00:00.000Z'],
+    ['idem-unexpired', '2026-12-20T12:00:00.000Z'],
+  ] as const) {
+    await controlPlane.query(
+      `INSERT INTO idempotency_records (
+         organization_id, operation, actor_scope, idempotency_key,
+         request_fingerprint, state, request_id, expires_at, created_at)
+       VALUES ($1, 'writing.task2.grade', '', $2, decode(repeat('00', 32), 'hex'),
+               'pending', $3, $4, '2026-12-20T09:30:00.000Z')`,
+      [ORG, key, `req_${key}`, expiresAt],
+    );
+  }
+}
+
+/** Captures the baseline from the full state, then loses what a restore loses. */
+async function captureThenRestore(
+  lose: () => Promise<void>,
+): Promise<RestoreBaseline> {
+  await redis.set(quotaKeyForMonth(ORG, MONTH), '7', 'EX', QUOTA_TTL_SECONDS);
+  await controlPlane.query(
+    `INSERT INTO sandbox_dispatch_reservations
+       (request_id, organization_id, month_start, pool, status, released_at)
+     VALUES ('req_sandbox_kept', $1, DATE '2026-12-01', 'customer', 'reserved', NULL),
+            ('req_sandbox_released', $1, DATE '2026-12-01', 'customer',
+             'released', '2026-12-20T09:45:00.000Z')`,
+    [ORG],
+  );
+  await controlPlane.query(
+    `INSERT INTO sandbox_allowance_overrides (organization_id, month_start, allowance)
+     VALUES ($1, DATE '2026-12-01', 2)`,
+    [ORG],
+  );
+  await controlPlane.query(
+    `INSERT INTO billing_month_closures (
+       organization_id, billing_month, operation, billable_requests,
+       adjustment_requests, total_requests, closed_by, actor_source)
+     VALUES ($1, DATE '2026-11-01', 'writing.task2.grade', 2, 0, 2,
+             'ops-alice', 'self_declared_operator')`,
+    [ORG],
+  );
+  await controlPlane.query(
+    `INSERT INTO billing_adjustments (
+       id, organization_id, billing_month, operation, requests, reason,
+       corrects, actor, actor_source)
+     VALUES ('badj_01J8QK3M7XW2P5NRTVA9BCDEFG', $1, DATE '2026-11-01',
+             'writing.task2.grade', -1, 'duplicate',
+             '{"request_ids": ["req_restore_1"]}', 'ops-alice',
+             'self_declared_operator')`,
+    [ORG],
+  );
+  const baseline = await store.readEvidence({
+    from: RESTORE_POINT,
+    to: CAPTURED_AT,
+  });
+  await lose();
+  return exampleBaseline({
+    restorePoint: RESTORE_POINT,
+    window: { from: RESTORE_POINT, to: CAPTURED_AT },
+    quota: baseline.quota,
+    sandbox: baseline.sandbox,
+    idempotency: baseline.idempotency,
+    usage: baseline.usage,
+    billing: baseline.billing,
+    requests: baseline.requests,
+    dispatchAttempts: baseline.dispatchAttempts,
+  });
+}
+
+describe('restore:evidence over real PostgreSQL and Redis', () => {
+  it('keeps a newer surviving Redis counter when Postgres is older', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        'DELETE FROM usage_records WHERE organization_id = $1',
+        [ORG],
+      );
+    });
+
+    const lines = (await store.check(baseline, NOW)).lines.join('\n');
+
+    expect(lines).toContain('"event":"restore_evidence_quota"');
+    expect(lines).toContain('"outcome":"preserved"');
+    expect(lines).not.toContain('"event":"restore_evidence_apply"');
+  });
+
+  it('detects a lost window when both stores lost the rows', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        'DELETE FROM usage_records WHERE organization_id = $1',
+        [ORG],
+      );
+      await controlPlane.query(
+        'DELETE FROM dispatch_attempts WHERE organization_id = $1',
+        [ORG],
+      );
+    });
+
+    const lines = (await store.check(baseline, NOW)).lines.join('\n');
+
+    expect(lines).toContain('"event":"restore_evidence_usage"');
+    expect(lines).toContain('"event":"restore_evidence_inventory_gap"');
+    expect(lines).toContain('"kind":"dispatch"');
+  });
+
+  it('reinserts a missing Sandbox reservation by request_id, idempotently', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        'DELETE FROM sandbox_dispatch_reservations WHERE organization_id = $1',
+        [ORG],
+      );
+    });
+
+    // The first apply reinserts; the retry finds nothing missing and so
+    // repeats no effect.
+    expect(
+      (await store.apply(baseline, NOW, 'ops-alice')).lines.join('\n'),
+    ).toContain('"outcome":"reinserted"');
+    expect(
+      (await store.apply(baseline, NOW, 'ops-alice')).lines.join('\n'),
+    ).toContain('"steps":0');
+    const rows = await controlPlane.query<{
+      request_id: string;
+      status: string;
+    }>(
+      'SELECT request_id, status FROM sandbox_dispatch_reservations WHERE organization_id = $1 ORDER BY request_id',
+      [ORG],
+    );
+    expect(rows.rows).toEqual([
+      { request_id: 'req_sandbox_kept', status: 'reserved' },
+    ]);
+  });
+
+  it('lists a released unit the restore brought back reserved and never releases it', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        `UPDATE sandbox_dispatch_reservations SET status = 'reserved', released_at = NULL
+         WHERE request_id = 'req_sandbox_released'`,
+      );
+    });
+
+    const check = (await store.check(baseline, NOW)).lines.join('\n');
+    expect(check).toContain('"kind":"resurrected_released"');
+    const applied = (await store.apply(baseline, NOW, 'ops-alice')).lines.join(
+      '\n',
+    );
+    expect(applied).not.toContain('resurrected_released');
+    expect(
+      await controlPlane.query(
+        `SELECT status FROM sandbox_dispatch_reservations WHERE request_id = 'req_sandbox_released'`,
+      ),
+    ).toMatchObject({ rows: [{ status: 'reserved' }] });
+  });
+
+  it('reports a conflicting allowance limit instead of overwriting it', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        `UPDATE sandbox_allowance_overrides SET allowance = 1 WHERE organization_id = $1`,
+        [ORG],
+      );
+    });
+
+    expect((await store.check(baseline, NOW)).lines.join('\n')).toContain(
+      '"kind":"allowance_conflict"',
+    );
+  });
+
+  it('fails only an expired pending idempotency row and leaves an unexpired one', async () => {
+    await seedIdempotency();
+    const baseline = await captureThenRestore(async () => undefined);
+
+    await store.apply(baseline, NOW, 'ops-alice');
+
+    const rows = await controlPlane.query<{
+      idempotency_key: string;
+      state: string;
+    }>(
+      `SELECT idempotency_key, state FROM idempotency_records
+       WHERE organization_id = $1 ORDER BY idempotency_key`,
+      [ORG],
+    );
+    expect(rows.rows).toEqual([
+      { idempotency_key: 'idem-expired', state: 'failed' },
+      { idempotency_key: 'idem-unexpired', state: 'pending' },
+    ]);
+  });
+
+  it('reinserts a closure and an adjustment made after the snapshot under the billing lock', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query('TRUNCATE billing_month_closures');
+      await controlPlane.query('TRUNCATE billing_adjustments');
+    });
+
+    const lines = (await store.apply(baseline, NOW, 'ops-alice')).lines.join(
+      '\n',
+    );
+
+    expect(lines).toContain('"kind":"billing_closure"');
+    expect(lines).toContain('"kind":"billing_adjustment"');
+    expect(
+      await controlPlane.query(
+        'SELECT total_requests FROM billing_month_closures WHERE organization_id = $1',
+        [ORG],
+      ),
+    ).toMatchObject({ rows: [{ total_requests: 2 }] });
+    expect(
+      await controlPlane.query(
+        'SELECT requests FROM billing_adjustments WHERE organization_id = $1',
+        [ORG],
+      ),
+    ).toMatchObject({ rows: [{ requests: -1 }] });
+  });
+
+  it('refuses to reinsert a closure when the month was closed again differently', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query('TRUNCATE billing_month_closures');
+      await controlPlane.query(
+        `INSERT INTO billing_month_closures (
+           organization_id, billing_month, operation, billable_requests,
+           adjustment_requests, total_requests, closed_by, actor_source)
+         VALUES ($1, DATE '2026-11-01', 'writing.task2.grade', 9, 0, 9,
+                 'ops-bob', 'self_declared_operator')`,
+        [ORG],
+      );
+    });
+
+    const lines = (await store.apply(baseline, NOW, 'ops-alice')).lines.join(
+      '\n',
+    );
+
+    expect(lines).toContain('"outcome":"conflict_month_closed"');
+    expect(
+      await controlPlane.query(
+        'SELECT total_requests FROM billing_month_closures WHERE organization_id = $1',
+        [ORG],
+      ),
+    ).toMatchObject({ rows: [{ total_requests: 9 }] });
+  });
+
+  it('stops later kinds after a failure and reports what succeeded', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query('TRUNCATE billing_month_closures');
+      await controlPlane.query(
+        'DELETE FROM sandbox_dispatch_reservations WHERE organization_id = $1',
+        [ORG],
+      );
+    });
+    // A deliberate delegate, not Object.create: a prototype chain would make
+    // the forwarded call resolve to this wrapper again and recurse.
+    const brokenDatabase = {
+      $queryRawUnsafe: async (sql: string, ...values: unknown[]) =>
+        // Only the Sandbox reinsert fails: the read phase above ran on the
+        // healthy client, so the report proves what succeeded before it.
+        sql.includes('INSERT INTO sandbox_dispatch_reservations')
+          ? Promise.reject(new Error('connection lost'))
+          : client.$queryRawUnsafe(sql, ...values),
+      $executeRawUnsafe: (sql: string, ...values: unknown[]) =>
+        client.$executeRawUnsafe(sql, ...values),
+      $transaction: (...args: Parameters<typeof client.$transaction>) =>
+        client.$transaction(...args),
+    };
+    const failing = new RestoreEvidenceCliStore({
+      database: brokenDatabase as never,
+      redis: redisClient(),
+      redisDatabase: 14,
+      sandbox: budget,
+    });
+
+    const lines = (await failing.apply(baseline, NOW, 'ops-alice')).lines.join(
+      '\n',
+    );
+
+    expect(lines).toContain('"event":"restore_evidence_apply_failed"');
+    expect(lines).toContain('"event":"restore_evidence_apply_skipped"');
+    expect(lines).toContain('"stopped":true');
+  });
+});

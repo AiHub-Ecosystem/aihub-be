@@ -1,0 +1,160 @@
+import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
+import {
+  compareIdempotency,
+  compareInventory,
+  compareQuota,
+  compareSandbox,
+  compareUsage,
+} from './restore-recovery';
+
+const NOW = new Date('2026-12-20T10:05:00.000Z');
+
+describe('compareQuota', () => {
+  const baseline = exampleBaseline();
+
+  it('names a missing counter as missing, never as zero', () => {
+    expect(compareQuota(baseline, new Map([['org_a:2026-12', null]]))).toEqual([
+      expect.objectContaining({ outcome: 'missing', current: null }),
+    ]);
+  });
+
+  it('keeps a higher surviving counter and marks a lower one', () => {
+    expect(
+      compareQuota(baseline, new Map([['org_a:2026-12', 9]]))[0]?.outcome,
+    ).toBe('preserved');
+    expect(
+      compareQuota(baseline, new Map([['org_a:2026-12', 2]]))[0]?.outcome,
+    ).toBe('lower');
+  });
+});
+
+describe('compareSandbox', () => {
+  const baseline = exampleBaseline();
+  const current = {
+    reserved: new Set<string>(),
+    released: new Set<string>(),
+    defaults: new Map<string, number>(),
+    overrides: new Map<string, number>(),
+  };
+
+  it('lists a missing reservation and a released unit brought back reserved', () => {
+    expect(
+      compareSandbox(baseline, {
+        ...current,
+        reserved: new Set(['req_2']),
+      }).map((row) => row.kind),
+    ).toEqual([
+      'missing_reservation',
+      'resurrected_released',
+      'missing_allowance_default',
+      'missing_allowance_override',
+    ]);
+  });
+
+  it('reports a conflicting limit instead of overwriting it', () => {
+    expect(
+      compareSandbox(baseline, {
+        ...current,
+        defaults: new Map([['2026-12-01', 5]]),
+        overrides: new Map([['org_a:2026-12-01', 3]]),
+      }),
+    ).toEqual([
+      expect.objectContaining({ kind: 'missing_reservation' }),
+      expect.objectContaining({
+        kind: 'allowance_conflict',
+        baseline: 2,
+        current: 3,
+      }),
+    ]);
+  });
+});
+
+describe('compareIdempotency', () => {
+  const baseline = exampleBaseline();
+  const identity = {
+    operation: 'writing.task2.grade',
+    organizationId: 'org_a',
+    actorScope: '',
+    keySha256: 'a'.repeat(64),
+  };
+  const key = [
+    identity.organizationId,
+    identity.operation,
+    identity.actorScope,
+    identity.keySha256,
+  ].join('\u0000');
+
+  it('marks only an expired pending row as safe to fail', () => {
+    const expired = new Date('2026-12-20T10:00:00.000Z');
+    const unexpired = new Date('2026-12-20T12:00:00.000Z');
+    expect(
+      compareIdempotency(
+        baseline,
+        new Map([[key, { state: 'pending', expiresAt: expired }]]),
+        NOW,
+      )[0]?.outcome,
+    ).toBe('expired_pending');
+    expect(
+      compareIdempotency(
+        baseline,
+        new Map([[key, { state: 'pending', expiresAt: unexpired }]]),
+        NOW,
+      )[0]?.outcome,
+    ).toBe('unexpired_pending');
+  });
+
+  it('never rewrites a completed row and reports a missing one as unknown', () => {
+    expect(
+      compareIdempotency(
+        baseline,
+        new Map([
+          [
+            key,
+            {
+              state: 'completed',
+              expiresAt: new Date('2026-12-20T12:00:00.000Z'),
+            },
+          ],
+        ]),
+        NOW,
+      )[0]?.outcome,
+    ).toBe('state_changed');
+    expect(compareIdempotency(baseline, new Map(), NOW)[0]?.outcome).toBe(
+      'missing',
+    );
+  });
+});
+
+describe('compareUsage', () => {
+  it('prints a lost Organization, operation and month as a gap', () => {
+    expect(compareUsage(exampleBaseline(), [])).toEqual([
+      expect.objectContaining({
+        organizationId: 'org_a',
+        operation: 'writing.task2.grade',
+        month: '2026-12',
+        currentSuccess: 0,
+      }),
+    ]);
+  });
+});
+
+describe('compareInventory', () => {
+  it('proves a missing request row and keeps a truncated count unknown', () => {
+    const baseline = exampleBaseline({
+      requests: {
+        total: 3,
+        rows: exampleBaseline().requests.rows,
+        truncated: true,
+      },
+    });
+    expect(
+      compareInventory(baseline, {
+        requests: new Set<string>(),
+        dispatchAttempts: new Set<string>(),
+      }),
+    ).toEqual({
+      gaps: [expect.objectContaining({ kind: 'request', id: 'req_1' })],
+      unknownCounts: { requests: 2, dispatchAttempts: 0 },
+    });
+  });
+});

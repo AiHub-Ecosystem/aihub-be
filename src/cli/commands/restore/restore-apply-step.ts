@@ -1,0 +1,233 @@
+import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
+import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import type { RestoreApplyStep } from './restore-apply-plan';
+import type { RestoreQueryClient } from './restore-postgres-evidence';
+import {
+  type RestoreRedisClient,
+  readCounterOrNull,
+} from './restore-redis-evidence';
+
+const SANDBOX_INSERT_SQL = `
+  INSERT INTO sandbox_dispatch_reservations
+    (request_id, organization_id, month_start, pool, status)
+  VALUES ($1, $2, $3::date, $4, 'reserved')
+  ON CONFLICT (request_id) DO NOTHING
+  RETURNING request_id
+`;
+
+const CLOSURE_INSERT_SQL = `
+  INSERT INTO billing_month_closures
+    (organization_id, billing_month, operation, billable_requests,
+     adjustment_requests, total_requests, closed_by, actor_source, closed_at)
+  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9::timestamptz)
+  ON CONFLICT (organization_id, billing_month, operation) DO NOTHING
+  RETURNING organization_id
+`;
+
+const ADJUSTMENT_INSERT_SQL = `
+  INSERT INTO billing_adjustments
+    (id, organization_id, billing_month, operation, requests, reason,
+     corrects, actor, actor_source, created_at)
+  VALUES ($1, $2, $3::date, $4, $5, $6, $7::jsonb, $8, $9, $10::timestamptz)
+  ON CONFLICT (id) DO NOTHING
+  RETURNING id
+`;
+
+const CLOSURES_FOR_MONTH_SQL = `
+  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation
+  FROM billing_month_closures
+  WHERE organization_id = $1 AND billing_month = $2::date
+`;
+
+const ADJUSTMENT_BY_ID_SQL = `
+  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
+  FROM billing_adjustments
+  WHERE id = $1
+`;
+
+/** The same advisory lock `billing:statement` takes before it closes a month. */
+const BILLING_MONTH_LOCK_SQL =
+  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+
+function billingMonthLockKey(organizationId: string, month: string): string {
+  return `${organizationId}:billing-month:${month}`;
+}
+
+export interface RestoreApplyStepStores {
+  readonly database: RestoreQueryClient & {
+    $transaction<T>(
+      work: (transaction: RestoreQueryClient) => Promise<T>,
+    ): Promise<T>;
+  };
+  readonly redis: RestoreRedisClient;
+}
+
+/**
+ * Performs one ordered step with an idempotent effect (#2440, ADR-0275): a
+ * retry after a partial apply sees the effect already done and skips it.
+ */
+export async function performRestoreApplyStep(
+  step: RestoreApplyStep,
+  stores: RestoreApplyStepStores,
+): Promise<Record<string, unknown>> {
+  const { database, redis } = stores;
+  if (step.kind === 'quota') {
+    const current = await readCounterOrNull(
+      redis,
+      step.organizationId,
+      step.month,
+    );
+    if (current !== null && current > step.count) {
+      return {
+        kind: step.kind,
+        organization_id: step.organizationId,
+        month: step.month,
+        outcome: 'preserved',
+        current,
+      };
+    }
+    if (current === step.count) {
+      return {
+        kind: step.kind,
+        organization_id: step.organizationId,
+        month: step.month,
+        outcome: 'already_set',
+      };
+    }
+    // A counter is raised to the baseline, never lowered: a surviving higher
+    // value was returned above (ADR-0265).
+    await redis.set(
+      quotaKeyForMonth(step.organizationId, step.month),
+      String(step.count),
+      'EX',
+      QUOTA_TTL_SECONDS,
+    );
+    return {
+      kind: step.kind,
+      organization_id: step.organizationId,
+      month: step.month,
+      outcome: 'raised',
+      from: current,
+      to: step.count,
+    };
+  }
+
+  if (step.kind === 'sandbox_reservation') {
+    const rows = await database.$queryRawUnsafe<readonly unknown[]>(
+      SANDBOX_INSERT_SQL,
+      step.reservation.requestId,
+      step.reservation.organizationId,
+      step.reservation.monthStart,
+      step.reservation.pool,
+    );
+    return {
+      kind: step.kind,
+      request_id: step.reservation.requestId,
+      outcome: rows.length > 0 ? 'reinserted' : 'already_present',
+    };
+  }
+
+  if (step.kind === 'idempotency_failed') {
+    // Never touches an unexpired or completed row: only an expired `pending`
+    // one becomes a failed tombstone, and no response is stored.
+    const rows = await database.$queryRawUnsafe<readonly unknown[]>(
+      `UPDATE idempotency_records
+       SET state = 'failed', response_status = NULL, response_body = NULL,
+           metering_evidence = NULL, completed_at = NULL
+       WHERE COALESCE(organization_id, '') = $1 AND operation = $2
+         AND actor_scope = $3
+         AND encode(sha256(idempotency_key::bytea), 'hex') = $4
+         AND state = 'pending' AND expires_at <= $5
+       RETURNING request_id`,
+      step.record.organizationId,
+      step.record.operation,
+      step.record.actorScope,
+      step.record.keySha256,
+      new Date(step.record.expiresAt),
+    );
+    return {
+      kind: step.kind,
+      operation: step.record.operation,
+      key_sha256: step.record.keySha256,
+      outcome: rows.length > 0 ? 'marked_failed' : 'already_settled',
+    };
+  }
+
+  return database.$transaction(async (transaction) => {
+    if (step.kind === 'billing_closure') {
+      const closure = step.closure;
+      await transaction.$executeRawUnsafe(
+        BILLING_MONTH_LOCK_SQL,
+        billingMonthLockKey(closure.organizationId, closure.month),
+      );
+      const existing = await transaction.$queryRawUnsafe<readonly unknown[]>(
+        CLOSURES_FOR_MONTH_SQL,
+        closure.organizationId,
+        `${closure.month}-01`,
+      );
+      // A month closed again after the restore is a conflict, not a row to add.
+      if (existing.length > 0) {
+        return {
+          kind: step.kind,
+          organization_id: closure.organizationId,
+          month: closure.month,
+          operation: closure.operation,
+          outcome: 'conflict_month_closed',
+        };
+      }
+      const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
+        CLOSURE_INSERT_SQL,
+        closure.organizationId,
+        `${closure.month}-01`,
+        closure.operation,
+        closure.billableRequests,
+        closure.adjustmentRequests,
+        closure.totalRequests,
+        closure.closedBy,
+        closure.actorSource,
+        closure.closedAt,
+      );
+      return {
+        kind: step.kind,
+        organization_id: closure.organizationId,
+        month: closure.month,
+        operation: closure.operation,
+        outcome: rows.length > 0 ? 'reinserted' : 'already_present',
+      };
+    }
+    const adjustment = step.adjustment;
+    await transaction.$executeRawUnsafe(
+      BILLING_MONTH_LOCK_SQL,
+      billingMonthLockKey(adjustment.organizationId, adjustment.month),
+    );
+    const existing = await transaction.$queryRawUnsafe<readonly unknown[]>(
+      ADJUSTMENT_BY_ID_SQL,
+      adjustment.id,
+    );
+    if (existing.length > 0) {
+      return {
+        kind: step.kind,
+        id: adjustment.id,
+        outcome: 'already_present',
+      };
+    }
+    const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
+      ADJUSTMENT_INSERT_SQL,
+      adjustment.id,
+      adjustment.organizationId,
+      `${adjustment.month}-01`,
+      adjustment.operation,
+      adjustment.requests,
+      adjustment.reason,
+      JSON.stringify(adjustment.corrects),
+      adjustment.actor,
+      adjustment.actorSource,
+      adjustment.createdAt,
+    );
+    return {
+      kind: step.kind,
+      id: adjustment.id,
+      outcome: rows.length > 0 ? 'reinserted' : 'already_present',
+    };
+  });
+}

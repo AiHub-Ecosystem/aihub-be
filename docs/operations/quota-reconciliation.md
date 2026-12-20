@@ -89,6 +89,14 @@ The manual `quota:reconcile` command has no threshold: it rewrites every key,
 including zero counters and the 40-day TTL, making it the operator path for
 exact reconciliation and retained-month backfills.
 
+`--never-lower true` is the restore path ([#2440](https://github.com/AiHub-Ecosystem/aihub-be/issues/2440),
+[ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)):
+a restore leaves the database older than Redis, so this mode raises a missing
+or lower counter to the durable count and keeps a higher surviving one,
+emitting `quota_reconcile_never_lower` with `outcome: preserved` or `raised`.
+A missing key reports `redis_count: null`, never zero. The default without the
+flag is unchanged for the daily job.
+
 ## Rerun and backfill
 
 The default target is the current UTC calendar month. An operator may rerun a

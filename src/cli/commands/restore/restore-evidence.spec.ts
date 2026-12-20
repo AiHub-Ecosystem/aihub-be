@@ -1,0 +1,194 @@
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { parseRestoreBaselineText } from './restore-baseline';
+import {
+  type RestoreEvidenceCliInput,
+  runRestoreEvidenceCommand,
+} from './restore-evidence';
+import type { RestoreEvidenceStore } from './restore-evidence-store';
+
+function fakeStore(
+  overrides: Partial<RestoreEvidenceStore> = {},
+): RestoreEvidenceStore {
+  return {
+    redisDatabase: 3,
+    databaseName: async () => 'aihub',
+    readEvidence: async () => ({
+      quota: [{ organizationId: 'org_a', month: '2026-12', count: 4 }],
+      sandbox: {
+        reserved: [],
+        released: [],
+        allowance: { defaults: [], overrides: [] },
+      },
+      idempotency: [],
+      usage: [],
+      billing: { closures: [], adjustments: [] },
+      requests: { total: 0, rows: [], truncated: false },
+      dispatchAttempts: { total: 0, rows: [], truncated: false },
+    }),
+    check: async () => ({
+      lines: ['{"event":"restore_evidence_check_summary"}'],
+    }),
+    apply: async () => ({
+      lines: ['{"event":"restore_evidence_apply_summary"}'],
+    }),
+    ...overrides,
+  };
+}
+
+function directory(): string {
+  return mkdtempSync(join(tmpdir(), 'restore-evidence-'));
+}
+
+function fence(path: string): NodeJS.ProcessEnv {
+  return { AIHUB_RESTORE_FENCE_MARKER: path };
+}
+
+const BASE: RestoreEvidenceCliInput = {
+  databaseUrl: 'postgres://unused',
+  redisUrl: 'redis://unused/0',
+  actor: 'ops-alice',
+  mode: 'check',
+  now: () => new Date('2026-12-20T10:00:00.000Z'),
+  emit: () => undefined,
+};
+
+describe('restore:evidence', () => {
+  it('requires an actor in every mode', async () => {
+    await expect(
+      runRestoreEvidenceCommand({ ...BASE, actor: ' ', store: fakeStore() }),
+    ).rejects.toThrow('--actor is required');
+  });
+
+  it('captures a mode-0600 baseline atomically and reads it back', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    const baseline = await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'capture',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      store: fakeStore(),
+    });
+
+    // Windows ignores POSIX mode bits; the 0600 contract holds on the host.
+    expect(
+      process.platform === 'win32' || (statSync(out).mode & 0o777) === 0o600,
+    ).toBe(true);
+    expect(parseRestoreBaselineText(readFileSync(out, 'utf8'))).toEqual(
+      baseline,
+    );
+    expect(baseline.source).toMatchObject({
+      kind: 'live',
+      database: 'aihub',
+      redisDatabase: 3,
+      capturedBy: 'ops-alice',
+    });
+    expect(baseline.window).toEqual({
+      from: '2026-12-20T09:00:00.000Z',
+      to: '2026-12-20T10:00:00.000Z',
+    });
+  });
+
+  it('refuses check without the held fence and a matching Restore point', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'capture',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      store: fakeStore(),
+    });
+
+    await expect(
+      runRestoreEvidenceCommand({
+        ...BASE,
+        baseline: out,
+        env: { AIHUB_RESTORE_FENCE_MARKER: join(dir, 'absent') },
+        store: fakeStore(),
+      }),
+    ).rejects.toThrow('the restore fence does not hold');
+
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T08:00:00.000Z\n');
+    await expect(
+      runRestoreEvidenceCommand({
+        ...BASE,
+        baseline: out,
+        env: fence(marker),
+        store: fakeStore(),
+      }),
+    ).rejects.toThrow('does not match the restore fence');
+  });
+
+  it('checks under a matching fence and emits the report', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'capture',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      store: fakeStore(),
+    });
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    const lines: string[] = [];
+
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      baseline: out,
+      env: fence(marker),
+      emit: (line) => lines.push(line),
+      store: fakeStore(),
+    });
+
+    expect(lines).toEqual(['{"event":"restore_evidence_check_summary"}']);
+  });
+
+  it('refuses apply from a dump source until the operator acknowledges it', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'capture',
+      sourceKind: 'dump',
+      dump: 'aihub-20261220T090000Z.dump.age',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      store: fakeStore(),
+    });
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+
+    await expect(
+      runRestoreEvidenceCommand({
+        ...BASE,
+        mode: 'apply',
+        out,
+        env: fence(marker),
+        store: fakeStore(),
+      }),
+    ).rejects.toThrow('requires live-source evidence');
+
+    const lines: string[] = [];
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'apply',
+      out,
+      env: fence(marker),
+      acknowledgeDumpSource: true,
+      dumpSourceReason: 'production postgres is unreadable',
+      admissionPolicy: 'keep admission closed until usage is reconciled',
+      emit: (line) => lines.push(line),
+      store: fakeStore(),
+    });
+    expect(lines).toEqual([
+      expect.stringContaining('"event":"restore_evidence_weaker_source"'),
+      '{"event":"restore_evidence_apply_summary"}',
+    ]);
+  });
+});

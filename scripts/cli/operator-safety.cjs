@@ -68,6 +68,10 @@ const MUTATION_ACTIONS = {
   'identity:cache-purge': [
     'purge Redis identity caches (API-key, miss, tombstone and JWKS entries)',
   ],
+  'restore:evidence': [
+    'capture, check or conservatively recover restore lost-window evidence',
+    'baseline',
+  ],
   'email:undeliverable:remove': [
     'remove an Undeliverable Recipient listing',
     'id',
@@ -103,7 +107,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'identity:release': ['org', 'actor'],
   'idempotency:cleanup': [],
   'avatar:recover': ['reviewed'],
-  'quota:reconcile': ['month'],
+  'quota:reconcile': ['month', 'never-lower'],
   'org:suspend': ['org', 'actor'],
   'org:restore': ['org', 'actor'],
   'org:grant-entitlement': ['org', 'entitlement', 'actor'],
@@ -120,7 +124,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'writing:embed-origin-remove': ['org', 'environment', 'origin', 'actor'],
   'operation:suspend': ['operation', 'environment', 'actor'],
   'operation:resume': ['operation', 'environment', 'actor'],
-  'usage:prune': [],
+  'usage:prune': ['baseline'],
   'billing:adjust': [
     'id',
     'org',
@@ -131,8 +135,9 @@ const MUTATION_PREVIEW_OPTIONS = {
     'period-from',
     'period-to',
     'actor',
+    'baseline',
   ],
-  'billing:statement': ['month', 'org', 'close', 'actor'],
+  'billing:statement': ['month', 'org', 'close', 'actor', 'baseline'],
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:resend-verification': ['user', 'actor'],
@@ -142,6 +147,19 @@ const MUTATION_PREVIEW_OPTIONS = {
   'session:revoke-all-refresh': ['actor'],
   'token:invalidate-all': ['actor'],
   'identity:cache-purge': ['actor'],
+  'restore:evidence': [
+    'actor',
+    'capture',
+    'apply',
+    'out',
+    'baseline',
+    'restore-point',
+    'source',
+    'dump',
+    'acknowledge-dump-source',
+    'dump-source-reason',
+    'admission-policy',
+  ],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
   'end-user:erase-abandon': ['organization', 'end-user', 'reason', 'actor'],
@@ -181,7 +199,7 @@ const COMMAND_OPTIONS = {
   'identity:release': ['org', 'actor'],
   'idempotency:cleanup': [],
   'avatar:recover': ['reviewed'],
-  'quota:reconcile': ['month'],
+  'quota:reconcile': ['month', 'never-lower'],
   'redis:ttl-audit': [],
   'org:suspend': ['org', 'actor'],
   'org:restore': ['org', 'actor'],
@@ -200,10 +218,10 @@ const COMMAND_OPTIONS = {
   'writing:embed-origin-list': ['org', 'environment'],
   'operation:suspend': ['operation', 'environment', 'actor'],
   'operation:resume': ['operation', 'environment', 'actor'],
-  'usage:prune': [],
+  'usage:prune': ['baseline'],
   'usage:report': ['from', 'to'],
   'usage:major-report': ['from', 'to'],
-  'billing:statement': ['month', 'org', 'close', 'actor'],
+  'billing:statement': ['month', 'org', 'close', 'actor', 'baseline'],
   'billing:adjust': [
     'id',
     'org',
@@ -215,6 +233,7 @@ const COMMAND_OPTIONS = {
     'request-ids',
     'period-from',
     'period-to',
+    'baseline',
   ],
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
@@ -282,7 +301,11 @@ function isMutatingCommand(command, options) {
     command !== undefined &&
     MUTATING_COMMANDS.has(command) &&
     (command !== 'billing:statement' ||
-      options.get('close')?.trim().toLowerCase() === 'true')
+      options.get('close')?.trim().toLowerCase() === 'true') &&
+    // restore:evidence --check only reads; --apply (and a --capture that writes
+    // a file) are the mutating modes.
+    (command !== 'restore:evidence' ||
+      options.get('apply')?.trim().toLowerCase() === 'true')
   );
 }
 

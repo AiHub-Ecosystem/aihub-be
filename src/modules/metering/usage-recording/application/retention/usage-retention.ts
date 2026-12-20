@@ -35,6 +35,25 @@ export interface UsageRetentionPort {
     readonly dispatchAttempts: number;
     readonly undeliveredResponses: number;
   }>;
+  /**
+   * Current closure and adjustment identities, read through this same
+   * repository connection, for the restore baseline guard (#2440). Optional
+   * like `previewPrune`; the command fails closed when a baseline is supplied
+   * and it is absent.
+   */
+  readBillingIdentities?(): Promise<{
+    readonly closures: readonly {
+      readonly organizationId: string;
+      readonly month: string;
+      readonly operation: string;
+      readonly totalRequests: number;
+    }[];
+    readonly adjustments: readonly {
+      readonly id: string;
+      readonly organizationId: string;
+      readonly month: string;
+    }[];
+  }>;
   close?(): Promise<void>;
 }
 
