@@ -46,6 +46,20 @@ childProcess.spawnSync = (command, args, options) => {
     stderr,
   });
 
+  // Production bundles the Sandbox guard reads. Unset means every bundle is
+  // empty; set, a bundle missing from the map is a failed read (Vault exits 2).
+  if (vaultArgs[0] === 'kv' && vaultArgs[1] === 'get') {
+    const configured = process.env.MOCK_VAULT_PRODUCTION_BUNDLES;
+    if (configured === undefined) {
+      return response('{"data":{"data":{}}}');
+    }
+    const name = (vaultArgs.at(-1) ?? '').split('/').at(-1);
+    const fields = JSON.parse(configured)[name];
+    return fields === undefined
+      ? response('', 2, 'mock Vault: no value found')
+      : response(JSON.stringify({ data: { data: fields } }));
+  }
+
   if (vaultArgs[0] === 'auth' && vaultArgs[1] === 'list') {
     return response('{"approle/":{}}');
   }
