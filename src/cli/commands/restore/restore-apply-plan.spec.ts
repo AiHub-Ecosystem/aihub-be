@@ -102,6 +102,8 @@ describe('planRestoreApply', () => {
       idempotency === undefined ? undefined : restoreStepLabel(idempotency),
       // The key hash keeps two rows in one scope apart; it stays internal to
       // the baseline and the report never emits it.
-    ).toBe(`idempotency:org_a:writing.task2.grade::${'a'.repeat(64)}`);
+    ).toBe(
+      `idempotency:${['org_a', 'writing.task2.grade', '', 'a'.repeat(64)].join('\u0000')}`,
+    );
   });
 });

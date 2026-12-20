@@ -184,6 +184,12 @@ export interface RestoreIdempotencyComparison {
   readonly outcome: RestoreIdempotencyOutcome;
 }
 
+/**
+ * The one identity of an idempotency row: Organization, operation, actor
+ * scope and key hash, NUL-joined. NUL cannot occur in any of the fields, so
+ * the identity never collides the way a colon-joined one could; every label,
+ * comparison map and settled-row filter builds on it.
+ */
 export function idempotencyIdentity(record: {
   readonly operation: string;
   readonly organizationId: string;
@@ -196,6 +202,16 @@ export function idempotencyIdentity(record: {
     record.actorScope,
     record.keySha256,
   ].join('\u0000');
+}
+
+/** The persisted step label of an idempotency effect; internal, never emitted. */
+export function idempotencyStepLabel(record: {
+  readonly operation: string;
+  readonly organizationId: string;
+  readonly actorScope: string;
+  readonly keySha256: string;
+}): string {
+  return `idempotency:${idempotencyIdentity(record)}`;
 }
 
 export function compareIdempotency(

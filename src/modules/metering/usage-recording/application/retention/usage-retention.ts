@@ -1,7 +1,7 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { calculateMonthAnchoredCutoff } from '@/common/time/month-anchored-cutoff';
-import type { BillingIdentities } from '@/modules/metering/billing/application/billing-identities';
+import type { BillingIdentities } from '@/modules/metering/public/billing-statement';
 
 export const USAGE_PRUNE_BATCH_SIZE = 1000;
 const USAGE_RETENTION_MONTHS = 13;

@@ -522,6 +522,25 @@ services:
     ports:
       - "127.0.0.1:${AIHUB_APP_PORT:-3021}:3000"
 
+  # The restore:evidence one-off (#2440): the app image's read-only root has
+  # no evidence mount, so this service adds one writable host directory for
+  # the baseline file. It holds no secrets, listens on nothing and is only
+  # started with `docker compose run --rm --no-deps`.
+  ops-evidence:
+    <<: *app-service
+    profiles:
+      - ops
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: production
+    volumes:
+      # Repeats the inherited mounts: a service-level `volumes` replaces the
+      # merged list, and the CLI still reads its runtime secrets.
+      - ${AIHUB_RUNTIME_SECRETS_HOST_DIR:?AIHUB_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
+      - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
+      - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
+    restart: "no"
+
   app-slot-b:
     <<: *app-service
     profiles:

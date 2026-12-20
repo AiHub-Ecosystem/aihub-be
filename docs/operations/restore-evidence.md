@@ -25,13 +25,32 @@ Run the recovery commands as one-off containers as in
 with the fence held for the whole sequence.
 
 1. **Fence.** `./scripts/ops/backups/restore-fence.sh fence`.
-2. **Capture the baseline before any restore.** Capture runs under the held
-   fence too, with the fence marker's Restore point, so traffic cannot change
-   the snapshot while it is read.
+2. **Record the Restore point on the fence.**
 
    ```sh
-   scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
-     --restore-point <Restore point ISO> --out /evidence/restore-baseline.json
+   export AIHUB_RESTORE_COMMANDS_AVAILABLE=baseline-capture
+   ./scripts/ops/backups/restore-fence.sh record baseline-capture \
+     --restore-point <Restore point ISO>
+   ```
+
+   The capture below binds its window to that recorded point, and
+   `readRestoreFence` needs it: a marker without `restore_point` is not a held
+   fence for `restore:evidence`.
+
+3. **Capture the baseline before any restore.** Capture runs under the held
+   fence too, with the fence marker's Restore point, so traffic cannot change
+   the snapshot while it is read. The `app` one-off runs UID 10001 with a
+   read-only root and no evidence mount, so use the `ops-evidence` service,
+   whose host directory is mounted writable at `/evidence` (it holds no
+   secrets):
+
+   ```sh
+   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub-restore-evidence
+   sudo -n docker compose --env-file .env.production --profile ops \
+     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
+     --restore-point <Restore point ISO> \
+     --out /evidence/restore-baseline.json
    ```
 
    This writes the file atomically with mode `0600`. Keep it with the incident:
@@ -48,22 +67,26 @@ with the fence held for the whole sequence.
    with `--acknowledge-dump-source true --dump-source-reason <why>
 --admission-policy <how admission is held>`.
 
-3. **Build, swap and validate.** As in `deploy-vps.md`, recording
+4. **Build, swap and validate.** As in `deploy-vps.md`, recording
    `restore-validate-swap --restore-point <dump stamp>`.
-4. **Check the baseline against the restored database.**
+5. **Check the baseline against the restored database.**
 
    ```sh
-   scripts/cli/cli.mjs restore:evidence --actor <you> \
+   sudo -n docker compose --env-file .env.production --profile ops \
+     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --actor <you> \
      --baseline /evidence/restore-baseline.json
    ```
 
    `--check` is the default and writes nothing. Review every
    `restore_evidence_*` line before applying.
 
-5. **Apply the conservative recovery.**
+6. **Apply the conservative recovery.**
 
    ```sh
-   scripts/cli/cli.mjs restore:evidence --apply --actor <you> \
+   sudo -n docker compose --env-file .env.production --profile ops \
+     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --apply --actor <you> \
      --out /evidence/restore-baseline.json
    ```
 
@@ -76,7 +99,7 @@ with the fence held for the whole sequence.
    only when every unknown was reconciled or waived, and the command exits
    non-zero otherwise.
 
-6. **Reconcile quota without lowering a surviving counter.**
+7. **Reconcile quota without lowering a surviving counter.**
 
    ```sh
    scripts/cli/cli.mjs quota:reconcile --target <tier> --never-lower true
@@ -89,10 +112,10 @@ with the fence held for the whole sequence.
    read and the write is never lowered; without the flag the nightly job keeps
    its exact overwrite.
 
-7. **Record `restore-evidence`** once every unknown has either been reconciled
+8. **Record `restore-evidence`** once every unknown has either been reconciled
    or been explicitly waived with a reason and the admission policy for it:
    `./scripts/ops/backups/restore-fence.sh record restore-evidence`.
-8. **Continue the reopen checklist** (`restore-reapply`, `session-token-reset`,
+9. **Continue the reopen checklist** (`restore-reapply`, `session-token-reset`,
    `closed-account-reerase`, `identity-cache-purge`, `email-restore-recover`),
    then `restore-fence.sh lift`.
 

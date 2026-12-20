@@ -8,6 +8,7 @@ import type { RestoreBaselineGuardDifference } from './restore-guard';
 import {
   type RestoreIdempotencyComparison,
   type RestoreSandboxComparison,
+  idempotencyStepLabel,
 } from './restore-recovery';
 
 /**
@@ -128,8 +129,9 @@ export function restoreStepLabel(step: RestoreApplyStep): string {
       return `sandbox:${step.reservation.requestId}`;
     case 'idempotency_failed':
       // The key hash is the only identity that separates two rows in one
-      // scope. It stays an internal baseline label and is never emitted.
-      return `idempotency:${step.record.organizationId}:${step.record.operation}:${step.record.actorScope}:${step.record.keySha256}`;
+      // scope. It stays an internal baseline label and is never emitted; the
+      // label is built from the same canonical identity a re-run filters by.
+      return idempotencyStepLabel(step.record);
     case 'billing_closure':
       return `closure:${step.closure.organizationId}:${step.closure.month}:${step.closure.operation}`;
     case 'billing_adjustment':

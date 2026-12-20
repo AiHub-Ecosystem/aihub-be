@@ -1859,16 +1859,35 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 2. **Baseline capture.** Before the restore, capture the usage, quota,
    Sandbox, idempotency and billing evidence the restore will lose
    ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)),
-   with the one-off container from the preamble:
+   with a one-off container that has the evidence directory mounted. The
+   plain `app` one-off is read-only with no evidence mount, so use the
+   `ops-evidence` service and point `AIHUB_EVIDENCE_HOST_DIR` at a persistent
+   host directory (it is mounted writable at `/evidence` and holds no
+   secrets):
 
    ```sh
-   scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
-     --restore-point <Restore point ISO> --out /evidence/restore-baseline.json
+   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub-restore-evidence
+   sudo -n docker compose --env-file .env.production --profile ops \
+     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
+     --restore-point <Restore point ISO> \
+     --out /evidence/restore-baseline.json
    ```
 
-   Record the step. The capture reads the live database and Redis while they
-   are still readable; when they are not, restore the latest dump into a
-   scratch database and capture with `--source dump --dump <object name>`.
+   The baseline must be bound to the fence's Restore point, so record it
+   before capturing. `baseline-capture` is recordable once the operator
+   declares its command available:
+
+   ```sh
+   export AIHUB_RESTORE_COMMANDS_AVAILABLE=baseline-capture
+   ./scripts/ops/backups/restore-fence.sh record baseline-capture \
+     --restore-point <Restore point ISO>
+   ```
+
+   The capture reads the live database and Redis while they are still
+   readable; when they are not, restore the latest dump into a scratch
+   database and capture with `--source dump --dump <object name>
+--scratch-database <scratch db>`.
    See [`restore-evidence.md`](restore-evidence.md) for the baseline contents
    and the full gate checklist.
 

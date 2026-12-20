@@ -2,11 +2,13 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
 import { parseRestoreBaselineText } from './restore-baseline-parser';
 import {
   type RestoreEvidenceCliInput,
   runRestoreEvidenceCommand,
 } from './restore-evidence';
+import { checkRestoreEvidence } from './restore-evidence-report';
 import type { RestoreEvidenceStore } from './restore-evidence-store';
 
 function fakeStore(
@@ -344,5 +346,40 @@ describe('restore:evidence', () => {
       '"open":["adjustment:org_a:2026-11:badj_01J8QK3M7XW2P5NRTVA9BCDEFH"]',
     );
     expect(lines.at(-1)).toContain('"waived":1');
+  });
+
+  it('keeps the gate open for a missing quota counter and a lost reservation', async () => {
+    const { apply } = await fencedBaseline();
+    // Real report output, not a hand-written line, so the marker the gate
+    // reads is exactly the one checkRestoreEvidence emits.
+    const store = fakeStore({
+      apply: async () => ({
+        lines: checkRestoreEvidence(
+          exampleBaseline(),
+          {
+            quota: new Map([['org_a:2026-12', null]]),
+            sandbox: {
+              reserved: new Set<string>(),
+              released: new Set<string>(),
+              defaults: new Map<string, number>(),
+              overrides: new Map<string, number>(),
+            },
+            idempotency: new Map(),
+            usage: [],
+            requests: new Set<string>(),
+            dispatchAttempts: new Set<string>(),
+          },
+          new Date('2026-12-20T10:00:00.000Z'),
+        ).lines,
+      }),
+    });
+
+    const { lines, error } = await apply(store);
+
+    expect(error).toBeInstanceOf(Error);
+    const gate = lines.at(-1) ?? '';
+    expect(gate).toContain('"cleared":false');
+    expect(gate).toContain('restore_evidence_quota:org_a');
+    expect(gate).toContain('missing_reservation:org_a:req_1');
   });
 });

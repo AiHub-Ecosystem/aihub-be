@@ -1,5 +1,5 @@
 import type { RestoreBaseline } from './restore-baseline';
-import { idempotencyIdentity } from './restore-recovery';
+import { idempotencyStepLabel } from './restore-recovery';
 
 /**
  * The report lines a stored baseline still leaves unknown, and the baseline
@@ -35,7 +35,7 @@ export function settledBaseline(
     idempotency: {
       ...baseline.idempotency,
       rows: baseline.idempotency.rows.filter(
-        (row) => !applied.has(`idempotency:${idempotencyIdentity(row)}`),
+        (row) => !applied.has(idempotencyStepLabel(row)),
       ),
     },
     billing: {

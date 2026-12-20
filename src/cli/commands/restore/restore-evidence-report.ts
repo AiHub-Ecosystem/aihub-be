@@ -64,6 +64,8 @@ function quotaLines(rows: readonly RestoreQuotaComparison[]): string[] {
       baseline: row.baseline,
       current: row.current,
       outcome: row.outcome,
+      // A missing or lower counter is unresolved, so the gate must see it.
+      ...(row.outcome === 'preserved' ? {} : { status: 'unknown' }),
     }),
   );
 }
@@ -80,7 +82,9 @@ function sandboxLines(rows: readonly RestoreSandboxComparison[]): string[] {
       ...(row.monthStart === undefined ? {} : { month_start: row.monthStart }),
       ...(row.baseline === undefined ? {} : { baseline: row.baseline }),
       ...(row.current === undefined ? {} : { current: row.current }),
-      unknown: row.kind !== 'missing_reservation',
+      // Every difference is unresolved until reconciled, including a
+      // reservation the restore lost: the gate must not clear on any of them.
+      unknown: true,
     }),
   );
 }
