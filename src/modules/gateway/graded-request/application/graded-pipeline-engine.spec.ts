@@ -216,6 +216,47 @@ describe('GradedPipelineEngine', () => {
     );
   });
 
+  it('admits a stored-result read without reservations, quota, or model access, but with concurrency', async () => {
+    const readOperation = 'speaking.v2.response-get' as const;
+    const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
+    const count = jest.fn(async () => 10);
+    const acquire = jest.fn(async () => ({
+      allowed: true as const,
+      lease: { release: async () => undefined },
+    }));
+    const { engine } = engineWith({
+      admission: { consume },
+      reservations: { count },
+      concurrency: { acquire },
+    });
+
+    const base = pipelineContext();
+    const context: GradedPipelineContext<typeof readOperation> = {
+      requestId: base.requestId,
+      receivedAt: base.receivedAt,
+      signal: base.signal,
+      dispose: base.dispose,
+      operation: readOperation,
+      authenticated: {
+        ...base.authenticated,
+        monthlyRequestQuota: 0,
+      },
+      identity: base.identity,
+      metering: base.metering,
+      markAdmission: base.markAdmission,
+      prepareInput: jest.fn(async () => ({ input: {} as never })),
+    };
+
+    const result = await engine.execute(context);
+
+    expect(count).not.toHaveBeenCalled();
+    expect(consume).toHaveBeenCalledWith(
+      expect.objectContaining({ monthlyRequestQuota: null }),
+    );
+    expect(acquire).toHaveBeenCalledTimes(1);
+    await completeGradedPipelineResponse(result);
+  });
+
   it('refuses on quota when reservations exhaust it', async () => {
     const consume = jest.fn(
       async (input: { readonly monthlyRequestQuota: number | null }) =>

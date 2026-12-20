@@ -9,13 +9,23 @@ import {
 import { AppModule } from '@/app.module';
 import { isRecord } from '@/common/is-record';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import {
+  GRADED_ADMISSION,
+  type GradedAdmissionPort,
+} from '@/modules/gateway/admission/application/graded-admission.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { OUTSTANDING_QUOTA_RESERVATIONS } from '@/modules/gateway/public/outstanding-quota-reservations';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { LOCAL_DEVELOPMENT_ORGANIZATION_ID } from '@/modules/identity/shared/presentation/user-identity/request-environment';
+import {
+  USER_IDENTITY_RESOLVER,
+  type UserIdentityResolverPort,
+} from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { METERING_FINALIZER } from '@/modules/metering/public/metering-finalizer';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
@@ -155,6 +165,9 @@ export class SpeakingV2Harness {
   outboundHeaders: unknown;
   providerCalls = 0;
   ownership!: FakeResultOwnership;
+  monthlyRequestQuota: number | null = null;
+  readonly reservedQuota = jest.fn(async () => 0);
+  admissionConsume!: jest.SpyInstance;
   readonly meteringFinalized: unknown[] = [];
   provider(
     method: 'GET' | 'POST',
@@ -177,9 +190,34 @@ export class SpeakingV2Harness {
       })
       .persist();
   }
-  async init(): Promise<void> {
+  async init(
+    options: {
+      readonly admission?: 'stub' | 'redis';
+      readonly redisUrl?: string;
+      readonly databaseUrl?: string;
+      readonly runtimeScope?: 'production' | 'sandbox';
+    } = {},
+  ): Promise<void> {
+    const realAdmission = options.admission === 'redis';
+    const runtimeScope = options.runtimeScope ?? 'production';
+    if (realAdmission && options.redisUrl === undefined) {
+      throw new Error('redisUrl is required for real admission');
+    }
     useTestRuntimeConfiguration({
-      AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
+      AIHUB_ALLOW_UNAUTHENTICATED_DEV: realAdmission ? 'false' : 'true',
+      ...(realAdmission
+        ? {
+            AIHUB_RUNTIME_DATABASE_SCOPE: runtimeScope,
+            AIHUB_PRODUCTION_HOST:
+              runtimeScope === 'production' ? 'api.aihub.test' : undefined,
+            AIHUB_SANDBOX_HOST:
+              runtimeScope === 'sandbox' ? 'sandbox.aihub.test' : undefined,
+            REDIS_URL: options.redisUrl,
+            DATABASE_URL: options.databaseUrl,
+            CONTROL_PLANE_DATABASE_URL: options.databaseUrl,
+            CONTROL_PLANE_READ_DATABASE_URL: options.databaseUrl,
+          }
+        : {}),
       DOWNSTREAM_AI_SPEAKING_URL: PROVIDER,
       DOWNSTREAM_AI_SPEAKING_CLIENT_ID: 'speaking-client',
       DOWNSTREAM_AI_SPEAKING_SECRET_KEY: 'speaking-secret',
@@ -237,17 +275,30 @@ export class SpeakingV2Harness {
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue({
         authenticate: async ({ environment }) => ({
-          organizationId: 'org_production',
-          apiKeyId: 'ak_production',
+          organizationId:
+            environment === 'sandbox' ? 'org_sandbox' : 'org_production',
+          apiKeyId: environment === 'sandbox' ? 'ak_sandbox' : 'ak_production',
           environment,
           scopes: ['speaking.grade'],
           rateLimitRpm: 60,
           maxConcurrent: 2,
-          monthlyRequestQuota: null,
+          monthlyRequestQuota: this.monthlyRequestQuota,
           hardStopOnQuota: true,
-          allowedEnvironments: ['production'],
+          allowedEnvironments: [environment],
         }),
       } satisfies ApiKeyAuthenticatorPort)
+      .overrideProvider(USER_IDENTITY_RESOLVER)
+      .useValue({
+        resolve: async ({
+          organizationId,
+          value,
+        }: Parameters<UserIdentityResolverPort['resolve']>[0]) => ({
+          userId: value ?? 'user-production',
+          organizationId,
+          scopes: [],
+          mode: 'declared_id' as const,
+        }),
+      })
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
       .useValue({ findActiveByOrganizationId: async () => null })
       .overrideProvider(SPEAKING_V2_RESULT_OWNERSHIP)
@@ -268,11 +319,28 @@ export class SpeakingV2Harness {
           this.meteringFinalized.push(record);
         },
       });
-    const moduleRef = await allowAllConcurrencyAndAdmission(builder).compile();
+    const admissionBuilder = realAdmission
+      ? builder.overrideProvider(CONCURRENCY_LIMITER).useValue({
+          acquire: async () => ({
+            allowed: true,
+            lease: { release: async () => undefined },
+          }),
+        })
+      : allowAllConcurrencyAndAdmission(builder);
+    if (!realAdmission) {
+      admissionBuilder
+        .overrideProvider(OUTSTANDING_QUOTA_RESERVATIONS)
+        .useValue({ count: this.reservedQuota, register: jest.fn() });
+    }
+    const moduleRef = await admissionBuilder.compile();
 
     this.app = createSpeakingTestApp(moduleRef);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
+    this.admissionConsume = jest.spyOn(
+      this.app.get<GradedAdmissionPort>(GRADED_ADMISSION),
+      'consume',
+    );
   }
 
   async close(): Promise<void> {
@@ -284,6 +352,9 @@ export class SpeakingV2Harness {
     this.outboundJson = undefined;
     this.outboundHeaders = undefined;
     this.providerCalls = 0;
+    this.monthlyRequestQuota = null;
+    this.admissionConsume?.mockClear();
+    this.reservedQuota.mockClear();
     this.ownership.rows.clear();
     this.ownership.failWrites = false;
     this.meteringFinalized.length = 0;

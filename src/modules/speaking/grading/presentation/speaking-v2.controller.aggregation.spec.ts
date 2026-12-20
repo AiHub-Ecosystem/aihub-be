@@ -159,4 +159,43 @@ describe('Speaking v2 HTTP flow', () => {
     );
     expect(response.payload).not.toContain('user_id');
   });
+
+  it.each([
+    ['exhausted usage', 0],
+    ['fully reserved allowance', 1],
+    ['below quota', 10],
+    ['unlimited quota', null],
+  ] as const)(
+    'keeps all stored-result GETs available after %s',
+    async (_label, quota) => {
+      harness.monthlyRequestQuota = quota;
+      harness.reservedQuota.mockResolvedValue(10);
+
+      const responses = await Promise.all([
+        harness.app.inject({
+          method: 'GET',
+          url: '/v2/ielts/speaking/responses/resp-1',
+        }),
+        harness.app.inject({
+          method: 'GET',
+          url: '/v2/ielts/speaking/parts/part-1',
+        }),
+        harness.app.inject({
+          method: 'GET',
+          url: '/v2/ielts/speaking/tests/test-1',
+        }),
+      ]);
+
+      expect(responses.map((response) => response.statusCode)).toEqual([
+        200, 200, 200,
+      ]);
+      expect(
+        harness.admissionConsume.mock.calls.map(
+          ([request]: [{ readonly monthlyRequestQuota: number | null }]) =>
+            request.monthlyRequestQuota,
+        ),
+      ).toEqual([null, null, null]);
+      expect(harness.reservedQuota).not.toHaveBeenCalled();
+    },
+  );
 });
