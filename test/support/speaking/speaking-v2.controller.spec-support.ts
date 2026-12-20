@@ -370,20 +370,32 @@ export class SpeakingV2Harness {
     );
   }
 
-  /** The public status of the three stored-result reads, one after another. */
+  /** The three stored-result reads, one after another, as status and body. */
   async readStoredResults(
     headers: Record<string, string> = {},
-  ): Promise<number[]> {
-    const statuses: number[] = [];
+  ): Promise<{ readonly status: number; readonly body: unknown }[]> {
+    const results: { readonly status: number; readonly body: unknown }[] = [];
     for (const url of [
       '/v2/ielts/speaking/responses/resp-1',
       '/v2/ielts/speaking/parts/part-1',
       '/v2/ielts/speaking/tests/test-1',
     ]) {
       const response = await this.app.inject({ method: 'GET', url, headers });
-      statuses.push(response.statusCode);
+      results.push({
+        status: response.statusCode,
+        body: payloadJson(response),
+      });
     }
-    return statuses;
+    return results;
+  }
+
+  /** The status codes of the three stored-result reads. */
+  async readStoredResultStatuses(
+    headers: Record<string, string> = {},
+  ): Promise<number[]> {
+    return (await this.readStoredResults(headers)).map(
+      (result) => result.status,
+    );
   }
 
   /** Owns the three stored results the read paths return, for one caller. */

@@ -129,7 +129,6 @@ beforeAll(async () => {
   if (reservationCount !== 1) {
     throw new Error(`expected one queued reservation, got ${reservationCount}`);
   }
-  harness.seedStoredResults(OWNER);
   await harness.app
     .get<{ ping(): Promise<string> }>(REDIS_GATEWAY_CLIENT)
     .ping();
@@ -157,6 +156,7 @@ beforeAll(async () => {
     update: { allowance: 500 },
     create: { monthStart: sandboxAllowanceMonth, allowance: 500 },
   });
+  sandboxHarness.endUserId = SANDBOX_OWNER.endUserId;
   sandboxHarness.seedStoredResults(SANDBOX_OWNER);
   const sandboxRedisClient = sandboxHarness.app.get<{
     waitUntilReady(signal: AbortSignal): Promise<boolean>;
@@ -197,11 +197,9 @@ beforeEach(async () => {
 
 it('keeps all three stored-result GETs available in Sandbox through Redis admission', async () => {
   sandboxHarness.monthlyRequestQuota = 0;
-  sandboxHarness.endUserId = SANDBOX_OWNER.endUserId;
-  sandboxHarness.seedStoredResults(SANDBOX_OWNER);
 
   expect(
-    await sandboxHarness.readStoredResults(SANDBOX_REQUEST_HEADERS),
+    await sandboxHarness.readStoredResultStatuses(SANDBOX_REQUEST_HEADERS),
   ).toEqual([200, 200, 200]);
   expect(sandboxHarness.admissionConsume).toHaveBeenCalledTimes(3);
   expect(sandboxHarness.admittedQuotas()).toEqual([null, null, null]);
@@ -218,7 +216,7 @@ it.each([
     harness.monthlyRequestQuota = quota;
     await redis.set(quotaKey(), usage);
 
-    expect(await harness.readStoredResults(REQUEST_HEADERS)).toEqual([
+    expect(await harness.readStoredResultStatuses(REQUEST_HEADERS)).toEqual([
       200, 200, 200,
     ]);
     expect(harness.admissionConsume).toHaveBeenCalledTimes(3);
@@ -231,7 +229,7 @@ it('reads the result with the counter missing: no rebuild, no quota counter at a
   harness.monthlyRequestQuota = 1;
   await redis.del(quotaKey());
 
-  expect(await harness.readStoredResults(REQUEST_HEADERS)).toEqual([
+  expect(await harness.readStoredResultStatuses(REQUEST_HEADERS)).toEqual([
     200, 200, 200,
   ]);
   await expect(redis.exists(quotaKey())).resolves.toBe(0);
@@ -275,7 +273,12 @@ it('refuses a stored-result read at the concurrency limit without a provider cal
 
     const refused = await harness.readStoredResults(REQUEST_HEADERS);
 
-    expect(refused).toEqual([429, 429, 429]);
+    expect(refused.map((result) => result.status)).toEqual([429, 429, 429]);
+    for (const result of refused) {
+      expect(result.body).toMatchObject({
+        error: { code: 'CONCURRENCY_LIMIT' },
+      });
+    }
     expect(harness.providerCalls).toBe(0);
   } finally {
     for (const lease of leases) await lease.release();

@@ -161,17 +161,17 @@ describe('Speaking v2 HTTP flow', () => {
   });
 
   it.each([
-    ['exhausted usage', 0],
-    ['fully reserved allowance', 1],
-    ['below quota', 10],
-    ['unlimited quota', null],
+    ['exhausted usage', 0, 10],
+    ['fully reserved allowance', 1, 10],
+    ['below quota', 10, 0],
+    ['unlimited quota', null, 0],
   ] as const)(
     'keeps all stored-result GETs available after %s',
-    async (_label, quota) => {
+    async (_label, quota, reserved) => {
       harness.monthlyRequestQuota = quota;
-      harness.reservedQuota.mockResolvedValueOnce(10);
+      harness.reservedQuota.mockResolvedValueOnce(reserved);
 
-      expect(await harness.readStoredResults()).toEqual([200, 200, 200]);
+      expect(await harness.readStoredResultStatuses()).toEqual([200, 200, 200]);
       expect(harness.admittedQuotas()).toEqual([null, null, null]);
       expect(harness.reservedQuota).not.toHaveBeenCalled();
     },
