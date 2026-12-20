@@ -1,4 +1,7 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import {
+  OPERATION_CATALOG,
+  isModelOperation,
+} from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type {
@@ -61,7 +64,7 @@ export async function requireModelOperationEnabled(
   recordRefusal: OperationSuspensionRefusalRecorder,
 ): Promise<void> {
   if (!Object.hasOwn(OPERATION_CATALOG, operation)) return;
-  if (OPERATION_CATALOG[operation].meteringMode !== 'model') return;
+  if (!isModelOperation(operation)) return;
   await requireOperationEnabled(
     port,
     operation,

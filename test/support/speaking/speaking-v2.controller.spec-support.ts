@@ -368,7 +368,7 @@ export class SpeakingV2Harness {
 
   /** The three stored-result reads, one after another, as status and body. */
   async readStoredResults(
-    headers: Record<string, string> = {},
+    headers: Record<string, string>,
   ): Promise<{ readonly status: number; readonly body: unknown }[]> {
     const results: { readonly status: number; readonly body: unknown }[] = [];
     for (const url of [
@@ -387,7 +387,7 @@ export class SpeakingV2Harness {
 
   /** The status codes of the three stored-result reads. */
   async readStoredResultStatuses(
-    headers: Record<string, string> = {},
+    headers: Record<string, string>,
   ): Promise<number[]> {
     return (await this.readStoredResults(headers)).map(
       (result) => result.status,
