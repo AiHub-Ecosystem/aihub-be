@@ -44,7 +44,10 @@ import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,
 } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { pruneExpiredAddressCounterWindows } from '@/modules/auth/shared/infrastructure/address-window-counter';
+import {
+  ADDRESS_COUNTER_PRUNE_BATCH_SIZE,
+  pruneExpiredAddressCounterWindows,
+} from '@/modules/auth/shared/infrastructure/address-window-counter';
 import { VERIFICATION_TOKEN_REPOSITORY } from '@/modules/auth/verification/application/verification-token-repository.port';
 import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
 import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
@@ -739,6 +742,65 @@ describe('local auth email outbox over HTTP', () => {
        SET window_started_at = now() - interval '24 hours' - interval '1 second',
            expires_at = now() - interval '1 second'`,
     );
+
+    await expect(
+      pruneExpiredAddressCounterWindows(authClient, new Date()),
+    ).resolves.toBe(1);
+    expect(await countRows('auth_email_recipient_rate_limits')).toBe(0);
+  });
+
+  it('prunes expired recipient counters in bounded batches and keeps live windows', async () => {
+    const total = ADDRESS_COUNTER_PRUNE_BATCH_SIZE + 1;
+    await pool.query(
+      `INSERT INTO auth_email_recipient_rate_limits (
+         key_version, address_hmac, window_started_at, expires_at, request_count
+       )
+       SELECT 'v1', lpad(i::text, 64, '0'),
+              now() - interval '25 hours', now() - interval '1 hour', 1
+       FROM generate_series(1, $1) AS i`,
+      [total],
+    );
+    await pool.query(
+      `INSERT INTO auth_email_recipient_rate_limits (
+         key_version, address_hmac, window_started_at, expires_at, request_count
+       ) VALUES ('v1', repeat('f', 64), now() - interval '23 hours',
+                 now() + interval '1 hour', 1)`,
+    );
+
+    await expect(
+      pruneExpiredAddressCounterWindows(authClient, new Date()),
+    ).resolves.toBe(total);
+    const remaining = await pool.query<{
+      readonly expires_at: Date;
+    }>('SELECT expires_at FROM auth_email_recipient_rate_limits');
+    expect(remaining.rows).toHaveLength(1);
+    expect(remaining.rows[0]?.expires_at.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('skips a locked expired recipient row and removes it on a later prune', async () => {
+    await pool.query(
+      `INSERT INTO auth_email_recipient_rate_limits (
+         key_version, address_hmac, window_started_at, expires_at, request_count
+       ) VALUES ('v1', repeat('a', 64), now() - interval '25 hours',
+                 now() - interval '1 hour', 1)`,
+    );
+    const blocker = await pool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(
+        `SELECT 1 FROM auth_email_recipient_rate_limits
+         WHERE key_version = $1 AND address_hmac = $2 FOR UPDATE`,
+        ['v1', 'a'.repeat(64)],
+      );
+
+      await expect(
+        pruneExpiredAddressCounterWindows(authClient, new Date()),
+      ).resolves.toBe(0);
+      expect(await countRows('auth_email_recipient_rate_limits')).toBe(1);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
 
     await expect(
       pruneExpiredAddressCounterWindows(authClient, new Date()),

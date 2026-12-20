@@ -59,6 +59,8 @@ const ADDRESS_COUNTER_TABLES = [
 ] as const;
 
 export const ADDRESS_COUNTER_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const ADDRESS_COUNTER_PRUNE_BATCH_SIZE = 1_000;
+export const ADDRESS_COUNTER_PRUNE_MAX_BATCHES = 1_000;
 
 /**
  * The advisory lock key serializing one address across every retained
@@ -209,21 +211,36 @@ export async function assertRetainedKeyVersionsCoverLiveWindows(
   }
 }
 
-/** Deletes every expired window of both counters, so a window can restart. */
+/**
+ * Deletes expired windows of both counters in bounded, skip-locked batches, so
+ * a large expiry burst cannot lock a whole table or buffer every row at once.
+ */
 export async function pruneExpiredAddressCounterWindows(
   client: AuthSqlClient,
   now: Date,
 ): Promise<number> {
   let pruned = 0;
   for (const table of ADDRESS_COUNTER_TABLES) {
-    const rows = await authQueryRows<{ readonly key_version: string }>(
-      client,
-      `DELETE FROM ${table}
-       WHERE expires_at <= $1
-       RETURNING key_version`,
-      [now],
-    );
-    pruned += rows.length;
+    for (let batch = 0; batch < ADDRESS_COUNTER_PRUNE_MAX_BATCHES; batch += 1) {
+      const rows = await authQueryRows<{ readonly key_version: string }>(
+        client,
+        `WITH expired AS MATERIALIZED (
+           SELECT key_version, address_hmac
+           FROM ${table}
+           WHERE expires_at <= $1
+           LIMIT $2
+           FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM ${table} AS counter
+         USING expired
+         WHERE counter.key_version = expired.key_version
+           AND counter.address_hmac = expired.address_hmac
+         RETURNING counter.key_version`,
+        [now, ADDRESS_COUNTER_PRUNE_BATCH_SIZE],
+      );
+      pruned += rows.length;
+      if (rows.length < ADDRESS_COUNTER_PRUNE_BATCH_SIZE) break;
+    }
   }
   return pruned;
 }
