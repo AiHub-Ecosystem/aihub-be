@@ -76,6 +76,19 @@ $env:AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE = 'C:\secure\aihub-vault\staging\secre
 bun run vault:provision
 ```
 
+The helper validates every bundle before its first KV write. A `sandbox` run
+also reads `secret/aihub/production/<name>` for each bundle it writes, so the
+operator token needs read access to the Production realm. It refuses the run
+when a Sandbox value appears anywhere in the Production bundle of the same
+name, whatever the field is called and including single keys inside an encoded
+key set; key identifiers (`key_id`, `current_key_id`) may match. The error names
+the bundle and field, never the value, and an unreadable Production bundle
+fails the run too. `sandbox-assertion` has no Production counterpart. The
+copies [ADR-0244](../../docs/adr/0244-sandbox-is-its-own-deployment-secret-realm.md)
+decision 6 still names are exempt: `ai-speaking`, `ai-writing`,
+`legacy-content-backend` and `web-session`. Each leaves the exemption list in
+the script when its Sandbox credential is issued (#2481, #2482, #2483, #2375).
+
 `ai-writing.json` requires `token` and accepts a separate dev-only bearer as
 `practice_preview_token` for the [Wispace Sandbox pilot](../../docs/adr/0202-writing-practice-sessions.md#wispace-sandbox-pilot).
 Provisioning replaces the Writing KV record. Include the preview field in each

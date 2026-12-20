@@ -288,8 +288,105 @@ const bundles = [
   ['legacy-content-backend.json', ['internal_key'], 'legacy-content-backend'],
 ];
 
-for (const [fileName, keys, bundleName, optionalKeys = []] of bundles) {
-  const path = readBundle(fileName, keys, optionalKeys);
+// ADR-0244 decision 6: Sandbox copies of Production values that the issuer has
+// not yet replaced. Each closing sub-issue of #2374 (#2481-#2483) and #2375
+// removes its own name; the list and decision 6 name the same credentials.
+const copiedFromProduction = new Set([
+  'ai-speaking',
+  'ai-writing',
+  'legacy-content-backend',
+  'web-session',
+]);
+// Production has no Sandbox signer to compare against.
+const sandboxOnlyBundles = new Set(['sandbox-assertion']);
+// Both tiers may name their keys `k1`; only the key material must differ.
+const keyIdentifierFields = new Set(['key_id', 'current_key_id']);
+
+/** @param {string} value @returns {Record<string, unknown> | undefined} */
+function parseRecord(value) {
+  try {
+    /** @type {unknown} */
+    const parsed = JSON.parse(value);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** @param {Record<string, unknown>} bundle @returns {string[]} */
+function secretValues(bundle) {
+  return Object.entries(bundle).flatMap(([field, value]) => {
+    if (keyIdentifierFields.has(field) || typeof value !== 'string') {
+      return [];
+    }
+    // email-outbox and auth-mfa carry their keys as a JSON object in a string,
+    // so one carried-over key hides inside an otherwise different value.
+    const nested = parseRecord(value);
+    return nested === undefined
+      ? [value]
+      : Object.values(nested).filter((entry) => typeof entry === 'string');
+  });
+}
+
+/** @param {string} bundleName @returns {Record<string, unknown>} */
+function readProductionBundle(bundleName) {
+  const output = runVault(
+    ['kv', 'get', '-format=json', `secret/aihub/production/${bundleName}`],
+    `Production bundle read (${bundleName})`,
+  );
+  const document = parseRecord(output);
+  const data = isRecord(document?.data) ? document.data : undefined;
+  // KV v2 nests the fields under data.data; KV v1 returns them under data.
+  const fields = isRecord(data?.data) ? data.data : data;
+  if (fields === undefined) {
+    fail(`Production bundle read returned no fields (${bundleName})`);
+  }
+  return fields;
+}
+
+// A Sandbox bundle must not repeat a Production value under any field name:
+// the tiers name their connection fields differently (ADR-0244 decisions 1, 8).
+// Values are compared in memory and never printed.
+/** @param {Array<{ bundleName: string, path: string }>} validated @returns {void} */
+function refuseProductionCopies(validated) {
+  /** @type {string[]} */
+  const copies = [];
+  for (const { bundleName, path } of validated) {
+    if (
+      copiedFromProduction.has(bundleName) ||
+      sandboxOnlyBundles.has(bundleName)
+    ) {
+      continue;
+    }
+    const production = new Set(secretValues(readProductionBundle(bundleName)));
+    // readBundle already proved the file is a JSON object.
+    const bundle = parseRecord(readFileSync(path, 'utf8')) ?? {};
+    for (const [field, value] of Object.entries(bundle)) {
+      if (secretValues({ [field]: value }).some((v) => production.has(v))) {
+        copies.push(`${bundleName}.${field}`);
+      }
+    }
+  }
+  if (copies.length > 0) {
+    fail(
+      `Sandbox bundle repeats a Production value (ADR-0244): ${copies.join(', ')}`,
+    );
+  }
+}
+
+// Validate every bundle before the first write, so a refusal leaves the realm
+// untouched instead of half-provisioned.
+const validatedBundles = bundles.map(
+  ([fileName, keys, bundleName, optionalKeys = []]) => ({
+    bundleName,
+    path: readBundle(fileName, keys, optionalKeys),
+  }),
+);
+if (sandbox) {
+  refuseProductionCopies(validatedBundles);
+}
+
+for (const { bundleName, path } of validatedBundles) {
   runVault(
     ['kv', 'put', `secret/aihub/${environment}/${bundleName}`, `@${path}`],
     `KV bundle write (${bundleName})`,

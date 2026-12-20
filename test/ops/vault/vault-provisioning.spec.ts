@@ -147,6 +147,7 @@ function runProvision(
   existingRuntimeSecret = false,
   environment = 'development',
   bundles: Record<string, unknown> = credentials(),
+  productionBundles?: Record<string, Record<string, string>>,
 ): ProvisionResult {
   mkdirSync(temporaryRoot, { recursive: true });
   const workspace = mkdtempSync(join(temporaryRoot, 'vault-provision-'));
@@ -193,6 +194,12 @@ function runProvision(
           AIHUB_POSTGRES_POOL_MAX_EMAIL_DAILY_BUDGET: '1',
           MOCK_VAULT_CAPTURE_FILE: captureFile,
           MOCK_VAULT_SCENARIO: scenario,
+          ...(productionBundles === undefined
+            ? {}
+            : {
+                MOCK_VAULT_PRODUCTION_BUNDLES:
+                  JSON.stringify(productionBundles),
+              }),
           VAULT_TOKEN: 'operator-token-sentinel',
         },
       },
@@ -342,6 +349,156 @@ describe('Vault runtime realm provisioning (ADR-0244)', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('invalid schema: database.json');
     expect(kvPutPaths(result)).not.toContain('secret/aihub/sandbox/database');
+  });
+});
+
+/** A Production realm whose every value differs from the Sandbox fixtures. */
+function productionBundles(): Record<string, Record<string, string>> {
+  return Object.fromEntries(
+    Object.entries(credentials()).map(([fileName, bundle]) => [
+      fileName.replace(/\.json$/, ''),
+      Object.fromEntries(
+        Object.keys(bundle).map((field) => [field, `production-${field}`]),
+      ),
+    ]),
+  );
+}
+
+function sandboxKvPuts(result: ProvisionResult): string[] {
+  return kvPutPaths(result).filter((path) =>
+    path.startsWith('secret/aihub/sandbox/'),
+  );
+}
+
+describe('Sandbox provisioning refuses Production copies (#2374)', () => {
+  it('provisions a Sandbox realm whose values all differ from Production', () => {
+    const result = runProvision(
+      'success',
+      false,
+      'sandbox',
+      sandboxCredentials(),
+      productionBundles(),
+    );
+
+    expect(result.status).toBe(0);
+    expect(sandboxKvPuts(result)).toContain('secret/aihub/sandbox/resend');
+  });
+
+  it.each([
+    [
+      'the same field',
+      'resend.json',
+      { api_key: 'carried-over-value' },
+      'resend',
+      { api_key: 'carried-over-value' },
+      'resend.api_key',
+    ],
+    [
+      'a differently named tier field',
+      'redis.json',
+      { sandbox_url: 'carried-over-value' },
+      'redis',
+      { url: 'carried-over-value' },
+      'redis.sandbox_url',
+    ],
+    [
+      'one key inside an encoded key set',
+      'email-outbox.json',
+      {
+        current_key_id: 'k2',
+        keys: JSON.stringify({ k1: 'carried-over-value', k2: 'own-key' }),
+      },
+      'email-outbox',
+      {
+        current_key_id: 'k1',
+        keys: JSON.stringify({ k1: 'carried-over-value' }),
+      },
+      'email-outbox.keys',
+    ],
+  ] as const)(
+    'refuses a Production value repeated in %s before any write',
+    (_case, fileName, sandboxBundle, bundleName, productionBundle, field) => {
+      const result = runProvision(
+        'success',
+        false,
+        'sandbox',
+        { ...sandboxCredentials(), [fileName]: sandboxBundle },
+        { ...productionBundles(), [bundleName]: productionBundle },
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        `Sandbox bundle repeats a Production value (ADR-0244): ${field}`,
+      );
+      expect(result.stdout + result.stderr).not.toContain('carried-over-value');
+      expect(sandboxKvPuts(result)).toEqual([]);
+    },
+  );
+
+  it('allows the copies ADR-0244 decision 6 still names', () => {
+    const production = productionBundles();
+    const bundles = sandboxCredentials();
+    for (const name of [
+      'ai-speaking',
+      'ai-writing',
+      'legacy-content-backend',
+      'web-session',
+    ]) {
+      bundles[`${name}.json`] = production[name];
+    }
+
+    const result = runProvision(
+      'success',
+      false,
+      'sandbox',
+      bundles,
+      production,
+    );
+
+    expect(result.status).toBe(0);
+  });
+
+  it('allows a key identifier both tiers share', () => {
+    const result = runProvision(
+      'success',
+      false,
+      'sandbox',
+      {
+        ...sandboxCredentials(),
+        'user-access-jwt.json': { private_key_pem: 'own-key', key_id: 'k1' },
+      },
+      {
+        ...productionBundles(),
+        'user-access-jwt': { private_key_pem: 'production-key', key_id: 'k1' },
+      },
+    );
+
+    expect(result.status).toBe(0);
+  });
+
+  it('fails closed when a Production bundle cannot be read', () => {
+    const { resend: _unreadable, ...production } = productionBundles();
+
+    const result = runProvision(
+      'success',
+      false,
+      'sandbox',
+      sandboxCredentials(),
+      production,
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'Vault command failed: Production bundle read (resend)',
+    );
+    expect(sandboxKvPuts(result)).toEqual([]);
+  });
+
+  it('never reads Production bundles for a Production run', () => {
+    const result = runProvision('success', false, 'production');
+
+    expect(result.status).toBe(0);
+    expect(result.calls.some((call) => call.args[1] === 'get')).toBe(false);
   });
 });
 
