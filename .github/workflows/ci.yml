@@ -250,6 +250,26 @@ jobs:
       - name: Check documentation drift
         run: bun run check:doc-drift
 
+      # #941: the remaining gates bun run verify owns, so a regression in a
+      # structural limit or ledger cannot pass CI by staying local-only.
+      - name: Check folder entry ceilings
+        run: bun run check:folder-entries
+
+      - name: Check log redaction
+        run: bun run check:log-redaction && bun run test:log-redaction
+
+      - name: Check marker ledger
+        run: bun run check:marker-ledger && bun run test:marker-ledger
+
+      - name: Check temporary scratch files
+        run: bun run check:tmp-scratch && bun run test:tmp-scratch
+
+      - name: Check declaration registry
+        run: bun run check:declaration-registry
+
+      - name: Check migration exemptions
+        run: bun run check:migration-exemptions && bun run test:migration-exemptions
+
       - name: Test the affected-job planner and CI aggregate
         run: bun run test:affected-jobs
 
