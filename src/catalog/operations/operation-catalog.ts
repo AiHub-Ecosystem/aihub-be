@@ -161,3 +161,8 @@ export function retryBudgetOperations(): readonly OperationId[] {
 export function completedReplayOperations(): readonly OperationId[] {
   return flaggedOperations('completedReplaySkipsQuota');
 }
+
+/** Whether `operation` calls a model and therefore participates in metering. */
+export function isModelOperation(operation: OperationId): boolean {
+  return OPERATION_CATALOG[operation].meteringMode === 'model';
+}

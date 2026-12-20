@@ -1,5 +1,5 @@
 import {
-  OPERATION_CATALOG,
+  isModelOperation,
   retryBudgetOperations,
 } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
@@ -71,8 +71,7 @@ export function gradedAdmissionPolicy(
     ? input.idempotencyKey
     : undefined;
   const quota =
-    input.environment === 'sandbox' ||
-    OPERATION_CATALOG[input.operation].meteringMode === 'none'
+    input.environment === 'sandbox' || !isModelOperation(input.operation)
       ? null
       : input.monthlyRequestQuota;
   return {

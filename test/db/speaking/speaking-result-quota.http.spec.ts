@@ -66,10 +66,10 @@ function quotaKey(): string {
   return quotaKeyForMonth('org_production', quotaPeriod(new Date()).key);
 }
 
-function queuedJob(): NewSpeakingGradingJob {
+function queuedJob(organizationId: string): NewSpeakingGradingJob {
   return {
     jobId: `sgj_${ulid()}`,
-    organizationId: OWNER.organizationId,
+    organizationId,
     endUserId: OWNER.endUserId,
     environment: OWNER.environment,
     identityMode: 'declared_id',
@@ -83,29 +83,6 @@ function queuedJob(): NewSpeakingGradingJob {
   };
 }
 
-function readAllStoredResults(
-  target: SpeakingV2Harness,
-  headers: Record<string, string>,
-) {
-  return Promise.all([
-    target.app.inject({
-      method: 'GET',
-      url: '/v2/ielts/speaking/responses/resp-1',
-      headers,
-    }),
-    target.app.inject({
-      method: 'GET',
-      url: '/v2/ielts/speaking/parts/part-1',
-      headers,
-    }),
-    target.app.inject({
-      method: 'GET',
-      url: '/v2/ielts/speaking/tests/test-1',
-      headers,
-    }),
-  ]).then((responses) => responses.map((response) => response.statusCode));
-}
-
 beforeAll(async () => {
   redis = await openFlushedSandboxRedis();
   pool = createTestPool();
@@ -117,22 +94,19 @@ beforeAll(async () => {
   repository = harness.app.get<SpeakingGradingJobRepositoryPort>(
     SPEAKING_GRADING_JOB_REPOSITORY,
   );
-  const queued = queuedJob();
+  const queued = queuedJob(harness.callerOrganization());
   queuedJobId = queued.jobId;
   await repository.create(queued);
   const reservationCount = await harness.app
     .get<OutstandingQuotaReservationRegistry>(OUTSTANDING_QUOTA_RESERVATIONS)
     .count({
-      organizationId: OWNER.organizationId,
+      organizationId: harness.callerOrganization(),
       environment: OWNER.environment,
     });
   if (reservationCount !== 1) {
     throw new Error(`expected one queued reservation, got ${reservationCount}`);
   }
-  harness.ownership.rows.clear();
-  harness.ownership.seed('response', 'resp-1', OWNER);
-  harness.ownership.seed('part', 'part-1', OWNER);
-  harness.ownership.seed('test', 'test-1', OWNER);
+  harness.seedStoredResults(OWNER);
   await harness.app
     .get<{ ping(): Promise<string> }>(REDIS_GATEWAY_CLIENT)
     .ping();
@@ -160,10 +134,7 @@ beforeAll(async () => {
     update: { allowance: 500 },
     create: { monthStart: sandboxAllowanceMonth, allowance: 500 },
   });
-  sandboxHarness.ownership.rows.clear();
-  sandboxHarness.ownership.seed('response', 'resp-1', SANDBOX_OWNER);
-  sandboxHarness.ownership.seed('part', 'part-1', SANDBOX_OWNER);
-  sandboxHarness.ownership.seed('test', 'test-1', SANDBOX_OWNER);
+  sandboxHarness.seedStoredResults(SANDBOX_OWNER);
   const sandboxRedisClient = sandboxHarness.app.get<{
     waitUntilReady(signal: AbortSignal): Promise<boolean>;
   }>(REDIS_GATEWAY_CLIENT);
@@ -191,6 +162,15 @@ afterAll(async () => {
 
 beforeEach(async () => {
   harness.monthlyRequestQuota = null;
+  harness.rateLimitRpm = 60;
+  harness.refuseConcurrency = false;
+  harness.callerSuffix = `_${ulid()}`;
+  harness.endUserId = OWNER.endUserId;
+  harness.seedStoredResults({
+    organizationId: harness.callerOrganization(),
+    environment: OWNER.environment,
+    endUserId: OWNER.endUserId,
+  });
   harness.providerCalls = 0;
   harness.outboundHeaders = undefined;
   harness.admissionConsume.mockClear();
@@ -199,17 +179,14 @@ beforeEach(async () => {
 
 it('keeps all three stored-result GETs available in Sandbox through Redis admission', async () => {
   sandboxHarness.monthlyRequestQuota = 0;
+  sandboxHarness.endUserId = SANDBOX_OWNER.endUserId;
+  sandboxHarness.seedStoredResults(SANDBOX_OWNER);
 
   expect(
-    await readAllStoredResults(sandboxHarness, SANDBOX_REQUEST_HEADERS),
+    await sandboxHarness.readStoredResults(SANDBOX_REQUEST_HEADERS),
   ).toEqual([200, 200, 200]);
   expect(sandboxHarness.admissionConsume).toHaveBeenCalledTimes(3);
-  expect(
-    sandboxHarness.admissionConsume.mock.calls.map(
-      ([request]: [{ readonly monthlyRequestQuota: number | null }]) =>
-        request.monthlyRequestQuota,
-    ),
-  ).toEqual([null, null, null]);
+  expect(sandboxHarness.admittedQuotas()).toEqual([null, null, null]);
 });
 
 it.each([
@@ -223,16 +200,11 @@ it.each([
     harness.monthlyRequestQuota = quota;
     await redis.set(quotaKey(), usage);
 
-    expect(await readAllStoredResults(harness, REQUEST_HEADERS)).toEqual([
+    expect(await harness.readStoredResults(REQUEST_HEADERS)).toEqual([
       200, 200, 200,
     ]);
     expect(harness.admissionConsume).toHaveBeenCalledTimes(3);
-    expect(
-      harness.admissionConsume.mock.calls.map(
-        ([request]: [{ readonly monthlyRequestQuota: number | null }]) =>
-          request.monthlyRequestQuota,
-      ),
-    ).toEqual([null, null, null]);
+    expect(harness.admittedQuotas()).toEqual([null, null, null]);
     await expect(redis.get(quotaKey())).resolves.toBe(usage);
   },
 );
@@ -241,7 +213,7 @@ it('reads the result with the counter missing: no rebuild, no quota counter at a
   harness.monthlyRequestQuota = 1;
   await redis.del(quotaKey());
 
-  expect(await readAllStoredResults(harness, REQUEST_HEADERS)).toEqual([
+  expect(await harness.readStoredResults(REQUEST_HEADERS)).toEqual([
     200, 200, 200,
   ]);
   await expect(redis.exists(quotaKey())).resolves.toBe(0);
@@ -249,7 +221,12 @@ it('reads the result with the counter missing: no rebuild, no quota counter at a
 
 it('does not count accepted Speaking reservations for a stored-result read', async () => {
   harness.monthlyRequestQuota = 1;
-  const countInFlight = jest.spyOn(repository, 'countInFlight');
+  const count = jest.spyOn(
+    harness.app.get<OutstandingQuotaReservationRegistry>(
+      OUTSTANDING_QUOTA_RESERVATIONS,
+    ),
+    'count',
+  );
 
   const response = await harness.app.inject({
     method: 'GET',
@@ -258,17 +235,68 @@ it('does not count accepted Speaking reservations for a stored-result read', asy
   });
 
   expect(response.statusCode).toBe(200);
-  expect(countInFlight).not.toHaveBeenCalled();
-  countInFlight.mockRestore();
+  expect(count).not.toHaveBeenCalled();
+  count.mockRestore();
+});
+
+it('refuses a stored-result read at the concurrency limit without a provider call', async () => {
+  harness.refuseConcurrency = true;
+
+  const refused = await Promise.all([
+    harness.app.inject({
+      method: 'GET',
+      url: '/v2/ielts/speaking/parts/part-1',
+      headers: REQUEST_HEADERS,
+    }),
+    harness.app.inject({
+      method: 'GET',
+      url: '/v2/ielts/speaking/tests/test-1',
+      headers: REQUEST_HEADERS,
+    }),
+  ]);
+
+  expect(refused.map((response) => response.statusCode)).toEqual([429, 429]);
+  expect(harness.providerCalls).toBe(0);
+});
+
+it('still rate-limits a stored-result read, which is refused without a provider call', async () => {
+  harness.rateLimitRpm = 1;
+  const first = await harness.app.inject({
+    method: 'GET',
+    url: '/v2/ielts/speaking/responses/resp-1',
+    headers: REQUEST_HEADERS,
+  });
+  expect(first.statusCode).toBe(200);
+  const callsAfterFirst = harness.providerCalls;
+
+  const second = await harness.app.inject({
+    method: 'GET',
+    url: '/v2/ielts/speaking/parts/part-1',
+    headers: REQUEST_HEADERS,
+  });
+
+  expect(second.statusCode).toBe(429);
+  expect(payloadJson(second)).toMatchObject({
+    error: { code: 'RATE_LIMITED' },
+  });
+  expect(harness.providerCalls).toBe(callsAfterFirst);
 });
 
 it.each([
-  'responses/unowned',
-  'parts/unowned-part',
-  'tests/unowned-test',
+  ['responses/unowned', 'response', 'unowned'],
+  ['parts/unowned-part', 'part', 'unowned-part'],
+  ['tests/unowned-test', 'test', 'unowned-test'],
 ] as const)(
   'does not forward a foreign result through real admission: %s',
-  async (path) => {
+  async (path, kind, id) => {
+    harness.monthlyRequestQuota = 10;
+    // Owned by another End-User: the caller is `OWNER.endUserId`.
+    harness.ownership.seed(kind, id, {
+      ...OWNER,
+      organizationId: harness.callerOrganization(),
+      endUserId: 'someone-else',
+    });
+
     const response = await harness.app.inject({
       method: 'GET',
       url: `/v2/ielts/speaking/${path}`,
@@ -279,6 +307,6 @@ it.each([
     expect(payloadJson(response)).toMatchObject({
       error: { code: 'NOT_FOUND' },
     });
-    expect(harness.outboundHeaders).toBeUndefined();
+    expect(harness.providerCalls).toBe(0);
   },
 );

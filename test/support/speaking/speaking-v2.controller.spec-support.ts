@@ -166,8 +166,13 @@ export class SpeakingV2Harness {
   providerCalls = 0;
   ownership!: FakeResultOwnership;
   monthlyRequestQuota: number | null = null;
+  rateLimitRpm = 60;
+  refuseConcurrency = false;
+  /** Distinguishes admission keys between tests that share one Redis. */
+  callerSuffix = '';
+  endUserId = 'local-development';
   readonly reservedQuota = jest.fn(async () => 0);
-  admissionConsume!: jest.SpyInstance;
+  admissionConsume!: jest.SpiedFunction<GradedAdmissionPort['consume']>;
   readonly meteringFinalized: unknown[] = [];
   provider(
     method: 'GET' | 'POST',
@@ -191,27 +196,29 @@ export class SpeakingV2Harness {
       .persist();
   }
   async init(
-    options: {
-      readonly admission?: 'stub' | 'redis';
-      readonly redisUrl?: string;
-      readonly databaseUrl?: string;
-      readonly runtimeScope?: 'production' | 'sandbox';
-    } = {},
+    options:
+      | { readonly admission?: 'stub' }
+      | {
+          readonly admission: 'redis';
+          readonly redisUrl: string;
+          readonly databaseUrl: string;
+          readonly runtimeScope?: 'production' | 'sandbox';
+        } = {},
   ): Promise<void> {
     const realAdmission = options.admission === 'redis';
-    const runtimeScope = options.runtimeScope ?? 'production';
-    if (realAdmission && options.redisUrl === undefined) {
-      throw new Error('redisUrl is required for real admission');
-    }
     useTestRuntimeConfiguration({
       AIHUB_ALLOW_UNAUTHENTICATED_DEV: realAdmission ? 'false' : 'true',
       ...(realAdmission
         ? {
-            AIHUB_RUNTIME_DATABASE_SCOPE: runtimeScope,
+            AIHUB_RUNTIME_DATABASE_SCOPE: options.runtimeScope ?? 'production',
             AIHUB_PRODUCTION_HOST:
-              runtimeScope === 'production' ? 'api.aihub.test' : undefined,
+              (options.runtimeScope ?? 'production') === 'production'
+                ? 'api.aihub.test'
+                : undefined,
             AIHUB_SANDBOX_HOST:
-              runtimeScope === 'sandbox' ? 'sandbox.aihub.test' : undefined,
+              options.runtimeScope === 'sandbox'
+                ? 'sandbox.aihub.test'
+                : undefined,
             REDIS_URL: options.redisUrl,
             DATABASE_URL: options.databaseUrl,
             CONTROL_PLANE_DATABASE_URL: options.databaseUrl,
@@ -276,11 +283,14 @@ export class SpeakingV2Harness {
       .useValue({
         authenticate: async ({ environment }) => ({
           organizationId:
-            environment === 'sandbox' ? 'org_sandbox' : 'org_production',
-          apiKeyId: environment === 'sandbox' ? 'ak_sandbox' : 'ak_production',
+            (environment === 'sandbox' ? 'org_sandbox' : 'org_production') +
+            this.callerSuffix,
+          apiKeyId:
+            (environment === 'sandbox' ? 'ak_sandbox' : 'ak_production') +
+            this.callerSuffix,
           environment,
           scopes: ['speaking.grade'],
-          rateLimitRpm: 60,
+          rateLimitRpm: this.rateLimitRpm,
           maxConcurrent: 2,
           monthlyRequestQuota: this.monthlyRequestQuota,
           hardStopOnQuota: true,
@@ -293,7 +303,7 @@ export class SpeakingV2Harness {
           organizationId,
           value,
         }: Parameters<UserIdentityResolverPort['resolve']>[0]) => ({
-          userId: value ?? 'user-production',
+          userId: value ?? this.endUserId,
           organizationId,
           scopes: [],
           mode: 'declared_id' as const,
@@ -321,10 +331,10 @@ export class SpeakingV2Harness {
       });
     const admissionBuilder = realAdmission
       ? builder.overrideProvider(CONCURRENCY_LIMITER).useValue({
-          acquire: async () => ({
-            allowed: true,
-            lease: { release: async () => undefined },
-          }),
+          acquire: async () =>
+            this.refuseConcurrency
+              ? { allowed: false, retryAfterMs: 500 }
+              : { allowed: true, lease: { release: async () => undefined } },
         })
       : allowAllConcurrencyAndAdmission(builder);
     if (!realAdmission) {
@@ -347,19 +357,77 @@ export class SpeakingV2Harness {
     await this.app.close();
   }
 
+  /** The Organization the authenticated caller belongs to, as admission keys it. */
+  callerOrganization(
+    environment: 'production' | 'sandbox' = 'production',
+  ): string {
+    return `${environment === 'sandbox' ? 'org_sandbox' : 'org_production'}${this.callerSuffix}`;
+  }
+
+  /** The monthly quota each admitted request handed to graded admission. */
+  admittedQuotas(): (number | null)[] {
+    return this.admissionConsume.mock.calls.map(
+      ([request]) => request.monthlyRequestQuota,
+    );
+  }
+
+  /** The public status of the three stored-result reads, sent together. */
+  async readStoredResults(
+    headers: Record<string, string> = {},
+  ): Promise<number[]> {
+    const responses = await Promise.all([
+      this.app.inject({
+        method: 'GET',
+        url: '/v2/ielts/speaking/responses/resp-1',
+        headers,
+      }),
+      this.app.inject({
+        method: 'GET',
+        url: '/v2/ielts/speaking/parts/part-1',
+        headers,
+      }),
+      this.app.inject({
+        method: 'GET',
+        url: '/v2/ielts/speaking/tests/test-1',
+        headers,
+      }),
+    ]);
+    return responses.map((response) => response.statusCode);
+  }
+
+  /** Owns the three stored results the read paths return, for one caller. */
+  seedStoredResults(owner?: SpeakingV2ResultOwner): void {
+    this.ownership.rows.clear();
+    const stored = [
+      ['response', 'resp-1'],
+      ['part', 'part-1'],
+      ['test', 'test-1'],
+    ] as const;
+    for (const [kind, id] of stored) {
+      if (owner === undefined) this.ownership.seed(kind, id);
+      else this.ownership.seed(kind, id, owner);
+    }
+  }
+
   reset(): void {
     this.outboundForm = undefined;
     this.outboundJson = undefined;
     this.outboundHeaders = undefined;
     this.providerCalls = 0;
     this.monthlyRequestQuota = null;
+    this.rateLimitRpm = 60;
+    this.refuseConcurrency = false;
+    this.callerSuffix = '';
+    this.endUserId = 'local-development';
     this.admissionConsume?.mockClear();
     this.reservedQuota.mockClear();
     this.ownership.rows.clear();
     this.ownership.failWrites = false;
     this.meteringFinalized.length = 0;
-    this.ownership.seed('response', 'resp-1');
-    this.ownership.seed('part', 'part-1');
-    this.ownership.seed('test', 'test-1');
+    this.seedStoredResults({
+      organizationId: `${LOCAL_DEVELOPMENT_ORGANIZATION_ID}${this.callerSuffix}`,
+      environment: 'development',
+      endUserId: this.endUserId,
+    });
   }
 }

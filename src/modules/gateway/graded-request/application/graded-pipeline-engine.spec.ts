@@ -31,15 +31,17 @@ const input = {
   image_url: 'https://example.com/chart.png',
 };
 
-function pipelineContext(
-  overrides: Partial<GradedPipelineContext<typeof operation>> = {},
-): GradedPipelineContext<typeof operation> {
+function pipelineContext<K extends OperationId = typeof operation>(
+  overrides: Partial<GradedPipelineContext<K>> & {
+    readonly operation?: K;
+  } = {},
+): GradedPipelineContext<K> {
   return {
     requestId: 'req_pipeline',
     receivedAt: new Date('2026-11-03T00:00:00.000Z'),
     signal: new AbortController().signal,
     dispose: jest.fn(),
-    operation,
+    operation: (overrides.operation ?? operation) as K,
     authenticated: {
       organizationId: 'org_acme',
       apiKeyId: 'ak_acme',
@@ -217,7 +219,6 @@ describe('GradedPipelineEngine', () => {
   });
 
   it('admits a stored-result read without reservations, quota, or model access, but with concurrency', async () => {
-    const readOperation = 'speaking.v2.response-get' as const;
     const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
     const count = jest.fn(async () => 10);
     const acquire = jest.fn(async () => ({
@@ -230,22 +231,14 @@ describe('GradedPipelineEngine', () => {
       concurrency: { acquire },
     });
 
-    const base = pipelineContext();
-    const context: GradedPipelineContext<typeof readOperation> = {
-      requestId: base.requestId,
-      receivedAt: base.receivedAt,
-      signal: base.signal,
-      dispose: base.dispose,
-      operation: readOperation,
+    const context = pipelineContext({
+      operation: 'speaking.v2.response-get',
       authenticated: {
-        ...base.authenticated,
+        ...pipelineContext().authenticated,
         monthlyRequestQuota: 0,
       },
-      identity: base.identity,
-      metering: base.metering,
-      markAdmission: base.markAdmission,
       prepareInput: jest.fn(async () => ({ input: {} as never })),
-    };
+    });
 
     const result = await engine.execute(context);
 
