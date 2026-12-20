@@ -382,4 +382,35 @@ describe('restore:evidence', () => {
     expect(gate).toContain('restore_evidence_quota:org_a');
     expect(gate).toContain('missing_reservation:org_a:req_1');
   });
+
+  it('clears the gate once the actionable unknowns are waived, even with a summary', async () => {
+    const { apply } = await fencedBaseline();
+    const lines = [
+      JSON.stringify({
+        event: 'restore_evidence_quota',
+        organization_id: 'org_a',
+        month: '2026-12',
+        outcome: 'missing',
+        status: 'unknown',
+      }),
+      // The summary is still unknown: it aggregates the line above and is not
+      // itself an item an operator can reconcile or waive.
+      JSON.stringify({
+        event: 'restore_evidence_check_summary',
+        unknown: 1,
+        status: 'unknown',
+      }),
+    ];
+
+    const unwaived = await apply(fakeStore({ apply: async () => ({ lines }) }));
+    expect(unwaived.lines.at(-1)).toContain('"cleared":false');
+
+    const waived = await apply(fakeStore({ apply: async () => ({ lines }) }), {
+      waiver: 'restore_evidence_quota:org_a:2026-12',
+      waiverReason: 'the counter is reconciled from surviving Redis',
+      admissionPolicy: 'admission stays closed until the counter is set',
+    });
+    expect(waived.error).toBeUndefined();
+    expect(waived.lines.at(-1)).toContain('"cleared":true');
+  });
 });

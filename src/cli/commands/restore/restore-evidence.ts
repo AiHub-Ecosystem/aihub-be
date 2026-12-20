@@ -309,6 +309,9 @@ function unknownLabel(line: string): string | undefined {
   const record = jsonRecord(line);
   if (
     record === undefined ||
+    // The summary aggregates the individual unknowns below it: it is not an
+    // item to reconcile or waive, and its label would never clear.
+    record['event'] === 'restore_evidence_check_summary' ||
     (record['status'] !== 'unknown' && record['unknown'] !== true)
   ) {
     return undefined;
