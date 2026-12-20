@@ -36,9 +36,11 @@ export class WritingChartCleanupSource
     storage: UploadSessionCleanupStoragePort<WritingChartEnvironment>,
   ): Promise<UploadSessionCleanupOutcome> {
     if (candidate.kind === 'reservation') return 'skipped';
+    if (candidate.organizationId === undefined) return 'skipped';
     const writingCandidate: WritingChartCleanupCandidate = {
       kind: candidate.kind,
       assetId: candidate.assetId,
+      organizationId: candidate.organizationId,
       environment: candidate.environment,
       stagingKey: candidate.stagingKey ?? '',
       publishedKey: candidate.publishedKey,

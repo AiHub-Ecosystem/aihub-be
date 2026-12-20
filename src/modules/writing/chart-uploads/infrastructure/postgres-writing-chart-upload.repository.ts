@@ -429,6 +429,7 @@ export class PostgresWritingChartUploadRepository
       return {
         kind: row.status === 'published' ? 'asset' : 'intent',
         assetId: row.id,
+        organizationId: row.organizationId,
         environment: row.environment,
         stagingKey: row.stagingKey,
         publishedKey: row.publishedKey,
@@ -447,6 +448,7 @@ export class PostgresWritingChartUploadRepository
       this.client.writingChartUpload.deleteMany({
         where: {
           id: candidate.assetId,
+          organizationId: candidate.organizationId,
           environment: candidate.environment,
           status:
             candidate.kind === 'asset'

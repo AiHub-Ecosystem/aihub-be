@@ -22,6 +22,7 @@ export type WritingChartUploadLookup =
 export interface WritingChartCleanupCandidate {
   readonly kind: 'intent' | 'asset';
   readonly assetId: string;
+  readonly organizationId: string;
   readonly environment: WritingChartEnvironment;
   readonly stagingKey: string;
   readonly publishedKey: string;

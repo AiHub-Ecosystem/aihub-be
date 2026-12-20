@@ -11,6 +11,7 @@ const candidates: WritingChartCleanupCandidate[] = [
   {
     kind: 'intent',
     assetId: 'chart_01J00000000000000000000001',
+    organizationId: 'org_chart_sweep',
     environment: 'sandbox',
     stagingKey: 'writing-charts/chart_01J00000000000000000000001/staging',
     publishedKey: 'writing-charts/chart_01J00000000000000000000001/published',
@@ -19,6 +20,7 @@ const candidates: WritingChartCleanupCandidate[] = [
   {
     kind: 'asset',
     assetId: 'chart_01J00000000000000000000002',
+    organizationId: 'org_chart_sweep',
     environment: 'production',
     stagingKey: 'writing-charts/chart_01J00000000000000000000002/staging',
     publishedKey: 'writing-charts/chart_01J00000000000000000000002/published',

@@ -226,4 +226,29 @@ describe('Writing chart upload sweep', () => {
     expect(await uploadStatus(stuck.assetId)).toBeUndefined();
     expect(bucket.staged.has(stuck.stagingKey)).toBe(false);
   });
+
+  it('cannot delete a cleanup row through a candidate from another Organization', async () => {
+    const bucket = new ChartBucket();
+    const { assetId } = await openUpload(bucket);
+    const later = new Date(Date.now() + PAST_THE_GRACE_PERIOD_MS);
+    const [candidate] = await repository.cleanupCandidates({
+      now: later,
+      orphanBefore: later,
+      limit: 1,
+    });
+    if (candidate === undefined) throw new Error('expected a candidate');
+
+    await expect(
+      repository.removeCleanupCandidate({
+        ...candidate,
+        organizationId: 'org_someone_else',
+      }),
+    ).resolves.toBe(false);
+    expect(await uploadStatus(assetId)).toBe('open');
+
+    await expect(repository.removeCleanupCandidate(candidate)).resolves.toBe(
+      true,
+    );
+    expect(await uploadStatus(assetId)).toBeUndefined();
+  });
 });
