@@ -81,19 +81,49 @@ export interface UploadSessionRepositoryPort<
      */
     unresolved?: boolean,
   ): Promise<void>;
+}
+
+/** The lifecycle a sweep needs; a feature implements it only when it sweeps. */
+export type UploadSessionCleanupOutcome = 'deleted' | 'skipped' | 'failed';
+
+export interface UploadSessionCleanupRepositoryPort<
+  E extends string = UploadSessionEnvironment,
+> {
   cleanupCandidates(input: {
     readonly now: Date;
     readonly orphanBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly UploadSessionCleanupCandidate<E>[]>;
+  /**
+   * Deletes the candidate's objects and then its durable record. `false` keeps
+   * it for a later sweep; a failed object deletion must not remove the record.
+   */
   removeCleanupCandidate(
     candidate: UploadSessionCleanupCandidate<E>,
-  ): Promise<boolean>;
+    storage: UploadSessionCleanupStoragePort<E>,
+  ): Promise<UploadSessionCleanupOutcome>;
   claimCleanupCandidate?(
     candidate: UploadSessionCleanupCandidate<E>,
     now: Date,
   ): Promise<UploadSessionCleanupCandidate<E> | undefined>;
+}
+
+export interface UploadSessionCleanupStoragePort<
+  E extends string = UploadSessionEnvironment,
+> {
+  deleteStagingObject(input: {
+    readonly environment: E;
+    readonly stagingKey: string;
+  }): Promise<void>;
+  deletePublishedObject(input: {
+    readonly environment: E;
+    readonly publishedKey: string;
+  }): Promise<void>;
+  listPublishedKeysUnder?(input: {
+    readonly environment: E;
+    readonly prefix: string;
+  }): Promise<readonly string[]>;
 }
 
 export interface UploadSessionStoragePort<

@@ -36,6 +36,7 @@ import {
 } from '@/modules/uploads/public';
 import { UploadsModule } from '@/modules/uploads/uploads.module';
 import { EraseWritingChartUploads } from './chart-uploads/application/lifecycle/erase-writing-chart-uploads';
+import { WritingChartCleanupSource } from './chart-uploads/application/lifecycle/writing-chart-upload.cleanup';
 import { WritingChartUploadSweep } from './chart-uploads/application/lifecycle/writing-chart-upload.sweep';
 import {
   writingChartUploadSessionPolicy,
@@ -293,9 +294,13 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         repository: WritingChartUploadRepositoryPort,
         storage: WritingChartUploadStoragePort,
       ) =>
-        new UploadSessionSweep(repository, storage, {
-          orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
-        }),
+        new UploadSessionSweep(
+          new WritingChartCleanupSource(repository, storage),
+          storage,
+          {
+            orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
+          },
+        ),
     },
     {
       provide: WRITING_CHART_UPLOAD_SERVICE,

@@ -112,12 +112,11 @@ import { AvatarController } from './presentation/avatar.controller';
       ) => {
         const policy = avatarUploadSessionPolicy();
         return new UploadSessionSweep(
-          new AvatarCoreRepositoryAdapter(avatars),
+          new AvatarCoreCandidateSource(avatars, storage),
           new AvatarCoreStorageAdapter(storage),
           policy,
           2_000,
           2,
-          new AvatarCoreCandidateSource(avatars, storage),
         );
       },
     },

@@ -22,10 +22,11 @@ import {
 import { SEAWEEDFS_S3_CLIENT } from '@/modules/secrets/application/seaweedfs-s3-client.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import {
+  SpeakingAudioCleanupSource,
   SpeakingAudioCoreRepositoryAdapter,
-  SpeakingAudioCoreStorageAdapter,
 } from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
 import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
+import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import {
   SPEAKING_AUDIO_ASSET_STORAGE,
   SPEAKING_AUDIO_UPLOAD_CLOCK,
@@ -215,7 +216,7 @@ import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership
         storage: SpeakingAudioAssetStoragePort,
       ) => {
         return new UploadSessionSweep(
-          new SpeakingAudioCoreRepositoryAdapter(repository),
+          new SpeakingAudioCleanupSource(repository),
           new SpeakingAudioCoreStorageAdapter(storage),
           { orphanGraceMs: SPEAKING_AUDIO_ORPHAN_GRACE_MS },
           DELETION_CEILING,

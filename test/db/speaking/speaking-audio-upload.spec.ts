@@ -4,10 +4,11 @@ import { ulid } from 'ulid';
 import { storageUnavailable } from '@/common/errors/upload-errors';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
+  SpeakingAudioCleanupSource,
   SpeakingAudioCoreRepositoryAdapter,
-  SpeakingAudioCoreStorageAdapter,
 } from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
 import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
+import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { SpeakingAudioUploadService } from '@/modules/speaking/audio/application/speaking-audio-upload.service';
 import {
@@ -469,8 +470,8 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
     const databaseUrl =
       (pool.options as { connectionString?: string }).connectionString ?? '';
     const secondClient = createSpeakingAudioQueryClient(databaseUrl);
-    const firstCore = new SpeakingAudioCoreRepositoryAdapter(repository);
-    const secondCore = new SpeakingAudioCoreRepositoryAdapter(
+    const firstCore = new SpeakingAudioCleanupSource(repository);
+    const secondCore = new SpeakingAudioCleanupSource(
       new PostgresSpeakingAudioUploadRepository(secondClient),
     );
     try {
@@ -502,9 +503,12 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
          WHERE id = $1`,
         [upload.assetId],
       );
-      await expect(secondCore.removeCleanupCandidate(claim)).resolves.toBe(
-        false,
-      );
+      await expect(
+        secondCore.removeCleanupCandidate(
+          claim,
+          new SpeakingAudioCoreStorageAdapter(storage),
+        ),
+      ).resolves.toBe(false);
       const sweep = new UploadSessionSweep(
         firstCore,
         new SpeakingAudioCoreStorageAdapter(storage),

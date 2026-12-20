@@ -5,11 +5,9 @@ import {
   type SpeakingAudioCeilingDecision,
   type SpeakingAudioOrganizationHolding,
 } from '@/modules/speaking/audio/application/speaking-audio-org-ceiling.policy';
-import {
-  SpeakingAudioCoreRepositoryAdapter,
-  SpeakingAudioCoreStorageAdapter,
-} from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
+import { SpeakingAudioCoreRepositoryAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
 import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
+import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,

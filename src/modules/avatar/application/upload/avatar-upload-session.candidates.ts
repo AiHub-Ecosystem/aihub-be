@@ -4,7 +4,8 @@ import {
 } from '@/modules/avatar/domain/avatar';
 import type {
   UploadSessionCleanupCandidate,
-  UploadSessionRepositoryPort,
+  UploadSessionCleanupRepositoryPort,
+  UploadSessionCleanupStoragePort,
 } from '@/modules/uploads/public';
 
 import type { AvatarRepositoryPort } from '@/modules/avatar/application/avatar-repository.port';
@@ -14,17 +15,22 @@ import type {
 } from '@/modules/avatar/application/avatar-storage.port';
 
 export class AvatarCoreCandidateSource
-  implements
-    Pick<
-      UploadSessionRepositoryPort,
-      'cleanupCandidates' | 'removeCleanupCandidate'
-    >
+  implements UploadSessionCleanupRepositoryPort<'production'>
 {
   private readonly startAfter = new Map<string, string>();
 
   constructor(
-    private readonly repository: AvatarRepositoryPort,
-    private readonly storage: AvatarStoragePort,
+    private readonly repository: Pick<
+      AvatarRepositoryPort,
+      'recordedObjectKeys'
+    >,
+    private readonly storage: Pick<
+      AvatarStoragePort,
+      | 'listObjects'
+      | 'listStagingObjects'
+      | 'deleteObject'
+      | 'deleteStagingObject'
+    >,
   ) {}
 
   async cleanupCandidates(input: {
@@ -32,8 +38,8 @@ export class AvatarCoreCandidateSource
     readonly orphanBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
-  }): Promise<readonly UploadSessionCleanupCandidate[]> {
-    const candidates: UploadSessionCleanupCandidate[] = [];
+  }): Promise<readonly UploadSessionCleanupCandidate<'production'>[]> {
+    const candidates: UploadSessionCleanupCandidate<'production'>[] = [];
     const afterKey =
       input.after === undefined
         ? undefined
@@ -80,7 +86,34 @@ export class AvatarCoreCandidateSource
     return candidates;
   }
 
-  async removeCleanupCandidate(): Promise<boolean> {
-    return true;
+  async removeCleanupCandidate(
+    candidate: UploadSessionCleanupCandidate<'production'>,
+    storage: UploadSessionCleanupStoragePort<'production'>,
+  ): Promise<'deleted' | 'skipped' | 'failed'> {
+    const recorded = await this.repository.recordedObjectKeys([
+      candidate.stagingKey ?? candidate.publishedKey,
+      candidate.publishedKey,
+    ]);
+    if (recorded.size > 0) return 'skipped';
+    let failed = false;
+    if (candidate.stagingKey !== undefined) {
+      try {
+        await storage.deleteStagingObject({
+          environment: 'production',
+          stagingKey: candidate.stagingKey,
+        });
+      } catch {
+        failed = true;
+      }
+    }
+    try {
+      await storage.deletePublishedObject({
+        environment: 'production',
+        publishedKey: candidate.publishedKey,
+      });
+    } catch {
+      failed = true;
+    }
+    return failed ? 'failed' : 'deleted';
   }
 }

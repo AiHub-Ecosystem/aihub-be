@@ -6,6 +6,7 @@ import {
   UploadSessionService,
   UploadSessionSweep,
 } from '@/modules/uploads/public';
+import { WritingChartCleanupSource } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-upload.cleanup';
 import { WritingChartUploadSweep } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-upload.sweep';
 import {
   writingChartUploadSessionPolicy,
@@ -107,10 +108,15 @@ async function uploadStatus(assetId: string): Promise<string | undefined> {
 }
 
 function sweepAt(bucket: ChartBucket, now: Date) {
+  const storage = bucket.storage();
   return new WritingChartUploadSweep(
-    new UploadSessionSweep(repository, bucket.storage(), {
-      orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
-    }),
+    new UploadSessionSweep(
+      new WritingChartCleanupSource(repository, storage),
+      storage,
+      {
+        orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
+      },
+    ),
   ).run({ dryRun: false, now });
 }
 

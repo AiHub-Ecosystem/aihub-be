@@ -1,7 +1,7 @@
 import type { UploadSessionPolicy } from '@/modules/uploads/application/upload-session.policy';
 import type {
-  UploadSessionRepositoryPort,
-  UploadSessionStoragePort,
+  UploadSessionCleanupRepositoryPort,
+  UploadSessionCleanupStoragePort,
 } from '@/modules/uploads/application/upload-session.port';
 import type { UploadSessionCleanupCandidate } from '@/modules/uploads/domain/upload-session';
 
@@ -20,21 +20,11 @@ export class UploadSessionSweep {
   ceilingExceeded = false;
 
   constructor(
-    repository: Pick<
-      UploadSessionRepositoryPort,
-      'cleanupCandidates' | 'removeCleanupCandidate' | 'claimCleanupCandidate'
-    >,
-    private readonly storage: Pick<
-      UploadSessionStoragePort,
-      'deleteStagingObject' | 'deletePublishedObject' | 'listPublishedKeysUnder'
-    >,
+    private readonly candidateSource: UploadSessionCleanupRepositoryPort,
+    private readonly storage: UploadSessionCleanupStoragePort,
     private readonly policy: Pick<UploadSessionPolicy, 'orphanGraceMs'>,
     private readonly deletionCeiling?: number,
     private readonly keysPerCandidate = 1,
-    private readonly candidateSource: Pick<
-      UploadSessionRepositoryPort,
-      'cleanupCandidates' | 'removeCleanupCandidate' | 'claimCleanupCandidate'
-    > = repository,
   ) {}
 
   async run(input: {
@@ -111,62 +101,9 @@ export class UploadSessionSweep {
       return 'failed';
     }
     if (claimed === undefined) return 'skipped';
-    let failed = false;
-    if (claimed.stagingKey !== undefined) {
-      try {
-        await this.storage.deleteStagingObject({
-          environment: claimed.environment,
-          stagingKey: claimed.stagingKey,
-        });
-      } catch {
-        failed = true;
-      }
-    }
-    try {
-      await this.storage.deletePublishedObject({
-        environment: claimed.environment,
-        publishedKey: claimed.publishedKey,
-      });
-    } catch {
-      failed = true;
-    }
-    if (claimed.extraPublishedKey !== undefined) {
-      try {
-        await this.storage.deletePublishedObject({
-          environment: claimed.environment,
-          publishedKey: claimed.extraPublishedKey,
-        });
-      } catch {
-        failed = true;
-      }
-    }
-    if (this.storage.listPublishedKeysUnder !== undefined) {
-      // Objects an interrupted attempt left under the asset's published
-      // prefix, which no row names any more (#1206).
-      const prefix = `${claimed.publishedKey}/`;
-      try {
-        const leftovers = await this.storage.listPublishedKeysUnder({
-          environment: claimed.environment,
-          prefix,
-        });
-        for (const key of leftovers) {
-          if (key === claimed.extraPublishedKey) continue;
-          await this.storage.deletePublishedObject({
-            environment: claimed.environment,
-            publishedKey: key,
-          });
-        }
-      } catch {
-        failed = true;
-      }
-    }
-    if (failed) return 'failed';
-    try {
-      return (await this.candidateSource.removeCleanupCandidate(claimed))
-        ? 'deleted'
-        : 'skipped';
-    } catch {
-      return 'failed';
-    }
+    return await this.candidateSource.removeCleanupCandidate(
+      claimed,
+      this.storage,
+    );
   }
 }
