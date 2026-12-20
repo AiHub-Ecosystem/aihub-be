@@ -270,7 +270,7 @@ it('refreshes both Sandbox sets and makes an abandoned hold reclaimable after it
   }
 });
 
-it('ignores a renewal from the previous owner after a synchronous refresh', async () => {
+it('refuses a second acquire for one live permit identity', async () => {
   const { limiter, advanceTo } = concurrencyClock(clients.gateway, start);
   const request = {
     organizationId: `org_${randomUUID()}`,
@@ -280,21 +280,22 @@ it('ignores a renewal from the previous owner after a synchronous refresh', asyn
   const key = `aihub:v1:inflight:${request.organizationId}`;
   const first = await limiter.acquire(request);
   if (!first.allowed) throw new Error('permit refused');
-  let latest: Awaited<ReturnType<typeof limiter.acquire>> | undefined;
-
   try {
     await advanceTo(15_000);
-    latest = await limiter.acquire(request);
-    if (!latest.allowed) throw new Error('refresh refused');
+    await expect(limiter.acquire(request)).resolves.toMatchObject({
+      allowed: false,
+    });
     expect(await advanceTo(30_000)).toEqual([
-      { status: 'fulfilled', value: 0 },
+      { status: 'fulfilled', value: 1 },
     ]);
     const [member] = await clients.raw.zrange(key, 0, '0');
     if (member === undefined) throw new Error('permit missing');
-    expect(await clients.raw.zscore(key, member)).toBe(String(start + 15_000));
+    // The first lease's own renewal remains the only accepted writer.
+    expect(Number(await clients.raw.zscore(key, member))).toBeGreaterThan(
+      start,
+    );
   } finally {
     await first.lease.release();
-    if (latest?.allowed === true) await latest.lease.release();
   }
 });
 

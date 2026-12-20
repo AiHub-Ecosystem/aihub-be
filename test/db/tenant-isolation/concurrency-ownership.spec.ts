@@ -230,7 +230,7 @@ it.each([0, 1] as const)(
   },
 );
 
-it('refreshes one synchronous permit and ignores the earlier lease release', async () => {
+it('refuses a second acquire for one live permit identity and keeps the first lease', async () => {
   // Inject only Redis time at its boundary: both accepted writes have exactly
   // the same millisecond score, so the score cannot serve as ownership.
   const limiter = new RedisConcurrencyLimiter({
@@ -247,8 +247,10 @@ it('refreshes one synchronous permit and ignores the earlier lease release', asy
     maxConcurrent: 2,
   };
   const first = await limiter.acquire(request);
-  const latest = await limiter.acquire(request);
-  if (!first.allowed || !latest.allowed) throw new Error('permits refused');
+  if (!first.allowed) throw new Error('permit refused');
+  await expect(limiter.acquire(request)).resolves.toMatchObject({
+    allowed: false,
+  });
   const stored = await clients.raw.zrange(
     `aihub:v1:inflight:${request.organizationId}`,
     0,
@@ -262,14 +264,13 @@ it('refreshes one synchronous permit and ignores the earlier lease release', asy
   expect(ownerTtl).toBeGreaterThan(0);
   expect(ownerTtl).toBeLessThanOrEqual(CONCURRENCY_STALE_LEASE_MS);
 
-  await first.lease.release();
   const other = await limiter.acquire({ ...request, requestId: 'req_other' });
   if (!other.allowed) throw new Error('second slot refused');
   await expect(
     limiter.acquire({ ...request, requestId: 'req_over_cap' }),
   ).resolves.toMatchObject({ allowed: false });
 
-  await latest.lease.release();
+  await first.lease.release();
   const next = await limiter.acquire({ ...request, requestId: 'req_next' });
   expect(next.allowed).toBe(true);
   if (next.allowed) await next.lease.release();
