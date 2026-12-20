@@ -304,18 +304,23 @@ export async function runBillingAdjustCommand(
       input.databaseUrl,
       input.repository,
     );
-    await requireBaselineRows(input.baseline, emit);
+    // The guard compares the affected Organization and month under the
+    // adjustment's own month lock, before the write.
+    const guard = await requireBaselineRows(input.baseline, emit);
     const result = await closed(repository, async () =>
-      new BillingStatementService(repository).adjust({
-        id,
-        organizationId: input.organizationId,
-        month,
-        operation: input.operation,
-        requests: input.requests,
-        reason: input.reason,
-        corrects: input.corrects,
-        actor: input.actor,
-      }),
+      new BillingStatementService(repository).adjust(
+        {
+          id,
+          organizationId: input.organizationId,
+          month,
+          operation: input.operation,
+          requests: input.requests,
+          reason: input.reason,
+          corrects: input.corrects,
+          actor: input.actor,
+        },
+        guard,
+      ),
     );
     emit(
       JSON.stringify({

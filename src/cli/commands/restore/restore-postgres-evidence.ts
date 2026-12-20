@@ -2,6 +2,10 @@ import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
 import {
+  type BillingIdentities,
+  readBillingIdentitiesThrough,
+} from '@/modules/metering/public/billing-statement';
+import {
   RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,
   type RestoreBillingAdjustment,
@@ -492,50 +496,9 @@ export async function readRestoreUsageEvidence(
   };
 }
 
-/** Current closure/adjustment identities for the billing guard. */
+/** Current closure/adjustment identities, through the billing-owned seam. */
 export async function readBillingIdentities(
   client: RestoreQueryClient,
-): Promise<{
-  readonly closures: readonly {
-    readonly organizationId: string;
-    readonly month: string;
-    readonly operation: string;
-    readonly totalRequests: number;
-  }[];
-  readonly adjustments: readonly {
-    readonly id: string;
-    readonly organizationId: string;
-    readonly month: string;
-  }[];
-}> {
-  const closures = await client.$queryRawUnsafe<readonly unknown[]>(
-    `SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
-            total_requests
-     FROM billing_month_closures
-     ORDER BY organization_id, billing_month, operation`,
-  );
-  const adjustments = await client.$queryRawUnsafe<readonly unknown[]>(
-    `SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
-     FROM billing_adjustments
-     ORDER BY organization_id, billing_month, id`,
-  );
-  return {
-    closures: closures.map((value) => {
-      const entry = row(value, 'closures');
-      return {
-        organizationId: text(entry['organization_id'], 'organization_id'),
-        month: text(entry['month'], 'month'),
-        operation: text(entry['operation'], 'operation'),
-        totalRequests: signed(entry['total_requests'], 'total_requests'),
-      };
-    }),
-    adjustments: adjustments.map((value) => {
-      const entry = row(value, 'adjustments');
-      return {
-        id: text(entry['id'], 'id'),
-        organizationId: text(entry['organization_id'], 'organization_id'),
-        month: text(entry['month'], 'month'),
-      };
-    }),
-  };
+): Promise<BillingIdentities> {
+  return readBillingIdentitiesThrough(client);
 }

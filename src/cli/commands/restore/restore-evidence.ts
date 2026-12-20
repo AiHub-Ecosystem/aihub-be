@@ -85,7 +85,11 @@ export async function runRestoreEvidenceCommand(
   const now = input.now ?? (() => new Date());
   const actor = requireActor(input.actor);
   requireUrl(input.databaseUrl, 'DATABASE_URL');
-  requireUrl(input.redisUrl, 'REDIS_URL');
+  // A dump/scratch capture reads a restored copy, so it must not reach live
+  // Redis; a live capture needs it, and check/apply always do.
+  if (input.mode !== 'capture' || input.sourceKind !== 'dump') {
+    requireUrl(input.redisUrl, 'REDIS_URL');
+  }
   if (input.store !== undefined) {
     return runWithStore(input, input.store, emit, now, actor);
   }

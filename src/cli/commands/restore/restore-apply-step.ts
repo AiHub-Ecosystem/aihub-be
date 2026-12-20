@@ -34,9 +34,10 @@ const ADJUSTMENT_INSERT_SQL = `
 `;
 
 const CLOSURES_FOR_MONTH_SQL = `
-  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation
+  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
+         total_requests
   FROM billing_month_closures
-  WHERE organization_id = $1 AND billing_month = $2::date
+  WHERE organization_id = $1 AND billing_month = $2::date AND operation = $3
 `;
 
 const ADJUSTMENT_BY_ID_SQL = `
@@ -185,10 +186,33 @@ export async function performRestoreApplyStep(
         CLOSURES_FOR_MONTH_SQL,
         closure.organizationId,
         `${closure.month}-01`,
+        closure.operation,
       );
-      // A month closed again after the restore is a conflict, not a row to add.
+      // Same Organization, month and operation already closed: idempotent, and
+      // a different total is a conflict. Another operation's closure in the
+      // month never blocks reinserting this missing one.
       if (existing.length > 0) {
-        throw new RestoreConflictError('billing_closure');
+        // Equal total: the row is already there (idempotent retry). A
+        // different one was closed again after the restore: a conflict.
+        const stored = existing[0];
+        const storedTotal =
+          typeof stored === 'object' && stored !== null
+            ? (stored as Record<string, unknown>)['total_requests']
+            : undefined;
+        if (
+          typeof storedTotal === 'bigint'
+            ? Number(storedTotal) !== closure.totalRequests
+            : storedTotal !== closure.totalRequests
+        ) {
+          throw new RestoreConflictError('billing_closure');
+        }
+        return {
+          kind: step.kind,
+          organization_id: closure.organizationId,
+          month: closure.month,
+          operation: closure.operation,
+          outcome: 'already_present',
+        };
       }
       const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
         CLOSURE_INSERT_SQL,

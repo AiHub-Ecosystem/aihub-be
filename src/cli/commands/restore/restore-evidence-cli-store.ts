@@ -57,6 +57,8 @@ export interface RestoreEvidenceCliStoreInput {
   readonly redis: RestoreRedisClient;
   readonly redisDatabase: number | undefined;
   readonly sandbox: RestoreSandboxBudget;
+  /** True when the baseline reads a scratch restore of a dump. */
+  readonly dumpSourced?: boolean;
 }
 
 interface EvidenceTables {
@@ -100,7 +102,12 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
   async readEvidence(
     window: RestoreBaselineWindow,
   ): Promise<RestoreCapturedEvidence> {
-    const quota = await readQuotaCounters(this.input.redis);
+    // Dump-sourced evidence never mixes scratch Postgres with live Redis: the
+    // dump holds no Redis state, so the counters are an explicit unknown.
+    const quota =
+      this.input.dumpSourced === true
+        ? []
+        : await readQuotaCounters(this.input.redis);
     const evidence = await readRestoreUsageEvidence(this.input.database, {
       from: new Date(window.from),
       to: new Date(window.to),
@@ -388,7 +395,6 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
           JSON.stringify({
             event: 'restore_evidence_apply_already_done',
             kind: step.kind,
-            step: label,
           }),
         );
         continue;
@@ -442,7 +448,13 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     // The state after apply, from the same comparison a check runs, so an
     // apply cannot report the gate cleared while unknown evidence remains.
     const after = await this.currentState(baseline);
-    const post = checkRestoreEvidence(baseline, after.state, now);
+    // A step settled by this run or an earlier one is not a remaining gap, so
+    // the post-apply comparison reads the baseline as settled effects left it.
+    const post = checkRestoreEvidence(
+      settledBaseline(baseline, appliedSteps),
+      after.state,
+      now,
+    );
     lines.push(...post.lines, ...boundedUnknownLines(baseline), summary);
     return {
       lines,
@@ -450,6 +462,43 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       ...(stop === undefined ? {} : { stopped: stop }),
     };
   }
+}
+
+/**
+ * The baseline without the rows whose idempotent effects are settled, so a
+ * re-run does not report them as unknown again. Only rows a step names are
+ * dropped; every other row stays.
+ */
+function settledBaseline(
+  baseline: RestoreBaseline,
+  applied: ReadonlySet<string>,
+): RestoreBaseline {
+  const settled = (kind: string, ...parts: readonly string[]): boolean =>
+    applied.has(`${kind}:${parts.join(':')}`);
+  return {
+    ...baseline,
+    quota: baseline.quota.filter(
+      (row) => !settled('quota', row.organizationId, row.month),
+    ),
+    sandbox: {
+      ...baseline.sandbox,
+      reserved: {
+        ...baseline.sandbox.reserved,
+        rows: baseline.sandbox.reserved.rows.filter(
+          (row) => !settled('sandbox', row.requestId),
+        ),
+      },
+    },
+    billing: {
+      closures: baseline.billing.closures.filter(
+        (row) =>
+          !settled('closure', row.organizationId, row.month, row.operation),
+      ),
+      adjustments: baseline.billing.adjustments.filter(
+        (row) => !settled('adjustment', row.id),
+      ),
+    },
+  };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
+import { internalError } from '@/common/errors/app-error';
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   RestoreEvidenceCliStore,
@@ -20,17 +21,28 @@ export async function withRestoreEvidenceStore<T>(
   run: (store: RestoreEvidenceStore) => Promise<T>,
 ): Promise<T> {
   const prisma = await createOperatorMeteringClient(input.databaseUrl);
-  const redisConnection = await connectCliRedis(input.redisUrl);
+  // A dump source reads no live Redis at all, so it opens no connection.
+  const dumpSourced = input.sourceKind === 'dump';
+  const redisConnection = dumpSourced
+    ? undefined
+    : await connectCliRedis(input.redisUrl);
+  function requireRedis(): NonNullable<typeof redisConnection> {
+    if (redisConnection === undefined) {
+      throw internalError('Redis is unavailable for live restore evidence');
+    }
+    return redisConnection;
+  }
   const redis: RestoreRedisClient = {
     scan: async (cursor, match, pattern, count, size) =>
-      redisConnection.scan(cursor, match, pattern, count, size),
-    mget: async (keys) => redisConnection.mget(...keys),
-    get: async (key) => redisConnection.get(key),
+      requireRedis().scan(cursor, match, pattern, count, size),
+    mget: async (keys) => requireRedis().mget(...keys),
+    get: async (key) => requireRedis().get(key),
     set: async (key, value, mode, seconds) =>
-      redisConnection.set(key, value, mode, seconds),
+      requireRedis().set(key, value, mode, seconds),
     eval: async (script, numberOfKeys, ...args) =>
-      Number(await redisConnection.eval(script, numberOfKeys, ...args)),
+      Number(await requireRedis().eval(script, numberOfKeys, ...args)),
     quit: async () => {
+      if (redisConnection === undefined) return;
       await redisConnection.quit().catch(() => undefined);
       redisConnection.disconnect();
     },
@@ -57,6 +69,7 @@ export async function withRestoreEvidenceStore<T>(
         redis,
         redisDatabase: redisDatabaseOf(input.redisUrl),
         sandbox,
+        dumpSourced,
       }),
     );
   } catch (error) {

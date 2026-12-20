@@ -2,6 +2,7 @@ import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
+import { readBillingIdentitiesThrough } from '@/modules/metering/billing/application/billing-identities';
 import {
   type BillingActorSource,
   type BillingAdjustmentRecord,
@@ -97,20 +98,6 @@ const ORGANIZATION_TERMS_SQL = `
   FROM organizations
   WHERE $1::text IS NULL OR id = $1
   ORDER BY id
-`;
-
-// Identities only: the restore guard compares sets, never totals or reasons.
-export const BILLING_IDENTITIES_CLOSURES_SQL = `
-  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
-         total_requests
-  FROM billing_month_closures
-  ORDER BY organization_id, billing_month, operation
-`;
-
-export const BILLING_IDENTITIES_ADJUSTMENTS_SQL = `
-  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
-  FROM billing_adjustments
-  ORDER BY organization_id, billing_month, id
 `;
 
 function count(value: unknown, field: string): number {
@@ -395,7 +382,7 @@ export class PostgresBillingStatementRepository
     await this.client.$transaction(async (transaction) => {
       await lockBillingMonth(transaction, organizationId, month);
       if (guard !== undefined) {
-        await guard(await readBillingIdentities(transaction));
+        await guard(await readBillingIdentitiesThrough(transaction));
       }
       const lines = decide(
         await readSnapshot(transaction, month, organizationId),
@@ -420,12 +407,16 @@ export class PostgresBillingStatementRepository
 
   async addAdjustment(
     input: NewBillingAdjustment,
+    guard?: (identities: BillingIdentities) => Promise<void>,
   ): Promise<BillingAdjustmentWriteResult> {
     // The closed-month check and the insert hold the lock a close takes before
     // it reads totals, so an adjustment is either in the closed totals or
     // refused because the month is closed (#999).
     return this.client.$transaction(async (transaction) => {
       await lockBillingMonth(transaction, input.organizationId, input.month);
+      if (guard !== undefined) {
+        await guard(await readBillingIdentitiesThrough(transaction));
+      }
       const existing = await transaction.billingAdjustment.findUnique({
         where: { id: input.id },
       });
@@ -479,50 +470,12 @@ export class PostgresBillingStatementRepository
   }
 
   async readBillingIdentities(): Promise<BillingIdentities> {
-    const closures = await this.client.$queryRawUnsafe<
-      readonly Record<string, unknown>[]
-    >(BILLING_IDENTITIES_CLOSURES_SQL);
-    const adjustments = await this.client.$queryRawUnsafe<
-      readonly Record<string, unknown>[]
-    >(BILLING_IDENTITIES_ADJUSTMENTS_SQL);
-    return billingIdentitiesFromRows(closures, adjustments);
+    return readBillingIdentitiesThrough(this.client);
   }
 
   async close(): Promise<void> {
     await this.client.close?.();
   }
-}
-
-/** The closure/adjustment identities as one locked transaction reads them. */
-async function readBillingIdentities(
-  reader: Reader,
-): Promise<BillingIdentities> {
-  const closures = await reader.$queryRawUnsafe<
-    readonly Record<string, unknown>[]
-  >(BILLING_IDENTITIES_CLOSURES_SQL);
-  const adjustments = await reader.$queryRawUnsafe<
-    readonly Record<string, unknown>[]
-  >(BILLING_IDENTITIES_ADJUSTMENTS_SQL);
-  return billingIdentitiesFromRows(closures, adjustments);
-}
-
-export function billingIdentitiesFromRows(
-  closures: readonly Record<string, unknown>[],
-  adjustments: readonly Record<string, unknown>[],
-): BillingIdentities {
-  return {
-    closures: closures.map((row) => ({
-      organizationId: text(row['organization_id'], 'organization_id'),
-      month: text(row['month'], 'month'),
-      operation: text(row['operation'], 'operation'),
-      totalRequests: signedCount(row['total_requests'], 'total_requests'),
-    })),
-    adjustments: adjustments.map((row) => ({
-      id: text(row['id'], 'id'),
-      organizationId: text(row['organization_id'], 'organization_id'),
-      month: text(row['month'], 'month'),
-    })),
-  };
 }
 
 function existingAdjustment(record: {

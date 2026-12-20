@@ -98,9 +98,10 @@ describe('planRestoreApply', () => {
       ],
       billingMissing: [],
     });
-    // The label carries no key hash, so no report can leak one.
     expect(
       idempotency === undefined ? undefined : restoreStepLabel(idempotency),
-    ).toBe('idempotency:org_a:writing.task2.grade:');
+      // The key hash keeps two rows in one scope apart; it stays internal to
+      // the baseline and the report never emits it.
+    ).toBe(`idempotency:org_a:writing.task2.grade::${'a'.repeat(64)}`);
   });
 });

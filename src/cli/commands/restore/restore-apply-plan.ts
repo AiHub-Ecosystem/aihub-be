@@ -127,9 +127,9 @@ export function restoreStepLabel(step: RestoreApplyStep): string {
     case 'sandbox_reservation':
       return `sandbox:${step.reservation.requestId}`;
     case 'idempotency_failed':
-      // Bounded identity only: operation, Organization and actor scope. The
-      // key hash stays in the baseline for matching, never in a report.
-      return `idempotency:${step.record.organizationId}:${step.record.operation}:${step.record.actorScope}`;
+      // The key hash is the only identity that separates two rows in one
+      // scope. It stays an internal baseline label and is never emitted.
+      return `idempotency:${step.record.organizationId}:${step.record.operation}:${step.record.actorScope}:${step.record.keySha256}`;
     case 'billing_closure':
       return `closure:${step.closure.organizationId}:${step.closure.month}:${step.closure.operation}`;
     case 'billing_adjustment':

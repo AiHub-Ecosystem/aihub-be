@@ -3,6 +3,10 @@ import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDateOrIso } from '@/common/postgres/row-readers';
 import {
+  type BillingIdentities,
+  readBillingIdentitiesThrough,
+} from '@/modules/metering/billing/application/billing-identities';
+import {
   type UsageRetentionBatch,
   type UsageRetentionBatchRequest,
   type UsageRetentionCursor,
@@ -47,19 +51,6 @@ const USAGE_RETENTION_PREVIEW_SQL = `
     (SELECT count(*)::text FROM usage_records WHERE created_at < $1) AS usage_records,
     (SELECT count(*)::text FROM dispatch_attempts WHERE created_at < $1) AS dispatch_attempts,
     (SELECT count(*)::text FROM undelivered_responses WHERE created_at < $1) AS undelivered_responses
-`;
-
-const BILLING_IDENTITIES_CLOSURES_SQL = `
-  SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
-         total_requests
-  FROM billing_month_closures
-  ORDER BY organization_id, billing_month, operation
-`;
-
-const BILLING_IDENTITIES_ADJUSTMENTS_SQL = `
-  SELECT id, organization_id, to_char(billing_month, 'YYYY-MM') AS month
-  FROM billing_adjustments
-  ORDER BY organization_id, billing_month, id
 `;
 
 function cursorFromRow(value: unknown): UsageRetentionCursor {
@@ -161,44 +152,9 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
     };
   }
 
-  async readBillingIdentities(): Promise<{
-    readonly closures: readonly {
-      readonly organizationId: string;
-      readonly month: string;
-      readonly operation: string;
-      readonly totalRequests: number;
-    }[];
-    readonly adjustments: readonly {
-      readonly id: string;
-      readonly organizationId: string;
-      readonly month: string;
-    }[];
-  }> {
-    const read = (value: unknown, field: string): string => {
-      if (!isRecord(value) || typeof value[field] !== 'string') {
-        throw internalError('billing identity row is invalid');
-      }
-      return value[field];
-    };
-    const closures = await this.client.$queryRawUnsafe<readonly unknown[]>(
-      BILLING_IDENTITIES_CLOSURES_SQL,
-    );
-    const adjustments = await this.client.$queryRawUnsafe<readonly unknown[]>(
-      BILLING_IDENTITIES_ADJUSTMENTS_SQL,
-    );
-    return {
-      closures: closures.map((row) => ({
-        organizationId: read(row, 'organization_id'),
-        month: read(row, 'month'),
-        operation: read(row, 'operation'),
-        totalRequests: Number(read(row, 'total_requests')),
-      })),
-      adjustments: adjustments.map((row) => ({
-        id: read(row, 'id'),
-        organizationId: read(row, 'organization_id'),
-        month: read(row, 'month'),
-      })),
-    };
+  async readBillingIdentities(): Promise<BillingIdentities> {
+    // The billing feature owns these tables and their SQL (#2440).
+    return readBillingIdentitiesThrough(this.client);
   }
 
   async close(): Promise<void> {

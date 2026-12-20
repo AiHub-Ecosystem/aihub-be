@@ -233,6 +233,13 @@ export interface BillingStatementRepositoryPort {
   /** Refuses a month already closed for the Organization. */
   addAdjustment(
     input: NewBillingAdjustment,
+    /**
+     * Runs inside the adjustment's transaction, after its month lock and
+     * before the write, with the closure/adjustment identities read there, so
+     * a restore-baseline guard sees the same state the adjustment will
+     * (#2440). A throw aborts the adjustment.
+     */
+    guard?: (identities: BillingIdentities) => Promise<void>,
   ): Promise<BillingAdjustmentWriteResult>;
   /**
    * Current closure and adjustment identities, for the restore baseline
@@ -550,7 +557,10 @@ export class BillingStatementService {
     );
   }
 
-  async adjust(input: NewBillingAdjustment): Promise<'created' | 'reused'> {
+  async adjust(
+    input: NewBillingAdjustment,
+    guard?: (identities: BillingIdentities) => Promise<void>,
+  ): Promise<'created' | 'reused'> {
     if (
       !/^badj_[0-9A-HJKMNP-TV-Z]{26}$/.test(input.id) ||
       !Number.isInteger(input.requests) ||
@@ -565,7 +575,7 @@ export class BillingStatementService {
         'billing adjustment is invalid',
       );
     }
-    const result = await this.repository.addAdjustment(input);
+    const result = await this.repository.addAdjustment(input, guard);
     if (result.status === 'month_closed') {
       throw new BillingStatementError(
         'BILLING_MONTH_CLOSED',
