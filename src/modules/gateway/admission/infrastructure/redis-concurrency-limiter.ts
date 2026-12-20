@@ -59,7 +59,7 @@ redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now_ms - stale_ms)
 local owner = redis.call('GET', KEYS[2])
 local owner_live = owner and redis.call('PTTL', KEYS[2]) > 0
 local existing = redis.call('ZSCORE', KEYS[1], ARGV[2])
-if existing and owner_live and tonumber(existing) > now_ms - stale_ms then
+if existing and owner_live then
   return 0
 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
@@ -84,10 +84,7 @@ local owner = redis.call('GET', KEYS[3])
 local owner_live = owner and redis.call('PTTL', KEYS[3]) > 0
 local existing = redis.call('ZSCORE', KEYS[1], ARGV[3])
 local sandboxExisting = redis.call('ZSCORE', KEYS[2], ARGV[3])
-if owner_live and (
-  (existing and tonumber(existing) > now_ms - stale_ms) or
-  (sandboxExisting and tonumber(sandboxExisting) > now_ms - stale_ms)
-) then
+if owner_live and (existing or sandboxExisting) then
   return 0
 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) or

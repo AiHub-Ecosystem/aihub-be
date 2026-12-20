@@ -416,16 +416,18 @@ it.each([
       }
       expect(rejection(failure)).toMatchObject(REDIS_UNAVAILABLE);
 
+      // The lost reply left a member behind, but the failed cleanup means no
+      // owner can renew or release it: the next acquire may reclaim the slot.
+      const members = await raw.zrange(
+        `aihub:v1:inflight:${organization}`,
+        0,
+        '-1',
+      );
+      const member = members[0];
+      if (member === undefined) throw new Error('lost-reply hold missing');
+      await raw.del(`aihub:v1:inflight-owner:${member}`);
+      await raw.zadd(`aihub:v1:inflight:${organization}`, 0, member);
       if (environment === 'sandbox') {
-        // Reclaim the first hold at capacity; its owner key is still live.
-        const members = await raw.zrange(
-          `aihub:v1:inflight:${organization}`,
-          0,
-          '-1',
-        );
-        const member = members[0];
-        if (member === undefined) throw new Error('lost-reply hold missing');
-        await raw.zadd(`aihub:v1:inflight:${organization}`, 0, member);
         await raw.zadd('aihub:v1:inflight:sandbox', 0, member);
       }
       const replacement = await replacementLimiter.acquire(request);
