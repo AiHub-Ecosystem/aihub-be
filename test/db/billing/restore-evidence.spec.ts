@@ -387,6 +387,29 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     ]);
   });
 
+  it('leaves a pending idempotency row alone when its expiry changed', async () => {
+    await seedIdempotency();
+    const baseline = await captureThenRestore(async () => undefined);
+    // The restored row is pending with another expiry: its evidence changed,
+    // so it is unknown, never marked failed or settled.
+    await controlPlane.query(
+      `UPDATE idempotency_records
+       SET expires_at = expires_at + interval '1 hour'
+       WHERE idempotency_key = 'idem-expired'`,
+    );
+
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
+
+    expect(lines).toContain('"expiry_conflict":true');
+    expect(
+      await controlPlane.query<{ state: string }>(
+        `SELECT state FROM idempotency_records WHERE idempotency_key = 'idem-expired'`,
+      ),
+    ).toMatchObject({ rows: [{ state: 'pending' }] });
+  });
+
   it('reinserts a closure and an adjustment made after the snapshot under the billing lock', async () => {
     await seedUsage();
     await redis.set(quotaKeyForMonth(ORG, MONTH), '7', 'EX', QUOTA_TTL_SECONDS);
@@ -487,6 +510,55 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
         [ORG],
       ),
     ).toMatchObject({ rows: [{ total_requests: 9 }] });
+  });
+
+  it('refuses to reinsert a closure whose existing row has another closed_at', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      // The same identity and every count, but a different close timestamp:
+      // the month was closed differently, which is a conflict, not present.
+      // The table is append-only, so the row is rebuilt rather than updated.
+      const row = (
+        await controlPlane.query<{
+          organization_id: string;
+          billing_month: Date;
+          operation: string;
+          billable_requests: number;
+          adjustment_requests: number;
+          total_requests: number;
+          closed_by: string;
+          actor_source: string;
+          closed_at: Date;
+        }>('SELECT * FROM billing_month_closures')
+      ).rows[0];
+      if (row === undefined) throw new Error('the closure was not found');
+      await controlPlane.query('TRUNCATE billing_month_closures');
+      await controlPlane.query(
+        `INSERT INTO billing_month_closures (
+           organization_id, billing_month, operation, billable_requests,
+           adjustment_requests, total_requests, closed_by, actor_source,
+           closed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz + interval '1 hour')`,
+        [
+          row.organization_id,
+          row.billing_month,
+          row.operation,
+          row.billable_requests,
+          row.adjustment_requests,
+          row.total_requests,
+          row.closed_by,
+          row.actor_source,
+          row.closed_at,
+        ],
+      );
+    });
+
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
+
+    expect(lines).toContain('"event":"restore_evidence_apply_conflict"');
+    expect(lines).toContain('"stopped":true');
   });
 
   it('stops later kinds after a failure and reports what succeeded', async () => {
@@ -778,9 +850,10 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
           total_requests: number;
           closed_by: string;
           actor_source: string;
+          closed_at: Date;
         }>(
           `SELECT billable_requests, adjustment_requests, total_requests,
-                  closed_by, actor_source
+                  closed_by, actor_source, closed_at
            FROM billing_month_closures WHERE operation = 'writing.task1.grade'`,
         )
       ).rows[0];
@@ -791,8 +864,9 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       await controlPlane.query(
         `INSERT INTO billing_month_closures (
            organization_id, billing_month, operation, billable_requests,
-           adjustment_requests, total_requests, closed_by, actor_source)
-         VALUES ($1, DATE '2026-11-01', 'writing.task1.grade', $2, $3, $4, $5, $6)`,
+           adjustment_requests, total_requests, closed_by, actor_source,
+           closed_at)
+         VALUES ($1, DATE '2026-11-01', 'writing.task1.grade', $2, $3, $4, $5, $6, $7)`,
         [
           ORG,
           surviving.billable_requests,
@@ -800,6 +874,7 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
           surviving.total_requests,
           surviving.closed_by,
           surviving.actor_source,
+          surviving.closed_at,
         ],
       );
     });

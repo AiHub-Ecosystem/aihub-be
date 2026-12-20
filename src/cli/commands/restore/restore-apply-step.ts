@@ -44,7 +44,7 @@ const ADJUSTMENT_INSERT_SQL = `
 const CLOSURES_FOR_MONTH_SQL = `
   SELECT organization_id, to_char(billing_month, 'YYYY-MM') AS month, operation,
          billable_requests, adjustment_requests, total_requests, closed_by,
-         actor_source
+         actor_source, closed_at
   FROM billing_month_closures
   WHERE organization_id = $1 AND billing_month = $2::date AND operation = $3
 `;
@@ -162,7 +162,8 @@ export async function performRestoreApplyStep(
 
   if (step.kind === 'idempotency_failed') {
     // Never touches an unexpired or completed row: only an expired `pending`
-    // one becomes a failed tombstone, and no response is stored.
+    // one with exactly the baseline expiry becomes a failed tombstone, and no
+    // response is stored.
     const rows = await database.$queryRawUnsafe<readonly unknown[]>(
       `UPDATE idempotency_records
        SET state = 'failed', response_status = NULL, response_body = NULL,
@@ -170,7 +171,7 @@ export async function performRestoreApplyStep(
        WHERE COALESCE(organization_id, '') = $1 AND operation = $2
          AND actor_scope = $3
          AND encode(sha256(idempotency_key::bytea), 'hex') = $4
-         AND state = 'pending' AND expires_at <= $5
+         AND state = 'pending' AND expires_at = $5
        RETURNING request_id`,
       step.record.organizationId,
       step.record.operation,
@@ -178,10 +179,15 @@ export async function performRestoreApplyStep(
       step.record.keySha256,
       new Date(step.record.expiresAt),
     );
+    if (rows.length === 0) {
+      // The row changed since the plan (another expiry, state or key): the
+      // tombstone is not applied, and retrying after a re-read is safe.
+      throw new RestoreConflictError('idempotency_failed');
+    }
     return {
       kind: step.kind,
       operation: step.record.operation,
-      outcome: rows.length > 0 ? 'marked_failed' : 'already_settled',
+      outcome: 'marked_failed',
     };
   }
 
@@ -274,14 +280,6 @@ export async function performRestoreApplyStep(
   });
 }
 
-function storedOptionalField(
-  value: unknown,
-  field: string,
-): string | undefined {
-  if (!isRecord(value) || value[field] === null) return undefined;
-  return storedField(value, field);
-}
-
 function sameAdjustment(
   stored: unknown,
   baseline: RestoreBillingAdjustment,
@@ -298,7 +296,9 @@ function sameAdjustment(
     canonicalJson(storedTarget(stored)) === canonicalJson(baseline.corrects) &&
     storedField(stored, 'actor') === baseline.actor &&
     storedField(stored, 'actor_source') === baseline.actorSource &&
-    storedOptionalField(stored, 'created_at') === baseline.createdAt
+    // pg returns a Date for timestamptz, so normalize before comparing.
+    storedTimestamp(stored, 'created_at') ===
+      new Date(baseline.createdAt).toISOString()
   );
 }
 
@@ -338,6 +338,7 @@ interface StoredClosure {
   readonly totalRequests: number;
   readonly closedBy: string;
   readonly actorSource: string;
+  readonly closedAt: string;
 }
 
 function storedField(value: unknown, field: string): string {
@@ -371,6 +372,7 @@ function existingClosure(value: unknown): StoredClosure {
     totalRequests: storedCount(value, 'total_requests'),
     closedBy: storedField(value, 'closed_by'),
     actorSource: storedField(value, 'actor_source'),
+    closedAt: storedTimestamp(value, 'closed_at'),
   };
 }
 
@@ -386,6 +388,22 @@ function sameClosure(
     stored.adjustmentRequests === baseline.adjustmentRequests &&
     stored.totalRequests === baseline.totalRequests &&
     stored.closedBy === baseline.closedBy &&
-    stored.actorSource === baseline.actorSource
+    stored.actorSource === baseline.actorSource &&
+    Date.parse(stored.closedAt) === Date.parse(baseline.closedAt)
   );
+}
+
+/** A stored timestamptz as ISO text, whether pg returns a Date or a string. */
+function storedTimestamp(value: unknown, field: string): string {
+  const raw = isRecord(value) ? value[field] : undefined;
+  const parsed =
+    raw instanceof Date
+      ? raw
+      : typeof raw === 'string'
+        ? new Date(raw)
+        : undefined;
+  if (parsed === undefined || Number.isNaN(parsed.getTime())) {
+    throw internalError(`billing closure field ${field} is invalid`);
+  }
+  return parsed.toISOString();
 }

@@ -316,16 +316,24 @@ function unknownLabel(line: string): string | undefined {
   return label(record, record['kind'] ?? record['event'] ?? record['outcome']);
 }
 
+/**
+ * The canonical label: the kind plus every identity dimension the line
+ * carries, in one fixed order. A waiver names exactly one unknown, so a label
+ * missing month, operation or adjustment identity would clear several.
+ */
 function label(
   record: Record<string, unknown>,
   kind: unknown,
-  id: unknown = record['request_id'] ??
-    record['organization_id'] ??
-    record['id'],
 ): string | undefined {
-  return typeof kind === 'string'
-    ? `${kind}${typeof id === 'string' ? `:${id}` : ''}`
-    : undefined;
+  if (typeof kind !== 'string') return undefined;
+  const parts = [
+    record['organization_id'],
+    record['month'],
+    record['operation'],
+    record['request_id'],
+    record['id'],
+  ].filter((part): part is string => typeof part === 'string' && part !== '');
+  return [kind, ...parts].join(':');
 }
 
 function jsonRecord(line: string): Record<string, unknown> | undefined {

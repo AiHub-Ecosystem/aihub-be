@@ -86,22 +86,38 @@ describe('compareIdempotency', () => {
   ].join('\u0000');
 
   it('marks only an expired pending row as safe to fail', () => {
-    const expired = new Date('2026-12-20T10:00:00.000Z');
-    const unexpired = new Date('2026-12-20T12:00:00.000Z');
+    // The baseline row's own expiry proves the evidence is unchanged; only
+    // the clock decides expired versus unexpired.
+    const unchanged = new Date('2026-12-20T12:00:00.000Z');
     expect(
       compareIdempotency(
         baseline,
-        new Map([[key, { state: 'pending', expiresAt: expired }]]),
-        NOW,
+        new Map([[key, { state: 'pending', expiresAt: unchanged }]]),
+        new Date('2026-12-20T13:00:00.000Z'),
       )[0]?.outcome,
     ).toBe('expired_pending');
     expect(
       compareIdempotency(
         baseline,
-        new Map([[key, { state: 'pending', expiresAt: unexpired }]]),
+        new Map([[key, { state: 'pending', expiresAt: unchanged }]]),
         NOW,
       )[0]?.outcome,
     ).toBe('unexpired_pending');
+  });
+
+  it('treats a pending row with another expiry as unknown, never settled', () => {
+    for (const expiresAt of [
+      new Date('2026-12-20T11:00:00.000Z'),
+      new Date('2026-12-20T13:00:00.000Z'),
+    ]) {
+      expect(
+        compareIdempotency(
+          baseline,
+          new Map([[key, { state: 'pending', expiresAt }]]),
+          new Date('2026-12-20T14:00:00.000Z'),
+        )[0]?.outcome,
+      ).toBe('expiry_changed');
+    }
   });
 
   it('never rewrites a completed row and reports a missing one as unknown', () => {

@@ -8,10 +8,15 @@ export const RESTORE_BASELINE_SCHEMA_VERSION = 1;
 
 /** Bounded so one baseline stays readable and a dump cannot bloat it. */
 export const RESTORE_BASELINE_LIMITS = {
+  quotaCounters: 10_000,
+  usageGroups: 10_000,
   requestInventory: 1_000,
   dispatchInventory: 1_000,
   idempotencyRecords: 10_000,
   sandboxReservations: 10_000,
+  allowanceDefaults: 1_000,
+  allowanceOverrides: 1_000,
+  allowanceEffective: 1_000,
   billingRows: 10_000,
 } as const;
 

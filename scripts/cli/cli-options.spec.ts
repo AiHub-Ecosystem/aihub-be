@@ -261,6 +261,19 @@ describe('operator CLI unknown options', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).not.toContain('DATABASE_URL');
   });
+
+  it('rejects an unknown restore source instead of reading it as live', async () => {
+    const result = await runCli([
+      'restore:evidence',
+      '--capture',
+      '--actor',
+      'ops-alice',
+      '--source',
+      'dmp',
+    ]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+  });
 });
 describe('quotaOption', () => {
   it('reads an absent quota as unlimited', () => {

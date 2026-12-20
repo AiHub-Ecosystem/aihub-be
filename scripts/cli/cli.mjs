@@ -1109,6 +1109,39 @@ function requireAvatarDeployment(deployment) {
   return deployment;
 }
 
+/**
+ * The narrow preflight for a dump capture (#2440): it reads a restored scratch
+ * copy by design, so the scratch database is expected to be unclassified, but
+ * it is still a mutating command that writes a baseline file. The command
+ * itself re-checks that the connection is the named scratch database, that the
+ * fence holds, and the dump acknowledgement rules; nothing else is relaxed.
+ * @param {CliOptions} options
+ * @returns {Promise<OperatorMutationSafety | undefined>}
+ */
+async function prepareScratchCapture(options) {
+  if (options.has('target') || options.has('dry-run')) usageError();
+  const scratch = requiredOption(options, 'scratch-database');
+  const databaseUrl = process.env.DATABASE_URL ?? '';
+  const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
+  if (target.database !== scratch) {
+    throw new Error(
+      'DATABASE_URL does not point at --scratch-database; restore the dump there and point the container at it',
+    );
+  }
+  console.error(formatOperatorTarget(target));
+  console.error(
+    `database source: selected=${selectedDatabaseConfigurationSource('restore:evidence')}; DATABASE_URL=${databaseConfigurationSource('DATABASE_URL')}; CONTROL_PLANE_DATABASE_URL=${databaseConfigurationSource('CONTROL_PLANE_DATABASE_URL')}`,
+  );
+  if (options.has('actor')) {
+    console.error('actor identity source: self-declared via --actor');
+  }
+  return {
+    target,
+    maintenanceClock: effectiveMaintenanceTime(new Date(), target.databaseNow),
+    previewed: false,
+  };
+}
+
 /** @param {OperatorMutationSafety | undefined} safety @returns {OperatorMutationSafety} */
 function requireOperatorSafety(safety) {
   if (safety === undefined) {
@@ -1773,9 +1806,20 @@ async function restoreEvidenceCommand(options) {
   const apply = booleanOption(options, 'apply');
   if (capture && apply) usageError();
   const mode = capture ? 'capture' : apply ? 'apply' : 'check';
+  const source = options.get('source');
+  if (source !== undefined && source !== 'live' && source !== 'dump') {
+    usageError();
+  }
+  const dumpSourced = source === 'dump';
   const databaseUrl = process.env.DATABASE_URL ?? '';
   const redisUrl = process.env.REDIS_URL ?? '';
-  const safety = await prepareOperatorMutation('restore:evidence', options);
+  // A dump capture reads a restored scratch copy, not a live deployment, so
+  // it may name a scratch database the deployment map cannot classify. The
+  // command itself still requires the named scratch identity, the held fence
+  // and the dump acknowledgement rules.
+  const safety = dumpSourced
+    ? await prepareScratchCapture(options)
+    : await prepareOperatorMutation('restore:evidence', options);
   if (safety?.previewed === true) return;
   await runCliCommand(restoreEvidenceDescriptor, {
     databaseUrl,
@@ -1789,11 +1833,9 @@ async function restoreEvidenceCommand(options) {
     ...(options.has('restore-point')
       ? { restorePoint: requiredOption(options, 'restore-point') }
       : {}),
-    ...(options.has('source')
-      ? {
-          sourceKind: options.get('source') === 'dump' ? 'dump' : 'live',
-        }
-      : {}),
+    ...(source === undefined
+      ? {}
+      : { sourceKind: dumpSourced ? 'dump' : 'live' }),
     ...(options.has('dump') ? { dump: requiredOption(options, 'dump') } : {}),
     ...(options.has('scratch-database')
       ? { scratchDatabase: requiredOption(options, 'scratch-database') }

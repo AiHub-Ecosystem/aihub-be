@@ -1,4 +1,5 @@
 import {
+  RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,
   type RestoreBillingAdjustment,
   type RestoreBillingClosure,
@@ -12,6 +13,7 @@ import {
 } from './restore-baseline';
 import {
   billingAdjustmentTarget,
+  boundedRows,
   count,
   invalid,
   month,
@@ -53,14 +55,22 @@ export function sandboxRow(value: unknown): RestoreSandboxReservation {
 export function allowanceRow(value: unknown): RestoreAllowanceEvidence {
   const entry = record(value, 'sandbox.allowance');
   return {
-    defaults: rows(entry['defaults'], 'sandbox.allowance.defaults', (item) => {
-      const row = record(item, 'sandbox.allowance.defaults');
-      return {
-        monthStart: monthDay(row['monthStart'], 'sandbox.allowance.monthStart'),
-        allowance: count(row['allowance'], 'sandbox.allowance.allowance'),
-      };
-    }),
-    overrides: rows(
+    defaults: boundedRows(
+      entry['defaults'],
+      'sandbox.allowance.defaults',
+      (item) => {
+        const row = record(item, 'sandbox.allowance.defaults');
+        return {
+          monthStart: monthDay(
+            row['monthStart'],
+            'sandbox.allowance.monthStart',
+          ),
+          allowance: count(row['allowance'], 'sandbox.allowance.allowance'),
+        };
+      },
+      RESTORE_BASELINE_LIMITS.allowanceDefaults,
+    ),
+    overrides: boundedRows(
       entry['overrides'],
       'sandbox.allowance.overrides',
       (item) => {
@@ -77,8 +87,9 @@ export function allowanceRow(value: unknown): RestoreAllowanceEvidence {
           allowance: count(row['allowance'], 'sandbox.allowance.allowance'),
         };
       },
+      RESTORE_BASELINE_LIMITS.allowanceOverrides,
     ),
-    effective: rows(
+    effective: boundedRows(
       entry['effective'],
       'sandbox.allowance.effective',
       (item) => {
@@ -110,6 +121,7 @@ export function allowanceRow(value: unknown): RestoreAllowanceEvidence {
           ),
         };
       },
+      RESTORE_BASELINE_LIMITS.allowanceEffective,
     ),
   };
 }

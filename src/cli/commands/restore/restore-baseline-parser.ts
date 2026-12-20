@@ -1,4 +1,5 @@
 import {
+  RESTORE_BASELINE_LIMITS,
   RESTORE_BASELINE_SCHEMA_VERSION,
   type RestoreBaseline,
   RestoreBaselineError,
@@ -6,6 +7,7 @@ import {
   type RestoreBaselineWindow,
 } from './restore-baseline';
 import {
+  boundedRows,
   count,
   invalid,
   inventory,
@@ -31,6 +33,16 @@ import {
 function source(value: unknown): RestoreBaselineSource {
   const entry = record(value, 'source');
   const kind = oneOf(entry['kind'], ['live', 'dump'] as const, 'source.kind');
+  // A dump source is only honest when it names the dump it read, and a live
+  // source never claims one (#2440).
+  if (kind === 'dump') {
+    if (text(entry['dump'], 'source.dump').trim() === '') {
+      invalid('source.dump');
+    }
+  }
+  if (kind === 'live' && entry['dump'] !== undefined) {
+    invalid('source.dump');
+  }
   return {
     kind,
     ...(entry['dump'] === undefined
@@ -55,6 +67,21 @@ function window(value: unknown): RestoreBaselineWindow {
   };
 }
 
+/** The window is exactly the fenced lost window: Restore point to capture. */
+function boundedWindow(
+  value: unknown,
+  restorePoint: string,
+): RestoreBaselineWindow {
+  const parsed = window(value);
+  if (Date.parse(parsed.from) !== Date.parse(restorePoint)) {
+    invalid('window.from');
+  }
+  if (Date.parse(parsed.from) > Date.parse(parsed.to)) {
+    invalid('window.to');
+  }
+  return parsed;
+}
+
 /**
  * Reads a baseline document back, refusing a different schema version, a
  * malformed section or a truncated file. Every section is required, so a
@@ -72,34 +99,72 @@ export function parseRestoreBaseline(value: unknown): RestoreBaseline {
       `restore baseline schema version ${String(version)} is not supported`,
     );
   }
+  const restorePoint = timestamp(entry['restorePoint'], 'restorePoint');
   const sandbox = record(entry['sandbox'], 'sandbox');
   const billing = record(entry['billing'], 'billing');
   return {
     schemaVersion: version,
     source: source(entry['source']),
-    restorePoint: timestamp(entry['restorePoint'], 'restorePoint'),
-    window: window(entry['window']),
-    quota: rows(entry['quota'], 'quota', quotaRow),
+    restorePoint,
+    window: boundedWindow(entry['window'], restorePoint),
+    quota: boundedRows(
+      entry['quota'],
+      'quota',
+      quotaRow,
+      RESTORE_BASELINE_LIMITS.quotaCounters,
+    ),
     sandbox: {
-      reserved: inventory(sandbox['reserved'], 'sandbox.reserved', sandboxRow),
-      released: inventory(sandbox['released'], 'sandbox.released', sandboxRow),
+      reserved: inventory(
+        sandbox['reserved'],
+        'sandbox.reserved',
+        sandboxRow,
+        RESTORE_BASELINE_LIMITS.sandboxReservations,
+      ),
+      released: inventory(
+        sandbox['released'],
+        'sandbox.released',
+        sandboxRow,
+        RESTORE_BASELINE_LIMITS.sandboxReservations,
+      ),
       allowance: allowanceRow(sandbox['allowance']),
     },
-    idempotency: inventory(entry['idempotency'], 'idempotency', idempotencyRow),
-    usage: rows(entry['usage'], 'usage', usageRow),
+    idempotency: inventory(
+      entry['idempotency'],
+      'idempotency',
+      idempotencyRow,
+      RESTORE_BASELINE_LIMITS.idempotencyRecords,
+    ),
+    usage: boundedRows(
+      entry['usage'],
+      'usage',
+      usageRow,
+      RESTORE_BASELINE_LIMITS.usageGroups,
+    ),
     billing: {
-      closures: rows(billing['closures'], 'billing.closures', closureRow),
-      adjustments: rows(
+      closures: boundedRows(
+        billing['closures'],
+        'billing.closures',
+        closureRow,
+        RESTORE_BASELINE_LIMITS.billingRows,
+      ),
+      adjustments: boundedRows(
         billing['adjustments'],
         'billing.adjustments',
         adjustmentRow,
+        RESTORE_BASELINE_LIMITS.billingRows,
       ),
     },
-    requests: inventory(entry['requests'], 'requests', requestRow),
+    requests: inventory(
+      entry['requests'],
+      'requests',
+      requestRow,
+      RESTORE_BASELINE_LIMITS.requestInventory,
+    ),
     dispatchAttempts: inventory(
       entry['dispatchAttempts'],
       'dispatchAttempts',
       dispatchRow,
+      RESTORE_BASELINE_LIMITS.dispatchInventory,
     ),
     ...(entry['operational'] === undefined
       ? {}

@@ -160,6 +160,11 @@ export type RestoreIdempotencyOutcome =
   | 'expired_pending'
   /** Never touched: the request may still be running. */
   | 'unexpired_pending'
+  /**
+   * Pending but with another expiry than the baseline's: the evidence itself
+   * changed, so it is unknown and no apply step is planned.
+   */
+  | 'expiry_changed'
   /** Never rewritten: a replay is preserved, a lost result stays unknown. */
   | 'state_changed'
   /** The same decisive state survived: nothing to report. */
@@ -222,6 +227,13 @@ export function compareIdempotency(
         currentState: row.state,
         // Equal surviving states are quiet: nothing was lost or changed.
         outcome: row.state === record.state ? 'unchanged' : 'state_changed',
+      };
+    }
+    if (row.expiresAt.getTime() !== Date.parse(record.expiresAt)) {
+      return {
+        record,
+        currentState: row.state,
+        outcome: 'expiry_changed',
       };
     }
     return {

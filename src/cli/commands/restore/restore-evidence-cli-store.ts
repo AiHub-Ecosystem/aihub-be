@@ -207,9 +207,15 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       if (!isRecord(value) || typeof value['request_id'] !== 'string') {
         throw internalError('restore evidence sandbox row is invalid');
       }
-      (value['status'] === 'reserved' ? sandboxReserved : sandboxReleased).add(
-        value['request_id'],
-      );
+      // A corrupted status is refused: reading it as released would suppress
+      // the missing-reservation unknown for a unit that may still be held.
+      if (value['status'] === 'reserved') {
+        sandboxReserved.add(value['request_id']);
+      } else if (value['status'] === 'released') {
+        sandboxReleased.add(value['request_id']);
+      } else {
+        throw internalError('restore evidence sandbox status is invalid');
+      }
     }
     const defaults = await client.$queryRawUnsafe<readonly unknown[]>(
       'SELECT month_start::text AS month_start, allowance FROM sandbox_allowance_defaults',

@@ -55,6 +55,50 @@ const BASE: RestoreEvidenceCliInput = {
   emit: () => undefined,
 };
 
+/** A fenced baseline on disk, and a helper to apply against it. */
+async function fencedBaseline(): Promise<{
+  readonly out: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly apply: (
+    store: RestoreEvidenceStore,
+    extra?: Partial<RestoreEvidenceCliInput>,
+  ) => Promise<{ readonly lines: string[]; readonly error: unknown }>;
+}> {
+  const dir = directory();
+  const out = join(dir, 'baseline.json');
+  const marker = join(dir, 'fence');
+  writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+  await runRestoreEvidenceCommand({
+    ...BASE,
+    mode: 'capture',
+    restorePoint: '2026-12-20T09:00:00.000Z',
+    out,
+    env: fence(marker),
+    store: fakeStore(),
+  });
+  return {
+    out,
+    env: fence(marker),
+    apply: async (store, extra = {}) => {
+      const lines: string[] = [];
+      try {
+        await runRestoreEvidenceCommand({
+          ...BASE,
+          mode: 'apply',
+          out,
+          env: fence(marker),
+          emit: (line) => lines.push(line),
+          store,
+          ...extra,
+        });
+        return { lines, error: undefined };
+      } catch (error) {
+        return { lines, error };
+      }
+    },
+  };
+}
+
 describe('restore:evidence', () => {
   it('requires an actor in every mode', async () => {
     await expect(
@@ -261,5 +305,44 @@ describe('restore:evidence', () => {
       }),
     });
     expect(lines.at(-1)).toContain('"cleared":true');
+  });
+
+  it('labels an unknown with every identity dimension, so one waiver clears one item', async () => {
+    const { apply } = await fencedBaseline();
+    const store = fakeStore({
+      apply: async () => ({
+        lines: [
+          // The same Organization and month, but two different adjustments:
+          // a label of kind+org only would let one waiver clear both.
+          JSON.stringify({
+            event: 'restore_evidence_billing',
+            kind: 'adjustment',
+            organization_id: 'org_a',
+            month: '2026-11',
+            id: 'badj_01J8QK3M7XW2P5NRTVA9BCDEFG',
+            status: 'unknown',
+          }),
+          JSON.stringify({
+            event: 'restore_evidence_billing',
+            kind: 'adjustment',
+            organization_id: 'org_a',
+            month: '2026-11',
+            id: 'badj_01J8QK3M7XW2P5NRTVA9BCDEFH',
+            status: 'unknown',
+          }),
+        ],
+      }),
+    });
+    const { lines, error } = await apply(store, {
+      waiver: 'adjustment:org_a:2026-11:badj_01J8QK3M7XW2P5NRTVA9BCDEFG',
+      waiverReason: 'the first adjustment is reconciled',
+      admissionPolicy: 'admission stays closed for the second',
+    });
+    expect(error).toBeInstanceOf(Error);
+    expect(lines.at(-1)).toContain('"cleared":false');
+    expect(lines.at(-1)).toContain(
+      '"open":["adjustment:org_a:2026-11:badj_01J8QK3M7XW2P5NRTVA9BCDEFH"]',
+    );
+    expect(lines.at(-1)).toContain('"waived":1');
   });
 });

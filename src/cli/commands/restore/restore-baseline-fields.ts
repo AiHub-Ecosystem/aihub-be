@@ -81,15 +81,32 @@ export function rows<T>(
   return array(value, field).map(read);
 }
 
+/** Rows that must stay within a documented capture bound. */
+export function boundedRows<T>(
+  value: unknown,
+  field: string,
+  read: (entry: unknown) => T,
+  limit: number,
+): readonly T[] {
+  const parsed = rows(value, field, read);
+  if (parsed.length > limit) invalid(field);
+  return parsed;
+}
+
 export function inventory<T>(
   value: unknown,
   field: string,
   read: (entry: unknown) => T,
+  /** The documented bound for this section, from RESTORE_BASELINE_LIMITS. */
+  limit?: number,
 ): RestoreInventory<T> {
   const entry = record(value, field);
   const total = count(entry['total'], `${field}.total`);
   const parsed = rows(entry['rows'], `${field}.rows`, read);
   if (parsed.length > total) invalid(`${field}.rows`);
+  // A hand-edited baseline may not exceed the capture bound; a total above it
+  // is still allowed because it is the explicit truncated tail.
+  if (limit !== undefined && parsed.length > limit) invalid(`${field}.rows`);
   if (typeof entry['truncated'] !== 'boolean') invalid(`${field}`);
   // A section shorter than its total must say it is truncated; a sampled one
   // may also carry an unknown tail, which stays explicit in `truncated`.

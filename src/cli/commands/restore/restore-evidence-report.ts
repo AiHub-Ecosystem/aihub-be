@@ -118,7 +118,11 @@ function idempotencyLines(
           ...(row.outcome === 'state_changed'
             ? { state_conflict: true, response_recreated: false }
             : {}),
+          ...(row.outcome === 'expiry_changed'
+            ? { expiry_conflict: true, response_recreated: false }
+            : {}),
           ...(row.outcome === 'state_changed' ||
+          row.outcome === 'expiry_changed' ||
           row.outcome === 'completed_after_snapshot' ||
           row.outcome === 'missing'
             ? { status: 'unknown' }
@@ -210,6 +214,7 @@ export function checkRestoreEvidence(
     idempotency.filter(
       (row) =>
         row.outcome === 'state_changed' ||
+        row.outcome === 'expiry_changed' ||
         row.outcome === 'completed_after_snapshot' ||
         row.outcome === 'missing',
     ).length +
