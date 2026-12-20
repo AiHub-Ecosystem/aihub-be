@@ -366,7 +366,7 @@ describe('end-user erasure workflow', () => {
       [first.operationId],
     );
     expect(rows.rows[0]).toEqual({
-      completion_evidence: { erased: 2 },
+      completion_evidence: { erased: 2, batches: [{ erased: 2 }] },
       last_error_code: 'database_unavailable',
     });
     const status = await store.status(SUBJECT);
@@ -398,7 +398,45 @@ describe('end-user erasure workflow', () => {
       [first.operationId],
     );
     expect(rows.rows[0]).toEqual({
-      completion_evidence: { erased: 3, pending: 0, checked_at: 'second' },
+      completion_evidence: {
+        erased: 3,
+        pending: 0,
+        checked_at: 'second',
+        batches: [
+          { erased: 2, pending: 10 },
+          { erased: 1, pending: 0 },
+        ],
+      },
+    });
+  });
+
+  it('keeps each batch beside the summed counters', async () => {
+    await start();
+    const batches = [
+      { erased: 2, pending: 10 },
+      { erased: 1, pending: 4 },
+      { erased: 0, pending: 0 },
+    ];
+    for (const [index, evidence] of batches.entries()) {
+      const [step] = await store.claim('production', `worker_${index}`, 10);
+      if (step === undefined) throw new Error('expected a claim');
+      await store.record(step, { kind: 'progress', evidence });
+    }
+
+    const rows = await pool.query<{ completion_evidence: unknown }>(
+      `SELECT completion_evidence
+       FROM end_user_erasure_steps WHERE operation_id = (
+         SELECT operation_id FROM end_user_erasure_workflows
+         WHERE organization_id = $1 AND end_user_id = $2
+       ) AND environment = 'production' AND step_name = 'drain'`,
+      [SUBJECT.organizationId, SUBJECT.endUserId],
+    );
+    expect(rows.rows[0]).toEqual({
+      completion_evidence: {
+        erased: 3,
+        pending: 0,
+        batches,
+      },
     });
   });
 });

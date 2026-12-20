@@ -71,6 +71,20 @@ describe('RunEndUserErasureSweep', () => {
     await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
       claimed: 2,
       recorded: 2,
+      batches: [
+        {
+          environment: 'production',
+          stepName: 'drain',
+          status: 'completed',
+          batch: {},
+        },
+        {
+          environment: 'production',
+          stepName: 'writing_chart_uploads',
+          status: 'completed',
+          batch: {},
+        },
+      ],
     });
     expect(executed).toEqual(['drain', 'writing_chart_uploads']);
     expect(recorded.map(({ name }) => name)).toEqual([
@@ -153,6 +167,14 @@ describe('RunEndUserErasureSweep', () => {
     await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
       claimed: 2,
       recorded: 2,
+      batches: [
+        {
+          environment: 'production',
+          stepName: 'idempotency_records',
+          status: 'completed',
+          batch: {},
+        },
+      ],
     });
     expect(executed).toEqual(['drain', 'idempotency_records']);
     expect(outcomes).toEqual([
@@ -182,5 +204,33 @@ describe('RunEndUserErasureSweep', () => {
     expect(outcomes).toEqual([
       { kind: 'unresolved', errorCode: 'database_unavailable' },
     ]);
+  });
+
+  it('reports each recorded batch with its counts and no other evidence field', async () => {
+    const sweep = new RunEndUserErasureSweep(
+      {
+        claim: async () => [claim('idempotency_records')],
+        record: async () => true,
+      },
+      executors({
+        idempotency_records: async () => ({
+          kind: 'progress',
+          evidence: { erased: 2, pending: 3, checked_at: 'now' },
+        }),
+      }),
+    );
+
+    await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
+      claimed: 1,
+      recorded: 1,
+      batches: [
+        {
+          environment: 'production',
+          stepName: 'idempotency_records',
+          status: 'progress',
+          batch: { erased: 2, pending: 3 },
+        },
+      ],
+    });
   });
 });
