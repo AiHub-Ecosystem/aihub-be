@@ -19,6 +19,7 @@ import type {
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsResult,
   UnprovenActiveAccountsResult,
+  UserAccountStatusLookupFailure,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
 
@@ -28,6 +29,65 @@ interface OperatorStatusCommandInput {
   readonly repository?: UserAccountStatusPort;
   readonly emit?: (line: string) => void;
   readonly now?: () => Date;
+}
+
+/**
+ * The two lookup refusals every User Account status command answers the same
+ * way: the named account does not exist, or the named actor is not active.
+ * The caller narrows its own result union before calling, so each command
+ * keeps its own remaining result kinds.
+ */
+function emitLookupFailure(
+  result: UserAccountStatusLookupFailure,
+  input: { readonly user: string; readonly actorUsername: string },
+  emit: (line: string) => void,
+): UserAccountStatusLookupFailure['kind'] {
+  if (result.kind === 'user_not_found') {
+    emit(`User Account ${input.user} was not found.`);
+    return result.kind;
+  }
+  emit(`${input.actorUsername} is not an active AIHUB User Account.`);
+  return result.kind;
+}
+
+/**
+ * Runs one User Account status mutation with the operator request context
+ * every command shares: a fresh request id and the command's clock. The
+ * caller supplies only the repository call, so the context wiring is stated
+ * once instead of in each command.
+ */
+async function runStatusMutation<Result>(
+  repository: UserAccountStatusPort,
+  input: {
+    readonly user: string;
+    readonly actorUsername: string;
+    readonly now?: () => Date;
+  },
+  mutate: (
+    repository: UserAccountStatusPort,
+    target: {
+      readonly user: string;
+      readonly actorUsername: string;
+      readonly requestId: string;
+      readonly occurredAt: Date;
+    },
+  ) => Promise<Result>,
+): Promise<{ readonly result: Result; readonly requestId: string }> {
+  const execution = await runOperatorCommand(
+    repository,
+    input.now,
+    async (context) =>
+      mutate(repository, {
+        user: input.user,
+        actorUsername: input.actorUsername,
+        requestId: context.requestId,
+        occurredAt: context.occurredAt,
+      }),
+  );
+  return {
+    result: execution.result,
+    requestId: execution.context.requestId,
+  };
 }
 
 /** One way to open the Auth client and choose where operator output goes. */
@@ -62,27 +122,14 @@ export async function runDisableUserAccountCommand(
   input: DisableUserAccountCliInput,
 ): Promise<DisableUserAccountCliOutcome> {
   const { repository, emit } = await prepareStatusCommand(input);
-  const execution = await runOperatorCommand(
+  const { result, requestId } = await runStatusMutation(
     repository,
-    input.now,
-    async ({ requestId, occurredAt }) =>
-      repository.disableUserAccount({
-        user: input.user,
-        actorUsername: input.actorUsername,
-        requestId,
-        occurredAt,
-      }),
+    input,
+    async (repo, target) => repo.disableUserAccount(target),
   );
-  const { result, context } = execution;
-  const requestId = context.requestId;
 
-  if (result.kind === 'user_not_found') {
-    emit(`User Account ${input.user} was not found.`);
-    return result.kind;
-  }
-  if (result.kind === 'actor_invalid') {
-    emit(`${input.actorUsername} is not an active AIHUB User Account.`);
-    return result.kind;
+  if (result.kind === 'user_not_found' || result.kind === 'actor_invalid') {
+    return emitLookupFailure(result, input, emit);
   }
 
   if (result.kind === 'unchanged') {
@@ -126,27 +173,14 @@ export async function runRestoreUserAccountCommand(
   input: RestoreUserAccountCliInput,
 ): Promise<RestoreUserAccountCliOutcome> {
   const { repository, emit } = await prepareStatusCommand(input);
-  const execution = await runOperatorCommand(
+  const { result, requestId } = await runStatusMutation(
     repository,
-    input.now,
-    async ({ requestId, occurredAt }) =>
-      repository.restoreUserAccount({
-        user: input.user,
-        actorUsername: input.actorUsername,
-        requestId,
-        occurredAt,
-      }),
+    input,
+    async (repo, target) => repo.restoreUserAccount(target),
   );
-  const { result, context } = execution;
-  const requestId = context.requestId;
 
-  if (result.kind === 'user_not_found') {
-    emit(`User Account ${input.user} was not found.`);
-    return result.kind;
-  }
-  if (result.kind === 'actor_invalid') {
-    emit(`${input.actorUsername} is not an active AIHUB User Account.`);
-    return result.kind;
+  if (result.kind === 'user_not_found' || result.kind === 'actor_invalid') {
+    return emitLookupFailure(result, input, emit);
   }
 
   if (result.kind === 'unchanged') {
@@ -275,13 +309,8 @@ export async function runReopenVerificationCommand(
   const { result, context } = execution;
   const requestId = context.requestId;
 
-  if (result.kind === 'user_not_found') {
-    emit(`User Account ${input.user} was not found.`);
-    return result.kind;
-  }
-  if (result.kind === 'actor_invalid') {
-    emit(`${input.actorUsername} is not an active AIHUB User Account.`);
-    return result.kind;
+  if (result.kind === 'user_not_found' || result.kind === 'actor_invalid') {
+    return emitLookupFailure(result, input, emit);
   }
   if (result.kind === 'already_verified') {
     emit(
