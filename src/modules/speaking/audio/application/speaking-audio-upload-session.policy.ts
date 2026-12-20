@@ -47,7 +47,7 @@ function isSpeakingEnvironment(
   return value === 'production' || value === 'sandbox';
 }
 
-function organizationOf(owner: {
+export function organizationOf(owner: {
   readonly organizationId?: string;
 }): string {
   if (owner.organizationId === undefined) throw storageUnavailableForFeature();

@@ -284,6 +284,20 @@ export const groups: readonly Group[] = [
           expiredBefore: NOW,
           claimId: 'claim_1',
         }),
+      stagingCleanupDone: (client) =>
+        new PostgresSpeakingAudioUploadRepository(client).stagingCleanupDone({
+          assetId: speakingIntent.assetId,
+          organizationId: ORG,
+          environment: speakingIntent.environment,
+        }),
+      markStagingCleanupPending: (client) =>
+        new PostgresSpeakingAudioUploadRepository(
+          client,
+        ).markStagingCleanupPending({
+          assetId: speakingIntent.assetId,
+          organizationId: ORG,
+          environment: speakingIntent.environment,
+        }),
       removeErasedAudio: (client) =>
         new PostgresSpeakingAudioErasureRepository(client).removeErasedAudio(
           {
@@ -303,6 +317,7 @@ export const groups: readonly Group[] = [
     unscoped: {
       listCleanupCandidates: SWEEP,
       listDurableCleanupCandidates: SWEEP,
+      stagingCleanupCandidates: SWEEP,
       erasureCandidates: SWEEP,
       removeCleanupCandidate: SWEEP,
       findAsset: HELPER,

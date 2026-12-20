@@ -810,9 +810,12 @@ model SpeakingAudioAsset {
   byteSize             Int      @map("byte_size")
   acceptedAt           DateTime @map("accepted_at") @db.Timestamptz(6)
   retentionExpiresAt   DateTime @map("retention_expires_at") @db.Timestamptz(6)
+  /// Set when the staging object still needs deleting after acceptance (#2049).
+  stagingCleanupPending Boolean @default(false) @map("staging_cleanup_pending")
 
   @@index([retentionExpiresAt, id], map: "speaking_audio_assets_retention_idx")
   @@index([organizationId], map: "speaking_audio_assets_org_idx")
+  @@index([stagingCleanupPending], map: "speaking_audio_assets_staging_cleanup_idx", where: raw("(staging_cleanup_pending = true)"))
   @@map("speaking_audio_assets")
 }
 

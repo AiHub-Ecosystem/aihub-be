@@ -14,7 +14,10 @@ import type {
   SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
-import type { SpeakingAudioUploadIntent } from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import type {
+  SpeakingAudioEnvironment,
+  SpeakingAudioUploadIntent,
+} from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingAudioUploadIntent as IntentModel,
   PrismaClient,
@@ -414,5 +417,29 @@ export class PostgresSpeakingAudioUploadRepository
     readonly claimId: string;
   }): Promise<boolean> {
     return this.cleanup.removeDurableCleanupCandidate(input);
+  }
+
+  async stagingCleanupCandidates(input: {
+    readonly limit: number;
+  }): ReturnType<
+    PostgresSpeakingAudioCleanupRepository['stagingCleanupCandidates']
+  > {
+    return this.cleanup.stagingCleanupCandidates(input);
+  }
+
+  async stagingCleanupDone(input: {
+    readonly assetId: string;
+    readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
+  }): ReturnType<PostgresSpeakingAudioCleanupRepository['stagingCleanupDone']> {
+    return this.cleanup.stagingCleanupDone(input);
+  }
+
+  async markStagingCleanupPending(input: {
+    readonly assetId: string;
+    readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
+  }): Promise<void> {
+    return this.cleanup.markStagingCleanupPending(input);
   }
 }

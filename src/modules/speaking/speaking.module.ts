@@ -29,7 +29,10 @@ import {
   SpeakingAudioCleanupSource,
   SpeakingAudioCoreRepositoryAdapter,
 } from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
-import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
+import {
+  organizationOf,
+  speakingAudioUploadSessionPolicy,
+} from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
 import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import {
   SPEAKING_AUDIO_ASSET_STORAGE,
@@ -193,6 +196,13 @@ import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership
           policy,
           prefixedIdGenerator('aud_'),
           clock,
+          undefined,
+          async (intent) =>
+            repository.markStagingCleanupPending?.({
+              assetId: intent.assetId,
+              organizationId: organizationOf(intent),
+              environment: intent.environment,
+            }),
         );
       },
     },
@@ -237,9 +247,16 @@ import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership
     },
     {
       provide: SpeakingAudioUploadSweep,
-      inject: [UPLOAD_SESSION_SWEEP],
-      useFactory: (core: UploadSessionSweep) =>
-        new SpeakingAudioUploadSweep(core),
+      inject: [
+        UPLOAD_SESSION_SWEEP,
+        SPEAKING_AUDIO_UPLOAD_REPOSITORY,
+        SPEAKING_AUDIO_ASSET_STORAGE,
+      ],
+      useFactory: (
+        core: UploadSessionSweep,
+        repository: SpeakingAudioUploadRepositoryPort,
+        storage: SpeakingAudioAssetStoragePort,
+      ) => new SpeakingAudioUploadSweep(core, { repository, storage }),
     },
     SuccessEnvelopeInterceptor,
     {

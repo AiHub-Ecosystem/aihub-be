@@ -2,6 +2,7 @@ import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
 import type { SpeakingAudioCleanupCandidate } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
+  type SpeakingAudioEnvironment,
   isSpeakingAudioContentType,
   isSpeakingAudioObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
@@ -28,6 +29,77 @@ interface CleanupRow {
 }
 
 export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadRepositorySupport {
+  async stagingCleanupCandidates(input: {
+    readonly limit: number;
+  }): Promise<
+    readonly {
+      readonly assetId: string;
+      readonly organizationId: string;
+      readonly environment: SpeakingAudioEnvironment;
+    }[]
+  > {
+    const rows = await this.run(async () =>
+      this.client.$queryRawUnsafe<
+        readonly {
+          assetId: string;
+          organizationId: string;
+          environment: string;
+        }[]
+      >(
+        `SELECT id AS "assetId", organization_id AS "organizationId", environment
+         FROM speaking_audio_assets
+         WHERE staging_cleanup_pending = true
+           AND accepted_at <= clock_timestamp() - interval '5 minutes'
+         ORDER BY accepted_at, id
+         LIMIT $1`,
+        input.limit,
+      ),
+    );
+    return rows.map((row) => ({
+      assetId: row.assetId,
+      organizationId: row.organizationId,
+      environment: requiredEnvironment(row.environment),
+    }));
+  }
+
+  async stagingCleanupDone(input: {
+    readonly assetId: string;
+    readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
+  }): Promise<boolean> {
+    const cleared = await this.transaction(
+      input.organizationId,
+      async (client) =>
+        client.speakingAudioAsset.updateMany({
+          where: {
+            id: input.assetId,
+            organizationId: input.organizationId,
+            environment: input.environment,
+            stagingCleanupPending: true,
+          },
+          data: { stagingCleanupPending: false },
+        }),
+    );
+    return cleared.count === 1;
+  }
+
+  async markStagingCleanupPending(input: {
+    readonly assetId: string;
+    readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
+  }): Promise<void> {
+    await this.transaction(input.organizationId, async (client) =>
+      client.speakingAudioAsset.updateMany({
+        where: {
+          id: input.assetId,
+          organizationId: input.organizationId,
+          environment: input.environment,
+        },
+        data: { stagingCleanupPending: true },
+      }),
+    ).catch(() => undefined);
+  }
+
   async listDurableCleanupCandidates(input: {
     readonly expiredBefore: Date;
     readonly limit: number;

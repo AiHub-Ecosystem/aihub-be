@@ -35,6 +35,13 @@ export class UploadSessionService<
     private readonly newAssetId: (createdAt: Date) => string,
     private readonly now: () => Date = () => new Date(),
     private readonly verification?: UploadSessionVerificationPort<C, E>,
+    /**
+     * Runs after an accepted publication when deleting its staging object
+     * fails, so the feature can record a durable retry obligation.
+     */
+    private readonly onStagingCleanupFailed?: (
+      intent: UploadSessionIntent<C, E>,
+    ) => Promise<void>,
   ) {}
 
   async create(input: {
@@ -470,6 +477,7 @@ export class UploadSessionService<
       );
     } catch {
       // The sweep retries a failed staging deletion.
+      await this.onStagingCleanupFailed?.(intent).catch(() => undefined);
     }
   }
 

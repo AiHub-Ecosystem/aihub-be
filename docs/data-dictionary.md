@@ -41,7 +41,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | DispatchAttempt                     | metering    | 9       |
 | OperationSuspension                 | gateway     | 5       |
 | OperationSuspensionAudit            | gateway     | 11      |
-| SpeakingAudioAsset                  | speaking    | 9       |
+| SpeakingAudioAsset                  | speaking    | 10      |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
 | SpeakingGradingJob                  | speaking    | 28      |
@@ -654,17 +654,18 @@ Owner: `gateway`
 
 Owner: `speaking`
 
-| Column             | Type     | Attributes                                                              |
-| ------------------ | -------- | ----------------------------------------------------------------------- |
-| id                 | String   | @id                                                                     |
-| organizationId     | String   | @map("organization_id")                                                 |
-| endUserId          | String   | @map("end_user_id")                                                     |
-| environment        | String   |                                                                         |
-| objectKey          | String   | @unique(map: "speaking_audio_assets_object_key_key") @map("object_key") |
-| contentType        | String   | @map("content_type")                                                    |
-| byteSize           | Int      | @map("byte_size")                                                       |
-| acceptedAt         | DateTime | @map("accepted_at") @db.Timestamptz(6)                                  |
-| retentionExpiresAt | DateTime | @map("retention_expires_at") @db.Timestamptz(6)                         |
+| Column                | Type     | Attributes                                                              |
+| --------------------- | -------- | ----------------------------------------------------------------------- |
+| id                    | String   | @id                                                                     |
+| organizationId        | String   | @map("organization_id")                                                 |
+| endUserId             | String   | @map("end_user_id")                                                     |
+| environment           | String   |                                                                         |
+| objectKey             | String   | @unique(map: "speaking_audio_assets_object_key_key") @map("object_key") |
+| contentType           | String   | @map("content_type")                                                    |
+| byteSize              | Int      | @map("byte_size")                                                       |
+| acceptedAt            | DateTime | @map("accepted_at") @db.Timestamptz(6)                                  |
+| retentionExpiresAt    | DateTime | @map("retention_expires_at") @db.Timestamptz(6)                         |
+| stagingCleanupPending | Boolean  | @default(false) @map("staging_cleanup_pending")                         |
 
 ## SpeakingAudioPublicationProtocol
 

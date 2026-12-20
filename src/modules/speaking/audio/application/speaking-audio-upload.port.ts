@@ -149,6 +149,30 @@ export interface SpeakingAudioUploadRepositoryPort {
     readonly expiredBefore: Date;
     readonly claimId: string;
   }): Promise<boolean>;
+  /**
+   * Assets whose staging object still needs deleting after acceptance
+   * (#2049). `stagingCleanupDone` clears the obligation idempotently, so an
+   * already absent staging key is a successful cleanup.
+   */
+  stagingCleanupCandidates?(input: {
+    readonly limit: number;
+  }): Promise<
+    readonly {
+      readonly assetId: string;
+      readonly organizationId: string;
+      readonly environment: SpeakingAudioEnvironment;
+    }[]
+  >;
+  stagingCleanupDone?(input: {
+    readonly assetId: string;
+    readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
+  }): Promise<boolean>;
+  markStagingCleanupPending?(input: {
+    readonly assetId: string;
+    readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
+  }): Promise<void>;
 }
 
 export interface SpeakingAudioAssetStoragePort {

@@ -15,6 +15,7 @@ import {
   type SpeakingAudioAsset,
   type SpeakingAudioUploadIntent,
   speakingAudioObjectKey,
+  speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import {
@@ -603,6 +604,107 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
       [upload.assetId],
     );
     expect(rows.rows[0]).toEqual({ intents: 0, assets: 1 });
+  });
+
+  it('keeps an accepted asset and retries a failed staging delete (#2049)', async () => {
+    const upload = {
+      ...publicationIntent(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1_000),
+    };
+    const owner = {
+      assetId: upload.assetId,
+      organizationId: upload.organizationId,
+      endUserId: upload.endUserId,
+      environment: upload.environment,
+    };
+    await repository.createIntent(upload);
+    await pool.query(
+      'UPDATE speaking_audio_publication_protocol SET activated_at = clock_timestamp() WHERE id = true',
+    );
+    const reservation = await repository.beginPublication({
+      owner,
+      now: new Date(),
+      reservationTtlMs: 60_000,
+    });
+    if (typeof reservation === 'string')
+      throw new Error('expected a publication reservation');
+    const acceptedAt = new Date();
+    const published = await repository.finalizePublication({
+      owner,
+      reservationId: reservation.reservationId,
+      acceptedAt,
+      retentionExpiresAt: new Date(acceptedAt.getTime() + 30 * 86_400_000),
+    });
+    if (published === undefined) throw new Error('expected an accepted asset');
+
+    const stagingKey = speakingAudioStagingObjectKey(
+      upload.organizationId,
+      upload.assetId,
+    );
+    const publishedAsset: SpeakingAudioAsset = published.asset;
+    const stored = new Set([publishedAsset.objectKey, stagingKey]);
+    const deleting = {
+      deleteObject: async (input: { readonly objectKey: string }) => {
+        if (input.objectKey === stagingKey)
+          throw new Error('staging storage unavailable');
+        stored.delete(input.objectKey);
+      },
+    } satisfies Pick<SpeakingAudioAssetStoragePort, 'deleteObject'>;
+    await repository.markStagingCleanupPending({
+      assetId: upload.assetId,
+      organizationId: upload.organizationId,
+      environment: upload.environment,
+    });
+    expect(await repository.findUpload(owner)).toMatchObject({
+      kind: 'asset',
+      asset: { assetId: upload.assetId, acceptedAt },
+    });
+    const repeated = await repository.finalizePublication({
+      owner,
+      reservationId: reservation.reservationId,
+      acceptedAt: new Date(),
+      retentionExpiresAt: new Date(),
+    });
+    expect(repeated).toMatchObject({
+      created: false,
+      asset: { acceptedAt: published.asset.acceptedAt },
+    });
+
+    await pool.query(
+      `UPDATE speaking_audio_assets
+         SET accepted_at = now() - interval '6 minutes',
+             retention_expires_at = now() + interval '29 days'
+         WHERE id = $1`,
+      [upload.assetId],
+    );
+    const [obligation] = await repository.stagingCleanupCandidates({
+      limit: 10,
+    });
+    if (obligation === undefined)
+      throw new Error('expected a staging cleanup obligation');
+    expect(obligation).toEqual({
+      assetId: upload.assetId,
+      organizationId: upload.organizationId,
+      environment: upload.environment,
+    });
+    await expect(
+      deleting.deleteObject({ objectKey: stagingKey }),
+    ).rejects.toThrow('staging storage unavailable');
+    await expect(repository.stagingCleanupDone(obligation)).resolves.toBe(true);
+    await repository.markStagingCleanupPending({
+      assetId: upload.assetId,
+      organizationId: upload.organizationId,
+      environment: upload.environment,
+    });
+    await expect(
+      deleting.deleteObject({ objectKey: stagingKey }),
+    ).rejects.toThrow('staging storage unavailable');
+    stored.delete(stagingKey);
+    await expect(repository.stagingCleanupDone(obligation)).resolves.toBe(true);
+    await expect(
+      repository.stagingCleanupCandidates({ limit: 10 }),
+    ).resolves.toEqual([]);
+    expect(stored.has(publishedAsset.objectKey)).toBe(true);
   });
 
   it('rolls back asset creation if the intent cannot be consumed', async () => {
