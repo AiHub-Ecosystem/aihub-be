@@ -205,6 +205,35 @@ describe('restore:evidence', () => {
     ]);
   });
 
+  it('refuses a live baseline from another database or Redis database', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'capture',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      env: fence(marker),
+      store: fakeStore(),
+    });
+
+    for (const store of [
+      fakeStore({ databaseName: async () => 'aihub_sandbox' }),
+      fakeStore({ redisDatabase: 4 }),
+    ]) {
+      await expect(
+        runRestoreEvidenceCommand({
+          ...BASE,
+          baseline: out,
+          env: fence(marker),
+          store,
+        }),
+      ).rejects.toThrow('captured from another database or Redis database');
+    }
+  });
+
   it('refuses apply from a dump source until the operator acknowledges it', async () => {
     const dir = directory();
     const out = join(dir, 'baseline.json');
@@ -227,16 +256,28 @@ describe('restore:evidence', () => {
         ...BASE,
         mode: 'apply',
         out,
+        sourceKind: 'dump',
         env: fence(marker),
         store: fakeStore(),
       }),
     ).rejects.toThrow('needs --acknowledge-dump-source true');
+
+    // A dump baseline is checked without any live Redis connection.
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      redisUrl: '',
+      baseline: out,
+      sourceKind: 'dump',
+      env: fence(marker),
+      store: fakeStore(),
+    });
 
     const lines: string[] = [];
     await runRestoreEvidenceCommand({
       ...BASE,
       mode: 'apply',
       out,
+      sourceKind: 'dump',
       env: fence(marker),
       acknowledgeDumpSource: true,
       dumpSourceReason: 'production postgres is unreadable',

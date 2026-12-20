@@ -13,6 +13,7 @@ import type {
 import {
   type RestoreCurrentState,
   checkRestoreEvidence,
+  restoreCheckSummary,
 } from './restore-evidence-report';
 import type {
   RestoreApplyOptions,
@@ -21,6 +22,7 @@ import type {
   RestoreEvidenceStore,
 } from './restore-evidence-store';
 import {
+  billingUnknownLines,
   boundedUnknownLines,
   settledBaseline,
   unavailableLines,
@@ -45,7 +47,11 @@ import {
 
 /** The Sandbox allowance seams admission already owns. */
 export interface RestoreSandboxBudget {
-  allowanceFor(organizationId: string): Promise<{
+  /** The allowance for the baseline month at `monthStart`, or null if unreadable. */
+  allowanceFor(
+    organizationId: string,
+    monthStart: Date,
+  ): Promise<{
     readonly monthlyLimit: number;
     readonly reserved: number;
     readonly sharedMonthlyLimit: number;
@@ -120,8 +126,8 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       from: new Date(window.from),
       to: new Date(window.to),
       monthStart: monthStartOf(new Date(window.from)),
-      allowanceFor: async (organizationId) =>
-        this.input.sandbox.allowanceFor(organizationId),
+      allowanceFor: async (organizationId, at) =>
+        this.input.sandbox.allowanceFor(organizationId, at),
     });
     return {
       quota,
@@ -146,8 +152,14 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     baseline: RestoreBaseline,
   ): Promise<RestoreSandboxComparison[]> {
     const conflicts: RestoreSandboxComparison[] = [];
+    const monthStart = new Date(
+      `${baseline.window.from.slice(0, 7)}-01T00:00:00.000Z`,
+    );
     for (const row of baseline.sandbox.allowance.effective) {
-      const now = await this.input.sandbox.allowanceFor(row.organizationId);
+      const now = await this.input.sandbox.allowanceFor(
+        row.organizationId,
+        monthStart,
+      );
       if (now === null) {
         conflicts.push({
           kind: 'allowance_unreadable',
@@ -186,6 +198,35 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
           current: now.reserved,
         });
       }
+      // A changed policy is a reconciliation item: admission must not resume
+      // on a limit the baseline never recorded.
+      if (now.monthlyLimit !== row.monthlyLimit) {
+        conflicts.push({
+          kind: 'allowance_limit_changed',
+          organizationId: row.organizationId,
+          monthStart: row.monthStart,
+          baseline: row.monthlyLimit,
+          current: now.monthlyLimit,
+        });
+      }
+      if (now.sharedMonthlyLimit !== row.sharedMonthlyLimit) {
+        conflicts.push({
+          kind: 'shared_limit_changed',
+          organizationId: row.organizationId,
+          monthStart: row.monthStart,
+          baseline: row.sharedMonthlyLimit,
+          current: now.sharedMonthlyLimit,
+        });
+      }
+    }
+    // Organizations the capture could not read are still unknown, and one
+    // that reads now is not a reason to clear them.
+    for (const organizationId of baseline.sandbox.allowance.unreadable ?? []) {
+      conflicts.push({
+        kind: 'allowance_unreadable',
+        organizationId,
+        monthStart: `${baseline.window.from.slice(0, 7)}-01`,
+      });
     }
     return conflicts;
   }
@@ -377,45 +418,18 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     now: Date,
   ): Promise<RestoreEvidenceReport> {
     const { state } = await this.currentState(baseline);
-    return {
-      lines: [
-        ...checkRestoreEvidence(baseline, state, now).lines,
-        ...boundedUnknownLines(baseline),
-        ...unavailableLines(baseline),
-        ...(await this.billingCheckLines(baseline)),
-      ],
-    };
-  }
-
-  /**
-   * Billing gaps in check, read-only: a closure or adjustment the baseline
-   * holds and this database lost, or one it holds with other exact values, is
-   * an unknown the gate must see, not something only apply notices.
-   */
-  private async billingCheckLines(
-    baseline: RestoreBaseline,
-  ): Promise<string[]> {
-    const identities = await this.input.billingIdentities.read();
-    return compareBillingAgainstBaseline(baseline, identities).missing.map(
-      (row) =>
-        JSON.stringify({
-          event: 'restore_evidence_billing',
-          kind: row.kind,
-          organization_id: row.organizationId,
-          month: row.month,
-          ...(row.operation === undefined ? {} : { operation: row.operation }),
-          ...(row.id === undefined ? {} : { id: row.id }),
-          ...(row.reason === undefined ? {} : { reason: row.reason }),
-          ...(row.field === undefined ? {} : { field: row.field }),
-          ...(row.baselineTotal === undefined
-            ? {}
-            : {
-                baseline_total: row.baselineTotal,
-                current_total: row.currentTotal,
-              }),
-          status: 'unknown',
-        }),
-    );
+    // One summary after every unknown class, so it never says reconciled
+    // while the gate still has a line to act on.
+    const lines = [
+      ...checkRestoreEvidence(baseline, state, now).lines,
+      ...boundedUnknownLines(baseline),
+      ...unavailableLines(baseline),
+      ...billingUnknownLines(
+        baseline,
+        await this.input.billingIdentities.read(),
+      ),
+    ];
+    return { lines: [...lines, restoreCheckSummary(baseline, lines)] };
   }
 
   async apply(
@@ -428,15 +442,12 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const identities = await this.input.billingIdentities.read();
     // Missing rows are reinserted; a closure whose total changed is a
     // conflict the plan keeps as a stop, never a row it reinserts over.
-    const billingMissing = compareBillingAgainstBaseline(
-      baseline,
-      identities,
-    ).missing;
     const steps = planRestoreApply(baseline, {
       quota: compareQuota(baseline, state.quota),
       sandbox: compareSandbox(baseline, state.sandbox),
       idempotency: compareIdempotency(baseline, tables.idempotency, now),
-      billingMissing,
+      billingMissing: compareBillingAgainstBaseline(baseline, identities)
+        .missing,
     });
     const appliedSteps = new Set(baseline.operational?.appliedSteps ?? []);
 
@@ -512,11 +523,18 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       after.state,
       now,
     );
-    lines.push(
+    const finalLines = [
       ...post.lines,
       ...boundedUnknownLines(baseline),
       ...unavailableLines(baseline),
-      ...(await this.billingCheckLines(baseline)),
+      ...billingUnknownLines(
+        baseline,
+        await this.input.billingIdentities.read(),
+      ),
+    ];
+    lines.push(
+      ...finalLines,
+      restoreCheckSummary(baseline, finalLines),
       summary,
     );
     return {

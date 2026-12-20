@@ -1,4 +1,5 @@
 import type { RestoreBaseline } from './restore-baseline';
+import { compareBillingAgainstBaseline } from './restore-guard';
 import { idempotencyStepLabel } from './restore-recovery';
 
 /**
@@ -93,4 +94,35 @@ export function boundedUnknownLines(baseline: RestoreBaseline): string[] {
     }
   }
   return lines;
+}
+
+/**
+ * Billing gaps as unknown lines: a closure or adjustment the baseline holds
+ * and this database lost, or one it holds with other exact values, must reach
+ * the gate, not only apply.
+ */
+export function billingUnknownLines(
+  baseline: RestoreBaseline,
+  identities: Parameters<typeof compareBillingAgainstBaseline>[1],
+): string[] {
+  return compareBillingAgainstBaseline(baseline, identities).missing.map(
+    (row) =>
+      JSON.stringify({
+        event: 'restore_evidence_billing',
+        kind: row.kind,
+        organization_id: row.organizationId,
+        month: row.month,
+        ...(row.operation === undefined ? {} : { operation: row.operation }),
+        ...(row.id === undefined ? {} : { id: row.id }),
+        ...(row.reason === undefined ? {} : { reason: row.reason }),
+        ...(row.field === undefined ? {} : { field: row.field }),
+        ...(row.baselineTotal === undefined
+          ? {}
+          : {
+              baseline_total: row.baselineTotal,
+              current_total: row.currentTotal,
+            }),
+        status: 'unknown',
+      }),
+  );
 }

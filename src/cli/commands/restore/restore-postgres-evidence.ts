@@ -27,8 +27,15 @@ export interface RestoreQueryClient {
   $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
 }
 
-/** The admission budget seam: what one Organization's allowance reads as. */
-export type RestoreAllowanceReader = (organizationId: string) => Promise<{
+/**
+ * The admission budget seam: what one Organization's allowance reads as for
+ * the baseline month. `null` means the policy could not be read, which is an
+ * explicit unknown, never a default.
+ */
+export type RestoreAllowanceReader = (
+  organizationId: string,
+  monthStart: Date,
+) => Promise<{
   readonly monthlyLimit: number;
   readonly reserved: number;
   readonly sharedMonthlyLimit: number;
@@ -39,14 +46,25 @@ async function readEffectiveAllowances(
   allowanceFor: RestoreAllowanceReader,
   organizationIds: readonly string[],
   monthStart: string,
-): Promise<RestoreAllowanceEvidence['effective']> {
+): Promise<Pick<RestoreAllowanceEvidence, 'effective' | 'unreadable'>> {
   const effective: RestoreAllowanceEvidence['effective'][number][] = [];
+  const unreadable: string[] = [];
   for (const organizationId of organizationIds) {
-    const snapshot = await allowanceFor(organizationId);
-    if (snapshot === null) continue;
+    // Reads the baseline month, not the current one: a dump or a UTC boundary
+    // must not compare against another month's policy.
+    const snapshot = await allowanceFor(
+      organizationId,
+      new Date(`${monthStart}T00:00:00.000Z`),
+    );
+    if (snapshot === null) {
+      // An unreadable policy is kept as an explicit unknown; dropping it
+      // would let the gate clear as if the allowance had no rows.
+      unreadable.push(organizationId);
+      continue;
+    }
     effective.push({ organizationId, monthStart, ...snapshot });
   }
-  return effective;
+  return { effective, unreadable };
 }
 
 const USAGE_COUNTS_SQL = `
@@ -382,14 +400,13 @@ export async function readRestoreUsageEvidence(
     }),
     // The effective limit and consumed counts per Organization, read through
     // the admission seam so a rolled-back month or a raised limit is visible.
-    effective:
-      allowanceFor === undefined
-        ? []
-        : await readEffectiveAllowances(
-            allowanceFor,
-            reservationOrganizations,
-            monthStart,
-          ),
+    ...(allowanceFor === undefined
+      ? { effective: [] }
+      : await readEffectiveAllowances(
+          allowanceFor,
+          reservationOrganizations,
+          monthStart,
+        )),
   };
 
   const idempotencyRows = await client.$queryRawUnsafe<readonly unknown[]>(

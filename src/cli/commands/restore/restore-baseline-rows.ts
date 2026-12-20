@@ -55,6 +55,16 @@ export function sandboxRow(value: unknown): RestoreSandboxReservation {
 export function allowanceRow(value: unknown): RestoreAllowanceEvidence {
   const entry = record(value, 'sandbox.allowance');
   return {
+    ...(entry['unreadable'] === undefined
+      ? {}
+      : {
+          unreadable: boundedRows(
+            entry['unreadable'],
+            'sandbox.allowance.unreadable',
+            (item) => text(item, 'sandbox.allowance.unreadable'),
+            RESTORE_BASELINE_LIMITS.allowanceEffective,
+          ),
+        }),
     defaults: boundedRows(
       entry['defaults'],
       'sandbox.allowance.defaults',

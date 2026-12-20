@@ -86,9 +86,9 @@ export async function runRestoreEvidenceCommand(
   const now = input.now ?? (() => new Date());
   const actor = requireActor(input.actor);
   requireUrl(input.databaseUrl, 'DATABASE_URL');
-  // A dump/scratch capture reads a restored copy, so it must not reach live
-  // Redis; a live capture needs it, and check/apply always do.
-  if (input.mode !== 'capture' || input.sourceKind !== 'dump') {
+  // A dump baseline (capture, check or apply) reads a restored copy and must
+  // not reach live Redis; every live mode needs it.
+  if (input.sourceKind !== 'dump') {
     requireUrl(input.redisUrl, 'REDIS_URL');
   }
   if (input.store !== undefined) {
@@ -180,6 +180,28 @@ async function runWithStore(
   }
   const baseline = parseRestoreBaselineText(readSafeBaselineFile(path));
   requireHeldFence(input.env ?? process.env, baseline.restorePoint);
+  // The baseline must describe the stores now bound: a live baseline from
+  // another database or Redis database would compare the wrong tier's state.
+  const database = await store.databaseName();
+  if (baseline.source.kind === 'live') {
+    if (
+      baseline.source.database !== database ||
+      baseline.source.redisDatabase !== store.redisDatabase
+    ) {
+      throw internalError(
+        'the baseline was captured from another database or Redis database; capture it from this deployment',
+      );
+    }
+  } else {
+    // A dump baseline is the one accepted exception: its scratch database
+    // legitimately differs, so the operator must declare the dump source and
+    // (for apply) acknowledge the weaker evidence explicitly.
+    if (input.sourceKind !== 'dump') {
+      throw internalError(
+        'a dump-sourced baseline requires --source dump so no live Redis is read',
+      );
+    }
+  }
   // A dump baseline is inspectable with --check; only apply needs the
   // operator's explicit acknowledgement of the weaker source.
   if (input.mode === 'apply' && baseline.source.kind === 'dump') {

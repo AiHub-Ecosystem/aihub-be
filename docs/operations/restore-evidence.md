@@ -59,6 +59,13 @@ with the fence held for the whole sequence.
    Every later check and apply one-off reads the same directory, so it must
    keep that ownership for the whole restore.
 
+   The Sandbox tier runs the same three commands against `ops-evidence-sandbox`
+   with `--profile ops --profile sandbox`, its own Sandbox database and Redis
+   URL, and a separate baseline file (for example
+   `/evidence/restore-baseline-sandbox.json`). The service mounts only the
+   Sandbox secrets and Redis, so a Sandbox run never reads Production state and
+   a Production run never reads Sandbox state.
+
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis
    cannot be read, restore the latest R2 dump into a scratch database and
@@ -72,6 +79,9 @@ with the fence held for the whole sequence.
    baseline as it is; only `--apply` asks you to acknowledge the weaker source
    with `--acknowledge-dump-source true --dump-source-reason <why>
 --admission-policy <how admission is held>`.
+   Pass `--source dump` to check or apply a dump baseline too: it is then read
+   without any live Redis connection, and its source identity is exempt from
+   the live database/Redis comparison.
 
 4. **Build, swap and validate.** As in `deploy-vps.md`, recording
    `restore-validate-swap --restore-point <dump stamp>`.
@@ -85,7 +95,10 @@ with the fence held for the whole sequence.
    ```
 
    `--check` is the default and writes nothing. Review every
-   `restore_evidence_*` line before applying.
+   `restore_evidence_*` line before applying. A live baseline must match this
+   deployment's database and Redis database; check and apply refuse one from
+   another tier or store, and a dump baseline must be passed with `--source
+dump`.
 
 6. **Apply the conservative recovery.**
 

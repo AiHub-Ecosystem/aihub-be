@@ -541,6 +541,23 @@ services:
       - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
     restart: "no"
 
+  # The Sandbox tier's restore:evidence one-off: the Sandbox realm's own
+  # secrets and Redis, never the production ones, plus the same evidence
+  # directory. Selected explicitly with --profile ops --profile sandbox.
+  ops-evidence-sandbox:
+    <<: [*sandbox-realm, *app-service]
+    profiles:
+      - ops
+      - sandbox
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: sandbox
+    volumes:
+      - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
+      - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
+      - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
+    restart: "no"
+
   app-slot-b:
     <<: *app-service
     profiles:

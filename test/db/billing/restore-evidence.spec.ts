@@ -785,7 +785,10 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       `DELETE FROM sandbox_dispatch_reservations
        WHERE request_id IN ('req_spent_1', 'req_spent_2')`,
     );
-    expect((await budget.allowanceFor(ORG))?.reserved).toBe(8);
+    expect(
+      (await budget.allowanceFor(ORG, new Date('2026-12-01T00:00:00.000Z')))
+        ?.reserved,
+    ).toBe(8);
     const checked = (await store.check(baseline, NOW)).lines.join('\n');
     expect(checked).toContain('"kind":"missing_reservation"');
 
@@ -797,7 +800,10 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
            AND status = 'reserved'`,
       ),
     ).toMatchObject({ rows: [{ count: 2 }] });
-    expect((await budget.allowanceFor(ORG))?.reserved).toBe(10);
+    expect(
+      (await budget.allowanceFor(ORG, new Date('2026-12-01T00:00:00.000Z')))
+        ?.reserved,
+    ).toBe(10);
   });
 
   it('stops on an existing adjustment ID that holds different values', async () => {

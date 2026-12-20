@@ -52,7 +52,9 @@ export interface RestoreSandboxComparison {
     | 'allowance_lowered'
     | 'allowance_unreadable'
     | 'shared_limit_exceeded'
-    | 'organization_limit_exceeded';
+    | 'organization_limit_exceeded'
+    | 'allowance_limit_changed'
+    | 'shared_limit_changed';
   readonly requestId?: string;
   readonly organizationId?: string;
   readonly monthStart?: string;

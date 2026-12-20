@@ -185,6 +185,11 @@ export interface RestoreAllowanceEvidence {
     readonly sharedMonthlyLimit: number;
     readonly sharedReserved: number;
   }[];
+  /**
+   * Organizations whose allowance could not be read at capture. They are an
+   * explicit unknown: the gate must not clear as if they had no policy.
+   */
+  readonly unreadable?: readonly string[];
 }
 
 /**

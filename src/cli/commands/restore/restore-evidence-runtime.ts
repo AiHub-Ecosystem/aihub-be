@@ -57,7 +57,8 @@ export async function withRestoreEvidenceStore<T>(
     },
   );
   const sandbox: RestoreSandboxBudget = {
-    allowanceFor: async (organizationId) => budget.allowanceFor(organizationId),
+    allowanceFor: async (organizationId, monthStart) =>
+      budget.allowanceFor(organizationId, monthStart),
   };
 
   let result: T | undefined;
