@@ -3,6 +3,12 @@ import { ulid } from 'ulid';
 import type Redis from 'ioredis';
 
 import {
+  CONCURRENCY_LIMITER,
+  type ConcurrencyLease,
+  type ConcurrencyLimiterPort,
+} from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import { organizationRateLimitKey } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
+import {
   OUTSTANDING_QUOTA_RESERVATIONS,
   type OutstandingQuotaReservationRegistry,
 } from '@/modules/gateway/public/outstanding-quota-reservations';
@@ -59,11 +65,28 @@ let repository: SpeakingGradingJobRepositoryPort;
 let queuedJobId: string;
 let pool: ReturnType<typeof createTestPool>;
 let sandboxAllowanceMonth: Date;
+const suffixedCallers: string[] = [];
 const harness = new SpeakingV2Harness();
 const sandboxHarness = new SpeakingV2Harness();
 
-function quotaKey(): string {
-  return quotaKeyForMonth('org_production', quotaPeriod(new Date()).key);
+function quotaKey(organizationId = harness.callerOrganization()): string {
+  return quotaKeyForMonth(organizationId, quotaPeriod(new Date()).key);
+}
+
+/**
+ * Points the harness at one caller and seeds its stored results. The default
+ * caller is the fixed Organization the queued job reserves quota for; tests
+ * that need a clean rate window ask for a fresh one.
+ */
+function useCaller(suffix = ''): void {
+  harness.callerSuffix = suffix;
+  harness.endUserId = OWNER.endUserId;
+  harness.seedStoredResults({
+    organizationId: harness.callerOrganization(),
+    environment: OWNER.environment,
+    endUserId: OWNER.endUserId,
+  });
+  if (suffix !== '') suffixedCallers.push(harness.callerOrganization());
 }
 
 function queuedJob(organizationId: string): NewSpeakingGradingJob {
@@ -152,7 +175,13 @@ afterAll(async () => {
   });
   await harness.close();
   await sandboxHarness.close();
-  await redis.del(quotaKey());
+  await redis.del(
+    quotaKey('org_production'),
+    ...suffixedCallers.flatMap((caller) => [
+      quotaKey(caller),
+      organizationRateLimitKey(caller),
+    ]),
+  );
   await redis.quit();
   await pool.query('DELETE FROM speaking_grading_jobs WHERE job_id = $1', [
     queuedJobId,
@@ -161,19 +190,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  harness.monthlyRequestQuota = null;
-  harness.rateLimitRpm = 60;
-  harness.refuseConcurrency = false;
-  harness.callerSuffix = `_${ulid()}`;
-  harness.endUserId = OWNER.endUserId;
-  harness.seedStoredResults({
-    organizationId: harness.callerOrganization(),
-    environment: OWNER.environment,
-    endUserId: OWNER.endUserId,
-  });
-  harness.providerCalls = 0;
-  harness.outboundHeaders = undefined;
-  harness.admissionConsume.mockClear();
+  harness.reset();
+  useCaller();
   await redis.set(quotaKey(), '0');
 });
 
@@ -240,26 +258,32 @@ it('does not count accepted Speaking reservations for a stored-result read', asy
 });
 
 it('refuses a stored-result read at the concurrency limit without a provider call', async () => {
-  harness.refuseConcurrency = true;
+  useCaller(`_${ulid()}`);
+  const limiter = harness.app.get<ConcurrencyLimiterPort>(CONCURRENCY_LIMITER);
+  const leases: ConcurrencyLease[] = [];
+  try {
+    for (let index = 0; index < harness.maxConcurrent; index += 1) {
+      const decision = await limiter.acquire({
+        organizationId: harness.callerOrganization(),
+        maxConcurrent: harness.maxConcurrent,
+        requestId: `req_holder_${index}`,
+        environment: 'production',
+      });
+      if (!decision.allowed) throw new Error('expected a concurrency lease');
+      leases.push(decision.lease);
+    }
 
-  const refused = await Promise.all([
-    harness.app.inject({
-      method: 'GET',
-      url: '/v2/ielts/speaking/parts/part-1',
-      headers: REQUEST_HEADERS,
-    }),
-    harness.app.inject({
-      method: 'GET',
-      url: '/v2/ielts/speaking/tests/test-1',
-      headers: REQUEST_HEADERS,
-    }),
-  ]);
+    const refused = await harness.readStoredResults(REQUEST_HEADERS);
 
-  expect(refused.map((response) => response.statusCode)).toEqual([429, 429]);
-  expect(harness.providerCalls).toBe(0);
+    expect(refused).toEqual([429, 429, 429]);
+    expect(harness.providerCalls).toBe(0);
+  } finally {
+    for (const lease of leases) await lease.release();
+  }
 });
 
 it('still rate-limits a stored-result read, which is refused without a provider call', async () => {
+  useCaller(`_${ulid()}`);
   harness.rateLimitRpm = 1;
   const first = await harness.app.inject({
     method: 'GET',

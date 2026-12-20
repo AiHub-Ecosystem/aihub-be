@@ -9,7 +9,6 @@ import {
 import { AppModule } from '@/app.module';
 import { isRecord } from '@/common/is-record';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import {
   GRADED_ADMISSION,
   type GradedAdmissionPort,
@@ -167,7 +166,7 @@ export class SpeakingV2Harness {
   ownership!: FakeResultOwnership;
   monthlyRequestQuota: number | null = null;
   rateLimitRpm = 60;
-  refuseConcurrency = false;
+  maxConcurrent = 2;
   /** Distinguishes admission keys between tests that share one Redis. */
   callerSuffix = '';
   endUserId = 'local-development';
@@ -282,16 +281,16 @@ export class SpeakingV2Harness {
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue({
         authenticate: async ({ environment }) => ({
-          organizationId:
-            (environment === 'sandbox' ? 'org_sandbox' : 'org_production') +
-            this.callerSuffix,
-          apiKeyId:
-            (environment === 'sandbox' ? 'ak_sandbox' : 'ak_production') +
-            this.callerSuffix,
+          organizationId: this.callerOrganization(
+            environment === 'sandbox' ? 'sandbox' : 'production',
+          ),
+          apiKeyId: this.callerApiKeyId(
+            environment === 'sandbox' ? 'sandbox' : 'production',
+          ),
           environment,
           scopes: ['speaking.grade'],
           rateLimitRpm: this.rateLimitRpm,
-          maxConcurrent: 2,
+          maxConcurrent: this.maxConcurrent,
           monthlyRequestQuota: this.monthlyRequestQuota,
           hardStopOnQuota: true,
           allowedEnvironments: [environment],
@@ -330,12 +329,7 @@ export class SpeakingV2Harness {
         },
       });
     const admissionBuilder = realAdmission
-      ? builder.overrideProvider(CONCURRENCY_LIMITER).useValue({
-          acquire: async () =>
-            this.refuseConcurrency
-              ? { allowed: false, retryAfterMs: 500 }
-              : { allowed: true, lease: { release: async () => undefined } },
-        })
+      ? builder
       : allowAllConcurrencyAndAdmission(builder);
     if (!realAdmission) {
       admissionBuilder
@@ -364,6 +358,11 @@ export class SpeakingV2Harness {
     return `${environment === 'sandbox' ? 'org_sandbox' : 'org_production'}${this.callerSuffix}`;
   }
 
+  /** The API key the authenticated caller presents, as admission keys it. */
+  callerApiKeyId(environment: 'production' | 'sandbox' = 'production'): string {
+    return `${environment === 'sandbox' ? 'ak_sandbox' : 'ak_production'}${this.callerSuffix}`;
+  }
+
   /** The monthly quota each admitted request handed to graded admission. */
   admittedQuotas(): (number | null)[] {
     return this.admissionConsume.mock.calls.map(
@@ -371,28 +370,20 @@ export class SpeakingV2Harness {
     );
   }
 
-  /** The public status of the three stored-result reads, sent together. */
+  /** The public status of the three stored-result reads, one after another. */
   async readStoredResults(
     headers: Record<string, string> = {},
   ): Promise<number[]> {
-    const responses = await Promise.all([
-      this.app.inject({
-        method: 'GET',
-        url: '/v2/ielts/speaking/responses/resp-1',
-        headers,
-      }),
-      this.app.inject({
-        method: 'GET',
-        url: '/v2/ielts/speaking/parts/part-1',
-        headers,
-      }),
-      this.app.inject({
-        method: 'GET',
-        url: '/v2/ielts/speaking/tests/test-1',
-        headers,
-      }),
-    ]);
-    return responses.map((response) => response.statusCode);
+    const statuses: number[] = [];
+    for (const url of [
+      '/v2/ielts/speaking/responses/resp-1',
+      '/v2/ielts/speaking/parts/part-1',
+      '/v2/ielts/speaking/tests/test-1',
+    ]) {
+      const response = await this.app.inject({ method: 'GET', url, headers });
+      statuses.push(response.statusCode);
+    }
+    return statuses;
   }
 
   /** Owns the three stored results the read paths return, for one caller. */
@@ -403,10 +394,7 @@ export class SpeakingV2Harness {
       ['part', 'part-1'],
       ['test', 'test-1'],
     ] as const;
-    for (const [kind, id] of stored) {
-      if (owner === undefined) this.ownership.seed(kind, id);
-      else this.ownership.seed(kind, id, owner);
-    }
+    for (const [kind, id] of stored) this.ownership.seed(kind, id, owner);
   }
 
   reset(): void {
@@ -416,18 +404,14 @@ export class SpeakingV2Harness {
     this.providerCalls = 0;
     this.monthlyRequestQuota = null;
     this.rateLimitRpm = 60;
-    this.refuseConcurrency = false;
+    this.maxConcurrent = 2;
     this.callerSuffix = '';
     this.endUserId = 'local-development';
     this.admissionConsume?.mockClear();
-    this.reservedQuota.mockClear();
-    this.ownership.rows.clear();
+    this.reservedQuota.mockReset();
+    this.reservedQuota.mockImplementation(async () => 0);
     this.ownership.failWrites = false;
     this.meteringFinalized.length = 0;
-    this.seedStoredResults({
-      organizationId: `${LOCAL_DEVELOPMENT_ORGANIZATION_ID}${this.callerSuffix}`,
-      environment: 'development',
-      endUserId: this.endUserId,
-    });
+    this.seedStoredResults();
   }
 }

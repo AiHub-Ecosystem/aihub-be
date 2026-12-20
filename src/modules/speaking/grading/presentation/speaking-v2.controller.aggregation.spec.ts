@@ -169,7 +169,7 @@ describe('Speaking v2 HTTP flow', () => {
     'keeps all stored-result GETs available after %s',
     async (_label, quota) => {
       harness.monthlyRequestQuota = quota;
-      harness.reservedQuota.mockResolvedValue(10);
+      harness.reservedQuota.mockResolvedValueOnce(10);
 
       expect(await harness.readStoredResults()).toEqual([200, 200, 200]);
       expect(harness.admittedQuotas()).toEqual([null, null, null]);
