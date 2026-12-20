@@ -6,7 +6,6 @@ import type {
 import type {
   WritingChartCleanupCandidate,
   WritingChartUploadRepositoryPort,
-  WritingChartUploadStoragePort,
 } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import type { WritingChartEnvironment } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 
@@ -17,10 +16,6 @@ export class WritingChartCleanupSource
     private readonly repository: Pick<
       WritingChartUploadRepositoryPort,
       'cleanupCandidates' | 'removeCleanupCandidate'
-    >,
-    private readonly storage: Pick<
-      WritingChartUploadStoragePort,
-      'deleteStagingObject' | 'deletePublishedObject'
     >,
   ) {}
 
@@ -38,7 +33,7 @@ export class WritingChartCleanupSource
     candidate: Parameters<
       UploadSessionCleanupRepositoryPort<WritingChartEnvironment>['removeCleanupCandidate']
     >[0],
-    _storage: UploadSessionCleanupStoragePort<WritingChartEnvironment>,
+    storage: UploadSessionCleanupStoragePort<WritingChartEnvironment>,
   ): Promise<UploadSessionCleanupOutcome> {
     if (candidate.kind === 'reservation') return 'skipped';
     const writingCandidate: WritingChartCleanupCandidate = {
@@ -52,7 +47,7 @@ export class WritingChartCleanupSource
     let failed = false;
     if (writingCandidate.stagingKey !== '') {
       try {
-        await this.storage.deleteStagingObject({
+        await storage.deleteStagingObject({
           environment: candidate.environment,
           stagingKey: writingCandidate.stagingKey,
         });
@@ -61,12 +56,39 @@ export class WritingChartCleanupSource
       }
     }
     try {
-      await this.storage.deletePublishedObject({
+      await storage.deletePublishedObject({
         environment: candidate.environment,
         publishedKey: writingCandidate.publishedKey,
       });
     } catch {
       failed = true;
+    }
+    if (candidate.extraPublishedKey !== undefined) {
+      try {
+        await storage.deletePublishedObject({
+          environment: candidate.environment,
+          publishedKey: candidate.extraPublishedKey,
+        });
+      } catch {
+        failed = true;
+      }
+    }
+    if (storage.listPublishedKeysUnder !== undefined) {
+      try {
+        const leftovers = await storage.listPublishedKeysUnder({
+          environment: candidate.environment,
+          prefix: `${candidate.publishedKey}/`,
+        });
+        for (const key of leftovers) {
+          if (key === candidate.extraPublishedKey) continue;
+          await storage.deletePublishedObject({
+            environment: candidate.environment,
+            publishedKey: key,
+          });
+        }
+      } catch {
+        failed = true;
+      }
     }
     if (failed) return 'failed';
     const removed =

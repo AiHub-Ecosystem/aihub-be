@@ -508,7 +508,7 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
           claim,
           new SpeakingAudioCoreStorageAdapter(storage),
         ),
-      ).resolves.toBe(false);
+      ).resolves.toBe('skipped');
       const sweep = new UploadSessionSweep(
         firstCore,
         new SpeakingAudioCoreStorageAdapter(storage),

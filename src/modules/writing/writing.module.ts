@@ -295,7 +295,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         storage: WritingChartUploadStoragePort,
       ) =>
         new UploadSessionSweep(
-          new WritingChartCleanupSource(repository, storage),
+          new WritingChartCleanupSource(repository),
           storage,
           {
             orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,

@@ -44,7 +44,7 @@ function makeSweep() {
   return {
     sweep: new WritingChartUploadSweep(
       new UploadSessionSweep(
-        new WritingChartCleanupSource(repository, storage),
+        new WritingChartCleanupSource(repository),
         storage,
         {
           orphanGraceMs: 24 * 60 * 60 * 1000,

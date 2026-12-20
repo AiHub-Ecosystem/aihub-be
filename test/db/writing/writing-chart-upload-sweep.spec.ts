@@ -110,13 +110,9 @@ async function uploadStatus(assetId: string): Promise<string | undefined> {
 function sweepAt(bucket: ChartBucket, now: Date) {
   const storage = bucket.storage();
   return new WritingChartUploadSweep(
-    new UploadSessionSweep(
-      new WritingChartCleanupSource(repository, storage),
-      storage,
-      {
-        orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
-      },
-    ),
+    new UploadSessionSweep(new WritingChartCleanupSource(repository), storage, {
+      orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
+    }),
   ).run({ dryRun: false, now });
 }
 
