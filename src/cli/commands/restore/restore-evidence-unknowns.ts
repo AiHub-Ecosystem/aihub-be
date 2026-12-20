@@ -76,7 +76,11 @@ export function boundedUnknownLines(baseline: RestoreBaseline): string[] {
     ['sandbox_released', baseline.sandbox.released],
     ['idempotency', baseline.idempotency],
   ] as const) {
-    const unknown = inventory.total - inventory.rows.length;
+    // Only a truncated inventory has rows beyond its bound; a complete sample
+    // is not unknown just because its total is smaller than another's.
+    const unknown = inventory.truncated
+      ? inventory.total - inventory.rows.length
+      : 0;
     if (unknown > 0) {
       lines.push(
         JSON.stringify({

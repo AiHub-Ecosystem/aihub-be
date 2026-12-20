@@ -18,9 +18,8 @@ import {
 
 /**
  * One bounded Sandbox inventory split by status: the sampled rows are what is
- * known exactly, and the overall bound's tail stays unknown for both. The
- * total is the overall one, so a status inventory can never claim the sampled
- * rows are all there were.
+ * known exactly. A complete sample counts this status exactly; a truncated one
+ * cannot split its unknown tail by status, so both keep the overall bound.
  */
 export function sandboxInventory(
   sampled: readonly RestoreSandboxReservation[],
@@ -28,10 +27,11 @@ export function sandboxInventory(
   overallTotal: number,
 ): RestoreInventory<RestoreSandboxReservation> {
   const rows = sampled.filter((entry) => entry.status === status);
+  const truncated = sampled.length < overallTotal;
   return {
-    total: overallTotal,
+    total: truncated ? overallTotal : rows.length,
     rows,
-    truncated: sampled.length < overallTotal,
+    truncated,
   };
 }
 

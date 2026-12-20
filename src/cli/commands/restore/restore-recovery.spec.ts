@@ -220,27 +220,41 @@ describe('compareInventory', () => {
 });
 
 describe('sandboxInventory', () => {
-  it('keeps the overall total so a sampled status still has an unknown tail', () => {
-    const sampled = [
-      {
-        requestId: 'req_1',
-        organizationId: 'org_a',
-        monthStart: '2026-12-01',
-        pool: 'customer',
-        status: 'reserved' as const,
-      },
-    ];
-    // Two rows existed, one was read: the reserved inventory is not complete.
-    const reserved = sandboxInventory(sampled, 'reserved', 2);
-    expect(reserved).toMatchObject({
-      total: 2,
-      rows: sampled,
+  const row = (requestId: string, status: 'reserved' | 'released') => ({
+    requestId,
+    organizationId: 'org_a',
+    monthStart: '2026-12-01',
+    pool: 'customer',
+    status,
+  });
+  const sampled = [row('req_1', 'reserved'), row('req_2', 'released')];
+
+  it('counts each status exactly when the sample is complete', () => {
+    // A complete sample of two rows: neither status has an unknown tail, so
+    // the other status is not "missing" just because it sampled no rows.
+    expect(sandboxInventory(sampled, 'reserved', 2)).toMatchObject({
+      total: 1,
+      rows: [sampled[0]],
+      truncated: false,
+    });
+    expect(sandboxInventory(sampled, 'released', 2)).toMatchObject({
+      total: 1,
+      rows: [sampled[1]],
+      truncated: false,
+    });
+    expect(
+      sandboxInventory([sampled[0] as never], 'released', 1),
+    ).toMatchObject({ total: 0, rows: [], truncated: false });
+  });
+
+  it('keeps the overall bound when the sample was truncated', () => {
+    // Three rows existed, two were read: the tail cannot be split by status.
+    expect(sandboxInventory(sampled, 'reserved', 3)).toMatchObject({
+      total: 3,
       truncated: true,
     });
-    // The released split holds no sampled row but cannot claim there were none.
-    expect(sandboxInventory(sampled, 'released', 2)).toMatchObject({
-      total: 2,
-      rows: [],
+    expect(sandboxInventory(sampled, 'released', 3)).toMatchObject({
+      total: 3,
       truncated: true,
     });
   });
