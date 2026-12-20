@@ -1872,7 +1872,7 @@ from `~/.aihub-backup.env` (default `aihub-db`).
    sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
-     scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
+     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
      --restore-point <Restore point ISO> \
      --out /evidence/restore-baseline.json
    ```
@@ -2030,7 +2030,7 @@ from `~/.aihub-backup.env` (default `aihub-db`).
      resolved before dispatch resumes
      ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)).
      Ships in #2439; waive with a reason until then.
-   - `restore-evidence` — `restore:evidence --apply` plus
+   - `restore-evidence` — `restore:evidence --apply true` plus
      `quota:reconcile --target <tier> --never-lower true`, so the restored
      database never lowers a surviving quota counter (#2440). Record it only
      once every remaining unknown is reconciled, or waived with a reason and

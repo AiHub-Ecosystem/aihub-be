@@ -51,7 +51,7 @@ with the fence held for the whole sequence.
    sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
-     scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
+     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
      --restore-point <Restore point ISO> \
      --out /evidence/restore-baseline.json
    ```
@@ -92,7 +92,7 @@ with the fence held for the whole sequence.
    ```sh
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
-     scripts/cli/cli.mjs restore:evidence --apply --actor <you> \
+     scripts/cli/cli.mjs restore:evidence --apply true --actor <you> \
      --out /evidence/restore-baseline.json
    ```
 

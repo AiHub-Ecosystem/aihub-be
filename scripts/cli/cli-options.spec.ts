@@ -89,10 +89,34 @@ describe('COMMAND_OPTIONS', () => {
       'session:revoke-all-refresh',
       'token:invalidate-all',
       'identity:cache-purge',
+      'restore:evidence',
     ];
     for (const command of routed) {
       expect(COMMAND_OPTIONS[command]).toBeDefined();
     }
+  });
+
+  it('accepts every option the restore:evidence command consumes', () => {
+    // main() rejects an option not declared here before dispatch, so the
+    // documented capture/check/apply invocations must all be covered.
+    expect(COMMAND_OPTIONS['restore:evidence']).toEqual(
+      expect.arrayContaining([
+        'actor',
+        'capture',
+        'apply',
+        'out',
+        'baseline',
+        'restore-point',
+        'source',
+        'dump',
+        'scratch-database',
+        'acknowledge-dump-source',
+        'dump-source-reason',
+        'admission-policy',
+        'waiver',
+        'waiver-reason',
+      ]),
+    );
   });
 
   it('keeps the shared safety pair out of command-specific lists', () => {
