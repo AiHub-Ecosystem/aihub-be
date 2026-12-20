@@ -1,5 +1,14 @@
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import { parseQuotaMonth } from '@/modules/metering/public/quota-counter';
+import {
+  type BillingIdentities,
+  type ScopedBillingIdentities,
+  billingLineKey,
+  byOperationKey,
+  compareStrings,
+} from './billing-identity-rows';
+
+export type { BillingIdentities, ScopedBillingIdentities };
 
 /** Operator-supported statement cardinality, measured by the billing benchmark. */
 export const MAX_BILLING_STATEMENT_ORGANIZATIONS = 8_000;
@@ -251,58 +260,6 @@ export interface BillingStatementRepositoryPort {
   close?(): Promise<void>;
 }
 
-export interface ScopedBillingIdentities extends BillingIdentities {
-  /** The Organization and month the locked read covered. */
-  readonly scope: { readonly organizationId: string; readonly month: string };
-}
-
-export interface BillingIdentities {
-  readonly closures: readonly {
-    readonly organizationId: string;
-    readonly month: string;
-    readonly operation: string;
-    readonly billableRequests: number;
-    readonly adjustmentRequests: number;
-    readonly totalRequests: number;
-    readonly closedBy: string;
-    readonly actorSource: string;
-    /** ISO-8601, so a restored closure with another timestamp conflicts. */
-    readonly closedAt: string;
-  }[];
-  readonly adjustments: readonly {
-    readonly id: string;
-    readonly organizationId: string;
-    readonly month: string;
-    readonly operation: string;
-    readonly requests: number;
-    readonly reason: string;
-    /** The stored `corrects` JSON, validated where a baseline is read. */
-    readonly corrects: unknown;
-    readonly actor: string;
-    readonly actorSource: string;
-    readonly createdAt: string;
-  }[];
-}
-
-function key(organizationId: string, operation: string): string {
-  return `${organizationId}\u0000${operation}`;
-}
-
-/** Code-unit order, so a statement's line and cap order never depends on locale. */
-function compareStrings(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function byOperationKey(
-  left: { readonly organizationId: string; readonly operation: string },
-  right: { readonly organizationId: string; readonly operation: string },
-): number {
-  return compareStrings(
-    key(left.organizationId, left.operation),
-    key(right.organizationId, right.operation),
-  );
-}
-
 export function buildBillingStatement(
   month: BillingMonth,
   usage: readonly BillingUsageRow[],
@@ -350,7 +307,7 @@ export function buildBillingStatement(
       row.organizationId,
       (served.get(row.organizationId) ?? 0) + billable,
     );
-    lines.set(key(row.organizationId, row.operation), {
+    lines.set(billingLineKey(row.organizationId, row.operation), {
       ...empty(row.organizationId, row.operation),
       billableRequests: billable,
       backgroundCompletionRequests: row.billableBackgroundCompletions,
@@ -384,7 +341,7 @@ export function buildBillingStatement(
     const cap = Math.max(0, quota - already);
     const requests = Math.min(line.billableRequests, cap);
     billed.set(line.organizationId, already + requests);
-    lines.set(key(line.organizationId, line.operation), {
+    lines.set(billingLineKey(line.organizationId, line.operation), {
       ...line,
       billableRequests: requests,
       totalRequests: requests,
@@ -406,7 +363,7 @@ export function buildBillingStatement(
     }
   }
   for (const adjustment of adjustments) {
-    const k = key(adjustment.organizationId, adjustment.operation);
+    const k = billingLineKey(adjustment.organizationId, adjustment.operation);
     const line =
       lines.get(k) ?? empty(adjustment.organizationId, adjustment.operation);
     lines.set(k, {
@@ -427,7 +384,7 @@ export function buildBillingStatement(
   const closuresByOrganization = new Map<string, Set<string>>();
   for (const line of sorted) {
     const keys = linesByOrganization.get(line.organizationId) ?? new Set();
-    keys.add(key(line.organizationId, line.operation));
+    keys.add(billingLineKey(line.organizationId, line.operation));
     linesByOrganization.set(line.organizationId, keys);
   }
   for (const closure of closures) {
@@ -436,7 +393,7 @@ export function buildBillingStatement(
       actorSource: closure.actorSource,
       closedAt: closure.closedAt,
     });
-    const k = key(closure.organizationId, closure.operation);
+    const k = billingLineKey(closure.organizationId, closure.operation);
     closedTotals.set(k, closure.totalRequests);
     const keys =
       closuresByOrganization.get(closure.organizationId) ?? new Set();
@@ -482,6 +439,11 @@ export interface BillingStatementRequest {
   readonly organizationId?: string;
   /** Present to close the month as this actor. */
   readonly closeAs?: string;
+  /**
+   * Organizations a restore baseline covers even when their usage lines are
+   * gone: each is closed (and so guarded) like an open one (#2440).
+   */
+  readonly guardOrganizations?: readonly string[];
   /** Runs under each close's month lock before it reads totals (#2440). */
   readonly guard?: (identities: ScopedBillingIdentities) => Promise<void>;
   readonly now: Date;
@@ -513,6 +475,12 @@ export class BillingStatementService {
         .filter((line) => !closed.has(line.organizationId))
         .map((line) => line.organizationId),
     );
+    // An Organization whose usage rows are all gone keeps no statement line,
+    // so it would never reach its guarded close: its baseline closure or
+    // adjustment could stay missing and the command would return normally.
+    // The caller names the Organizations its baseline covers, and the guard's
+    // read inside the close's own lock decides whether they are reconciled.
+    for (const id of request.guardOrganizations ?? []) open.add(id);
     const done: string[] = [];
     for (const id of open) {
       try {

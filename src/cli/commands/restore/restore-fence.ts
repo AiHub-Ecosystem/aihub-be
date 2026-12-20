@@ -48,6 +48,36 @@ function markerValue(content: string, key: string): string | undefined {
 }
 
 /**
+ * Refuses a path that reaches its target through a symlink or a non-directory
+ * component: a marker or baseline redirected elsewhere is not the file the
+ * operator named. Only the final component may be absent, which the caller
+ * then treats as its own ordinary case.
+ */
+function assertNoSymlinkedParent(absolute: string): void {
+  const parts = resolve(absolute).split(sep);
+  let current = parts[0] === '' ? sep : (parts[0] ?? sep);
+  for (const part of parts.slice(1)) {
+    current = join(current, part);
+    let stats;
+    try {
+      stats = lstatSync(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the path cannot be inspected; refusing to guess',
+      );
+    }
+    if (stats.isSymbolicLink()) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the path goes through a symlink',
+      );
+    }
+  }
+}
+
+/**
  * The held fence, or undefined when none is. A marker that exists but cannot
  * be read is not absent: it throws, so a guarded write fails closed instead of
  * running while a restore marker it could not read is in place. No marker at
@@ -58,6 +88,7 @@ export function readRestoreFence(
 ): RestoreFenceMarker | undefined {
   const path = fencePath(env);
   if (path === '') return undefined;
+  assertNoSymlinkedParent(path);
   try {
     // A symlink or a directory at the marker path is not absent: it is a
     // marker that cannot be trusted, so it fails closed.
@@ -136,23 +167,7 @@ export function readSafeBaselineFile(path: string): string {
   }
   const absolute = resolve(path);
   try {
-    let component = dirname(absolute);
-    for (;;) {
-      if (lstatSync(component).isSymbolicLink()) {
-        throw new RestoreBaselineError(
-          'RESTORE_BASELINE_PATH_UNSAFE',
-          'the baseline path goes through a symlink',
-        );
-      }
-      if (component === dirname(component)) break;
-      component = dirname(component);
-    }
-    if (lstatSync(absolute).isSymbolicLink()) {
-      throw new RestoreBaselineError(
-        'RESTORE_BASELINE_PATH_UNSAFE',
-        'the baseline path is a symlink',
-      );
-    }
+    assertNoSymlinkedParent(absolute);
     const descriptor = openSync(absolute, READ_FLAGS);
     try {
       if (!fstatSync(descriptor).isFile()) {
@@ -189,6 +204,7 @@ export interface AtomicBaselineWrite {
 export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
   const target = resolve(input.path);
   const directory = input.directory ?? dirname(target);
+  assertNoSymlinkedParent(directory);
   if (
     lstatExists(target) &&
     (lstatSync(target).isSymbolicLink() || !lstatSync(target).isFile())

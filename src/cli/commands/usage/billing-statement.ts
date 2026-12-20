@@ -259,6 +259,26 @@ export async function runBillingStatementCommand(
           ? {}
           : { organizationId: input.organizationId }),
         ...(input.closeAs === undefined ? {} : { closeAs: input.closeAs }),
+        ...(input.closeAs === undefined || input.baseline === undefined
+          ? {}
+          : {
+              // An Organization the baseline covers is closed and guarded
+              // even when the restore left it no usage line (#2440).
+              guardOrganizations: [
+                ...new Set(
+                  [
+                    ...input.baseline.billing.closures,
+                    ...input.baseline.billing.adjustments,
+                  ]
+                    .map((row) => row.organizationId)
+                    .filter(
+                      (id) =>
+                        input.organizationId === undefined ||
+                        id === input.organizationId,
+                    ),
+                ),
+              ],
+            }),
         ...(guard === undefined ? {} : { guard }),
         now: input.now?.() ?? new Date(),
       }),

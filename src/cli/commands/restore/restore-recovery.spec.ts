@@ -1,4 +1,5 @@
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
+import { sandboxInventory } from './restore-evidence-report';
 import {
   compareIdempotency,
   compareInventory,
@@ -198,6 +199,33 @@ describe('compareInventory', () => {
     ).toEqual({
       gaps: [expect.objectContaining({ kind: 'request', id: 'req_1' })],
       unknownCounts: { requests: 2, dispatchAttempts: 0 },
+    });
+  });
+});
+
+describe('sandboxInventory', () => {
+  it('keeps the overall total so a sampled status still has an unknown tail', () => {
+    const sampled = [
+      {
+        requestId: 'req_1',
+        organizationId: 'org_a',
+        monthStart: '2026-12-01',
+        pool: 'customer',
+        status: 'reserved' as const,
+      },
+    ];
+    // Two rows existed, one was read: the reserved inventory is not complete.
+    const reserved = sandboxInventory(sampled, 'reserved', 2);
+    expect(reserved).toMatchObject({
+      total: 2,
+      rows: sampled,
+      truncated: true,
+    });
+    // The released split holds no sampled row but cannot claim there were none.
+    expect(sandboxInventory(sampled, 'released', 2)).toMatchObject({
+      total: 2,
+      rows: [],
+      truncated: true,
     });
   });
 });

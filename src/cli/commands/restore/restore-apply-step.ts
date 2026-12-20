@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { canonicalJson } from '@/common/serialization/canonical-json';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
 import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { RAISE_ONLY_SCRIPT } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
@@ -292,10 +293,39 @@ function sameAdjustment(
     storedField(stored, 'operation') === baseline.operation &&
     storedCount(stored, 'requests') === baseline.requests &&
     storedField(stored, 'reason') === baseline.reason &&
+    // `corrects` is jsonb, so the key order a row was written with is not
+    // kept: compare canonically, as the normal adjustment reuse path does.
+    canonicalJson(storedTarget(stored)) === canonicalJson(baseline.corrects) &&
     storedField(stored, 'actor') === baseline.actor &&
     storedField(stored, 'actor_source') === baseline.actorSource &&
     storedOptionalField(stored, 'created_at') === baseline.createdAt
   );
+}
+
+/** The stored target, normalized to the shape the baseline reads. */
+function storedTarget(value: unknown): unknown {
+  if (!isRecord(value) || !('corrects' in value)) {
+    throw internalError('billing adjustment field corrects is invalid');
+  }
+  const target = value['corrects'];
+  if (isRecord(target)) {
+    const requestIds = target['request_ids'];
+    if (
+      Array.isArray(requestIds) &&
+      requestIds.every((id) => typeof id === 'string')
+    ) {
+      return { request_ids: requestIds };
+    }
+    const period = target['period'];
+    if (
+      isRecord(period) &&
+      typeof period['from'] === 'string' &&
+      typeof period['to'] === 'string'
+    ) {
+      return { period: { from: period['from'], to: period['to'] } };
+    }
+  }
+  throw internalError('billing adjustment field corrects is invalid');
 }
 
 /** One closure row read with narrow field checks, never a broad cast. */

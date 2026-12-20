@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { RestoreBaselineError } from './restore-baseline';
-import { readRestoreFence } from './restore-fence';
+import {
+  readRestoreFence,
+  readSafeBaselineFile,
+  writeAtomicBaseline,
+} from './restore-fence';
 import { restoreGuardRequired } from './restore-guard';
 
 function markerPath(): string {
@@ -47,5 +51,45 @@ describe('readRestoreFence', () => {
     expect(() =>
       readRestoreFence({ AIHUB_RESTORE_FENCE_MARKER: path }),
     ).toThrow(RestoreBaselineError);
+  });
+
+  it('fails closed when the marker is reached through a symlinked directory', () => {
+    const real = mkdtempSync(join(tmpdir(), 'restore-fence-real-'));
+    writeFileSync(
+      join(real, 'fence'),
+      'restore_point=2026-12-20T09:00:00.000Z\n',
+    );
+    const link = `${real}-link`;
+    symlinkSync(real, link, 'dir');
+    expect(() =>
+      readRestoreFence({
+        AIHUB_RESTORE_FENCE_MARKER: join(link, 'fence'),
+      }),
+    ).toThrow(RestoreBaselineError);
+  });
+});
+
+describe('baseline path safety', () => {
+  it('refuses to read or write a baseline through a symlinked directory', () => {
+    const real = mkdtempSync(join(tmpdir(), 'restore-baseline-real-'));
+    writeFileSync(join(real, 'baseline.json'), '{}\n');
+    const link = `${real}-link`;
+    symlinkSync(real, link, 'dir');
+    expect(() => readSafeBaselineFile(join(link, 'baseline.json'))).toThrow(
+      RestoreBaselineError,
+    );
+    expect(() =>
+      writeAtomicBaseline({
+        path: join(link, 'baseline.json'),
+        content: '{}\n',
+      }),
+    ).toThrow(RestoreBaselineError);
+  });
+
+  it('writes an absent directory itself, refusing only a symlinked one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'restore-baseline-new-'));
+    const path = join(root, 'nested', 'baseline.json');
+    expect(writeAtomicBaseline({ path, content: '{}\n' })).toBe(path);
+    expect(readSafeBaselineFile(path)).toBe('{}\n');
   });
 });

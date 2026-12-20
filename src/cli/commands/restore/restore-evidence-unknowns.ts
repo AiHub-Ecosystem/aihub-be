@@ -1,4 +1,5 @@
 import type { RestoreBaseline } from './restore-baseline';
+import { idempotencyIdentity } from './restore-recovery';
 
 /**
  * The report lines a stored baseline still leaves unknown, and the baseline
@@ -30,6 +31,12 @@ export function settledBaseline(
           (row) => !settled('sandbox', row.requestId),
         ),
       },
+    },
+    idempotency: {
+      ...baseline.idempotency,
+      rows: baseline.idempotency.rows.filter(
+        (row) => !applied.has(`idempotency:${idempotencyIdentity(row)}`),
+      ),
     },
     billing: {
       closures: baseline.billing.closures.filter(

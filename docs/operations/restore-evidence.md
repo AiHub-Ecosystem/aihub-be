@@ -212,3 +212,23 @@ fresh `pending` one and dispatch again. For a restored row:
 No raw submission, credential or response payload is kept as operational
 evidence. If a result is needed, the customer retries and the ordinary 24-hour
 contract applies from then on.
+
+### Same-key retry after apply
+
+Apply records each settled idempotency step by its canonical identity
+(`idempotency:<organization>:<operation>:<actor scope>:<key hash>`) in the
+baseline's operational section, and a re-run drops exactly those rows from the
+post-apply check. So the retry behaves like this:
+
+- **missing**: nothing is recreated from a hash alone; the unknown stays until
+  an operator reconciles or waives it, and a retry may dispatch again.
+- **pending, unexpired**: untouched and still unknown; never an instruction to
+  dispatch again.
+- **pending, expired**: marked failed once, and the step is recorded, so a
+  re-run neither repeats it nor reports it as unknown again.
+- **failed**: preserved as failed; an equal surviving state is quiet, a
+  different one is a state conflict reported as unknown.
+- **completed**: preserved and replays, and a completed row is never rewritten.
+- **completed after the snapshot**: reported as `completed_after_snapshot`
+  with `response_recreated: false`; the provider result is never recreated,
+  and a waiver is an explicit operator decision, not recovery evidence.

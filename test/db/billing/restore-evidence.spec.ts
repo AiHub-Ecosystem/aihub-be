@@ -389,10 +389,54 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
 
   it('reinserts a closure and an adjustment made after the snapshot under the billing lock', async () => {
     await seedUsage();
-    const baseline = await captureThenRestore(async () => {
-      await controlPlane.query('TRUNCATE billing_month_closures');
-      await controlPlane.query('TRUNCATE billing_adjustments');
+    await redis.set(quotaKeyForMonth(ORG, MONTH), '7', 'EX', QUOTA_TTL_SECONDS);
+    // The restore point is the state with no billing rows: a closure and an
+    // adjustment are committed only after it.
+    await controlPlane.query('TRUNCATE billing_month_closures');
+    await controlPlane.query('TRUNCATE billing_adjustments');
+    const insertRows = async () => {
+      await controlPlane.query(
+        `INSERT INTO billing_month_closures (
+           organization_id, billing_month, operation, billable_requests,
+           adjustment_requests, total_requests, closed_by, actor_source)
+         VALUES ($1, DATE '2026-11-01', 'writing.task2.grade', 2, 0, 2,
+                 'ops-alice', 'self_declared_operator')`,
+        [ORG],
+      );
+      await controlPlane.query(
+        `INSERT INTO billing_adjustments (
+           id, organization_id, billing_month, operation, requests, reason,
+           corrects, actor, actor_source)
+         VALUES ('badj_01J8QK3M7XW2P5NRTVA9BCDEFG', $1, DATE '2026-11-01',
+                 'writing.task2.grade', -1, 'duplicate',
+                 '{"request_ids": ["req_restore_1"]}', 'ops-alice',
+                 'self_declared_operator')`,
+        [ORG],
+      );
+    };
+    await insertRows();
+    // The baseline is captured before the restore, so it holds both rows.
+    const captured = await store.readEvidence({
+      from: RESTORE_POINT,
+      to: CAPTURED_AT,
     });
+    expect(captured.billing.closures).toHaveLength(1);
+    expect(captured.billing.adjustments).toHaveLength(1);
+    const baseline = exampleBaseline({
+      restorePoint: RESTORE_POINT,
+      window: { from: RESTORE_POINT, to: CAPTURED_AT },
+      quota: captured.quota,
+      sandbox: captured.sandbox,
+      idempotency: captured.idempotency,
+      usage: captured.usage,
+      billing: captured.billing,
+      requests: captured.requests,
+      dispatchAttempts: captured.dispatchAttempts,
+    });
+    // The restore rolls the database back to the restore point: both rows are
+    // gone, as if they had never been written.
+    await controlPlane.query('TRUNCATE billing_month_closures');
+    await controlPlane.query('TRUNCATE billing_adjustments');
 
     const lines = (
       await store.apply(baseline, NOW, 'ops-alice', APPLY)

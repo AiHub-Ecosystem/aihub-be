@@ -18,7 +18,9 @@ import {
 
 /**
  * One bounded Sandbox inventory split by status: the sampled rows are what is
- * known exactly, and the overall bound's tail stays unknown for both.
+ * known exactly, and the overall bound's tail stays unknown for both. The
+ * total is the overall one, so a status inventory can never claim the sampled
+ * rows are all there were.
  */
 export function sandboxInventory(
   sampled: readonly RestoreSandboxReservation[],
@@ -27,7 +29,7 @@ export function sandboxInventory(
 ): RestoreInventory<RestoreSandboxReservation> {
   const rows = sampled.filter((entry) => entry.status === status);
   return {
-    total: rows.length,
+    total: overallTotal,
     rows,
     truncated: sampled.length < overallTotal,
   };
