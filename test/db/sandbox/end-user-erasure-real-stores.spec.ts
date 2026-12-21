@@ -67,16 +67,14 @@ describe('end-user erasure sweep with real stores', () => {
   const store = new PostgresEndUserErasureRepository(client);
   const idempotency = new PostgresIdempotencyRepository(client);
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(client);
-  /** An in-memory audio object store; the real S3 one is in its own spec. */
-  const audioObjects = new Set<string>();
+  /**
+   * A recording audio object store; it deletes nothing, since the real S3
+   * erasure is proven in end-user-erasure-real-object-store.spec.ts.
+   */
   const audioStorage = {
-    deleteObject: async ({
-      objectKey,
-    }: {
+    deleteObject: async (_input: {
       readonly objectKey: string;
-    }): Promise<void> => {
-      audioObjects.delete(objectKey);
-    },
+    }): Promise<void> => undefined,
   } satisfies Pick<SpeakingAudioAssetStoragePort, 'deleteObject'>;
   const chartObjects = new ChartBucket();
   const quotaCounter = { read: async () => 0 };

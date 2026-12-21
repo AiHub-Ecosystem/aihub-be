@@ -13,7 +13,10 @@ import { storeChartUpload } from './support/chart-database';
 const ORG = 'org_operator_composition';
 const SUBJECT = { organizationId: ORG, endUserId: 'learner-operator' };
 const NOW = new Date('2026-12-15T12:00:00Z');
-/** Every variable the chart storage reads, cleared so nothing real is hit. */
+/**
+ * Every variable the composition reads that this spec changes, cleared (or
+ * set) for the run and restored afterwards.
+ */
 const SEAWEEDFS_VARIABLES = [
   'SEAWEEDFS_ENDPOINT_URL',
   'SEAWEEDFS_REGION',
@@ -22,6 +25,8 @@ const SEAWEEDFS_VARIABLES = [
   'AIHUB_CHART_PUBLIC_BASE_URL',
   'SEAWEEDFS_ACCESS_KEY_ID',
   'SEAWEEDFS_SECRET_ACCESS_KEY',
+  'NODE_ENV',
+  'AIHUB_RUNTIME_SECRET_SOURCE',
 ] as const;
 
 describe('operator end-user erasure composition', () => {
@@ -40,11 +45,8 @@ describe('operator end-user erasure composition', () => {
       savedEnvironment[name] = process.env[name];
       delete process.env[name];
     }
-    // The endpoint stays the configured default (the factory accepts no
-    // other), and no bucket is set, so the chart storage refuses every
-    // delete before it could send one.
-    process.env['SEAWEEDFS_ACCESS_KEY_ID'] = 'access';
-    process.env['SEAWEEDFS_SECRET_ACCESS_KEY'] = 'secret';
+    // No SeaweedFS credential is set, so no S3 client is ever built; with no
+    // bucket configured either, the chart storage refuses every delete.
     process.env['NODE_ENV'] = 'test';
     process.env['AIHUB_RUNTIME_SECRET_SOURCE'] = 'env';
     client = await createOperatorEndUserErasureClient({

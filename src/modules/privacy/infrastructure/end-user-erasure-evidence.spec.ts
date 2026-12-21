@@ -68,4 +68,16 @@ describe('end-user erasure evidence', () => {
       batch_count: 1,
     });
   });
+
+  it('keeps a drain wait as a snapshot instead of a batch', () => {
+    // Drain reports only pending/checked_at and deletes nothing: counting it
+    // as a batch would push real erasure history out of the bounded list.
+    const waiting = mergeEvidence(undefined, {
+      pending: 3,
+      checked_at: 'first',
+    });
+    const caughtUp = mergeEvidence(waiting, { pending: 0 });
+
+    expect(caughtUp).toEqual({ pending: 0, checked_at: 'first' });
+  });
 });

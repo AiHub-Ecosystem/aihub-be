@@ -29,16 +29,22 @@ const BATCH_KEYS = new Set([...COUNTER_KEYS, 'pending']);
 /**
  * What one recorded batch keeps: its counts (erased, deleted, anonymized,
  * pending), never a code, timestamp or identifier. The sweep's per-batch
- * report and the durable step evidence share this one definition.
+ * report and the durable step evidence share this one definition. A pass
+ * with no erasure counter (a drain wait reporting only `pending`) is not a
+ * batch.
  */
 export function batchCounts(
   evidence: Record<string, unknown>,
 ): Record<string, number> | undefined {
   const counts: Record<string, number> = {};
+  let erasedSomething = false;
   for (const [key, value] of Object.entries(evidence)) {
-    if (BATCH_KEYS.has(key) && typeof value === 'number') counts[key] = value;
+    if (BATCH_KEYS.has(key) && typeof value === 'number') {
+      counts[key] = value;
+      if (COUNTER_KEYS.has(key)) erasedSomething = true;
+    }
   }
-  return Object.keys(counts).length === 0 ? undefined : counts;
+  return erasedSomething ? counts : undefined;
 }
 
 /**
