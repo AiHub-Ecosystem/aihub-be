@@ -586,96 +586,58 @@ describe('end-user erasure sweep with real stores', () => {
       expect(chartEnvironments.map((row) => row.environment)).toEqual([
         database,
       ]);
-      // Each store is asserted per owner. The other Organization shares the
-      // subject's End-User ID and the other End-User shares its Organization,
-      // so a bare ID list could not tell them apart; the environment prefix
-      // also pins which database the row was read from.
-      const expected =
-        database === 'production'
-          ? {
-              idempotency: [
-                'production:req_other_org',
-                'production:req_other_user',
+      // Each store is asserted per owner: the subject's rows are gone where
+      // its step erases, and the other Organization (same End-User ID) and the
+      // other End-User (same Organization) keep theirs. `remainingRows` labels
+      // every row with this database, so one expectation serves both.
+      const expected = {
+        idempotency: [
+          `${database}:req_other_org`,
+          `${database}:req_other_user`,
+        ],
+        usageActors: [
+          `${database}:${ORG}:learner-real-other`,
+          `${database}:${OTHER_ORG}:learner-real`,
+        ],
+        usageAnonymized: [`${database}:usage_subject`],
+        chartUploads: [
+          `${database}:${ORG}:learner-real-other`,
+          `${database}:${OTHER_ORG}:learner-real`,
+        ],
+        audioAssets: [
+          `${database}:${ORG}:learner-real-other`,
+          `${database}:${OTHER_ORG}:learner-real`,
+        ],
+        speakingJobs: [
+          `${database}:${ORG}:learner-real`,
+          `${database}:${ORG}:learner-real-other`,
+          `${database}:${OTHER_ORG}:learner-real`,
+        ],
+        resultOwnership: [
+          `${database}:other_org`,
+          `${database}:other_user`,
+          `${database}:subject`,
+        ],
+        practiceAttempts: [
+          `${database}:${ORG}:attempt_other_user`,
+          `${database}:${OTHER_ORG}:attempt_other_org`,
+        ],
+        practiceGrades: [
+          `${database}:${ORG}:grade_other_user`,
+          `${database}:${OTHER_ORG}:grade_other_org`,
+        ],
+        practiceExercises: [
+          `${database}:${ORG}:exercise_other_user`,
+          `${database}:${OTHER_ORG}:exercise_other_org`,
+        ],
+        practiceAssignments:
+          database === 'production'
+            ? []
+            : [
+                `${database}:${ORG}:session_other_user`,
+                `${database}:${OTHER_ORG}:session_other_org`,
               ],
-              usageActors: [
-                'production:org_real_store_erasure:learner-real-other',
-                'production:org_real_store_erasure_other:learner-real',
-              ],
-              usageAnonymized: ['production:usage_subject'],
-              chartUploads: [
-                'production:org_real_store_erasure:learner-real-other',
-                'production:org_real_store_erasure_other:learner-real',
-              ],
-              audioAssets: [
-                'production:org_real_store_erasure:learner-real-other',
-                'production:org_real_store_erasure_other:learner-real',
-              ],
-              speakingJobs: [
-                'production:org_real_store_erasure:learner-real',
-                'production:org_real_store_erasure:learner-real-other',
-                'production:org_real_store_erasure_other:learner-real',
-              ],
-              resultOwnership: [
-                'production:other_org',
-                'production:other_user',
-                'production:subject',
-              ],
-              practiceAttempts: [
-                'production:org_real_store_erasure:attempt_other_user',
-                'production:org_real_store_erasure_other:attempt_other_org',
-              ],
-              practiceGrades: [
-                'production:org_real_store_erasure:grade_other_user',
-                'production:org_real_store_erasure_other:grade_other_org',
-              ],
-              practiceExercises: [
-                'production:org_real_store_erasure:exercise_other_user',
-                'production:org_real_store_erasure_other:exercise_other_org',
-              ],
-              practiceAssignments: [],
-            }
-          : {
-              idempotency: ['sandbox:req_other_org', 'sandbox:req_other_user'],
-              usageActors: [
-                'sandbox:org_real_store_erasure:learner-real-other',
-                'sandbox:org_real_store_erasure_other:learner-real',
-              ],
-              usageAnonymized: ['sandbox:usage_subject'],
-              chartUploads: [
-                'sandbox:org_real_store_erasure:learner-real-other',
-                'sandbox:org_real_store_erasure_other:learner-real',
-              ],
-              audioAssets: [
-                'sandbox:org_real_store_erasure:learner-real-other',
-                'sandbox:org_real_store_erasure_other:learner-real',
-              ],
-              speakingJobs: [
-                'sandbox:org_real_store_erasure:learner-real',
-                'sandbox:org_real_store_erasure:learner-real-other',
-                'sandbox:org_real_store_erasure_other:learner-real',
-              ],
-              resultOwnership: [
-                'sandbox:other_org',
-                'sandbox:other_user',
-                'sandbox:subject',
-              ],
-              practiceAttempts: [
-                'sandbox:org_real_store_erasure:attempt_other_user',
-                'sandbox:org_real_store_erasure_other:attempt_other_org',
-              ],
-              practiceGrades: [
-                'sandbox:org_real_store_erasure:grade_other_user',
-                'sandbox:org_real_store_erasure_other:grade_other_org',
-              ],
-              practiceExercises: [
-                'sandbox:org_real_store_erasure:exercise_other_user',
-                'sandbox:org_real_store_erasure_other:exercise_other_org',
-              ],
-              practiceAssignments: [
-                'sandbox:org_real_store_erasure:session_other_user',
-                'sandbox:org_real_store_erasure_other:session_other_org',
-              ],
-            };
+      };
       expect(remaining).toEqual(expected);
     }
     // The Speaking provider step has no contract here (#288), so the steps it

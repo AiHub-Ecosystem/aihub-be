@@ -325,7 +325,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 
     await expect(
       executorsFor()['writing_chart_uploads'](claim('writing_chart_uploads')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'completed',
       evidence: { erased: 1, pending: 0 },
     });
@@ -370,7 +370,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     // The retry resumes from the store's actual state and finishes the row.
     await expect(
       executorsFor()['writing_chart_uploads'](claim('writing_chart_uploads')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'completed',
       evidence: { erased: 1, pending: 0 },
     });
@@ -389,7 +389,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 
     await expect(
       executorsFor()['speaking_audio'](claim('speaking_audio')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'completed',
       evidence: { erased: 1, pending: 0 },
     });
@@ -410,7 +410,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
         audio: audioStorage,
         audioRepository,
       })['writing_chart_uploads'](claim('writing_chart_uploads')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'completed',
       evidence: { erased: 1, pending: 0 },
     });
@@ -430,7 +430,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 
     await expect(
       executorsFor()['speaking_audio'](claim('speaking_audio')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'completed',
       evidence: { erased: 1, pending: 0 },
     });
@@ -452,7 +452,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 
     await expect(
       executorsFor()['speaking_audio'](claim('speaking_audio')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'completed',
       evidence: { erased: 1, pending: 0 },
     });
@@ -463,7 +463,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     expect(rowCount).toBe(0);
   });
 
-  it('records an unavailable store as a non-completed step with a retryable error code', async () => {
+  it('records an unavailable store as a non-completed step', async () => {
     const upload = await chartUpload();
     const asset = await audioAsset();
     const unreachable = objectStoreClientAt({
@@ -490,7 +490,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     // - the chart step stays pending, having retried 3 times, each recording
     //   one batch of {erased: 0, pending: 1} (batch_count 3, the totals summed);
     // - the audio step is unresolved with storage_unavailable after 3 tries,
-    //   and an unresolved outcome overwrites evidence with nothing.
+    //   and an unresolved outcome adds no evidence (merge keeps prior keys).
     let steps = await stepRows();
     expect(stepRow(steps, 'writing_chart_uploads')).toEqual({
       stepName: 'writing_chart_uploads',
