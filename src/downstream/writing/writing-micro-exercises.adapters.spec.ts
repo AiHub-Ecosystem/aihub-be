@@ -340,4 +340,44 @@ describe('createPracticeSessionExerciseAdapter', () => {
       }),
     ).toThrow('AI service returned an unexpected response shape');
   });
+
+  it.each([
+    [
+      'practice-session-conflict-409.capture.json',
+      'WRITING_SESSION_CONFLICT',
+      false,
+    ],
+    [
+      'practice-exercise-index-out-of-range-409.capture.json',
+      'WRITING_SESSION_CONFLICT',
+      false,
+    ],
+    [
+      'practice-generation-in-progress-409.capture.json',
+      'WRITING_GENERATION_IN_PROGRESS',
+      true,
+    ],
+  ] as const)(
+    'maps captured provider error %s to the public error hint',
+    (name, code, retryable) => {
+      const capture = fixtureRecord(name);
+      expect(
+        createPracticeSessionExerciseAdapter.parseError?.(
+          capture['status'] as number,
+          capture['body'],
+        ),
+      ).toMatchObject({ code, retryable });
+    },
+  );
+
+  it('keeps the legacy provider conflict mapping while environments roll forward', () => {
+    expect(
+      createPracticeSessionExerciseAdapter.parseError?.(409, {
+        error_code: 'conflict',
+      }),
+    ).toMatchObject({
+      code: 'WRITING_SESSION_CONFLICT',
+      retryable: false,
+    });
+  });
 });

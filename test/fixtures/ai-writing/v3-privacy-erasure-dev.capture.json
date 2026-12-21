@@ -1,0 +1,80 @@
+{
+  "source": "Scrubbed live wire capture from Writing Dev, issue #1456",
+  "captured_at": {
+    "from": "2026-12-21T09:39:13Z",
+    "to": "2026-12-21T09:39:34Z"
+  },
+  "provider_production": {
+    "commit": "b96d6d70ffd64223dec2a0f3746968d67e43ecee",
+    "deployed_at": "2026-12-20"
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/privacy/user-data",
+    "authorization_scheme": "Bearer",
+    "authorization_value": "[redacted]",
+    "headers": {
+      "x-aihub-organization-id": "org_issue1456_erasure_synthetic",
+      "x-aihub-user-id": "synthetic_issue1456_user",
+      "x-aihub-user-identity-mode": "signed_assertion"
+    }
+  },
+  "responses": [
+    {
+      "elapsed_ms": 218,
+      "status": 200,
+      "headers": {
+        "server": "nginx/1.28.3 (Ubuntu)",
+        "date": "Mon, 21 Dec 2026 09:39:34 GMT",
+        "content-type": "application/json",
+        "transfer-encoding": "chunked",
+        "connection": "keep-alive",
+        "vary": "Origin",
+        "content-encoding": "gzip"
+      },
+      "body": {
+        "success": true,
+        "status": "deleted",
+        "completed_at": "2026-12-21T09:39:34.608499Z",
+        "deleted": {
+          "practice_sessions": 1,
+          "exercises": 3,
+          "graded_essays": 0,
+          "grading_results": 0,
+          "detected_errors": 0,
+          "weakness_history": 0,
+          "user_profile": 0,
+          "telemetry": 1
+        }
+      }
+    },
+    {
+      "elapsed_ms": 64,
+      "status": 200,
+      "headers": {
+        "server": "nginx/1.28.3 (Ubuntu)",
+        "date": "Mon, 21 Dec 2026 09:39:34 GMT",
+        "content-type": "application/json",
+        "transfer-encoding": "chunked",
+        "connection": "keep-alive",
+        "vary": "Origin",
+        "content-encoding": "gzip"
+      },
+      "body": {
+        "success": true,
+        "status": "already_absent",
+        "completed_at": "2026-12-21T09:39:34.668577Z",
+        "deleted": {
+          "practice_sessions": 0,
+          "exercises": 0,
+          "graded_essays": 0,
+          "grading_results": 0,
+          "detected_errors": 0,
+          "weakness_history": 0,
+          "user_profile": 0,
+          "telemetry": 0
+        }
+      }
+    }
+  ]
+}

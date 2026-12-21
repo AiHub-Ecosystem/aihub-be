@@ -172,7 +172,11 @@ export const WRITING_OPERATIONS = {
     pathParamsSchema: WritingPracticeSessionPathSchema,
     responseContract: PracticeSessionExerciseResponseSchema,
     subjectScopedReplay: true,
-    namedDownstreamErrors: ['INVALID_REQUEST', 'WRITING_SESSION_CONFLICT'],
+    namedDownstreamErrors: [
+      'INVALID_REQUEST',
+      'WRITING_SESSION_CONFLICT',
+      'WRITING_GENERATION_IN_PROGRESS',
+    ],
   },
   'writing.v2.long-writing-exercises.create': {
     openApi: { summary: 'Create a long Writing exercise' },

@@ -1,0 +1,24 @@
+{
+  "source": "Scrubbed live wire capture from Writing Dev, issue #1489",
+  "captured_at": "2026-12-21T09:15:25Z",
+  "deployment": "20b6743f0d8e913535c9dd55bb50d3f9fe4e5290",
+  "endpoint": "POST /v2/grading-micro-exercise",
+  "elapsed_ms": 15037,
+  "status": 504,
+  "headers": {
+    "server": "nginx/1.28.3 (Ubuntu)",
+    "date": "Mon, 21 Dec 2026 09:15:25 GMT",
+    "content-type": "application/json",
+    "content-length": "206",
+    "connection": "keep-alive",
+    "vary": "Origin"
+  },
+  "body": {
+    "success": false,
+    "status_code": 504,
+    "error_code": "gateway_timeout",
+    "message": "Micro exercise grading timed out after 15 seconds.",
+    "detail": "Micro exercise grading timed out after 15 seconds.",
+    "details": null
+  }
+}

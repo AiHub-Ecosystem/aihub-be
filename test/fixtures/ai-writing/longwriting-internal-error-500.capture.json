@@ -1,0 +1,24 @@
+{
+  "source": "Scrubbed live wire capture from Writing Dev, issue #1489",
+  "captured_at": "2026-12-21T09:15:10Z",
+  "deployment": "20b6743f0d8e913535c9dd55bb50d3f9fe4e5290",
+  "endpoint": "POST /v2/create-longwriting-exercise",
+  "elapsed_ms": 369,
+  "status": 500,
+  "headers": {
+    "server": "nginx/1.28.3 (Ubuntu)",
+    "date": "Mon, 21 Dec 2026 09:15:10 GMT",
+    "content-type": "application/json",
+    "content-length": "185",
+    "connection": "keep-alive",
+    "vary": "Origin"
+  },
+  "body": {
+    "success": false,
+    "status_code": 500,
+    "error_code": "internal_error",
+    "message": "Simulated upstream LLM provider failure.",
+    "detail": "Simulated upstream LLM provider failure.",
+    "details": null
+  }
+}

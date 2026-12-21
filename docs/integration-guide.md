@@ -1764,6 +1764,11 @@ start with any of indices 1–3. To extend an existing plan, request the next
 index after the end of the plan. Skipping past that index or changing the task
 or error code returns `409 WRITING_SESSION_CONFLICT`.
 
+If Writing is already generating the requested index, AIHUB returns
+`409 WRITING_GENERATION_IN_PROGRESS` with `retryable: true`. Honor
+`Retry-After` when present, then retry the same session, idempotency key and
+body.
+
 Use a new `Idempotency-Key` for each new request. Retry with the same session
 UUID, key, and body, and honor `Retry-After`. A replay returns the plan snapshot
 from the original response and consumes no additional quota. A new successful
@@ -2199,6 +2204,7 @@ come back at the same instant:
 | `CONCURRENCY_LIMIT`                                                                      | 500–999 ms                                                                                                                                                     |
 | `CONCURRENCY_LIMIT` (Speaking upload ceiling)                                            | 1000–1999 ms                                                                                                                                                   |
 | `IDEMPOTENCY_CONFLICT` (request in flight)                                               | 2000–2999 ms                                                                                                                                                   |
+| `WRITING_GENERATION_IN_PROGRESS`                                                         | Writing's `Retry-After` when valid; absent when missing or malformed                                                                                           |
 | `QUOTA_EXCEEDED`                                                                         | Until the next UTC month starts (can be weeks), plus a fixed 0–10 minute offset                                                                                |
 | `REDIS_UNAVAILABLE`                                                                      | 1000–1999 ms                                                                                                                                                   |
 | `DATABASE_UNAVAILABLE`                                                                   | 1000–1999 ms                                                                                                                                                   |
@@ -2255,6 +2261,7 @@ separate table below.
 |  404 | `NOT_FOUND`                        | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                                                                                        | Check path and method; for v2 reads, verify the ID and User Identity                                               |
 |  409 | `IDEMPOTENCY_CONFLICT`             | Writing reused a key with a different body, or an identical Writing request is still running                                                                                                                 | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
 |  409 | `WRITING_SESSION_CONFLICT`         | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                                                                                           | Use the session's original task and error code and request an index within the plan or the next index              |
+|  409 | `WRITING_GENERATION_IN_PROGRESS`   | Writing is generating the requested practice-session exercise (`retryable: true`)                                                                                                                            | Honor `Retry-After` when present, then retry the same session, key and body                                        |
 |  409 | `WRITING_SESSION_RESTART_REQUIRED` | A Sandbox practice session is assigned to Writing Dev while Dev dispatch is paused                                                                                                                           | Start a new session with a new UUID and idempotency key                                                            |
 |  410 | `API_VERSION_RETIRED`              | The URI names a retired Public API major (`retryable: false`); a known route names `details.successor` or a null successor with `client_impact`, and an unknown method or path names the major documentation | Follow the published successor or client impact                                                                    |
 |  413 | `PAYLOAD_TOO_LARGE`                | Request body exceeded the operation's limit                                                                                                                                                                  | Reduce the essay or audio size to fit the route limit                                                              |
