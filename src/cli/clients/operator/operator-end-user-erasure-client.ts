@@ -101,15 +101,16 @@ export async function createOperatorEndUserErasureClient(
     ),
     pendingIdempotency: async (subject) =>
       await idempotencyErasure.countPending(subject),
-    writingChartUploads: countedErasureStep(
+    // The upload's own result: a refused bucket or a live upload URL keeps the
+    // row pending, and dropping that would let the step complete while the
+    // subject's chart row and objects survived.
+    writingChartUploads: reportedErasureStep(
       async (subject, limit) =>
-        (
-          await new EraseWritingChartUploads(
-            new PostgresWritingChartUploadRepository(runtime.prisma),
-            createCliWritingChartStorage(input.runtimeScope),
-            databaseNow,
-          ).execute(subject, limit)
-        ).erased,
+        await new EraseWritingChartUploads(
+          new PostgresWritingChartUploadRepository(runtime.prisma),
+          createCliWritingChartStorage(input.runtimeScope),
+          databaseNow,
+        ).execute(subject, limit),
     ),
     speakingAudio: reportedErasureStep(
       async (subject, limit) =>
