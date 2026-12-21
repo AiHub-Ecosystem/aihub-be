@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   constants,
+  type Stats,
   closeSync,
   fstatSync,
   lstatSync,
@@ -90,6 +91,33 @@ function assertNoSymlinkedParent(absolute: string): void {
   }
 }
 
+// O_NOFOLLOW refuses a final-component symlink at open time, closing the gap
+// between the check above and the open. It is unsupported on Windows (zero),
+// where the lstat check stays the best effort; the one-off container is Linux.
+const O_NOFOLLOW =
+  (constants as { readonly O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW;
+
+/**
+ * Opens the path once and decides on the descriptor, so the checked file is
+ * exactly the one consumed: a swap after the parent check can only make the
+ * open fail, never redirect it.
+ */
+function readCheckedFile(
+  absolute: string,
+  refuse: (stats: Stats) => RestoreBaselineError | undefined,
+): string {
+  const descriptor = openSync(absolute, READ_FLAGS);
+  try {
+    const stats = fstatSync(descriptor);
+    const error = refuse(stats);
+    if (error !== undefined) throw error;
+    return readFileSync(descriptor, 'utf8');
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 /**
  * The held fence, or undefined when none is. A marker that exists but cannot
  * be read is not absent: it throws, so a guarded write fails closed instead of
@@ -102,27 +130,21 @@ export function readRestoreFence(
   const path = fencePath(env);
   if (path === '') return undefined;
   assertNoSymlinkedParent(path);
+  let content: string;
   try {
     // A symlink or a directory at the marker path is not absent: it is a
     // marker that cannot be trusted, so it fails closed.
-    if (!lstatSync(path).isFile()) {
-      throw new RestoreBaselineError(
-        'RESTORE_BASELINE_PATH_UNSAFE',
-        'the restore fence marker is a symlink or not a regular file; refusing to guess',
-      );
-    }
+    content = readCheckedFile(path, (stats) =>
+      stats.isFile()
+        ? undefined
+        : new RestoreBaselineError(
+            'RESTORE_BASELINE_PATH_UNSAFE',
+            'the restore fence marker is a symlink or not a regular file; refusing to guess',
+          ),
+    );
   } catch (error) {
     if (error instanceof RestoreBaselineError) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw new RestoreBaselineError(
-      'RESTORE_BASELINE_IO_FAILED',
-      'the restore fence marker exists but cannot be read; refusing to guess',
-    );
-  }
-  let content: string;
-  try {
-    content = readFileSync(path, 'utf8');
-  } catch {
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_IO_FAILED',
       'the restore fence marker exists but cannot be read; refusing to guess',
@@ -165,8 +187,6 @@ export function requireHeldFence(
   return marker;
 }
 
-const READ_FLAGS = constants.O_RDONLY;
-
 /**
  * One file read refused when any component on the way to it is a symlink or
  * the file is not a regular one: a baseline path must not be redirected.
@@ -181,18 +201,14 @@ export function readSafeBaselineFile(path: string): string {
   const absolute = resolve(path);
   try {
     assertNoSymlinkedParent(absolute);
-    const descriptor = openSync(absolute, READ_FLAGS);
-    try {
-      if (!fstatSync(descriptor).isFile()) {
-        throw new RestoreBaselineError(
-          'RESTORE_BASELINE_PATH_UNSAFE',
-          'the baseline path is not a regular file',
-        );
-      }
-      return readFileSync(descriptor, 'utf8');
-    } finally {
-      closeSync(descriptor);
-    }
+    return readCheckedFile(absolute, (stats) =>
+      stats.isFile()
+        ? undefined
+        : new RestoreBaselineError(
+            'RESTORE_BASELINE_PATH_UNSAFE',
+            'the baseline path is not a regular file',
+          ),
+    );
   } catch (error) {
     if (error instanceof RestoreBaselineError) throw error;
     throw new RestoreBaselineError(
@@ -217,20 +233,21 @@ export function readSafeSecretFile(path: string): string {
   const absolute = resolve(path);
   try {
     assertNoSymlinkedParent(absolute);
-    const stats = lstatSync(absolute);
-    if (!stats.isFile()) {
-      throw new RestoreBaselineError(
-        'RESTORE_BASELINE_PATH_UNSAFE',
-        'the secret file is not a regular file',
-      );
-    }
-    if (process.platform !== 'win32' && (stats.mode & 0o077) !== 0) {
-      throw new RestoreBaselineError(
-        'RESTORE_BASELINE_PATH_UNSAFE',
-        'the secret file is readable by group or others; use mode 0600',
-      );
-    }
-    return readFileSync(absolute, 'utf8');
+    return readCheckedFile(absolute, (stats) => {
+      if (!stats.isFile()) {
+        return new RestoreBaselineError(
+          'RESTORE_BASELINE_PATH_UNSAFE',
+          'the secret file is not a regular file',
+        );
+      }
+      if (process.platform !== 'win32' && (stats.mode & 0o077) !== 0) {
+        return new RestoreBaselineError(
+          'RESTORE_BASELINE_PATH_UNSAFE',
+          'the secret file is readable by group or others; use mode 0600',
+        );
+      }
+      return undefined;
+    });
   } catch (error) {
     if (error instanceof RestoreBaselineError) throw error;
     throw new RestoreBaselineError(
@@ -286,12 +303,16 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
   );
   const descriptor = openSync(
     temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+    // O_NOFOLLOW: a symlink planted at the temp name is refused, never followed.
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW,
     0o600,
   );
   try {
     writeFileSync(descriptor, input.content, 'utf8');
     closeSync(descriptor);
+    // Re-check immediately before the rename: the directory could have been
+    // swapped while the content was written.
+    assertNoSymlinkedParent(target);
     renameSync(temporary, target);
   } catch (error) {
     try {

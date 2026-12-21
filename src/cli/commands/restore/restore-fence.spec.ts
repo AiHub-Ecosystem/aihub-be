@@ -6,6 +6,7 @@ import { RestoreBaselineError } from './restore-baseline';
 import {
   readRestoreFence,
   readSafeBaselineFile,
+  readSafeSecretFile,
   writeAtomicBaseline,
 } from './restore-fence';
 import { restoreGuardRequired } from './restore-guard';
@@ -43,6 +44,19 @@ describe('readRestoreFence', () => {
     expect(() =>
       restoreGuardRequired({ AIHUB_RESTORE_FENCE_MARKER: link }),
     ).toThrow(RestoreBaselineError);
+  });
+
+  it('opens the marker without following a final symlink', () => {
+    const target = markerPath();
+    writeFileSync(target, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    const link = `${target}-link`;
+    symlinkSync(target, link);
+    // The parent check normally refuses this first, but the descriptor open
+    // itself must refuse a final symlink, so a check-then-open race cannot
+    // redirect the read. Windows has no O_NOFOLLOW, so it relies on the check.
+    if (process.platform === 'win32') return;
+    expect(() => readSafeSecretFile(link)).toThrow(RestoreBaselineError);
+    expect(() => readSafeBaselineFile(link)).toThrow(RestoreBaselineError);
   });
 
   it('fails closed on a directory at the marker path', () => {
