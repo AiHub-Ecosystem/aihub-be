@@ -1,46 +1,15 @@
-import { readFileSync } from 'node:fs';
-
 import { createCliSpeakingAudioAssetStorage } from '@/cli/clients/storage/speaking-audio-storage';
 import { createCliWritingChartStorage } from '@/cli/clients/storage/writing-chart-storage';
-import { eraseWritingSubject } from '@/cli/clients/writing/writing-privacy-erasure-client';
-import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
-import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresOrganizationStatusRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-status.repository';
-import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import {
   type EndUserErasureStepExecutors,
   type EndUserErasureStore,
   type EndUserErasureStoreSteps,
-  countedErasureStep,
   endUserErasureStepExecutors,
-  reportedErasureStep,
-  writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
-import {
-  EraseSpeakingAudio,
-  createOperatorSpeakingSubjectErasure,
-} from '@/modules/speaking/public/speaking-audio-upload-sweep';
-import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
-import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
-import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
-import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
-import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
-import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
-import { EraseWritingPracticeAttempts } from '@/modules/writing/public/grading';
-
+import { operatorErasureSteps } from './operator-end-user-erasure-steps';
 import { operatorPostgresApplicationName } from './operator-postgres-application-name';
 import { createOperatorSpeakingAudioClient } from './operator-speaking-audio-client';
-
-/** The token file is an Operator setting, read once per provider call. */
-function tokenFromFile(variable: string): string | undefined {
-  const file = process.env[variable];
-  if (file === undefined) return undefined;
-  try {
-    return readFileSync(file, 'utf8').trim();
-  } catch {
-    return undefined;
-  }
-}
 
 export interface OperatorEndUserErasureClientInput {
   readonly controlPlaneDatabaseUrl: string;
@@ -87,100 +56,14 @@ export async function createOperatorEndUserErasureClient(
   const { releaseSandboxDispatchReservations } = await import(
     '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget'
   );
-  const speaking = createOperatorSpeakingSubjectErasure(
-    runtime.prisma,
+  const steps: EndUserErasureStoreSteps = operatorErasureSteps({
+    runtime: runtime.prisma,
+    chartStorage: () => createCliWritingChartStorage(input.runtimeScope),
+    audioClient,
+    audioStorage: () => createCliSpeakingAudioAssetStorage(),
     releaseSandboxDispatchReservations,
-  );
-  const idempotencyErasure = new PostgresIdempotencySubjectErasure(
-    runtime.prisma,
-  );
-  const steps: EndUserErasureStoreSteps = {
-    idempotencyRecords: countedErasureStep(
-      async (subject, limit) =>
-        await idempotencyErasure.eraseBatch(subject, limit),
-    ),
-    pendingIdempotency: async (subject) =>
-      await idempotencyErasure.countPending(subject),
-    writingChartUploads: countedErasureStep(
-      async (subject, limit) =>
-        (
-          await new EraseWritingChartUploads(
-            new PostgresWritingChartUploadRepository(runtime.prisma),
-            createCliWritingChartStorage(input.runtimeScope),
-            databaseNow,
-          ).execute(subject, limit)
-        ).erased,
-    ),
-    speakingAudio: reportedErasureStep(
-      async (subject, limit) =>
-        await new EraseSpeakingAudio(
-          audioClient,
-          createCliSpeakingAudioAssetStorage(),
-          databaseNow,
-        ).execute(subject, limit),
-    ),
-    speakingGradingJobs: countedErasureStep(
-      async (subject, limit) => await speaking.jobs.execute(subject, limit),
-    ),
-    speakingResultOwnership: countedErasureStep(
-      async (subject, limit) =>
-        await speaking.ownership.execute(subject, limit),
-    ),
-    liveSpeakingJobs: async (subject) => await speaking.jobs.countLive(subject),
-    usageRecords: countedErasureStep(
-      async (subject, limit) =>
-        await new PostgresUsageActorAnonymizationRepository(
-          runtime.prisma,
-        ).anonymizeActorBatch(subject, limit),
-    ),
-    practiceUpstreams: async (key) =>
-      await new PostgresWritingPracticeRouting(
-        runtime.prisma,
-      ).listSubjectUpstreams(key),
-    writingPracticeAssignments: countedErasureStep(
-      async (subject, limit) =>
-        await new PostgresWritingPracticeRouting(
-          runtime.prisma,
-        ).eraseSubjectAssignments(subject, limit),
-    ),
-    writingPracticeExercises: countedErasureStep(
-      async (subject, limit) =>
-        (
-          await new EraseWritingPracticeExercises(
-            new PostgresWritingPracticeExerciseRepository(runtime.prisma),
-          ).execute(subject, limit)
-        ).erased,
-    ),
-    writingPracticeAttempts: countedErasureStep(
-      async (subject, limit) =>
-        await new EraseWritingPracticeAttempts(
-          new PostgresWritingPracticeAttemptRepository(runtime.prisma),
-          new PostgresWritingPracticeGradeRepository(runtime.prisma),
-        ).eraseAttempts(subject, limit),
-    ),
-    writingPracticeGrades: countedErasureStep(
-      async (subject, limit) =>
-        await new EraseWritingPracticeAttempts(
-          new PostgresWritingPracticeAttemptRepository(runtime.prisma),
-          new PostgresWritingPracticeGradeRepository(runtime.prisma),
-        ).eraseGrades(subject, limit),
-    ),
-    writingProvider: async ({ useDev, subject }) => {
-      const setting = useDev
-        ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
-        : 'AIHUB_WRITING_PRIVACY_ERASURE';
-      const requestedAt = await databaseNow();
-      const outcome = await eraseWritingSubject(
-        {
-          url: process.env[`${setting}_URL`] ?? '',
-          token: tokenFromFile(`${setting}_TOKEN_FILE`),
-        },
-        subject,
-      );
-      return writingProviderOutcome(outcome, requestedAt, await databaseNow());
-    },
     databaseNow,
-  };
+  });
   return {
     store,
     organizations: new PostgresOrganizationStatusRepository(
