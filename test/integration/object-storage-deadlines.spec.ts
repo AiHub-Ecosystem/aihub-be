@@ -14,6 +14,7 @@ import { S3AvatarStorage } from '@/modules/avatar/infrastructure/s3-avatar.stora
 import { createSeaweedFsS3Client } from '@/modules/secrets/infrastructure/seaweedfs-s3-client.factory';
 import { S3SpeakingAudioAssetStorage } from '@/modules/speaking/audio/infrastructure/s3-speaking-audio-asset.storage';
 import { S3WritingChartUploadStorage } from '@/modules/writing/chart-uploads/infrastructure/s3-writing-chart-upload.storage';
+import { routeS3TransportToLocalStore } from '../support/s3/route-s3-transport';
 
 function isTransportConfigUpdater(
   value: unknown,
@@ -46,18 +47,10 @@ describe('SeaweedFS S3 transport', () => {
     });
     if (configured === undefined) throw new Error('missing S3 client');
     // Route the real SDK transport to a local stub without relaxing the endpoint allowlist.
-    configured.middlewareStack.add(
-      (next) => async (args) => {
-        Object.assign(args.request ?? {}, {
-          protocol: 'http:',
-          hostname: '127.0.0.1',
-          port: address.port,
-        });
-        return next(args);
-      },
-      { step: 'build', name: 'localStorageStub' },
-    );
-    return configured;
+    return routeS3TransportToLocalStore(configured, {
+      host: '127.0.0.1',
+      port: address.port,
+    });
   }
 
   function configureTransport(key: string, value: unknown): void {

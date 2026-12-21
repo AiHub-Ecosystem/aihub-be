@@ -1,12 +1,12 @@
 import { WRITING_CHART_UPLOAD_URL_TTL_SECONDS } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
+import { ChartBucket } from './support/chart-bucket';
 import {
-  ChartBucket,
   type ChartUploadSeed,
   type StoredChartUpload,
   storeChartUpload,
-} from './support/chart-bucket';
-import { useChartDatabase } from './support/chart-database';
+  useChartDatabase,
+} from './support/chart-database';
 
 // Writing chart erasure (#1550) removes one Organization and End-User ID
 // pair's chart uploads: objects first, then the row. The repository is real;

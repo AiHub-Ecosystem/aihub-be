@@ -22,6 +22,32 @@ export interface ErasureBatch {
   readonly pending: number;
 }
 
+/** Per-batch counters sum; snapshot fields keep the latest value (D6). */
+const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
+/** What one recorded batch keeps: its counters and the remainder it saw. */
+const BATCH_KEYS = new Set([...COUNTER_KEYS, 'pending']);
+/**
+ * How many recent batches one step keeps beside its summed totals. A step
+ * retried for days would otherwise grow jsonb without bound and print one
+ * ever-longer CLI line; the totals stay exact, the tail is what is bounded.
+ */
+export const RETAINED_BATCH_COUNT = 20;
+
+/**
+ * What one recorded batch keeps: its counts (erased, deleted, anonymized,
+ * pending), never a code, timestamp or identifier. The sweep's per-batch
+ * report and the durable step evidence share this one definition.
+ */
+export function batchCounts(
+  evidence: Record<string, unknown>,
+): Record<string, number> | undefined {
+  const counts: Record<string, number> = {};
+  for (const [key, value] of Object.entries(evidence)) {
+    if (BATCH_KEYS.has(key) && typeof value === 'number') counts[key] = value;
+  }
+  return Object.keys(counts).length === 0 ? undefined : counts;
+}
+
 /**
  * The one capability the workflow needs from each owning store: erase at most
  * `limit` subject-owned rows and say how many it saw but must leave for a

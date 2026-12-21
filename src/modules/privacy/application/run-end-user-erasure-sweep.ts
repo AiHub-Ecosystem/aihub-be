@@ -1,16 +1,20 @@
 import { AppError } from '@/common/errors/app-error';
-import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
-
 import type {
-  EndUserErasureStepExecutors,
-  EndUserErasureSweepStore,
+  ErasureEnvironment,
+  ErasureStepName,
+} from '@/modules/privacy/domain/end-user-erasure-steps';
+
+import {
+  type EndUserErasureStepExecutors,
+  type EndUserErasureSweepStore,
+  batchCounts,
 } from './end-user-erasure-step-executors';
 import type { StepOutcome } from './end-user-erasure.port';
 
 export interface EndUserErasureSweepStepResult {
-  readonly environment: string;
-  readonly stepName: string;
-  readonly status: string;
+  readonly environment: ErasureEnvironment;
+  readonly stepName: ErasureStepName;
+  readonly status: 'progress' | 'completed';
   readonly batch: Record<string, number>;
 }
 
@@ -47,19 +51,11 @@ export class RunEndUserErasureSweep {
       if (await this.store.record(claim, outcome)) {
         recorded += 1;
         if (outcome.kind === 'progress' || outcome.kind === 'completed') {
-          // Counts only: evidence can also carry codes and timestamps, and
-          // the per-batch report must never grow an identifier.
-          const batch = Object.fromEntries(
-            Object.entries(outcome.evidence).filter(
-              (entry): entry is [string, number] =>
-                typeof entry[1] === 'number',
-            ),
-          );
           batches.push({
             environment: claim.environment,
             stepName: claim.stepName,
             status: outcome.kind,
-            batch,
+            batch: batchCounts(outcome.evidence) ?? {},
           });
         }
       }

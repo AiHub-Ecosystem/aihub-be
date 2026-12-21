@@ -1,3 +1,5 @@
+import { RETAINED_BATCH_COUNT } from '@/modules/privacy/application/end-user-erasure-step-executors';
+
 import { mergeEvidence, outcomeMapping } from './end-user-erasure-evidence';
 
 describe('end-user erasure evidence', () => {
@@ -31,5 +33,16 @@ describe('end-user erasure evidence', () => {
     });
 
     expect(mergeEvidence(undefined, mapped.evidence)).toEqual({});
+  });
+
+  it('bounds the retained batches while the summed counters stay exact', () => {
+    let evidence: Record<string, unknown> | undefined;
+    for (let index = 0; index < RETAINED_BATCH_COUNT + 5; index += 1) {
+      evidence = mergeEvidence(evidence, { erased: 1, pending: 1 });
+    }
+
+    const batches = evidence?.['batches'];
+    expect(batches).toHaveLength(RETAINED_BATCH_COUNT);
+    expect(evidence?.['erased']).toBe(RETAINED_BATCH_COUNT + 5);
   });
 });

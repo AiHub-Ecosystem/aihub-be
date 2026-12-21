@@ -43,25 +43,24 @@ default verification loop.
 
 The erasure specs that touch object storage (`test/db/writing/end-user-erasure-real-object-store.spec.ts`)
 are skipped unless `OBJECT_STORE_TEST_ENDPOINT` names a running S3-compatible
-store; they never fall back to the in-memory bucket. Start the same SeaweedFS
-the deployment uses, beside the lane's Postgres and Redis:
+store; they never fall back to the in-memory bucket. In CI the database job
+starts one, so a missing store fails the spec there instead of skipping it.
+Start the same SeaweedFS the deployment uses (ADR-0199 pins 4.41), beside the
+lane's Postgres and Redis:
 
-1. `docker run -d --name aihub-lane-seaweedfs -p 8333:8333 -v aihub-seaweedfs-data:/data chrislusf/seaweedfs:latest server -dir=/data -s3 -s3.port=8333 -master.port=9333 -volume.port=8080 -filer -filer.port=8888`
-2. Create the buckets the steps write to: `aihub-writing-chart-staging`,
-   `aihub-writing-charts`, `aihub-speaking-recordings` and
-   `aihub-sandbox-speaking-recordings` (for example with `weed shell`'s
-   `s3.bucket.create -name <bucket>`).
-3. `$env:OBJECT_STORE_TEST_ENDPOINT='http://127.0.0.1:8333'` (PowerShell) or
+1. `docker run -d --name aihub-lane-seaweedfs -p 8333:8333 -v aihub-seaweedfs-data:/data chrislusf/seaweedfs:4.41@sha256:43b768cd62b00d132439cda881b93fd1adebf1b315e996e794087743821d771d server -dir=/data -s3 -s3.port=8333 -master.port=9333 -volume.port=8080 -filer -filer.port=8888`
+2. `$env:OBJECT_STORE_TEST_ENDPOINT='http://127.0.0.1:8333'` (PowerShell) or
    `OBJECT_STORE_TEST_ENDPOINT=http://127.0.0.1:8333` (POSIX), with
    `OBJECT_STORE_TEST_ACCESS_KEY` / `OBJECT_STORE_TEST_SECRET_KEY` when they are
    not SeaweedFS's default `admin`/`admin`.
-4. Run the lane as above, e.g.
+3. Run the lane as above, e.g.
    `bun run test:db -- test/db/writing/end-user-erasure-real-object-store.spec.ts`.
 
-The spec builds the production SeaweedFS client through its factory and
-reroutes only the transport to the lane's store, as
-`test/integration/object-storage-deadlines.spec.ts` does, so the allowlist and
-the client's bulkhead are unchanged. Remove the container and volume when done.
+The spec creates the buckets it writes to, builds the production SeaweedFS
+client through its factory, and reroutes only the transport to the lane's
+store through `test/support/s3/route-s3-transport.ts` (loopback HTTP only), so
+the allowlist and the client's bulkhead are unchanged. Remove the container
+and volume when done.
 
 ## Multi-commit branch verification
 

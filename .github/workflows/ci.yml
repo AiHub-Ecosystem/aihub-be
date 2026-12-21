@@ -990,6 +990,9 @@ jobs:
     env:
       REDIS_URL: redis://localhost:6379/14
       AIHUB_PGBOUNCER_TEST_URL: postgres://aihub:change-me@localhost:6432/aihub_db_lane
+      # The object-store erasure spec runs against the SeaweedFS service
+      # below; it fails rather than skips when CI has no store.
+      OBJECT_STORE_TEST_ENDPOINT: http://127.0.0.1:8333
 
     services:
       postgres:
@@ -1017,6 +1020,18 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 20
+      # The same SeaweedFS the deployment uses (ADR-0199 pins 4.41). S3
+      # listens on 8333 and the ephemeral ports below; the workflow creates
+      # the buckets the erasure steps name before running the lane.
+      seaweedfs:
+        image: chrislusf/seaweedfs:4.41@sha256:43b768cd62b00d132439cda881b93fd1adebf1b315e996e794087743821d771d
+        ports:
+          - 8333:8333
+        options: >-
+          --health-cmd "printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | nc 127.0.0.1 8333 | head -1 | grep -q 200"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
 
     steps:
       - name: Check out repository

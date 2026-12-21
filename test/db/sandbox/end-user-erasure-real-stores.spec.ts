@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
+import { ulid } from 'ulid';
 
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
@@ -13,8 +15,21 @@ import {
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
+import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
+import { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
+import { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
+import { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
+import { EraseWritingPracticeAttempts } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-attempts';
+import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
+import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
@@ -26,6 +41,7 @@ import {
 } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import { ChartBucket } from '../writing/support/chart-bucket';
+import { storeChartUpload } from '../writing/support/chart-database';
 
 // #2259: drives the real sweep over the real idempotency and workflow stores
 // for both tiers, with only the subject stores faked per step.
@@ -52,6 +68,101 @@ describe('end-user erasure sweep with real stores', () => {
   const store = new PostgresEndUserErasureRepository(client);
   const idempotency = new PostgresIdempotencyRepository(client);
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(client);
+  /** An in-memory audio object store; the real S3 one is in its own spec. */
+  const audioObjects = new Set<string>();
+  const audioStorage = {
+    deleteObject: async ({
+      objectKey,
+    }: {
+      readonly objectKey: string;
+    }): Promise<void> => {
+      audioObjects.delete(objectKey);
+    },
+  } satisfies Pick<SpeakingAudioAssetStoragePort, 'deleteObject'>;
+  const chartObjects = new ChartBucket();
+  const quotaCounter = { read: async () => 0 };
+
+  /** Every step's store, real in the database it runs against. */
+  function storesFor(environment: ErasureEnvironment) {
+    const runtime = environment === 'sandbox' ? sandboxClient : client;
+    const idempotencyStore = new PostgresIdempotencySubjectErasure(runtime);
+    const assignments = new PostgresWritingPracticeRouting(runtime);
+    const attempts = new EraseWritingPracticeAttempts(
+      new PostgresWritingPracticeAttemptRepository(runtime),
+      new PostgresWritingPracticeGradeRepository(runtime),
+    );
+    const speakingJobs = new EraseSpeakingGradingJobs(
+      new PostgresSpeakingGradingJobRepository(
+        runtime,
+        releaseSandboxDispatchReservations,
+        quotaCounter,
+      ),
+    );
+    return {
+      idempotencyRecords: countedErasureStep(
+        async (subject, limit) =>
+          await idempotencyStore.eraseBatch(subject, limit),
+      ),
+      pendingIdempotency: (subject: ErasureSubject) =>
+        idempotencyStore.countPending(subject),
+      writingPracticeAssignments: countedErasureStep(
+        async (subject, limit) =>
+          await assignments.eraseSubjectAssignments(subject, limit),
+      ),
+      practiceUpstreams: async (key: {
+        readonly organizationId: string;
+        readonly endUserId: string;
+        readonly limit: number;
+      }) => await assignments.listSubjectUpstreams(key),
+      writingChartUploads: reportedErasureStep(
+        async (subject, limit) =>
+          await new EraseWritingChartUploads(
+            new PostgresWritingChartUploadRepository(runtime),
+            chartObjects.storage(),
+            async () => new Date(),
+          ).execute(subject, limit),
+      ),
+      speakingAudio: reportedErasureStep(
+        async (subject, limit) =>
+          await new EraseSpeakingAudio(
+            new PostgresSpeakingAudioErasureRepository(runtime),
+            audioStorage,
+            async () => new Date(),
+          ).execute(subject, limit),
+      ),
+      speakingGradingJobs: countedErasureStep(
+        async (subject, limit) => await speakingJobs.execute(subject, limit),
+      ),
+      liveSpeakingJobs: async (subject: ErasureSubject) =>
+        await speakingJobs.countLive(subject),
+      speakingResultOwnership: countedErasureStep(
+        async (subject, limit) =>
+          await new EraseSpeakingResultOwnership(
+            new PostgresSpeakingV2ResultOwnershipRepository(runtime),
+          ).execute(subject, limit),
+      ),
+      usageRecords: countedErasureStep(
+        async (subject, limit) =>
+          await new PostgresUsageActorAnonymizationRepository(
+            runtime,
+          ).anonymizeActorBatch(subject, limit),
+      ),
+      writingPracticeAttempts: countedErasureStep(
+        async (subject, limit) => await attempts.eraseAttempts(subject, limit),
+      ),
+      writingPracticeGrades: countedErasureStep(
+        async (subject, limit) => await attempts.eraseGrades(subject, limit),
+      ),
+      writingPracticeExercises: countedErasureStep(
+        async (subject, limit) =>
+          (
+            await new EraseWritingPracticeExercises(
+              new PostgresWritingPracticeExerciseRepository(runtime),
+            ).execute(subject, limit)
+          ).erased,
+      ),
+    };
+  }
 
   beforeAll(async () => {
     await sandboxPool.query(
@@ -100,6 +211,28 @@ describe('end-user erasure sweep with real stores', () => {
         `DELETE FROM usage_records WHERE organization_id = ANY($1)`,
         [[ORG, OTHER_ORG]],
       );
+      for (const table of [
+        'writing_practice_grades',
+        'writing_practice_attempts',
+        'writing_practice_exercises',
+      ]) {
+        await target.query(
+          `DELETE FROM ${table} WHERE organization_id = ANY($1)`,
+          [[ORG, OTHER_ORG]],
+        );
+      }
+      for (const table of [
+        'writing_practice_session_assignments',
+        'speaking_grading_jobs',
+        'speaking_v2_result_ownership',
+        'speaking_audio_assets',
+        'writing_chart_uploads',
+      ]) {
+        await target.query(
+          `DELETE FROM ${table} WHERE organization_id = ANY($1)`,
+          [[ORG, OTHER_ORG]],
+        );
+      }
     }
   });
 
@@ -107,36 +240,9 @@ describe('end-user erasure sweep with real stores', () => {
     environment: ErasureEnvironment,
     overrides: Parameters<typeof erasureStepFixture>[0] = {},
   ) {
-    const runtime = environment === 'sandbox' ? sandboxClient : client;
     return endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotencyRecords: countedErasureStep(
-          async (subject, limit) =>
-            await new PostgresIdempotencySubjectErasure(runtime).eraseBatch(
-              subject,
-              limit,
-            ),
-        ),
-        pendingIdempotency: (subject) =>
-          new PostgresIdempotencySubjectErasure(runtime).countPending(subject),
-        writingPracticeAssignments: countedErasureStep(
-          async (subject, limit) =>
-            await new PostgresWritingPracticeRouting(
-              runtime,
-            ).eraseSubjectAssignments(subject, limit),
-        ),
-        practiceUpstreams: async (key) =>
-          await new PostgresWritingPracticeRouting(
-            runtime,
-          ).listSubjectUpstreams(key),
-        writingChartUploads: reportedErasureStep(
-          async (subject, limit) =>
-            await new EraseWritingChartUploads(
-              new PostgresWritingChartUploadRepository(runtime),
-              new ChartBucket().storage(),
-              async () => new Date(),
-            ).execute(subject, limit),
-        ),
+        ...storesFor(environment),
         databaseNow: async () => new Date(Date.now() + 600_000),
         ...overrides,
       }),
@@ -434,69 +540,206 @@ describe('end-user erasure sweep with real stores', () => {
     expect(bucket.published.has('published_sandbox')).toBe(false);
   });
 
+  // One row for the subject, one for another End-User of the same
+  // Organization, and one for the same End-User ID under another
+  // Organization, in both runtime databases.
+  const SUBJECTS = [
+    { label: 'subject', value: SUBJECT },
+    { label: 'other_user', value: OTHER_USER_SAME_ORG },
+    { label: 'other_org', value: SAME_ID_OTHER_ORG },
+  ] as const;
+
   it('erases the subject in both environments and keeps another Organization and End-User in both', async () => {
     await store.start({
       ...SUBJECT,
       reason: 'two-environment-proof',
       requestedBy: 'operator',
     });
-    // One row per environment for the subject, and the same identifier under
-    // another Organization or as another End-User, in both databases.
     for (const runtime of [client, sandboxClient]) {
-      const idempotencyStore = new PostgresIdempotencyRepository(runtime);
-      await completedIdempotencyRecord(
-        idempotencyStore,
-        'req_subject',
-        SUBJECT,
-      );
-      await completedIdempotencyRecord(
-        idempotencyStore,
-        'req_other_user',
-        OTHER_USER_SAME_ORG,
-      );
-      await completedIdempotencyRecord(
-        idempotencyStore,
-        'req_other_org',
-        SAME_ID_OTHER_ORG,
-      );
+      await seedEveryStore(runtime, SUBJECTS);
     }
-    await sandboxPool.query(
-      `INSERT INTO writing_practice_session_assignments
-         (session_key, organization_id, end_user_id, use_dev)
-       VALUES ('session_two_env_subject', $1, $2, false),
-              ('session_two_env_other_user', $1, $3, false),
-              ('session_two_env_other_org', $4, $2, false)`,
-      [ORG, SUBJECT.endUserId, OTHER_USER_SAME_ORG.endUserId, OTHER_ORG],
-    );
 
     // The assignment step is held by the control-plane Writing provider
     // step, so the control plane must sweep too.
     await sweepAll(['production', 'sandbox', 'control_plane']);
 
-    for (const runtime of [pool, sandboxPool]) {
-      const rows = await runtime.query<{ request_id: string }>(
-        `SELECT request_id FROM idempotency_records
-         WHERE organization_id = ANY($1) ORDER BY request_id`,
-        [[ORG, OTHER_ORG]],
-      );
-      expect(rows.rows.map((row) => row.request_id)).toEqual([
-        'req_other_org',
-        'req_other_user',
-      ]);
+    for (const [database, runtime] of [
+      ['production', client],
+      ['sandbox', sandboxClient],
+    ] as const) {
+      expect({ database, ...(await remainingRows(runtime)) }).toEqual({
+        database,
+        idempotency: ['req_other_org', 'req_other_user'],
+        usageActors: ['learner-real', 'learner-real-other'],
+        chartUploads: ['learner-real', 'learner-real-other'],
+        audioAssets: ['learner-real', 'learner-real-other'],
+        usageAnonymized: ['usage_subject'],
+        practiceAttempts: ['attempt_other_org', 'attempt_other_user'],
+        practiceGrades: ['grade_other_org', 'grade_other_user'],
+        practiceExercises: ['exercise_other_org', 'exercise_other_user'],
+      });
     }
-    const assignments = await sandboxPool.query<{ session_key: string }>(
-      `SELECT session_key FROM writing_practice_session_assignments
-       WHERE organization_id = ANY($1) ORDER BY session_key`,
-      [[ORG, OTHER_ORG]],
-    );
-    expect(assignments.rows.map((row) => row.session_key)).toEqual([
-      'session_two_env_other_org',
-      'session_two_env_other_user',
-    ]);
-    await sandboxPool.query(
-      `DELETE FROM writing_practice_session_assignments
-       WHERE organization_id = ANY($1)`,
-      [[ORG, OTHER_ORG]],
-    );
   });
+
+  type Runtime = ReturnType<typeof createFixturePrismaClient>;
+
+  /**
+   * Every erased Postgres store gets a row for each subject. Rows are
+   * written through the real repositories or Prisma models, and deterministic
+   * IDs carry the subject's label so the leftovers are readable.
+   */
+  async function seedEveryStore(
+    runtime: Runtime,
+    subjects: typeof SUBJECTS,
+  ): Promise<void> {
+    // Each row carries the environment of the database it lives in, so the
+    // stores read exactly what a real tier would have written.
+    for (const { label, value } of subjects) {
+      const { organizationId, endUserId } = value;
+      const environment =
+        runtime === sandboxClient
+          ? ('sandbox' as const)
+          : ('production' as const);
+      await completedIdempotencyRecord(
+        new PostgresIdempotencyRepository(runtime),
+        `req_${label}`,
+        value,
+      );
+      await runtime.$executeRawUnsafe(
+        `INSERT INTO usage_records (
+           request_id, organization_id, api_key_id, actor_id, service,
+           operation, environment, outcome, http_status, billable_requests,
+           metering_status, total_ms, created_at)
+         VALUES ($1, $2, $3, $4, 'writing', 'writing.task2.grade',
+           $5, 'success', 200, 1, 'complete', 10, now())`,
+        `usage_${label}`,
+        organizationId,
+        `ak_${organizationId}`,
+        endUserId,
+        environment,
+      );
+      await storeChartUpload(
+        {
+          query: async (text, values) =>
+            await runtime.$queryRawUnsafe(text, ...values),
+        },
+        { organizationId, endUserId, status: 'published' },
+        new Date(),
+      );
+      const audioId = `aud_${ulid()}`;
+      // Speaking audio, jobs, result ownership and the Sandbox assignments run
+      // only behind the Speaking provider step, which needs a contract this
+      // repo does not have (#288), so the erasure can never reach them and
+      // their rows are not seeded; their stores are still wired above, and
+      // each store's own spec proves the primitive.
+      await runtime.speakingAudioAsset.create({
+        data: {
+          id: audioId,
+          organizationId,
+          endUserId,
+          environment,
+          objectKey: `orgs/${organizationId}/speaking/${audioId}/original`,
+          contentType: 'audio/wav',
+          byteSize: 1_024,
+          acceptedAt: new Date(Date.now() - 3_600_000),
+          retentionExpiresAt: new Date(Date.now() + 86_400_000),
+        },
+      });
+      const sessionId = `session_${label}`;
+      const owner = { environment, organizationId, endUserId };
+      await runtime.writingPracticeExercise.create({
+        data: {
+          exerciseId: `exercise_${label}`,
+          ...owner,
+          sessionId,
+          exerciseIndex: 1,
+          meta: {},
+          exercise: [],
+          plannedTypes: [],
+        },
+      });
+      await runtime.writingPracticeAttempt.create({
+        data: {
+          attemptId: `attempt_${label}`,
+          exerciseId: `exercise_${label}`,
+          ...owner,
+          answersFormat: 'by-question-number',
+          answers: {},
+          verifiedScore: { correct_count: 1, total: 1 },
+          serverReceiptTime: new Date(),
+          status: 'verified',
+        },
+      });
+      await runtime.writingPracticeGrade.create({
+        data: {
+          gradeId: `grade_${label}`,
+          exerciseId: `exercise_${label}`,
+          ...owner,
+          questionNo: 1,
+          answerSha256: 'a'.repeat(64),
+          outcome: 'succeeded',
+          score: 5,
+          feedback: 'ok',
+          createdAt: new Date(),
+        },
+      });
+    }
+  }
+
+  /** What an erased store still holds after the sweep, as sorted labels. */
+  async function remainingRows(runtime: Runtime) {
+    const organizations = [ORG, OTHER_ORG];
+    const rows = async (sql: string, column: string) =>
+      (
+        await runtime.$queryRawUnsafe<readonly Record<string, unknown>[]>(
+          sql,
+          organizations,
+        )
+      )
+        .map((row) => String(row[column]))
+        .sort();
+    return {
+      idempotency: await rows(
+        'SELECT request_id FROM idempotency_records WHERE organization_id = ANY($1)',
+        'request_id',
+      ),
+      usageActors: await rows(
+        `SELECT actor_id FROM usage_records
+         WHERE organization_id = ANY($1) AND actor_id IS NOT NULL
+         ORDER BY actor_id`,
+        'actor_id',
+      ),
+      usageAnonymized: await rows(
+        `SELECT request_id AS id FROM usage_records
+         WHERE organization_id = ANY($1) AND actor_id IS NULL
+         ORDER BY request_id`,
+        'id',
+      ),
+      chartUploads: await rows(
+        `SELECT end_user_id AS id FROM writing_chart_uploads
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      audioAssets: await rows(
+        `SELECT end_user_id AS id FROM speaking_audio_assets
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      practiceAttempts: await rows(
+        `SELECT attempt_id AS id FROM writing_practice_attempts
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      practiceGrades: await rows(
+        `SELECT grade_id AS id FROM writing_practice_grades
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      practiceExercises: await rows(
+        `SELECT exercise_id AS id FROM writing_practice_exercises
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+    };
+  }
 });
