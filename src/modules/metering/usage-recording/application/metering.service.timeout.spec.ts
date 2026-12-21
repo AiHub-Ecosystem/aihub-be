@@ -2,6 +2,7 @@ import {
   FakeFailureLogger,
   FakeTelemetry,
   FakeUsageRepository,
+  INERT_QUOTA_COUNTER,
   input,
 } from '../../../../../test/support/metering/metering.service.spec-support';
 import { METERING_WRITE_TIMEOUT_MS, MeteringService } from './metering.service';
@@ -15,7 +16,7 @@ describe('MeteringService', () => {
     const service = new MeteringService(
       repository,
       logger,
-      undefined,
+      INERT_QUOTA_COUNTER,
       undefined,
       telemetry,
     );
@@ -41,7 +42,7 @@ describe('MeteringService', () => {
     const service = new MeteringService(
       repository,
       logger,
-      undefined,
+      INERT_QUOTA_COUNTER,
       undefined,
       telemetry,
     );
@@ -68,7 +69,7 @@ describe('MeteringService', () => {
     const service = new MeteringService(
       repository,
       logger,
-      undefined,
+      INERT_QUOTA_COUNTER,
       undefined,
       telemetry,
     );
@@ -85,12 +86,20 @@ describe('MeteringService', () => {
   it('never lets a metering write failure change the caller result', async () => {
     const slow = new FakeUsageRepository();
     slow.delayMs = METERING_WRITE_TIMEOUT_MS * 3;
-    const slowService = new MeteringService(slow);
+    const slowService = new MeteringService(
+      slow,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
     await expect(slowService.finalize(input)).resolves.toBeUndefined();
 
     const failing = new FakeUsageRepository();
     failing.shouldFail = true;
-    const failingService = new MeteringService(failing);
+    const failingService = new MeteringService(
+      failing,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
     await expect(failingService.finalize(input)).resolves.toBeUndefined();
   });
 });

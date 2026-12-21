@@ -12,7 +12,10 @@ import { addMeteringEvidence } from '@/modules/metering/public/metering-evidence
 import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { FakeRepository } from '../../../../../test/support/idempotency/idempotency-service.spec-support';
-import { FakeUsageRepository } from '../../../../../test/support/metering/metering.service.spec-support';
+import {
+  FakeUsageRepository,
+  INERT_QUOTA_COUNTER,
+} from '../../../../../test/support/metering/metering.service.spec-support';
 import { createAdmissionGate } from './admission-gate.port';
 import { GradedPipelineEngine } from './graded-pipeline-engine';
 import {
@@ -739,7 +742,11 @@ describe('GradedPipelineEngine with unstored completion (#498)', () => {
   function setup(dispatch: () => Promise<unknown>) {
     const repository = new TransientStorageRepository();
     const usageRepository = new FakeUsageRepository();
-    const metering = new MeteringService(usageRepository);
+    const metering = new MeteringService(
+      usageRepository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
     const dispatcher = {
       dispatch: jest.fn(dispatch),
     } as unknown as OperationDispatcherPort;

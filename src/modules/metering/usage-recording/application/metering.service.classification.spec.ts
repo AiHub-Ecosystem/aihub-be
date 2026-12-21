@@ -3,6 +3,7 @@ import type { MeteringStatus } from '@/modules/metering/usage-recording/applicat
 import {
   FakeFailureLogger,
   FakeUsageRepository,
+  INERT_QUOTA_COUNTER,
   input,
 } from '../../../../../test/support/metering/metering.service.spec-support';
 import { MeteringService, resolveMeteringStatus } from './metering.service';
@@ -12,7 +13,11 @@ describe('MeteringService', () => {
     const repository = new FakeUsageRepository();
     repository.shouldFail = true;
     const logger = new FakeFailureLogger();
-    const service = new MeteringService(repository, logger);
+    const service = new MeteringService(
+      repository,
+      logger,
+      INERT_QUOTA_COUNTER,
+    );
 
     await expect(service.finalize(input)).resolves.toBeUndefined();
     expect(logger.records).toHaveLength(1);
@@ -105,7 +110,11 @@ describe('MeteringService', () => {
 
   it('does not let AI processing time decide token completeness', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize({
       ...input,
