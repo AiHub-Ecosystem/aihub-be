@@ -56,6 +56,7 @@ with the fence held for the whole sequence.
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
      scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
+     --target production \
      --restore-point <Restore point ISO> \
      --out /evidence/restore-baseline.json
    ```
@@ -66,9 +67,14 @@ with the fence held for the whole sequence.
    The Sandbox tier runs the same three commands against `ops-evidence-sandbox`
    with `--profile ops --profile sandbox`, its own Sandbox database and Redis
    URL, and a separate baseline file (for example
-   `/evidence/restore-baseline-sandbox.json`). The service mounts only the
+   `/evidence/restore-baseline-sandbox.json`), with `--target sandbox` instead
+   of `--target production`. The service mounts only the
    Sandbox secrets and Redis, so a Sandbox run never reads Production state and
    a Production run never reads Sandbox state.
+
+   A mutating command (capture or apply) must pass `--target` matching the
+   deployment, or the CLI refuses before dispatch; `--check` is read-only and
+   takes no target.
 
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis
@@ -83,6 +89,10 @@ with the fence held for the whole sequence.
      --dump <object name> --scratch-database <scratch db> \
      --out /evidence/restore-baseline-dump.json
    ```
+
+   Dump capture takes no `--target`: it reads the named scratch database
+   rather than a deployment, and the command refuses unless `DATABASE_URL`
+   really reaches `--scratch-database`.
 
    The command refuses unless the connection really reaches that scratch
    restore, and it reads no live Redis. A dump
@@ -122,6 +132,7 @@ dump`.
    sudo -n docker compose --env-file .env.production --profile ops \
      -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
      scripts/cli/cli.mjs restore:evidence --apply true --actor <you> \
+     --target production \
      --out /evidence/restore-baseline.json
    ```
 
