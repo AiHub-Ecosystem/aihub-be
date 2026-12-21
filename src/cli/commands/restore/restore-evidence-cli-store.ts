@@ -31,7 +31,6 @@ import { compareBillingAgainstBaseline } from './restore-guard';
 import {
   type RestoreQueryClient,
   monthStartOf,
-  readDatabaseHost,
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
 import {
@@ -100,10 +99,6 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
 
   get redisDatabase(): number | undefined {
     return this.input.redisDatabase;
-  }
-
-  async databaseHost(): Promise<string> {
-    return readDatabaseHost(this.input.database);
   }
 
   async databaseName(): Promise<string> {

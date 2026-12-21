@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -143,6 +144,8 @@ describe('baseline path safety', () => {
   });
 
   it('detects a parent swapped for a symlink through the held chain', () => {
+    const supportsDescriptorRelativeAccess =
+      process.platform !== 'win32' && existsSync('/proc/self/fd');
     const root = mkdtempSync(join(tmpdir(), 'restore-hold-'));
     const parent = join(root, 'parent');
     const inner = join(parent, 'inner');
@@ -158,18 +161,22 @@ describe('baseline path safety', () => {
       // Swap the whole parent for a symlink to another tree.
       renameSync(parent, `${parent}-moved`);
       symlinkSync(elsewhere, parent, 'dir');
-      let threw = false;
+      let failure: unknown;
       try {
         held.assertUnchanged();
-      } catch {
-        threw = true;
+      } catch (error) {
+        failure = error;
       }
-      // Where the chain is held by descriptor, the pathname swap is already
-      // irrelevant: the read resolves from the held directory inode.
-      expect(threw).toBe(process.platform === 'win32');
-      if (process.platform === 'win32') return;
-      expect(readFileSync(held.pathFor('baseline.json'), 'utf8')).toBe(
-        'held\n',
+      expect(failure instanceof RestoreBaselineError).toBe(
+        !supportsDescriptorRelativeAccess,
+      );
+      // The held descriptor keeps reads on the original directory after the
+      // pathname swap; fallback paths stop before following the new symlink.
+      const content = supportsDescriptorRelativeAccess
+        ? readFileSync(held.pathFor('baseline.json'), 'utf8')
+        : undefined;
+      expect(content).toBe(
+        supportsDescriptorRelativeAccess ? 'held\n' : undefined,
       );
     } finally {
       held.close();

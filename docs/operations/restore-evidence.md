@@ -162,8 +162,8 @@ with the fence held for the whole sequence.
 
    `--check` is the default and writes nothing. Review every
    `restore_evidence_*` line before applying. A live baseline must match this
-   deployment's database and Redis database; check and apply refuse one from
-   another tier or store, and a dump baseline must be passed with
+   deployment's configured PostgreSQL endpoint and database, plus its Redis
+   database; check and apply refuse one from another tier or store, and a dump baseline must be passed with
    `--source dump`.
 
 6. **Apply the conservative recovery.**

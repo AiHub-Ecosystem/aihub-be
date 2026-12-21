@@ -589,10 +589,14 @@ async function runQuotaReconciliation(input) {
  * The `--baseline` a guarded command was given, read through the runner
  * descriptor so a built CLI uses `dist/` and a source run uses tsx.
  * @param {string} path
+ * @param {OperatorDatabaseTarget | undefined} target
  */
-async function readSuppliedBaseline(path) {
+async function readSuppliedBaseline(path, target) {
+  const current =
+    target ??
+    (await inspectOperatorDatabase(process.env.DATABASE_URL ?? '', 'runtime'));
   const read = await loadCliRunner(restoreGuardDescriptor);
-  return read(path);
+  return read(path, process.env, { database: current.database });
 }
 
 /** @type {Record<DatabaseUrlKey, string | undefined>} */
@@ -2286,6 +2290,7 @@ async function pruneUsageCommand(options) {
       ? {
           baseline: await readSuppliedBaseline(
             requiredOption(options, 'baseline'),
+            safety.target,
           ),
         }
       : {}),
@@ -2366,9 +2371,12 @@ async function billingStatementCommand(options) {
       : {}),
     ...(close ? { closeAs: requiredOption(options, 'actor') } : {}),
   };
+  /** @type {OperatorDatabaseTarget | undefined} */
+  let target;
   if (close) {
     const safety = await prepareOperatorMutation('billing:statement', options);
     if (safety?.previewed === true) return;
+    target = safety?.target;
   }
   await runBilling(billingStatementDescriptor, {
     ...input,
@@ -2376,6 +2384,7 @@ async function billingStatementCommand(options) {
       ? {
           baseline: await readSuppliedBaseline(
             requiredOption(options, 'baseline'),
+            target,
           ),
         }
       : {}),
@@ -2423,6 +2432,7 @@ async function billingAdjustCommand(options) {
       ? {
           baseline: await readSuppliedBaseline(
             requiredOption(options, 'baseline'),
+            safety?.target,
           ),
         }
       : {}),

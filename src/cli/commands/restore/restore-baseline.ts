@@ -89,7 +89,7 @@ export interface RestoreBaselineSource {
   readonly dump?: string;
   /** Database and host target, without credentials. */
   readonly database: string;
-  /** The PostgreSQL host the evidence was read from, without credentials. */
+  /** The configured PostgreSQL endpoint used to read the evidence. */
   readonly databaseHost?: string;
   /** The Redis database index the counters were read from, for `live`. */
   readonly redisDatabase?: number;
@@ -97,6 +97,45 @@ export interface RestoreBaselineSource {
   readonly redisHost?: string;
   readonly capturedAt: string;
   readonly capturedBy: string;
+}
+
+/** Required identity dimensions when checking a live baseline's source. */
+export interface RestoreSourceIdentity {
+  readonly database: string | undefined;
+  readonly databaseHost: string | undefined;
+  readonly redisDatabase: number | undefined;
+  readonly redisHost: string | undefined;
+}
+
+/** The configured PostgreSQL endpoint, without credentials. */
+export function restoreDatabaseEndpointHost(
+  databaseUrl: string,
+): string | undefined {
+  try {
+    const host = new URL(databaseUrl.trim()).host;
+    return host === '' ? undefined : host;
+  } catch {
+    return undefined;
+  }
+}
+
+export function sameRestoreSourceIdentity(
+  source: RestoreBaselineSource,
+  current: RestoreSourceIdentity,
+): boolean {
+  return (
+    current.database !== undefined &&
+    current.databaseHost !== undefined &&
+    current.redisDatabase !== undefined &&
+    current.redisHost !== undefined &&
+    source.database === current.database &&
+    source.databaseHost !== undefined &&
+    source.databaseHost === current.databaseHost &&
+    source.redisDatabase !== undefined &&
+    source.redisDatabase === current.redisDatabase &&
+    source.redisHost !== undefined &&
+    source.redisHost === current.redisHost
+  );
 }
 
 export interface RestoreBaselineWindow {

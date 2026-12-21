@@ -25,7 +25,6 @@ function fakeStore(
     redisDatabase: 3,
     redisHost: 'redis.internal:6379',
     databaseName: async () => 'aihub',
-    databaseHost: async () => 'db.internal:5432',
     readEvidence: async () => ({
       quota: [{ organizationId: 'org_a', month: '2026-12', count: 4 }],
       sandbox: {
@@ -58,7 +57,7 @@ function fence(path: string): NodeJS.ProcessEnv {
 }
 
 const BASE: RestoreEvidenceCliInput = {
-  databaseUrl: 'postgres://unused',
+  databaseUrl: 'postgres://user:secret@db.internal:5432/aihub',
   redisUrl: 'redis://unused/0',
   actor: 'ops-alice',
   mode: 'check',
@@ -148,6 +147,45 @@ describe('restore:evidence', () => {
       from: '2026-12-20T09:00:00.000Z',
       to: '2026-12-20T10:00:00.000Z',
     });
+  });
+
+  it('captures the configured endpoint when a proxy connects to another server address', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    const serverHost = '10.23.4.7:5432';
+    const baseline = await runRestoreEvidenceCommand({
+      ...BASE,
+      databaseUrl: 'postgres://user:secret@pooler.internal:6432/aihub',
+      mode: 'capture',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      env: fence(marker),
+      store: fakeStore(),
+    });
+
+    expect(baseline.source.databaseHost).toBe('pooler.internal:6432');
+    expect(baseline.source.databaseHost).not.toBe(serverHost);
+  });
+
+  it('refuses to capture without a configured database endpoint', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    await expect(
+      runRestoreEvidenceCommand({
+        ...BASE,
+        databaseUrl: 'postgres:///aihub',
+        mode: 'capture',
+        restorePoint: '2026-12-20T09:00:00.000Z',
+        out,
+        env: fence(marker),
+        store: fakeStore(),
+      }),
+    ).rejects.toThrow('DATABASE_URL needs a configured host');
+    expect(existsSync(out)).toBe(false);
   });
 
   it('refuses check without the held fence and a matching Restore point', async () => {
@@ -268,24 +306,29 @@ describe('restore:evidence', () => {
       store: fakeStore(),
     });
 
-    // Every bound store here is the one the baseline came from, so the
-    // mismatch is the only reason each case refuses.
-    const sameHosts = {
-      redisHost: 'redis.internal:6379',
-      databaseHost: async () => 'db.internal:5432',
-    };
-    for (const store of [
-      fakeStore({ ...sameHosts, databaseName: async () => 'aihub_sandbox' }),
-      fakeStore({ ...sameHosts, redisDatabase: 4 }),
-      fakeStore({
-        ...sameHosts,
-        databaseHost: async () => 'db-other.internal:5432',
-      }),
-      fakeStore({ ...sameHosts, redisHost: 'redis-other.internal:6379' }),
+    // Each current store or endpoint differs in exactly one identity field.
+    for (const { store, databaseUrl } of [
+      {
+        store: fakeStore({ databaseName: async () => 'aihub_sandbox' }),
+        databaseUrl: BASE.databaseUrl,
+      },
+      {
+        store: fakeStore({ redisDatabase: 4 }),
+        databaseUrl: BASE.databaseUrl,
+      },
+      {
+        store: fakeStore({ redisHost: 'redis-other.internal:6379' }),
+        databaseUrl: BASE.databaseUrl,
+      },
+      {
+        store: fakeStore(),
+        databaseUrl: 'postgres://user:secret@db-other.internal:5432/aihub',
+      },
     ]) {
       await expect(
         runRestoreEvidenceCommand({
           ...BASE,
+          databaseUrl,
           redisUrl: 'redis://redis.internal:6379/3',
           baseline: out,
           env: fence(marker),

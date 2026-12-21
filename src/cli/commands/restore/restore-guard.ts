@@ -1,6 +1,12 @@
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { BillingIdentities } from '@/modules/metering/public/billing-statement';
-import { type RestoreBaseline, RestoreBaselineError } from './restore-baseline';
+import {
+  type RestoreBaseline,
+  RestoreBaselineError,
+  type RestoreSourceIdentity,
+  restoreDatabaseEndpointHost,
+  sameRestoreSourceIdentity,
+} from './restore-baseline';
 import { parseRestoreBaselineText } from './restore-baseline-parser';
 import {
   readRestoreFence,
@@ -202,13 +208,16 @@ export function compareBillingAgainstBaseline(
 export function readSuppliedBaseline(
   path: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  database?: Pick<RestoreSourceIdentity, 'database'>,
 ): RestoreBaseline | undefined {
   if (path === undefined) return undefined;
   const baseline = parseRestoreBaselineText(readSafeBaselineFile(path));
   if (!restoreGuardRequired(env)) return baseline;
   // Same Restore point as the fence, or this baseline is for another restore.
   requireHeldFence(env, baseline.restorePoint);
-  if (baseline.source.kind === 'live') databaseSourceIdentity(env, baseline);
+  if (baseline.source.kind === 'live') {
+    databaseSourceIdentity(env, baseline, database);
+  }
   return baseline;
 }
 
@@ -220,15 +229,12 @@ export function readSuppliedBaseline(
 function databaseSourceIdentity(
   env: NodeJS.ProcessEnv,
   baseline: RestoreBaseline,
+  database: Pick<RestoreSourceIdentity, 'database'> | undefined,
 ): void {
-  let database: string;
-  let databaseHost: string;
+  const databaseHost = restoreDatabaseEndpointHost(env['DATABASE_URL'] ?? '');
   let redisDatabase: number;
   let redisHost: string;
   try {
-    const databaseUrl = new URL(env['DATABASE_URL']?.trim() ?? '');
-    database = decodeURIComponent(databaseUrl.pathname.slice(1));
-    databaseHost = databaseUrl.host;
     const redisUrl = new URL(env['REDIS_URL']?.trim() ?? '');
     redisHost = redisUrl.host;
     const index = redisUrl.pathname.replace(/^\//, '');
@@ -236,29 +242,30 @@ function databaseSourceIdentity(
   } catch {
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_INVALID',
-      'a held fence needs readable DATABASE_URL and REDIS_URL values to verify the baseline source',
+      'a held fence needs a configured DATABASE_URL endpoint and readable REDIS_URL to verify the baseline source',
     );
   }
   if (
-    database === '' ||
-    databaseHost === '' ||
+    database === undefined ||
+    database.database === undefined ||
+    database.database.trim() === '' ||
+    databaseHost === undefined ||
     !Number.isSafeInteger(redisDatabase) ||
     redisDatabase < 0 ||
     redisHost === ''
   ) {
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_INVALID',
-      'a held fence needs readable DATABASE_URL and REDIS_URL values to verify the baseline source',
+      'a held fence needs a configured DATABASE_URL endpoint and readable REDIS_URL to verify the baseline source',
     );
   }
   if (
-    baseline.source.database !== database ||
-    baseline.source.databaseHost === undefined ||
-    baseline.source.databaseHost !== databaseHost ||
-    baseline.source.redisDatabase === undefined ||
-    baseline.source.redisDatabase !== redisDatabase ||
-    baseline.source.redisHost === undefined ||
-    baseline.source.redisHost !== redisHost
+    !sameRestoreSourceIdentity(baseline.source, {
+      ...database,
+      databaseHost,
+      redisDatabase,
+      redisHost,
+    })
   ) {
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_INVALID',

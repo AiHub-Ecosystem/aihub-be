@@ -72,8 +72,6 @@ export interface RestoreEvidenceStore {
   /** The Redis host the counters are read from, without credentials. */
   readonly redisHost?: string;
   databaseName(): Promise<string>;
-  /** The PostgreSQL host of the bound connection, without credentials. */
-  databaseHost(): Promise<string>;
   readEvidence(window: RestoreBaselineWindow): Promise<RestoreCapturedEvidence>;
   check(baseline: RestoreBaseline, now: Date): Promise<RestoreEvidenceReport>;
   apply(

@@ -5,6 +5,8 @@ import {
   type RestoreBaseline,
   type RestoreBaselineSource,
   overBoundEvidence,
+  restoreDatabaseEndpointHost,
+  sameRestoreSourceIdentity,
 } from './restore-baseline';
 import {
   parseRestoreBaselineText,
@@ -128,7 +130,12 @@ async function runWithStore(
     requireHeldFence(input.env ?? process.env, point);
     const capturedAt = now();
     const database = await store.databaseName();
-    const databaseHost = await store.databaseHost();
+    const databaseHost = restoreDatabaseEndpointHost(input.databaseUrl);
+    if (databaseHost === undefined) {
+      throw internalError(
+        'DATABASE_URL needs a configured host to identify restore evidence',
+      );
+    }
     // A dump-sourced baseline is only honest when it read the scratch restore
     // of that dump, named explicitly, and not the live target.
     if (input.sourceKind === 'dump') {
@@ -216,16 +223,16 @@ async function runWithStore(
   // another database or Redis database would compare the wrong tier's state.
   const database = await store.databaseName();
   if (baseline.source.kind === 'live') {
-    const databaseHost = await store.databaseHost();
+    const databaseHost = restoreDatabaseEndpointHost(input.databaseUrl);
     const redisHost = redisHostOf(input.redisUrl);
     if (
-      baseline.source.database !== database ||
-      baseline.source.redisDatabase !== store.redisDatabase ||
-      // A same-named database on another host is another deployment.
-      baseline.source.databaseHost !== databaseHost ||
-      (baseline.source.redisHost !== undefined &&
-        redisHost !== undefined &&
-        baseline.source.redisHost !== redisHost)
+      databaseHost === undefined ||
+      !sameRestoreSourceIdentity(baseline.source, {
+        database,
+        databaseHost,
+        redisDatabase: store.redisDatabase,
+        redisHost,
+      })
     ) {
       throw internalError(
         'the baseline was captured from another database, Redis database or host; capture it from this deployment',

@@ -208,6 +208,8 @@ describe('restoreGuardRequired', () => {
 });
 
 describe('readSuppliedBaseline under a held fence', () => {
+  const databaseIdentity = { database: baseline.source.database };
+
   function fencedFile(content: unknown): {
     readonly path: string;
     readonly env: NodeJS.ProcessEnv;
@@ -239,7 +241,7 @@ describe('readSuppliedBaseline under a held fence', () => {
         window: { from: stalePoint, to: '2026-12-20T09:00:00.000Z' },
       }),
     );
-    expect(() => readSuppliedBaseline(path, env)).toThrow(
+    expect(() => readSuppliedBaseline(path, env, databaseIdentity)).toThrow(
       'does not match the restore fence',
     );
   });
@@ -252,7 +254,7 @@ describe('readSuppliedBaseline under a held fence', () => {
       },
     });
     const { path, env } = fencedFile(captured);
-    expect(() => readSuppliedBaseline(path, env)).toThrow(
+    expect(() => readSuppliedBaseline(path, env, databaseIdentity)).toThrow(
       'captured from another database, Redis database or host',
     );
   });
@@ -264,10 +266,29 @@ describe('readSuppliedBaseline under a held fence', () => {
       { ...captured.source, redisHost: 'redis-other.internal:6379' },
     ]) {
       const { path, env } = fencedFile({ ...captured, source });
-      expect(() => readSuppliedBaseline(path, env)).toThrow(
+      expect(() => readSuppliedBaseline(path, env, databaseIdentity)).toThrow(
         'captured from another database, Redis database or host',
       );
     }
+  });
+
+  it('matches the configured endpoint when a proxy connects to another server address', () => {
+    const serverHost = '10.23.4.7:5432';
+    const configuredHost = 'pooler.internal:6432';
+    const captured = exampleBaseline({
+      source: { ...baseline.source, databaseHost: configuredHost },
+    });
+    const { path, env } = fencedFile(captured);
+    const poolerEnv = {
+      ...env,
+      DATABASE_URL: 'postgres://user:secret@pooler.internal:6432/aihub',
+    };
+    expect(configuredHost).not.toBe(serverHost);
+    expect(
+      readSuppliedBaseline(path, poolerEnv, {
+        database: captured.source.database,
+      }),
+    ).toEqual(captured);
   });
 
   it('refuses missing or malformed current Redis identity', () => {
@@ -278,8 +299,25 @@ describe('readSuppliedBaseline under a held fence', () => {
       'redis://redis.internal/NaN',
     ]) {
       expect(() =>
-        readSuppliedBaseline(path, { ...env, REDIS_URL: redisUrl }),
-      ).toThrow('readable DATABASE_URL and REDIS_URL');
+        readSuppliedBaseline(
+          path,
+          { ...env, REDIS_URL: redisUrl },
+          databaseIdentity,
+        ),
+      ).toThrow('configured DATABASE_URL endpoint and readable REDIS_URL');
+    }
+  });
+
+  it('refuses a live baseline without a configured database endpoint', () => {
+    const { path, env } = fencedFile(exampleBaseline());
+    for (const databaseUrl of [undefined, 'not-a-url', 'postgres:///aihub']) {
+      expect(() =>
+        readSuppliedBaseline(
+          path,
+          { ...env, DATABASE_URL: databaseUrl },
+          databaseIdentity,
+        ),
+      ).toThrow('configured DATABASE_URL endpoint');
     }
   });
 
@@ -291,7 +329,7 @@ describe('readSuppliedBaseline under a held fence', () => {
       { ...captured.source, redisHost: undefined },
     ]) {
       const { path, env } = fencedFile({ ...captured, source });
-      expect(() => readSuppliedBaseline(path, env)).toThrow(
+      expect(() => readSuppliedBaseline(path, env, databaseIdentity)).toThrow(
         'captured from another database, Redis database or host',
       );
     }
@@ -299,9 +337,9 @@ describe('readSuppliedBaseline under a held fence', () => {
 
   it('accepts the matching baseline and keeps opt-in reads outside a fence', () => {
     const { path, env } = fencedFile(exampleBaseline());
-    expect(readSuppliedBaseline(path, env)?.restorePoint).toBe(
-      '2026-12-20T09:00:00.000Z',
-    );
+    expect(
+      readSuppliedBaseline(path, env, databaseIdentity)?.restorePoint,
+    ).toBe('2026-12-20T09:00:00.000Z');
     // Outside a held fence an explicitly supplied baseline stays opt-in.
     const stalePoint = '2026-12-20T08:00:00.000Z';
     const stale = fencedFile(
