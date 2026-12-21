@@ -1126,9 +1126,11 @@ function requireAvatarDeployment(deployment) {
  * itself re-checks that the connection is the named scratch database, that the
  * fence holds, and the dump acknowledgement rules; nothing else is relaxed.
  * @param {CliOptions} options
+ * @param {CliOptions} options
+ * @param {string} databaseUrl the scratch connection, already read once
  * @returns {Promise<OperatorMutationSafety | undefined>}
  */
-async function prepareScratchCapture(options) {
+async function prepareScratchCapture(options, databaseUrl) {
   if (options.has('target') || options.has('dry-run')) usageError();
   const scratch = requiredOption(options, 'scratch-database');
   // A name that merely contains "scratch" is not proof: the operator must
@@ -1139,9 +1141,6 @@ async function prepareScratchCapture(options) {
       'the scratch marker does not name --scratch-database; declare the restored dump database first',
     );
   }
-  // The container's DATABASE_URL is the live tier's; a scratch capture names
-  // its own connection in a mounted file, which is never printed.
-  const databaseUrl = await scratchDatabaseUrl(options);
   const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
   if (target.database !== scratch) {
     throw new Error(
@@ -1892,7 +1891,9 @@ async function restoreEvidenceCommand(options) {
   // restored deployment and takes the ordinary preflight.
   const safety =
     dumpSourced && capture
-      ? await prepareScratchCapture(options)
+      ? // The URL read above is the one proven and the one dispatched: the
+        // secret file is never read a second time.
+        await prepareScratchCapture(options, databaseUrl)
       : await prepareOperatorMutation('restore:evidence', options);
   if (safety?.previewed === true) return;
   await runCliCommand(restoreEvidenceDescriptor, {

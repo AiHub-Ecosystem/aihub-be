@@ -51,27 +51,40 @@ function markerValue(content: string, key: string): string | undefined {
  * Refuses a path that reaches its target through a symlink or a non-directory
  * component: a marker or baseline redirected elsewhere is not the file the
  * operator named. Only the final component may be absent, which the caller
- * then treats as its own ordinary case.
+ * then treats as its own ordinary case; a missing parent is refused, because a
+ * later step could recreate it as a symlink.
  */
 function assertNoSymlinkedParent(absolute: string): void {
   const parts = resolve(absolute).split(sep);
   let current = parts[0] === '' ? sep : (parts[0] ?? sep);
-  for (const part of parts.slice(1)) {
+  const rest = parts.slice(1);
+  for (const [index, part] of rest.entries()) {
     current = join(current, part);
     let stats;
     try {
       stats = lstatSync(current);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      if (
+        (error as NodeJS.ErrnoException).code === 'ENOENT' &&
+        index === rest.length - 1
+      ) {
+        return;
+      }
       throw new RestoreBaselineError(
         'RESTORE_BASELINE_PATH_UNSAFE',
-        'the path cannot be inspected; refusing to guess',
+        'the path has a missing parent or cannot be inspected; refusing to guess',
       );
     }
     if (stats.isSymbolicLink()) {
       throw new RestoreBaselineError(
         'RESTORE_BASELINE_PATH_UNSAFE',
         'the path goes through a symlink',
+      );
+    }
+    if (index < rest.length - 1 && !stats.isDirectory()) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the path goes through a non-directory',
       );
     }
   }
@@ -253,7 +266,6 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
       'the baseline target is a symlink or not a regular file',
     );
   }
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (
     !resolve(directory).startsWith(resolve(dirname(target)) + sep) &&
     resolve(directory) !== resolve(dirname(target))
@@ -263,6 +275,10 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
       'the baseline directory is outside the target directory',
     );
   }
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // A parent created above could race with a symlink swap: verify the whole
+  // path again now that every component exists, before anything is opened.
+  assertNoSymlinkedParent(target);
   const name = target.split(sep).pop() ?? 'baseline.json';
   const temporary = join(
     directory,

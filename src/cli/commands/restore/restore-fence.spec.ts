@@ -92,4 +92,13 @@ describe('baseline path safety', () => {
     expect(writeAtomicBaseline({ path, content: '{}\n' })).toBe(path);
     expect(readSafeBaselineFile(path)).toBe('{}\n');
   });
+
+  it('refuses a missing parent instead of trusting a path it cannot inspect', () => {
+    const root = mkdtempSync(join(tmpdir(), 'restore-baseline-missing-'));
+    // Only the final component may be absent: a missing parent could later be
+    // recreated as a symlink, so a read refuses it rather than guessing.
+    expect(() =>
+      readSafeBaselineFile(join(root, 'absent-dir', 'baseline.json')),
+    ).toThrow(RestoreBaselineError);
+  });
 });

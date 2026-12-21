@@ -88,14 +88,22 @@ with the fence held for the whole sequence.
 
    ```sh
    sudo install -m 0600 -o 10001 -g 10001 /dev/null /srv/aihub/scratch-database-url
-   sudo sh -c 'printf "%s\n" "<scratch DATABASE_URL>" >/srv/aihub/scratch-database-url'
-   # The redirect above runs as root, so restore the owner and mode it needs.
+   # Read the URL without echoing it and without putting it in the command
+   # string (shell history or process arguments): stdin goes to sudo tee.
+   read -r -s -p 'scratch DATABASE_URL: ' SCRATCH_DATABASE_URL; echo
+   printf '%s\n' "$SCRATCH_DATABASE_URL" | \
+     sudo tee /srv/aihub/scratch-database-url >/dev/null
+   unset SCRATCH_DATABASE_URL
+   # tee writes as root, so restore the owner and mode the file needs.
    sudo chown 10001:10001 /srv/aihub/scratch-database-url
    sudo chmod 0600 /srv/aihub/scratch-database-url
    # Declare the restored dump database: a name that merely looks scratchy is
    # not proof, so the marker must name exactly --scratch-database.
    sudo install -m 0600 -o 10001 -g 10001 /dev/null /srv/aihub/scratch-target
-   sudo sh -c 'printf "%s\n" "<scratch db>" >/srv/aihub/scratch-target'
+   read -r -p 'scratch database name: ' SCRATCH_DATABASE
+   printf '%s\n' "$SCRATCH_DATABASE" | \
+     sudo tee /srv/aihub/scratch-target >/dev/null
+   unset SCRATCH_DATABASE
    sudo chown 10001:10001 /srv/aihub/scratch-target
    sudo chmod 0600 /srv/aihub/scratch-target
    export AIHUB_RESTORE_SCRATCH_MARKER_FILE=/srv/aihub/scratch-target
