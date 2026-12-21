@@ -4,6 +4,7 @@ import {
   RESTORE_BASELINE_SCHEMA_VERSION,
   type RestoreBaseline,
   type RestoreBaselineSource,
+  overBoundEvidence,
 } from './restore-baseline';
 import {
   parseRestoreBaselineText,
@@ -153,6 +154,15 @@ async function runWithStore(
     const evidence = await store.readEvidence(
       windowFromRestorePoint(point, capturedAt.toISOString()),
     );
+    // Never write a baseline the parser would reject: an over-bound section
+    // fails capture here, with the section named, instead of producing a file
+    // that check and apply cannot read.
+    const overBound = overBoundEvidence(evidence);
+    if (overBound !== undefined) {
+      throw internalError(
+        `restore evidence exceeds its baseline bound: ${overBound}; reconcile or reduce the window before capturing`,
+      );
+    }
     const baseline: RestoreBaseline = {
       schemaVersion: RESTORE_BASELINE_SCHEMA_VERSION,
       source: source(

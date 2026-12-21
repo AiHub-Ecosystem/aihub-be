@@ -1,8 +1,15 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
+import { RESTORE_BASELINE_LIMITS } from './restore-baseline';
 import { parseRestoreBaselineText } from './restore-baseline-parser';
 import {
   type RestoreEvidenceCliInput,
@@ -175,6 +182,46 @@ describe('restore:evidence', () => {
         store: fakeStore(),
       }),
     ).rejects.toThrow('does not match the restore fence');
+  });
+
+  it('refuses to write a baseline with an over-bound section', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    const base = fakeStore();
+    const store = fakeStore({
+      readEvidence: async () => ({
+        ...(await base.readEvidence({
+          from: '2026-12-20T09:00:00.000Z',
+          to: '2026-12-20T10:00:00.000Z',
+        })),
+        // One row past the parser's documented bound.
+        usage: Array.from(
+          { length: RESTORE_BASELINE_LIMITS.usageGroups + 1 },
+          () => ({
+            organizationId: 'org_a',
+            operation: 'writing.task2.grade',
+            month: '2026-12',
+            success: 1,
+            billable: 1,
+          }),
+        ),
+      }),
+    });
+
+    await expect(
+      runRestoreEvidenceCommand({
+        ...BASE,
+        mode: 'capture',
+        restorePoint: '2026-12-20T09:00:00.000Z',
+        out,
+        env: fence(marker),
+        store,
+      }),
+    ).rejects.toThrow('usage holds 10001 rows, over its bound of 10000');
+    // Nothing was written, so check/apply never see an unreadable file.
+    expect(existsSync(out)).toBe(false);
   });
 
   it('checks under a matching fence and emits the report', async () => {

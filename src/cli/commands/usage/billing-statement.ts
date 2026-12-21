@@ -270,6 +270,10 @@ export async function runBillingStatementCommand(
                     ...input.baseline.billing.closures,
                     ...input.baseline.billing.adjustments,
                   ]
+                    // Only this statement's month: a historical baseline row
+                    // must not pull an unrelated Organization into the close
+                    // set and create an empty closure for it.
+                    .filter((row) => row.month === month.label)
                     .map((row) => row.organizationId)
                     .filter(
                       (id) =>

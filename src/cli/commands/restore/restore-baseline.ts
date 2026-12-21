@@ -20,6 +20,68 @@ export const RESTORE_BASELINE_LIMITS = {
   billingRows: 10_000,
 } as const;
 
+/**
+ * The bounded sections of captured evidence and their limits. Returns the
+ * first section over its bound, or undefined. Capture refuses rather than
+ * writing a file the parser would later reject: a truncated section would
+ * need an explicit unknown tail, and silently dropping rows is not allowed.
+ */
+export function overBoundEvidence(
+  evidence: Pick<
+    RestoreBaseline,
+    'quota' | 'sandbox' | 'idempotency' | 'usage' | 'billing'
+  >,
+): string | undefined {
+  const checks: readonly (readonly [string, number, number])[] = [
+    ['quota', evidence.quota.length, RESTORE_BASELINE_LIMITS.quotaCounters],
+    [
+      'sandbox.reserved',
+      evidence.sandbox.reserved.rows.length,
+      RESTORE_BASELINE_LIMITS.sandboxReservations,
+    ],
+    [
+      'sandbox.released',
+      evidence.sandbox.released.rows.length,
+      RESTORE_BASELINE_LIMITS.sandboxReservations,
+    ],
+    [
+      'sandbox.allowance.defaults',
+      evidence.sandbox.allowance.defaults.length,
+      RESTORE_BASELINE_LIMITS.allowanceDefaults,
+    ],
+    [
+      'sandbox.allowance.overrides',
+      evidence.sandbox.allowance.overrides.length,
+      RESTORE_BASELINE_LIMITS.allowanceOverrides,
+    ],
+    [
+      'sandbox.allowance.effective',
+      evidence.sandbox.allowance.effective.length,
+      RESTORE_BASELINE_LIMITS.allowanceEffective,
+    ],
+    [
+      'idempotency',
+      evidence.idempotency.rows.length,
+      RESTORE_BASELINE_LIMITS.idempotencyRecords,
+    ],
+    ['usage', evidence.usage.length, RESTORE_BASELINE_LIMITS.usageGroups],
+    [
+      'billing.closures',
+      evidence.billing.closures.length,
+      RESTORE_BASELINE_LIMITS.billingRows,
+    ],
+    [
+      'billing.adjustments',
+      evidence.billing.adjustments.length,
+      RESTORE_BASELINE_LIMITS.billingRows,
+    ],
+  ];
+  const over = checks.find(([, actual, limit]) => actual > limit);
+  return over === undefined
+    ? undefined
+    : `${over[0]} holds ${String(over[1])} rows, over its bound of ${String(over[2])}`;
+}
+
 export interface RestoreBaselineSource {
   /** `live` read the pre-restore state; `dump` read a scratch restore of a dump. */
   readonly kind: 'live' | 'dump';
