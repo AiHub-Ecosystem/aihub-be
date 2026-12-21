@@ -61,6 +61,13 @@ export function timestamp(value: unknown, field: string): string {
   return parsed;
 }
 
+/** Billing adjustment targets use Date.parse validation and retain their stored text. */
+function billingAdjustmentTimestamp(value: unknown, field: string): string {
+  const parsed = text(value, field);
+  if (Number.isNaN(Date.parse(parsed))) invalid(field);
+  return parsed;
+}
+
 export function month(value: unknown, field: string): string {
   const parsed = text(value, field);
   if (!MONTH.test(parsed)) invalid(field);
@@ -133,11 +140,14 @@ export function billingAdjustmentTarget(value: unknown): unknown {
     return { request_ids: ids };
   }
   const period = record(entry['period'], 'billing.adjustments.corrects.period');
-  const from = timestamp(
+  const from = billingAdjustmentTimestamp(
     period['from'],
     'billing.adjustments.corrects.period.from',
   );
-  const to = timestamp(period['to'], 'billing.adjustments.corrects.period.to');
+  const to = billingAdjustmentTimestamp(
+    period['to'],
+    'billing.adjustments.corrects.period.to',
+  );
   if (Date.parse(from) >= Date.parse(to)) {
     invalid('billing.adjustments.corrects.period');
   }

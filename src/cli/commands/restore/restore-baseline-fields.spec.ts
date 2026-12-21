@@ -23,6 +23,22 @@ describe('billingAdjustmentTarget', () => {
     });
   });
 
+  it('accepts and preserves ordered period bounds with timezone offsets', () => {
+    expect(
+      billingAdjustmentTarget({
+        period: {
+          from: '2026-11-01T00:00:00+07:00',
+          to: '2026-11-02T00:00:00+07:00',
+        },
+      }),
+    ).toEqual({
+      period: {
+        from: '2026-11-01T00:00:00+07:00',
+        to: '2026-11-02T00:00:00+07:00',
+      },
+    });
+  });
+
   it.each([
     ['an empty id list', { request_ids: [] }],
     [
@@ -35,8 +51,8 @@ describe('billingAdjustmentTarget', () => {
       },
     ],
     [
-      'a non-ISO period bound',
-      { period: { from: '2026-12-01', to: '2026-12-02T00:00:00.000Z' } },
+      'an invalid period bound',
+      { period: { from: 'not-a-timestamp', to: '2026-12-02T00:00:00.000Z' } },
     ],
     ['an unknown shape', { requests: 3 }],
   ])('refuses %s', (_name, value) => {

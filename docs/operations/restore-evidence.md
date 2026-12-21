@@ -280,6 +280,13 @@ exactly when the guard must apply. Outside a restore the guard stays opt-in, so
 the routine billing close and the daily scheduled prune keep running. A
 read-only `billing:statement` is never guarded.
 
+Run these guarded writes through `restore-fence.sh evidence-run` with the
+`ops-evidence` service, or `ops-evidence-sandbox` for Sandbox. Those one-offs
+mount the held marker; pass `--baseline /evidence/restore-baseline.json` as
+well. The ordinary `app` and `app-sandbox` one-offs do not mount the marker,
+so they cannot enforce the fence and must not run these commands during a
+restore.
+
 ## Rehearsal scenarios
 
 Each scenario was exercised in `test/db/billing/restore-evidence.spec.ts`

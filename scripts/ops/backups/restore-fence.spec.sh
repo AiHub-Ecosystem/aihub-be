@@ -164,6 +164,9 @@ run_fence evidence-run ops-evidence scripts/cli/cli.mjs restore:evidence \
 }
 assert_contains "$test_root/marker.mode" '604'
 assert_marker_mode 600
+expect_failure 'guarded recovery run rejects an app service' \
+  run_fence evidence-run app scripts/cli/cli.mjs billing:statement --close
+assert_contains "$test_root/last.err" 'ops-evidence|ops-evidence-sandbox'
 FAKE_DOCKER_RUN_FAIL=1 expect_failure 'evidence run command failure' \
   run_fence evidence-run ops-evidence scripts/cli/cli.mjs restore:evidence --check true
 assert_contains "$test_root/marker.mode" '604'

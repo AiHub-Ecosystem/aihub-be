@@ -1830,9 +1830,17 @@ names only the CLI target and its arguments.
 
 Use `app-sandbox` instead of `app` for the Sandbox tier. Only the HTTP
 bootstrap starts the email poller and schedulers, and the CLI dispatcher
-never loads it, so a one-off container cannot send email or mutate state
-behind the fence. The database container below is `AIHUB_POSTGRES_CONTAINER`
-from `~/.aihub-backup.env` (default `aihub-db`).
+never loads it, so a one-off container cannot run those background writers.
+The database container below is `AIHUB_POSTGRES_CONTAINER` from
+`~/.aihub-backup.env` (default `aihub-db`).
+
+The ordinary `app` and `app-sandbox` one-offs do not mount the restore-fence
+marker. Run `billing:statement --close`, `billing:adjust` and `usage:prune`
+through `restore-fence.sh evidence-run` with `ops-evidence` or
+`ops-evidence-sandbox` for the matching tier, passing
+`--baseline /evidence/restore-baseline.json`. This makes them see the held
+fence and require the captured baseline. Do not run these guarded commands
+through the ordinary app one-offs during a restore.
 
 1. **Fence.** Stop every writer before touching the database:
 
