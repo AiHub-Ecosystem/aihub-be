@@ -206,9 +206,9 @@ it short. Do not copy an issue's acceptance criteria here; link it.
 - **Evidence**: metering specs covering rejected and slow writes. Executed.
 - **Detection**: the usage-completeness report and billing statement are the
   reconciliation path.
-- **Status**: **Implemented, evidence incomplete**. Write and projection
-  ordering is owned by
-  [#918](https://github.com/AiHub-Ecosystem/aihub-be/issues/918) and
+- **Status**: **Implemented, evidence incomplete**. The quota projection is
+  idempotent per request through a Redis spend claim (#918); the remaining
+  write-ordering work is
   [#1979](https://github.com/AiHub-Ecosystem/aihub-be/issues/1979) (**Tracked
   gap**, P2). (ADR-0016, ADR-0019, ADR-0256, ADR-0257.)
 

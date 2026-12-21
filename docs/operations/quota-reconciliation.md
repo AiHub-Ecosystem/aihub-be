@@ -84,6 +84,12 @@ compare-and-set against the earlier read. A request increment between the read
 and overwrite can be lost temporarily; the next pass repairs it from durable
 usage.
 
+The finalizer also keeps a per-organization spend set beside the counter. Its
+members are digests of request IDs and it expires with the counter's 40-day
+TTL. It is protection state, never billing evidence, and does not replace this
+reconciliation: a crash between the increment and the usage insert is still
+repaired from `usage_records` on the next pass.
+
 The background scrubber uses the configured drift threshold before writing.
 The manual `quota:reconcile` command has no threshold: it rewrites every key,
 including zero counters and the 40-day TTL, making it the operator path for
