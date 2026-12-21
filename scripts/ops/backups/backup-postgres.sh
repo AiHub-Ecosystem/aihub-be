@@ -30,12 +30,14 @@
 #   backup-postgres.sh [postgres-backup]   the scheduled run (crontab)
 #   backup-postgres.sh catch-up            one run only if hourly is stale;
 #                                          the host-job installer calls it
+#   backup-postgres.sh post-restore         the mandatory run after a restore
+#                                          fence lift; waits for the lock
 #   backup-postgres.sh repair <db> <cadence> <period>
 #   backup-postgres.sh acknowledge <db> <cadence> <period> --reason <text>
 #
 # A cron run that finds the backup lock held is skipped; an operator mode
-# (repair, acknowledge, catch-up) waits briefly and then fails with code 75, so
-# it never reports success without doing its work.
+# (repair, acknowledge, catch-up, post-restore) waits briefly and then fails
+# with code 75, so it never reports success without doing its work.
 #
 # Configuration lives in a mode-0600 file on the host, never in the repository:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, AGE_RECIPIENT
@@ -56,9 +58,6 @@ readonly LOCK_WAIT_SECONDS=300
 readonly CONFIG_FILE=${AIHUB_BACKUP_CONFIG:-$HOME/.aihub-backup.env}
 readonly LOG_FILE=${AIHUB_BACKUP_LOG:-$HOME/aihub-postgres-backup.log}
 readonly METRICS_DIR=${AIHUB_HOST_JOB_METRICS_DIR:-$HOME/.aihub-host-job-metrics}
-# The hourly window is the shortest cadence; backup-cadence.sh holds the
-# per-cadence windows and retention.
-readonly HOURLY_MAX_AGE_SECONDS=8400
 # A catch-up runs only when hourly evidence is older than this.
 readonly CATCH_UP_MAX_AGE_SECONDS=3600
 readonly TOOLS_DIR=${AIHUB_BACKUP_TOOLS_DIR:-$HOME/.aihub-backup-tools}
@@ -76,7 +75,7 @@ readonly CADENCE_LIB="$SCRIPT_DIR/backup-cadence.sh"
 
 MODE=run
 case "${1:-}" in
-  repair | acknowledge | catch-up)
+  repair | acknowledge | catch-up | post-restore)
     MODE=$1
     shift
     ;;
@@ -95,6 +94,7 @@ ENCRYPTED_BYTES=
 ENCRYPTED_SHA256=
 OVERRIDE_REASON=
 RUN_EPOCH=
+STAMP_EPOCH=
 
 cleanup() {
   snapshot_close failure
@@ -128,7 +128,7 @@ record_job_result() {
   if mkdir -p -- "$METRICS_DIR" && chmod 755 "$METRICS_DIR" && {
     printf 'aihub_host_job_last_%s_timestamp_seconds{task="postgres-backup"} %s\n' "$outcome" "$(date +%s)"
     if [[ "$outcome" == success ]]; then
-      printf 'aihub_host_job_max_age_seconds{task="postgres-backup"} %s\n' "$HOURLY_MAX_AGE_SECONDS"
+      printf 'aihub_host_job_max_age_seconds{task="postgres-backup"} %s\n' "$(cadence_window hourly)"
     fi
   } >"$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$file"; then
     return 0
@@ -261,7 +261,11 @@ remote_bytes() { # remote object path
 
 remote_sha256() { # remote object path
   local out
-  out=$(rclone sha256sum "$1" 2>/dev/null) || return 1
+  # S3-compatible storage (R2) exposes only MD5 natively, so rclone returns no
+  # SHA-256 unless it downloads the object to hash it (rclone docs: sha256sum
+  # --download). Without --download every retry over an existing dump would
+  # fail as dump_digest_mismatch.
+  out=$(rclone sha256sum --download "$1" 2>/dev/null) || return 1
   out=${out%% *}
   [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s' "$out"
@@ -477,21 +481,20 @@ publish_prefix() { # prefix db dump_name manifest_name
 
 # ---- one database ----
 
-backup_one_database() { # db
+# Takes one database's snapshot, dump, manifest and publication. Sets
+# STAMP_EPOCH for the caller's gap detection.
+capture_one_database() { # db
   local db=$1 scope=production application_name name manifest manifest_plain
   local file manifest_file restore_point started=$SECONDS snapshot_id migration_line= dump_deadline
+  local stamp stamp_epoch
   local -a table_lines=() codes=()
   local prefix db_ok=true
   [[ "$db" == aihub_sandbox ]] && scope=sandbox
   application_name="aihub-be:$scope:backup"
   # Each database carries its own Restore point, taken just before its snapshot
   # opens: the Sandbox pair is not stamped with the time the Production dump began.
-  # Tests pin the clock with AIHUB_BACKUP_NOW; production reads it live.
-  if [[ "$NOW" == now ]]; then
-    stamp_epoch=$(date -u +%s) || return 1
-  else
-    stamp_epoch=$(date -u -d "$NOW" +%s) || return 1
-  fi
+  stamp_epoch=$(now_epoch) || return 1
+  STAMP_EPOCH=$stamp_epoch
   stamp=$(date -u -d "@$stamp_epoch" +%Y%m%dT%H%M%SZ) || return 1
   name="$db-$stamp.dump.age"
   manifest="$db-$stamp.manifest.age"
@@ -605,7 +608,6 @@ backup_one_database() { # db
       record_cadence_outcome "$db" "$prefix" success "$stamp_epoch"
     else
       db_ok=false
-      record_cadence_outcome "$db" "$prefix" failure "$stamp_epoch"
     fi
   done
   if [[ "$db_ok" == true ]]; then
@@ -617,6 +619,65 @@ backup_one_database() { # db
   fi
   log_line "backup $db failed step=publish prefixes=$(IFS=,; printf '%s' "${prefixes[*]}")"
   return 1
+}
+
+# A failed publication is a gap the moment it happens, for every prefix the
+# run attempted: a later success moves covered_restore_point past it, so
+# detection from covered state would never see it (story 30). The hourly gap
+# is recorded too, because the same run's hourly success can cover it.
+record_failed_run() { # db restore_point_epoch
+  local db=$1 epoch=$2 prefix cadence file
+  for prefix in "${prefixes[@]}"; do
+    cadence=$prefix
+    file=$(cadence_state_file "$db" "$cadence")
+    [[ -f "$file" ]] || state_set "$file" "activated_at=$(now_epoch)" || return 1
+    state_set "$file" "last_failure_at=$(now_epoch)" || return 1
+    record_missing_period "$db" "$cadence" "$(period_of_epoch "$cadence" "$epoch")" "$epoch" ||
+      return 1
+  done
+  return 0
+}
+
+# A run that fails before it publishes (snapshot, manifest, shrink guard) or
+# whose upload fails leaves the same gap; record it now, while the run's own
+# Restore point still names the period (story 30).
+backup_one_database() { # db
+  local db=$1 code=0
+  capture_one_database "$db" || code=$?
+  if (( code != 0 )) && [[ -n "$STAMP_EPOCH" ]]; then
+    record_failed_run "$db" "$STAMP_EPOCH" || log_line "backup $db gap_record_failed"
+  fi
+  return "$code"
+}
+
+# Records every daily and monthly slot whose window has passed since the
+# cadence's evidence covered it, on every run. A run that fails before it
+# publishes, a skipped slot, and a failed upload all leave the same gap, and a
+# later success moves covered_restore_point past it: detecting from covered
+# state keeps the gap visible (story 30). A missing hourly run is covered by
+# the hourly window on purpose (one skipped hour is still inside the RPO).
+record_run_gaps() { # db
+  local db=$1 cadence file ref window slot cap count key now
+  now=$(now_epoch)
+  for cadence in daily monthly; do
+    file=$(cadence_state_file "$db" "$cadence")
+    [[ -f "$file" ]] || continue
+    ref=$(state_get "$file" covered_restore_point) ||
+      ref=$(state_get "$file" activated_at) || continue
+    [[ "$ref" =~ ^[0-9]+$ ]] || continue
+    window=$(cadence_window "$cadence")
+    key=$(period_of_epoch "$cadence" "$ref") || continue
+    slot=$(next_slot_epoch "$cadence" "$(period_slot "$cadence" "$key")") || continue
+    cap=$(cadence_retention "$cadence")
+    count=0
+    while (( count < cap )); do
+      (( slot + window <= now )) || break
+      key=$(period_of_epoch "$cadence" "$slot") || break
+      record_missing_period "$db" "$cadence" "$key" "$slot" || return 1
+      slot=$(next_slot_epoch "$cadence" "$slot") || break
+      count=$((count + 1))
+    done
+  done
 }
 
 # shellcheck source=backup-cadence.sh
@@ -709,7 +770,9 @@ fi
 
 status=0
 for db in "${DATABASES[@]}"; do
-  if ! backup_one_database "$db"; then
+  if backup_one_database "$db"; then
+    record_run_gaps "$db" || log_line "backup $db missing_period_detection_failed"
+  else
     status=1
   fi
 done

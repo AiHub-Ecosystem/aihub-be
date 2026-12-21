@@ -8,7 +8,7 @@ import { createTestPool } from '../shared/database';
 /**
  * The Backup manifest evidence (scripts/ops/backups/backup-snapshot.sql) must
  * describe the exported snapshot, not a later database state (#2451,
- * ADR-0272). Concurrent writes and post-snapshot pruning happen between the
+ * ADR-0275). Concurrent writes and post-snapshot pruning happen between the
  * evidence read and a second session importing the same snapshot, and both
  * sessions must agree with each other and with what the dump would hold.
  */

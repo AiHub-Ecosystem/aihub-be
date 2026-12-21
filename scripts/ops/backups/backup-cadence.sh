@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Cadence tracking for the Postgres backup (#2451), sourced by
-# backup-postgres.sh: it defines functions and one table, and expects the
-# caller to have set DATABASES, STATE_DIR, METRICS_DIR, NOW, LOG_FILE,
-# SHRINK_BASELINE, ENCRYPTED_BYTES, tmp_path, and to provide state_get,
-# state_set, log_line, now_epoch, prefix_of, list_dump_pairs and publish_prefix.
+# backup-postgres.sh: it defines functions and two tables. The caller sets
+# DATABASES, STATE_DIR, METRICS_DIR, LOG_FILE, ENCRYPTED_BYTES and RUN_EPOCH,
+# and provides state_get, state_set, log_line, now_epoch, remote_prefix,
+# remote_bytes, list_dump_pairs, publish_prefix and aihub_restore_point_epoch.
 #
 #   detect_missing_periods            record every window that passed without a pair
 #   record_cadence_outcome           one success or failure per database and cadence
@@ -20,6 +20,13 @@ declare -A CADENCE=(
   [hourly_pattern]=^[0-9]{8}T[0-9]{2}$ [daily_pattern]=^[0-9]{4}-[0-9]{2}-[0-9]{2}$
   [monthly_pattern]=^[0-9]{4}-[0-9]{2}$
 )
+# The exported metric for each persisted cadence-state key.
+declare -A CADENCE_METRIC=(
+  [activated_at]=aihub_backup_cadence_activated_timestamp_seconds
+  [last_success_at]=aihub_backup_cadence_last_success_timestamp_seconds
+  [covered_restore_point]=aihub_backup_cadence_covered_restore_point_seconds
+  [last_failure_at]=aihub_backup_cadence_last_failure_timestamp_seconds
+)
 
 cadence_state_file() { printf '%s/cadence/%s-%s.state' "$STATE_DIR" "$1" "$2"; }
 missing_record_file() { printf '%s/missing/%s-%s-%s.state' "$STATE_DIR" "$1" "$2" "$3"; }
@@ -29,7 +36,8 @@ period_format() { printf '%s' "${CADENCE[${1}_format]}"; }
 parse_period() { [[ "${2:-}" =~ ${CADENCE[${1}_pattern]:-^$} ]]; }
 
 # The start of the scheduled slot a period names: hourly YYYYMMDDTHH, daily
-# YYYY-MM-DD, monthly YYYY-MM, all at 00 UTC.
+# YYYY-MM-DD, monthly YYYY-MM, all at 00 UTC. The key is also the slot's date
+# string, so the step can be applied to it directly.
 period_slot() { # cadence period
   local iso
   case "$1" in
@@ -40,14 +48,31 @@ period_slot() { # cadence period
   date -u -d "$iso" +%s
 }
 
-# The first scheduled slot strictly after the point evidence covers.
-first_slot_after() { # cadence epoch
-  local floor
-  case "$1" in
-    hourly) floor=$(date -u -d "@$2" +%FT%H:00:00Z); date -u -d "$floor +1 hour" +%FT%H:00:00Z ;;
-    daily) floor=$(date -u -d "@$2" +%FT00:00:00Z); date -u -d "$floor +1 day" +%FT00:00:00Z ;;
-    monthly) floor=$(date -u -d "@$2" +%Y-%m-01T00:00:00Z); date -u -d "$floor +1 month" +%FT00:00:00Z ;;
-  esac
+# Seconds from one slot to the next. GNU date accepts only seconds after an
+# @epoch (`@epoch +1 month` is rejected), so a calendar step is applied to the
+# slot's own date string, where a month is valid.
+slot_step_seconds() { # cadence epoch
+  local step=${CADENCE[${1}_step]}
+  if [[ "$step" == calendar ]]; then
+    local month_start next_month
+    month_start=$(date -u -d "@$2" +%Y-%m-01) || return 1
+    next_month=$(date -u -d "$month_start +1 month" +%s) || return 1
+    printf '%s' $(( next_month - $(date -u -d "$month_start" +%s) ))
+  else
+    printf '%s' "$step"
+  fi
+}
+
+next_slot_epoch() { # cadence epoch
+  local step
+  step=$(slot_step_seconds "$1" "$2") || return 1
+  printf '%s' $(( $2 + step ))
+}
+
+# The period key of the slot an epoch falls in: the newest slot whose start is
+# at or before it. The key is the slot's own date string, one per cadence.
+period_of_epoch() { # cadence epoch
+  date -u -d "@$2" +"$(period_format "$1")"
 }
 
 # Every scheduled slot whose window passed without evidence becomes one
@@ -55,7 +80,7 @@ first_slot_after() { # cadence epoch
 # Records are never rewritten: repaired and acknowledged ones keep their
 # outcome after newer successes, so a newer backup cannot rewrite history.
 detect_missing_periods() {
-  local db cadence file window ref slot_epoch step cap count key now
+  local db cadence file window ref slot_epoch cap count key now
   now=$(now_epoch)
   for db in "${DATABASES[@]}"; do
     for cadence in hourly daily monthly; do
@@ -65,20 +90,19 @@ detect_missing_periods() {
       ref=$(state_get "$file" covered_restore_point) ||
         ref=$(state_get "$file" activated_at) || continue
       [[ "$ref" =~ ^[0-9]+$ ]] || continue
-      slot_epoch=$(date -u -d "$(first_slot_after "$cadence" "$ref")" +%s) || continue
-      step=${CADENCE[${cadence}_step]}
+      # Start at the first slot strictly after the one the evidence covers.
+      # Snapping to the slot start first matters: advancing from a mid-slot
+      # Restore point (13:47) would skip the next slot and name the wrong key.
+      key=$(period_of_epoch "$cadence" "$ref") || continue
+      slot_epoch=$(next_slot_epoch "$cadence" "$(period_slot "$cadence" "$key")") || continue
       cap=$(cadence_retention "$cadence")
       count=0
       while (( count < cap )); do
         (( slot_epoch + window <= now )) || break
-        key=$(date -u -d "@$slot_epoch" +"$(period_format "$cadence")") || break
+        key=$(period_of_epoch "$cadence" "$slot_epoch") || break
         record_missing_period "$db" "$cadence" "$key" "$slot_epoch" ||
           return 1
-        if [[ "$step" == calendar ]]; then
-          slot_epoch=$(date -u -d "@$slot_epoch +1 month" +%s) || break
-        else
-          slot_epoch=$((slot_epoch + step))
-        fi
+        slot_epoch=$(next_slot_epoch "$cadence" "$slot_epoch") || break
         count=$((count + 1))
       done
     done
@@ -93,14 +117,10 @@ record_missing_period() { # db cadence period expected_epoch
   log_line "backup $1 cadence=$2 missing_period=$3"
 }
 
-# A failed daily or monthly publication is a gap the moment it happens:
-# recording it now means a later success, which moves covered_restore_point
-# past it, cannot erase it. A missed hourly run is covered by the hourly
-# window on purpose (one skipped hour is still inside the RPO target). The
-# period is the one the dump was for, named by its Restore point, not by the
-# run start, which can fall in the next slot when a run crosses midnight.
+# Records one cadence's success or failure for a database. A failed period is
+# recorded separately (record_failed_run), from the run's own Restore point.
 record_cadence_outcome() { # db cadence success|failure [restore_point_epoch]
-  local file period_epoch=${4:-$RUN_EPOCH}
+  local file
   file=$(cadence_state_file "$1" "$2")
   if [[ ! -f "$file" ]]; then
     state_set "$file" "activated_at=$(now_epoch)" || return 1
@@ -109,18 +129,13 @@ record_cadence_outcome() { # db cadence success|failure [restore_point_epoch]
     state_set "$file" "last_success_at=$(now_epoch)" "covered_restore_point=$4"
   else
     state_set "$file" "last_failure_at=$(now_epoch)" || return 1
-    # A failed copy is the newest gap; the retention cap only bounds the
-    # back-fill in detect_missing_periods, so it must not hide this one.
-    [[ "$2" == hourly ]] ||
-      record_missing_period "$1" "$2" \
-        "$(date -u -d "@$period_epoch" +"$(period_format "$2")")" "$period_epoch"
   fi
 }
 
 # Bounded labels only (two databases, three cadences); the per-period detail
 # stays in STATE_DIR for the operator.
 write_cadence_metrics() {
-  local db cadence file key value metric record count tmp
+  local db cadence file key value record count tmp
   tmp="$METRICS_DIR/postgres-backup-cadence.prom.tmp"
   mkdir -p -- "$METRICS_DIR" && chmod 755 "$METRICS_DIR" || return 1
   {
@@ -132,16 +147,11 @@ write_cadence_metrics() {
       for cadence in hourly daily monthly; do
         file=$(cadence_state_file "$db" "$cadence")
         if [[ -f "$file" ]]; then
-          for key in activated_at last_success_at covered_restore_point last_failure_at; do
+          for key in "${!CADENCE_METRIC[@]}"; do
             value=$(state_get "$file" "$key") || continue
             [[ "$value" =~ ^[0-9]+$ ]] || continue
-            case "$key" in
-              activated_at) metric=aihub_backup_cadence_activated_timestamp_seconds ;;
-              last_success_at) metric=aihub_backup_cadence_last_success_timestamp_seconds ;;
-              covered_restore_point) metric=aihub_backup_cadence_covered_restore_point_seconds ;;
-              last_failure_at) metric=aihub_backup_cadence_last_failure_timestamp_seconds ;;
-            esac
-            printf '%s{cadence="%s",database="%s"} %s\n' "$metric" "$cadence" "$db" "$value"
+            printf '%s{cadence="%s",database="%s"} %s\n' \
+              "${CADENCE_METRIC[$key]}" "$cadence" "$db" "$value"
           done
         fi
         count=0
@@ -206,29 +216,30 @@ cmd_acknowledge() { # db cadence period --reason text
   printf 'acknowledged %s %s %s: %s\n' "$db" "$cadence" "$period" "$reason"
 }
 
-# The earliest hourly pair inside the period's own slot: a pair from the next
-# period, or a later hour inside the window, is never relabeled as it.
+# The hourly pair from the missing period's own original slot: the record's
+# expected_at, or the period's start for a record written before it stored one.
+# A later hour in the window, or a pair from the next period, is never
+# relabeled as the missing period (ADR-0275: repair uses the pair from the
+# original Restore point).
 find_pair_for_period() { # db cadence period
-  local db=$1 cadence=$2 period=$3 dump manifest epoch slot slot_end step selected=
+  local db=$1 cadence=$2 period=$3 dump epoch slot slot_end
   slot=$(period_slot "$cadence" "$period") || return 1
-  step=${CADENCE[${cadence}_step]}
-  if [[ "$step" == calendar ]]; then
-    slot_end=$(date -u -d "@$slot +1 month" +%s) || return 1
-  else
-    slot_end=$((slot + step)) || return 1
-  fi
+  # Only the slot's own hour counts: the pair is stamped just before its
+  # snapshot, so it sits at or after the slot start, never a later hour. The
+  # listing is newest first, so the earliest match is the original pair.
+  slot_end=$((slot + 3600))
+  local pairs
+  pairs=$(list_dump_pairs "$db") || return 1
   while IFS= read -r pair; do
     [[ -n "$pair" ]] || continue
     dump=${pair%% *}
     epoch=$(aihub_restore_point_epoch "$dump") || continue
     if (( epoch >= slot && epoch < slot_end )); then
-      # The listing is newest first, so the last match is the period's
-      # original pair, not a later hour that also falls inside the slot.
-      selected=$pair
+      printf '%s' "$pair"
+      return 0
     fi
-  done < <(list_dump_pairs "$db")
-  [[ -n "$selected" ]] || return 1
-  printf '%s' "$selected"
+  done <<<"$(printf '%s\n' "$pairs" | sort -r)"
+  return 1
 }
 
 # Repairs a period from its original retained hourly pair, never from a later
@@ -243,7 +254,8 @@ cmd_repair() { # db cadence period
   }
   require_missing_record "$db" "$cadence" "$period" || return 1
   pair=$(find_pair_for_period "$db" "$cadence" "$period") || {
-    printf 'no retained hourly pair covers %s %s %s\n' "$db" "$cadence" "$period" >&2
+    printf 'no retained hourly pair from the original slot of %s %s %s; it stays missing until acknowledged\n' \
+      "$db" "$cadence" "$period" >&2
     return 1
   }
   object=${pair%% *}
@@ -265,10 +277,16 @@ cmd_repair() { # db cadence period
   # The actual operation time is now; the covered Restore point stays the
   # pair's, so a late repair cannot make an old snapshot look fresh.
   file=$(cadence_state_file "$db" "$cadence")
-  state_set "$file" "last_success_at=$(now_epoch)"
+  state_set "$file" "last_success_at=$(now_epoch)" || {
+    printf 'repaired %s but could not record its success time\n' "$period" >&2
+    return 1
+  }
   covered=$(state_get "$file" covered_restore_point) || covered=0
   if (( restore_epoch > covered )); then
-    state_set "$file" "covered_restore_point=$restore_epoch"
+    state_set "$file" "covered_restore_point=$restore_epoch" || {
+      printf 'repaired %s but could not record its Restore point\n' "$period" >&2
+      return 1
+    }
   fi
   log_line "backup $db cadence=$cadence period=$period repaired object=$object restore_point=$(date -u -d "@$restore_epoch" +%FT%TZ)"
   printf 'repaired %s %s %s from %s\n' "$db" "$cadence" "$period" "$object"
