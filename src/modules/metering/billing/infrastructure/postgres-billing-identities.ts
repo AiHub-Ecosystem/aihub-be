@@ -2,7 +2,7 @@ import { internalError } from '@/common/errors/app-error';
 import type {
   BillingIdentityReader,
   BillingIdentityScope,
-} from '@/modules/metering/billing/application/billing-identities';
+} from '@/modules/metering/billing/application/billing-identity.port';
 import type { BillingIdentities } from '@/modules/metering/billing/application/billing-statement';
 
 /**

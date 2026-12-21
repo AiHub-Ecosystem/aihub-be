@@ -61,7 +61,9 @@ function source(
   input: RestoreEvidenceCliInput,
   capturedAt: Date,
   database: string,
+  databaseHost: string,
   redisDatabase: number | undefined,
+  redisHost: string | undefined,
 ): RestoreBaselineSource {
   const kind = input.sourceKind ?? 'live';
   if (kind === 'dump' && (input.dump?.trim() ?? '') === '') {
@@ -71,12 +73,24 @@ function source(
     kind,
     ...(kind === 'dump' ? { dump: input.dump?.trim() ?? '' } : {}),
     database,
+    databaseHost,
     ...(kind === 'live' && redisDatabase !== undefined
       ? { redisDatabase }
       : {}),
+    ...(kind === 'live' && redisHost !== undefined ? { redisHost } : {}),
     capturedAt: capturedAt.toISOString(),
     capturedBy: requireActor(input.actor),
   };
+}
+
+/** The host part of a Redis URL, without credentials or the database index. */
+function redisHostOf(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    return parsed.host === '' ? undefined : parsed.host;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function runRestoreEvidenceCommand(
@@ -113,6 +127,7 @@ async function runWithStore(
     requireHeldFence(input.env ?? process.env, point);
     const capturedAt = now();
     const database = await store.databaseName();
+    const databaseHost = await store.databaseHost();
     // A dump-sourced baseline is only honest when it read the scratch restore
     // of that dump, named explicitly, and not the live target.
     if (input.sourceKind === 'dump') {
@@ -140,7 +155,14 @@ async function runWithStore(
     );
     const baseline: RestoreBaseline = {
       schemaVersion: RESTORE_BASELINE_SCHEMA_VERSION,
-      source: source(input, capturedAt, database, store.redisDatabase),
+      source: source(
+        input,
+        capturedAt,
+        database,
+        databaseHost,
+        store.redisDatabase,
+        redisHostOf(input.redisUrl),
+      ),
       restorePoint: point,
       window: windowFromRestorePoint(point, capturedAt.toISOString()),
       ...evidence,
@@ -184,12 +206,19 @@ async function runWithStore(
   // another database or Redis database would compare the wrong tier's state.
   const database = await store.databaseName();
   if (baseline.source.kind === 'live') {
+    const databaseHost = await store.databaseHost();
+    const redisHost = redisHostOf(input.redisUrl);
     if (
       baseline.source.database !== database ||
-      baseline.source.redisDatabase !== store.redisDatabase
+      baseline.source.redisDatabase !== store.redisDatabase ||
+      // A same-named database on another host is another deployment.
+      baseline.source.databaseHost !== databaseHost ||
+      (baseline.source.redisHost !== undefined &&
+        redisHost !== undefined &&
+        baseline.source.redisHost !== redisHost)
     ) {
       throw internalError(
-        'the baseline was captured from another database or Redis database; capture it from this deployment',
+        'the baseline was captured from another database, Redis database or host; capture it from this deployment',
       );
     }
   } else {

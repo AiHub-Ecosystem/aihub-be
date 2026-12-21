@@ -5,7 +5,7 @@ import { asDateOrIso } from '@/common/postgres/row-readers';
 import type {
   BillingIdentities,
   BillingIdentityReader,
-} from '@/modules/metering/billing/application/billing-identities';
+} from '@/modules/metering/billing/application/billing-identity.port';
 import {
   type UsageRetentionBatch,
   type UsageRetentionBatchRequest,

@@ -30,6 +30,8 @@ import {
 import { compareBillingAgainstBaseline } from './restore-guard';
 import {
   type RestoreQueryClient,
+  monthStartOf,
+  readDatabaseHost,
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
 import {
@@ -90,15 +92,15 @@ interface EvidenceTables {
   readonly dispatchAttempts: ReadonlySet<string>;
 }
 
-function monthStartOf(date: Date): string {
-  return `${date.toISOString().slice(0, 7)}-01`;
-}
-
 export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
   constructor(private readonly input: RestoreEvidenceCliStoreInput) {}
 
   get redisDatabase(): number | undefined {
     return this.input.redisDatabase;
+  }
+
+  async databaseHost(): Promise<string> {
+    return readDatabaseHost(this.input.database);
   }
 
   async databaseName(): Promise<string> {

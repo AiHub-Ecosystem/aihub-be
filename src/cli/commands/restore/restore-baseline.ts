@@ -27,8 +27,12 @@ export interface RestoreBaselineSource {
   readonly dump?: string;
   /** Database and host target, without credentials. */
   readonly database: string;
+  /** The PostgreSQL host the evidence was read from, without credentials. */
+  readonly databaseHost?: string;
   /** The Redis database index the counters were read from, for `live`. */
   readonly redisDatabase?: number;
+  /** The Redis host the counters were read from, without credentials. */
+  readonly redisHost?: string;
   readonly capturedAt: string;
   readonly capturedBy: string;
 }

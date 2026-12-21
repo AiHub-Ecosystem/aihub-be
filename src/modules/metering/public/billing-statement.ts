@@ -9,4 +9,4 @@ export {
   parseBillingMonth,
 } from '@/modules/metering/billing/application/billing-statement';
 
-export type { BillingIdentityReader } from '@/modules/metering/billing/application/billing-identities';
+export type { BillingIdentityReader } from '@/modules/metering/billing/application/billing-identity.port';

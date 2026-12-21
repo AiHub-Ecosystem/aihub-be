@@ -103,6 +103,7 @@ describe('COMMAND_OPTIONS', () => {
       expect.arrayContaining([
         'actor',
         'capture',
+        'check',
         'apply',
         'out',
         'baseline',
@@ -297,6 +298,22 @@ describe('operator CLI unknown options', () => {
     ]);
     expect(result.status).toBe(2);
     expect(result.stdout).toBe('');
+  });
+
+  it('rejects two restore modes at once and keeps check as the default', async () => {
+    for (const modes of [
+      ['--capture', 'true', '--apply', 'true'],
+      ['--capture', 'true', '--check', 'true'],
+      ['--check', 'true', '--apply', 'true'],
+    ]) {
+      const result = await runCli([
+        'restore:evidence',
+        '--actor',
+        'ops-alice',
+        ...modes,
+      ]);
+      expect(result.status).toBe(2);
+    }
   });
 });
 describe('quotaOption', () => {

@@ -25,6 +25,27 @@ function isRuntimeTierVerifier(value) {
   return typeof value === 'function';
 }
 
+/**
+ * True only for `restore:evidence --capture true --source dump`: the one
+ * invocation that reads a restored scratch copy instead of a live tier.
+ * @param {string} target
+ * @param {readonly string[]} args
+ */
+function isDumpEvidenceCapture(target, args) {
+  if (target !== 'scripts/cli/cli.mjs' || args[1] !== 'restore:evidence') {
+    return false;
+  }
+  const option = (/** @type {string} */ name) => {
+    const index = args.indexOf(`--${name}`);
+    return index === -1 ? undefined : args[index + 1];
+  };
+  return (
+    option('capture') === 'true' &&
+    option('source') === 'dump' &&
+    option('apply') !== 'true'
+  );
+}
+
 async function main() {
   // Set only by the scheduled host wrapper; the API entrypoint has no deadline.
   const args = process.argv.slice(2);
@@ -90,22 +111,31 @@ async function main() {
   // Every deployed process passes here (API, migrations, operator commands),
   // so a wrong declared Runtime tier stops before the target starts any
   // background worker against the other tier's data (ADR-0243).
-  if (!existsSync(runtimeTierModule)) {
-    throw new Error('runtime tier verifier is unavailable');
+  //
+  // One narrow exception (#2440): a dump capture of restore evidence
+  // deliberately reads a restored scratch copy of the dump, which is neither
+  // tier's live database. The command itself proves the connection is the
+  // named --scratch-database (a restore/scratch name), reads no live Redis and
+  // requires the held fence, so only that exact CLI invocation skips the tier
+  // check; every other command keeps it.
+  if (!isDumpEvidenceCapture(target, args)) {
+    if (!existsSync(runtimeTierModule)) {
+      throw new Error('runtime tier verifier is unavailable');
+    }
+    const runtimeTier = /** @type {unknown} */ (
+      await import(runtimeTierModule.href)
+    );
+    const verifyRuntimeTier = isRecord(runtimeTier)
+      ? (runtimeTier.verifyRuntimeTier ??
+        (isRecord(runtimeTier.default)
+          ? runtimeTier.default.verifyRuntimeTier
+          : undefined))
+      : undefined;
+    if (!isRuntimeTierVerifier(verifyRuntimeTier)) {
+      throw new Error('runtime tier verifier is unavailable');
+    }
+    await verifyRuntimeTier(process.env);
   }
-  const runtimeTier = /** @type {unknown} */ (
-    await import(runtimeTierModule.href)
-  );
-  const verifyRuntimeTier = isRecord(runtimeTier)
-    ? (runtimeTier.verifyRuntimeTier ??
-      (isRecord(runtimeTier.default)
-        ? runtimeTier.default.verifyRuntimeTier
-        : undefined))
-    : undefined;
-  if (!isRuntimeTierVerifier(verifyRuntimeTier)) {
-    throw new Error('runtime tier verifier is unavailable');
-  }
-  await verifyRuntimeTier(process.env);
 
   args.shift();
   // The target sees its own arguments: `runtime-entrypoint.mjs scripts/cli/cli.mjs

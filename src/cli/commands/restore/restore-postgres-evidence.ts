@@ -67,6 +67,36 @@ async function readEffectiveAllowances(
   return { effective, unreadable };
 }
 
+/** The UTC month of a window date, as `YYYY-MM-01`. */
+export function monthStartOf(date: Date): string {
+  return `${date.toISOString().slice(0, 7)}-01`;
+}
+
+/**
+ * The host and port the database connection reaches, without credentials. It
+ * is the server's own address, so a pooled URL naming another host still
+ * identifies the database that answered.
+ */
+export async function readDatabaseHost(
+  client: RestoreQueryClient,
+): Promise<string> {
+  const rows = await client.$queryRawUnsafe<readonly unknown[]>(
+    `SELECT COALESCE(inet_server_addr()::text, 'local') AS host,
+            inet_server_port() AS port`,
+  );
+  const entry = row(rows[0], 'host');
+  const host = text(entry['host'], 'host');
+  const port =
+    typeof entry['port'] === 'number'
+      ? entry['port']
+      : typeof entry['port'] === 'bigint'
+        ? Number(entry['port'])
+        : undefined;
+  return port !== undefined && Number.isSafeInteger(port)
+    ? `${host}:${String(port)}`
+    : host;
+}
+
 const USAGE_COUNTS_SQL = `
   SELECT organization_id, operation,
          to_char(date_trunc('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,

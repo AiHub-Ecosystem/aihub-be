@@ -1867,6 +1867,9 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 
    ```sh
    export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
+   # The deployment directory holding the held fence marker, mounted
+   # read-only; the one-off sets APP_DIR and AIHUB_RESTORE_FENCE_MARKER to it.
+   export AIHUB_DEPLOY_DIR=$PWD
    # Compose creates a missing bind source as root, but the one-off runs as
    # 10001, so the directory must exist and belong to it first.
    sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"

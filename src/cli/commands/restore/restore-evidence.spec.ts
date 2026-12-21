@@ -16,7 +16,9 @@ function fakeStore(
 ): RestoreEvidenceStore {
   return {
     redisDatabase: 3,
+    redisHost: 'redis.internal:6379',
     databaseName: async () => 'aihub',
+    databaseHost: async () => 'db.internal:5432',
     readEvidence: async () => ({
       quota: [{ organizationId: 'org_a', month: '2026-12', count: 4 }],
       sandbox: {
@@ -205,7 +207,7 @@ describe('restore:evidence', () => {
     ]);
   });
 
-  it('refuses a live baseline from another database or Redis database', async () => {
+  it('refuses a live baseline from another database, host or Redis database', async () => {
     const dir = directory();
     const out = join(dir, 'baseline.json');
     const marker = join(dir, 'fence');
@@ -219,18 +221,32 @@ describe('restore:evidence', () => {
       store: fakeStore(),
     });
 
+    // Every bound store here is the one the baseline came from, so the
+    // mismatch is the only reason each case refuses.
+    const sameHosts = {
+      redisHost: 'redis.internal:6379',
+      databaseHost: async () => 'db.internal:5432',
+    };
     for (const store of [
-      fakeStore({ databaseName: async () => 'aihub_sandbox' }),
-      fakeStore({ redisDatabase: 4 }),
+      fakeStore({ ...sameHosts, databaseName: async () => 'aihub_sandbox' }),
+      fakeStore({ ...sameHosts, redisDatabase: 4 }),
+      fakeStore({
+        ...sameHosts,
+        databaseHost: async () => 'db-other.internal:5432',
+      }),
+      fakeStore({ ...sameHosts, redisHost: 'redis-other.internal:6379' }),
     ]) {
       await expect(
         runRestoreEvidenceCommand({
           ...BASE,
+          redisUrl: 'redis://redis.internal:6379/3',
           baseline: out,
           env: fence(marker),
           store,
         }),
-      ).rejects.toThrow('captured from another database or Redis database');
+      ).rejects.toThrow(
+        'captured from another database, Redis database or host',
+      );
     }
   });
 

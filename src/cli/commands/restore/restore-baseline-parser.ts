@@ -49,11 +49,17 @@ function source(value: unknown): RestoreBaselineSource {
       ? {}
       : { dump: text(entry['dump'], 'source.dump') }),
     database: text(entry['database'], 'source.database'),
+    ...(entry['databaseHost'] === undefined
+      ? {}
+      : { databaseHost: text(entry['databaseHost'], 'source.databaseHost') }),
     ...(entry['redisDatabase'] === undefined
       ? {}
       : {
           redisDatabase: count(entry['redisDatabase'], 'source.redisDatabase'),
         }),
+    ...(entry['redisHost'] === undefined
+      ? {}
+      : { redisHost: text(entry['redisHost'], 'source.redisHost') }),
     capturedAt: timestamp(entry['capturedAt'], 'source.capturedAt'),
     capturedBy: text(entry['capturedBy'], 'source.capturedBy'),
   };

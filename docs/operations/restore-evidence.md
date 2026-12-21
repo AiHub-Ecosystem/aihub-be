@@ -46,6 +46,10 @@ with the fence held for the whole sequence.
 
    ```sh
    export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
+   # The deployment directory holding the held fence marker, mounted
+   # read-only at /run/aihub-app; the one-off sets APP_DIR and
+   # AIHUB_RESTORE_FENCE_MARKER to it because the image has no HOME.
+   export AIHUB_DEPLOY_DIR=$PWD
    # Compose creates a missing bind source as root, but the one-off runs as
    # 10001, so the directory must exist and belong to it first.
    sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
@@ -69,19 +73,28 @@ with the fence held for the whole sequence.
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis
    cannot be read, restore the latest R2 dump into a scratch database and
-   capture from it instead with `--source dump --dump <object name>
---scratch-database <scratch db>`; the command refuses unless the connection
-   really reaches that scratch restore, and it reads no live Redis. A dump
+   capture from it instead:
+
+   ```sh
+   sudo -n docker compose --env-file .env.production --profile ops \
+     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
+     --restore-point <Restore point ISO> --source dump \
+     --dump <object name> --scratch-database <scratch db> \
+     --out /evidence/restore-baseline-dump.json
+   ```
+
+   The command refuses unless the connection really reaches that scratch
+   restore, and it reads no live Redis. A dump
    holds no Redis state, so the quota section is recorded as an explicit
    unknown (`restore_evidence_unavailable`): the gate cannot clear on it until
    an operator reconciles the counters from surviving Redis or waives that
    label with a reason and the admission policy. `--check` may inspect a dump
    baseline as it is; only `--apply` asks you to acknowledge the weaker source
    with `--acknowledge-dump-source true --dump-source-reason <why>
---admission-policy <how admission is held>`.
-   Pass `--source dump` to check or apply a dump baseline too: it is then read
-   without any live Redis connection, and its source identity is exempt from
-   the live database/Redis comparison.
+Pass `--source dump` to check or apply a dump baseline too (steps 5 and 6
+   show it): it is then read without any live Redis connection, and its source
+   identity is exempt from the live database/Redis comparison.
 
 4. **Build, swap and validate.** As in `deploy-vps.md`, recording
    `restore-validate-swap --restore-point <dump stamp>`.
@@ -93,6 +106,9 @@ with the fence held for the whole sequence.
      scripts/cli/cli.mjs restore:evidence --actor <you> \
      --baseline /evidence/restore-baseline.json
    ```
+
+   For a dump baseline add `--source dump --baseline
+/evidence/restore-baseline-dump.json` instead.
 
    `--check` is the default and writes nothing. Review every
    `restore_evidence_*` line before applying. A live baseline must match this
@@ -108,6 +124,9 @@ dump`.
      scripts/cli/cli.mjs restore:evidence --apply true --actor <you> \
      --out /evidence/restore-baseline.json
    ```
+
+   For a dump baseline add `--source dump --acknowledge-dump-source true
+--dump-source-reason <why> --admission-policy <how admission is held>`.
 
    Apply is ordered and retry-safe: quota, Sandbox, idempotency, then billing.
    A failure stops the later kinds and prints what already succeeded; rerun it

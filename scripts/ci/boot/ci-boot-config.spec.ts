@@ -27,6 +27,8 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'AIHUB_SOCKET_DIR',
   // The restore:evidence one-off's writable host directory (#2440).
   'AIHUB_EVIDENCE_HOST_DIR',
+  // The deployment directory whose held fence marker it mounts (#2440).
+  'AIHUB_DEPLOY_DIR',
   'CUSTOMER_WEB_SANDBOX_BASE_URL',
   'SEAWEEDFS_SANDBOX_USER_ASSET_BUCKET',
   'SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET',

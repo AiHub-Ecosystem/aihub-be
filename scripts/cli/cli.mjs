@@ -1804,7 +1804,9 @@ async function restoreEvidenceCommand(options) {
   const actor = requiredOption(options, 'actor');
   const capture = booleanOption(options, 'capture');
   const apply = booleanOption(options, 'apply');
-  if (capture && apply) usageError();
+  const check = booleanOption(options, 'check');
+  // At most one mode; none given is check, the read-only default.
+  if ([capture, apply, check].filter(Boolean).length > 1) usageError();
   const mode = capture ? 'capture' : apply ? 'apply' : 'check';
   const source = options.get('source');
   if (source !== undefined && source !== 'live' && source !== 'dump') {
@@ -1816,10 +1818,12 @@ async function restoreEvidenceCommand(options) {
   // A dump capture reads a restored scratch copy, not a live deployment, so
   // it may name a scratch database the deployment map cannot classify. The
   // command itself still requires the named scratch identity, the held fence
-  // and the dump acknowledgement rules.
-  const safety = dumpSourced
-    ? await prepareScratchCapture(options)
-    : await prepareOperatorMutation('restore:evidence', options);
+  // and the dump acknowledgement rules. A dump check or apply runs against the
+  // restored deployment and takes the ordinary preflight.
+  const safety =
+    dumpSourced && capture
+      ? await prepareScratchCapture(options)
+      : await prepareOperatorMutation('restore:evidence', options);
   if (safety?.previewed === true) return;
   await runCliCommand(restoreEvidenceDescriptor, {
     databaseUrl,

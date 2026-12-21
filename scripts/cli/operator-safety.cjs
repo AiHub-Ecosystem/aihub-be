@@ -150,6 +150,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'restore:evidence': [
     'actor',
     'capture',
+    'check',
     'apply',
     'out',
     'baseline',
@@ -251,6 +252,7 @@ const COMMAND_OPTIONS = {
   'restore:evidence': [
     'actor',
     'capture',
+    'check',
     'apply',
     'out',
     'baseline',
