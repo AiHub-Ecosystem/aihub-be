@@ -42,10 +42,6 @@ export const METERING_WRITE_TIMEOUT_MS = 100;
 const NOOP_LOGGER: MeteringFailureLoggerPort = {
   writeFailed: () => undefined,
 };
-const NOOP_QUOTA_COUNTER: Pick<QuotaCounterPort, 'increment' | 'release'> = {
-  increment: async () => 'counted',
-  release: async () => undefined,
-};
 const NOOP_TELEMETRY: MeteringTelemetryPort = {
   recordWorkerDispatch: () => undefined,
   writeDurationSeconds: () => undefined,
@@ -178,7 +174,7 @@ export class MeteringService implements MeteringFinalizerPort {
     private readonly quotaCounter: Pick<
       QuotaCounterPort,
       'increment' | 'release'
-    > = NOOP_QUOTA_COUNTER,
+    >,
     private readonly catalog: Readonly<
       Record<string, Pick<OperationDef, 'meteringMode' | 'downstream'>>
     > = OPERATION_CATALOG,

@@ -115,6 +115,18 @@ export class FakeQuotaCounter implements QuotaCounterPort {
   }
 }
 
+/**
+ * For tests that do not assert quota behavior. Test support only: a composition
+ * root must bind a real QuotaCounterPort instead.
+ */
+export const INERT_QUOTA_COUNTER: Pick<
+  QuotaCounterPort,
+  'increment' | 'release'
+> = {
+  increment: async () => 'counted',
+  release: async () => undefined,
+};
+
 export class FakeTelemetry implements MeteringTelemetryPort {
   recordWorkerDispatch(): void {}
   readonly durations: Array<{
