@@ -22,11 +22,12 @@ describe('background-completed grading billing', () => {
       records.push(record);
     },
   };
-  const quota: Pick<QuotaCounterPort, 'increment'> = {
+  const quota: Pick<QuotaCounterPort, 'increment' | 'release'> = {
     increment: async ({ organizationId }) => {
       increments.push(organizationId);
       return 'counted';
     },
+    release: async () => undefined,
   };
   const metering = new MeteringService(usage, undefined, quota);
   const idempotency = new IdempotencyService(

@@ -246,6 +246,41 @@ describe('MeteringService', () => {
     expect(repository.records).toHaveLength(1);
   });
 
+  it('counts a repeated finalization of one request only once (#918)', async () => {
+    const repository = new FakeUsageRepository();
+    const counter = new FakeQuotaCounter();
+    const service = new MeteringService(repository, undefined, counter);
+
+    await service.finalize({ ...input, quotaTracked: true });
+    await service.finalize({ ...input, quotaTracked: true });
+
+    expect(counter.requestIds).toEqual([input.requestId]);
+    expect(counter.releases).toEqual([]);
+    expect(repository.records).toHaveLength(2);
+  });
+
+  it('releases the counted unit when the durable usage write fails', async () => {
+    const repository = new FakeUsageRepository();
+    repository.shouldFail = true;
+    const counter = new FakeQuotaCounter();
+    const service = new MeteringService(repository, undefined, counter);
+
+    await service.finalize({ ...input, quotaTracked: true });
+
+    expect(counter.releases).toEqual([input.requestId]);
+  });
+
+  it('keeps the counted unit when the usage write only times out', async () => {
+    const repository = new FakeUsageRepository();
+    repository.delayMs = 150;
+    const counter = new FakeQuotaCounter();
+    const service = new MeteringService(repository, undefined, counter);
+
+    await service.finalize({ ...input, quotaTracked: true });
+
+    expect(counter.releases).toEqual([]);
+  });
+
   it('uses asynchronous event time for usage record and quota month', async () => {
     const repository = new FakeUsageRepository();
     const counter = new FakeQuotaCounter();

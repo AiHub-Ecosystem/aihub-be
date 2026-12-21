@@ -89,6 +89,7 @@ export class FakeQuotaCounter implements QuotaCounterPort {
   readonly requestIds: string[] = [];
   readonly releases: string[] = [];
   readonly occurredAt: Date[] = [];
+  private readonly seen = new Set<string>();
   shouldFail = false;
 
   read(): Promise<number> {
@@ -101,6 +102,8 @@ export class FakeQuotaCounter implements QuotaCounterPort {
     if (this.shouldFail) {
       throw new Error('quota counter unavailable');
     }
+    if (this.seen.has(input.requestId)) return 'already';
+    this.seen.add(input.requestId);
     this.increments.push(input.organizationId);
     this.requestIds.push(input.requestId);
     if (input.occurredAt !== undefined) this.occurredAt.push(input.occurredAt);

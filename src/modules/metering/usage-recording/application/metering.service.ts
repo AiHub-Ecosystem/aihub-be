@@ -42,8 +42,9 @@ export const METERING_WRITE_TIMEOUT_MS = 100;
 const NOOP_LOGGER: MeteringFailureLoggerPort = {
   writeFailed: () => undefined,
 };
-const NOOP_QUOTA_COUNTER: Pick<QuotaCounterPort, 'increment'> = {
-  increment: async () => undefined,
+const NOOP_QUOTA_COUNTER: Pick<QuotaCounterPort, 'increment' | 'release'> = {
+  increment: async () => 'counted',
+  release: async () => undefined,
 };
 const NOOP_TELEMETRY: MeteringTelemetryPort = {
   recordWorkerDispatch: () => undefined,
@@ -176,7 +177,7 @@ export class MeteringService implements MeteringFinalizerPort {
     private readonly logger: MeteringFailureLoggerPort = NOOP_LOGGER,
     private readonly quotaCounter: Pick<
       QuotaCounterPort,
-      'increment'
+      'increment' | 'release'
     > = NOOP_QUOTA_COUNTER,
     private readonly catalog: Readonly<
       Record<string, Pick<OperationDef, 'meteringMode' | 'downstream'>>
@@ -187,14 +188,17 @@ export class MeteringService implements MeteringFinalizerPort {
 
   async finalize(input: MeteringFinalizeInput): Promise<void> {
     let record = buildUsageRecord(input, this.catalog);
+    const spend = {
+      organizationId: input.organizationId,
+      requestId: input.requestId,
+      ...(input.occurredAt === undefined
+        ? {}
+        : { occurredAt: input.occurredAt }),
+    };
+    let counted = false;
     if (input.quotaTracked === true && record.billableRequests === 1) {
       try {
-        await this.quotaCounter.increment({
-          organizationId: input.organizationId,
-          ...(input.occurredAt === undefined
-            ? {}
-            : { occurredAt: input.occurredAt }),
-        });
+        counted = (await this.quotaCounter.increment(spend)) === 'counted';
       } catch {
         record = { ...record, meteringStatus: 'quota_unverified' };
       }
@@ -205,6 +209,13 @@ export class MeteringService implements MeteringFinalizerPort {
     // `quota_unverified`.
     input.onStatusWritten?.(record.meteringStatus);
     const outcome = await this.writeBounded(record);
+    if (outcome === 'failed' && counted) {
+      try {
+        await this.quotaCounter.release(spend);
+      } catch {
+        // Compensation failure is visible as quota drift; the scrubber heals it.
+      }
+    }
     // Stamped only once the write outcome is known: an abort landing during
     // the write must not record an Undelivered response beside a record that
     // definitively failed to land (ADR-0258). A timed-out write may still
