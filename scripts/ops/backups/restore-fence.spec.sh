@@ -77,10 +77,21 @@ STUB
 cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_BACKUP_CALLS"
-[[ -z "${FAKE_BACKUP_BUSY:-}" ]] || {
-  printf 'backup lock is held by another run\n' >&2
-  exit 75
-}
+# Like the real script: a cron run that loses the lock is skipped (exit 0),
+# while an operator mode waits and then fails with 75. The stub is always
+# busy when FAKE_BACKUP_BUSY is set, so only the mode decides the outcome.
+if [[ -n "${FAKE_BACKUP_BUSY:-}" ]]; then
+  case "${1:-}" in
+    repair | acknowledge | catch-up | post-restore)
+      printf 'backup lock is held by another run after waiting; retry later\n' >&2
+      exit 75
+      ;;
+    *)
+      printf 'backup skipped reason=already_running\n'
+      exit 0
+      ;;
+  esac
+fi
 STUB
 chmod 755 "$bin_dir"/* "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
   "$app_dir/scripts/ops/backups/backup-postgres.sh"

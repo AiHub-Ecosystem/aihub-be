@@ -358,8 +358,10 @@ cmd_lift() {
   # The schedule's restore runs no catch-up (AIHUB_BACKUP_POST_RESTORE), so
   # this is the only mandatory post-lift backup: the restore is now older
   # than the newest dump, and the catch-up's freshness check would otherwise
-  # run a second one.
-  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh"; then
+  # run a second one. It runs in the operator mode that waits for the backup
+  # lock and fails with 75 instead of reporting a skipped run as success
+  # (#2451 round-2 finding 4).
+  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh" post-restore; then
     log_line "restore lift backup=failed"
     printf 'warning: the post-lift backup failed; run backup-postgres.sh by hand\n' >&2
     return 1
