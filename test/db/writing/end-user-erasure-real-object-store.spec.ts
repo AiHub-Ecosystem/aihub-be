@@ -474,8 +474,9 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     }
 
     // With the store unreachable, neither step completed:
-    // - the chart step stays pending, having retried 3 times, each recording
-    //   one batch of {erased: 0, pending: 1} (batch_count 3, the totals summed);
+    // - the chart step stays pending after 3 retries, and since each retry
+    //   erased nothing ({erased: 0, pending: 1}) no batch is kept: only the
+    //   latest snapshot remains, with no batch_count;
     // - the audio step is unresolved with storage_unavailable after 3 tries,
     //   and an unresolved outcome adds no evidence (merge keeps prior keys).
     let steps = await stepRows();
@@ -484,16 +485,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       status: 'pending',
       attempts: 3,
       lastErrorCode: null,
-      evidence: {
-        erased: 0,
-        pending: 1,
-        batch_count: 3,
-        batches: [
-          { erased: 0, pending: 1 },
-          { erased: 0, pending: 1 },
-          { erased: 0, pending: 1 },
-        ],
-      },
+      evidence: { erased: 0, pending: 1 },
     });
     expect(stepRow(steps, 'speaking_audio')).toEqual({
       stepName: 'speaking_audio',
@@ -503,8 +495,8 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       evidence: {},
     });
 
-    // The store returns: four more sweeps finish both steps on one more batch
-    // each, so their attempts and batch counts advance by exactly one.
+    // The store returns: four more sweeps finish both steps, and each records
+    // its first productive batch.
     await sweep(operationId, executorsFor(), 4);
     steps = await stepRows();
     expect(stepRow(steps, 'writing_chart_uploads')).toEqual({
@@ -515,13 +507,8 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       evidence: {
         erased: 1,
         pending: 0,
-        batch_count: 4,
-        batches: [
-          { erased: 0, pending: 1 },
-          { erased: 0, pending: 1 },
-          { erased: 0, pending: 1 },
-          { erased: 1, pending: 0 },
-        ],
+        batch_count: 1,
+        batches: [{ erased: 1, pending: 0 }],
       },
     });
     expect(stepRow(steps, 'speaking_audio')).toEqual({

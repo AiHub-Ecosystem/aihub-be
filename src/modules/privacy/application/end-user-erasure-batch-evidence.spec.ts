@@ -70,4 +70,20 @@ describe('end-user erasure batch evidence', () => {
 
     expect(caughtUp).toEqual({ pending: 0, checked_at: 'first' });
   });
+
+  it('keeps a zero-progress pass as a snapshot and records a later productive one', () => {
+    // A chart pass whose store refused every delete reports { erased: 0,
+    // pending: 1 }. Counting it would fill the 20-batch history with empty
+    // passes and push out real erasure history.
+    const refused = mergeEvidence(undefined, { erased: 0, pending: 1 });
+    expect(refused).toEqual({ erased: 0, pending: 1 });
+
+    const productive = mergeEvidence(refused, { erased: 2, pending: 1 });
+    expect(productive).toEqual({
+      erased: 2,
+      pending: 1,
+      batch_count: 1,
+      batches: [{ erased: 2, pending: 1 }],
+    });
+  });
 });
