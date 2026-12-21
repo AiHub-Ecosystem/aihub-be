@@ -17,9 +17,15 @@ describe('QuotaReconciliationScheduler', () => {
       .mockReturnValueOnce(0.5)
       .mockReturnValueOnce(0.2)
       .mockReturnValue(0);
-    const reconcile = jest.fn(async () => undefined);
+    const reconcileResilient = jest.fn(async () => ({
+      reconciled: 0,
+      overQuota: 0,
+      driftedOrganizations: 0,
+      driftRequests: 0,
+      failed: 0,
+    }));
     const scheduler = new QuotaReconciliationScheduler(
-      { reconcile } as unknown as QuotaReconciliationService,
+      { reconcileResilient } as unknown as QuotaReconciliationService,
       5 * 60 * 1000,
       0,
       0,
@@ -29,15 +35,15 @@ describe('QuotaReconciliationScheduler', () => {
 
     // Boundary 12:05:00, plus 15s (half of a 30s stagger window).
     await jest.advanceTimersByTimeAsync(2 * 60 * 1000 + 14_999);
-    expect(reconcile).toHaveBeenCalledTimes(0);
+    expect(reconcileResilient).toHaveBeenCalledTimes(0);
     await jest.advanceTimersByTimeAsync(1);
-    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(reconcileResilient).toHaveBeenCalledTimes(1);
 
     // Boundary 12:10:00, plus 6s.
     await jest.advanceTimersByTimeAsync(4 * 60 * 1000 + 50_999);
-    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(reconcileResilient).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(1);
-    expect(reconcile).toHaveBeenCalledTimes(2);
+    expect(reconcileResilient).toHaveBeenCalledTimes(2);
 
     await scheduler.beforeApplicationShutdown();
     expect(jest.getTimerCount()).toBe(0);

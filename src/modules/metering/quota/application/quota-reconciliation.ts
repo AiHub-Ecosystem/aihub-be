@@ -217,6 +217,73 @@ export class QuotaReconciliationService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  /**
+   * An Organization that already failed stays failed: the pass counts a
+   * healthy peer instead of letting one unreadable counter abort all repair.
+   */
+  async reconcileResilient(
+    requestedMonth?: string,
+    emit: (event: QuotaReconciliationEvent) => void = () => undefined,
+    options: {
+      readonly driftThresholdAbs?: number;
+      readonly driftThresholdFraction?: number;
+    } = {},
+  ): Promise<QuotaReconciliationSummary> {
+    const target = parseTargetMonth(requestedMonth, this.now());
+    const snapshots = orderedSnapshots(await this.snapshotPort.list(target));
+    let reconciled = 0;
+    let overQuota = 0;
+    let driftedCount = 0;
+    let driftRequests = 0;
+    let failed = 0;
+
+    for (const snapshot of snapshots) {
+      try {
+        const currentCount = await this.counterPort.read({
+          organizationId: snapshot.organizationId,
+          month: target.month,
+        });
+        const drift = Math.abs(currentCount - snapshot.billableCount);
+        const threshold = Math.max(
+          options.driftThresholdAbs ?? 0,
+          (options.driftThresholdFraction ?? 0) * snapshot.billableCount,
+        );
+        if (drift > threshold) {
+          await this.counterPort.overwrite({
+            organizationId: snapshot.organizationId,
+            month: target.month,
+            count: snapshot.billableCount,
+          });
+          driftedCount += 1;
+          driftRequests += drift;
+          emit({
+            type: 'drift_corrected',
+            organizationId: snapshot.organizationId,
+            month: target.month,
+            postgresCount: snapshot.billableCount,
+            redisCount: currentCount,
+            driftRequests: drift,
+            thresholdRequests: threshold,
+          });
+        }
+        if (snapshot.overQuota) overQuota += 1;
+        reconciled += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    const summary = {
+      reconciled,
+      overQuota,
+      driftedOrganizations: driftedCount,
+      driftRequests,
+      failed,
+    } as const;
+    emit({ type: 'summary', month: target.month, summary });
+    return summary;
+  }
+
   async reconcile(
     requestedMonth?: string,
     emit: (event: QuotaReconciliationEvent) => void = () => undefined,

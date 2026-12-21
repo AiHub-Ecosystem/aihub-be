@@ -77,7 +77,7 @@ export class QuotaReconciliationScheduler
 
   private async reconcile(): Promise<void> {
     try {
-      await this.reconciliation.reconcile(
+      const summary = await this.reconciliation.reconcileResilient(
         undefined,
         (event) => {
           if (event.type === 'drift_corrected') {
@@ -97,6 +97,12 @@ export class QuotaReconciliationScheduler
           driftThresholdFraction: this.driftThresholdFraction,
         },
       );
+      if (summary.failed > 0) {
+        this.logger.error({
+          event: 'quota_reconciliation_partial_failure',
+          failed_organizations: summary.failed,
+        });
+      }
     } catch {
       this.logger.error({ event: 'quota_reconciliation_failed' });
     }

@@ -83,6 +83,43 @@ describe('QuotaReconciliationService', () => {
     ]);
   });
 
+  it('keeps reconciling healthy Organizations after one counter fails', async () => {
+    const source = new FakeSnapshotPort([
+      {
+        organizationId: 'org_a',
+        monthlyRequestQuota: 10,
+        billableRequestCount: 4,
+      },
+      {
+        organizationId: 'org_b',
+        monthlyRequestQuota: 10,
+        billableRequestCount: 6,
+      },
+    ]);
+    const counter = new FakeCounter();
+    counter.failOrganizationId = 'org_a';
+    counter.values.set('org_b:2026-09', 2);
+    const service = new QuotaReconciliationService(source, counter, now);
+    const events: QuotaReconciliationEvent[] = [];
+
+    await expect(
+      service.reconcileResilient(undefined, (event) => events.push(event)),
+    ).resolves.toEqual({
+      reconciled: 1,
+      overQuota: 0,
+      driftedOrganizations: 1,
+      driftRequests: 4,
+      failed: 1,
+    });
+    expect(counter.writes).toEqual([
+      { organizationId: 'org_b', month: '2026-09', count: 6 },
+    ]);
+    expect(events.at(-1)).toMatchObject({
+      type: 'summary',
+      summary: { failed: 1, driftedOrganizations: 1 },
+    });
+  });
+
   it.each(['2026-13', '2026-00', '2026-9', '2027-01'])(
     'rejects invalid target month %s before reading usage',
     async (month) => {

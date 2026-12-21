@@ -35,7 +35,7 @@ describe('Kysely quota reconciliation spike', () => {
       expect(sql).toContain(fragment);
     }
     expect(QUOTA_RECONCILIATION_SQL).toContain('FROM organizations AS o');
-    expect(QUOTA_RECONCILIATION_SQL).toContain('LEFT JOIN usage_records AS u');
+    expect(QUOTA_RECONCILIATION_SQL).toContain('FROM usage_records AS u');
   });
 
   it('executes the compiled query through createPostgresPool', async () => {
