@@ -13,10 +13,14 @@ const allowedEnvironments = new Set([
   'production',
   'sandbox',
 ]);
+let applyStarted = false;
 
 /** @param {string} message @returns {never} */
 function fail(message) {
-  console.error(`Vault provisioning failed: ${message}`);
+  const partialApplication = applyStarted
+    ? '; prior Vault or Secret ID changes may already be partially applied'
+    : '';
+  console.error(`Vault provisioning failed: ${message}${partialApplication}`);
   process.exit(1);
 }
 
@@ -177,6 +181,20 @@ function readBundle(fileName, keys, optionalKeys = []) {
   return path;
 }
 
+/** @param {string} path @param {string} policyName @returns {void} */
+function validatePolicyInput(path, policyName) {
+  /** @type {string} */
+  let contents;
+  try {
+    contents = readFileSync(path, 'utf8');
+  } catch {
+    fail(`policy file cannot be read: ${policyName}`);
+  }
+  if (contents.trim().length === 0) {
+    fail(`policy file is empty: ${policyName}`);
+  }
+}
+
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -202,31 +220,6 @@ const policyPath = join(
   'policies',
   `${policyName}.hcl`,
 );
-runVault(['policy', 'write', policyName, policyPath], 'policy write');
-
-runVault(
-  [
-    'write',
-    `auth/approle/role/${policyName}`,
-    `token_policies=${policyName}`,
-    'token_type=service',
-    // No TTL and no use limit: the Agent holds the Secret ID as a durable file
-    // and re-authenticates after restart or token revocation. A one-use value
-    // would strand it after the first login (#193).
-    'secret_id_ttl=0',
-    'secret_id_num_uses=0',
-    'token_ttl=1h',
-    'token_max_ttl=24h',
-    // The Secret ID is the per-Agent factor the shared host cannot supply from
-    // the role_id and gateway address alone. The CIDR stays as a second,
-    // off-host boundary.
-    'bind_secret_id=true',
-    `secret_id_bound_cidrs=${agentCidr}`,
-  ],
-  'AppRole provision',
-);
-limitRoleLogins(policyName, `aihub-${environment}-runtime-login`);
-installSecretId(policyName, secretIdFile);
 
 // Each realm holds only its own Runtime tier's connections, under the field
 // names that tier reads, and only the Sandbox realm holds the sandbox assertion
@@ -374,8 +367,8 @@ function refuseProductionCopies(validated) {
   }
 }
 
-// Validate every bundle before the first write, so a refusal leaves the realm
-// untouched instead of half-provisioned.
+// Preflight local inputs before the first Vault mutation or Secret ID
+// replacement.
 const validatedBundles = bundles.map(
   ([fileName, keys, bundleName, optionalKeys = []]) => ({
     bundleName,
@@ -386,27 +379,17 @@ if (sandbox) {
   refuseProductionCopies(validatedBundles);
 }
 
-for (const { bundleName, path } of validatedBundles) {
-  runVault(
-    ['kv', 'put', `secret/aihub/${environment}/${bundleName}`, `@${path}`],
-    `KV bundle write (${bundleName})`,
-  );
-}
-
-// The email send budget and rate limiter are Shared connections both realms
-// read from one path; the Production run provisions them.
-if (!sandbox) {
-  const path = readBundle('email-limits.json', [
-    'email_send_budget_url',
-    'email_send_rate_url',
-  ]);
-  runVault(
-    ['kv', 'put', 'secret/aihub/shared/email-limits', `@${path}`],
-    'KV bundle write (shared email limits)',
-  );
-}
+// The Production run provisions these connections, which both realms share.
+const emailLimitsPath = sandbox
+  ? undefined
+  : readBundle('email-limits.json', [
+      'email_send_budget_url',
+      'email_send_rate_url',
+    ]);
 
 const poolerBundlePath = join(credentialsDirectory, 'database-pooler.json');
+/** @type {{ secretIdFile: string, policyName: string, policyPath: string } | undefined} */
+let poolerProvisioning;
 if (existsSync(poolerBundlePath)) {
   /** @type {unknown} */
   let poolerBundle;
@@ -434,6 +417,73 @@ if (existsSync(poolerBundlePath)) {
       `credential bundle has an invalid schema: database-pooler.json (${error instanceof Error ? error.message : 'invalid budget'})`,
     );
   }
+
+  const poolerSecretIdFile =
+    process.env.AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE?.trim();
+  if (poolerSecretIdFile === undefined || poolerSecretIdFile.length === 0) {
+    fail(
+      'AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE is required when provisioning PgBouncer',
+    );
+  }
+  const poolerPolicyName = `aihub-${environment}-pgbouncer`;
+  const poolerPolicyPath = join(
+    process.cwd(),
+    'ops',
+    'vault',
+    'policies',
+    `${poolerPolicyName}.hcl`,
+  );
+  validatePolicyInput(poolerPolicyPath, poolerPolicyName);
+  poolerProvisioning = {
+    secretIdFile: poolerSecretIdFile,
+    policyName: poolerPolicyName,
+    policyPath: poolerPolicyPath,
+  };
+}
+
+validatePolicyInput(policyPath, policyName);
+
+applyStarted = true;
+runVault(['policy', 'write', policyName, policyPath], 'policy write');
+runVault(
+  [
+    'write',
+    `auth/approle/role/${policyName}`,
+    `token_policies=${policyName}`,
+    'token_type=service',
+    // No TTL and no use limit: the Agent holds the Secret ID as a durable file
+    // and re-authenticates after restart or token revocation. A one-use value
+    // would strand it after the first login (#193).
+    'secret_id_ttl=0',
+    'secret_id_num_uses=0',
+    'token_ttl=1h',
+    'token_max_ttl=24h',
+    // The Secret ID is the per-Agent factor the shared host cannot supply from
+    // the role_id and gateway address alone. The CIDR stays as a second,
+    // off-host boundary.
+    'bind_secret_id=true',
+    `secret_id_bound_cidrs=${agentCidr}`,
+  ],
+  'AppRole provision',
+);
+limitRoleLogins(policyName, `aihub-${environment}-runtime-login`);
+installSecretId(policyName, secretIdFile);
+
+for (const { bundleName, path } of validatedBundles) {
+  runVault(
+    ['kv', 'put', `secret/aihub/${environment}/${bundleName}`, `@${path}`],
+    `KV bundle write (${bundleName})`,
+  );
+}
+
+if (emailLimitsPath !== undefined) {
+  runVault(
+    ['kv', 'put', 'secret/aihub/shared/email-limits', `@${emailLimitsPath}`],
+    'KV bundle write (shared email limits)',
+  );
+}
+
+if (poolerProvisioning !== undefined) {
   runVault(
     [
       'kv',
@@ -443,32 +493,20 @@ if (existsSync(poolerBundlePath)) {
     ],
     'KV bundle write (database-pooler)',
   );
-
-  const poolerSecretIdFile =
-    process.env.AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE?.trim();
-  if (poolerSecretIdFile === undefined || poolerSecretIdFile.length === 0) {
-    fail(
-      'AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE is required when provisioning PgBouncer',
-    );
-  }
-
-  const poolerPolicyName = `aihub-${environment}-pgbouncer`;
-  const poolerPolicyPath = join(
-    process.cwd(),
-    'ops',
-    'vault',
-    'policies',
-    `${poolerPolicyName}.hcl`,
-  );
   runVault(
-    ['policy', 'write', poolerPolicyName, poolerPolicyPath],
+    [
+      'policy',
+      'write',
+      poolerProvisioning.policyName,
+      poolerProvisioning.policyPath,
+    ],
     'PgBouncer policy write',
   );
   runVault(
     [
       'write',
-      `auth/approle/role/${poolerPolicyName}`,
-      `token_policies=${poolerPolicyName}`,
+      `auth/approle/role/${poolerProvisioning.policyName}`,
+      `token_policies=${poolerProvisioning.policyName}`,
       'token_type=service',
       'secret_id_ttl=0',
       'secret_id_num_uses=0',
@@ -479,8 +517,14 @@ if (existsSync(poolerBundlePath)) {
     ],
     'PgBouncer AppRole provision',
   );
-  limitRoleLogins(poolerPolicyName, `aihub-${environment}-pgbouncer-login`);
-  installSecretId(poolerPolicyName, poolerSecretIdFile);
+  limitRoleLogins(
+    poolerProvisioning.policyName,
+    `aihub-${environment}-pgbouncer-login`,
+  );
+  installSecretId(
+    poolerProvisioning.policyName,
+    poolerProvisioning.secretIdFile,
+  );
 }
 
 console.log(`Vault provisioning completed for ${environment}`);
