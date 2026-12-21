@@ -2,22 +2,17 @@ import { ulid } from 'ulid';
 
 import type { S3Client } from '@aws-sdk/client-s3';
 
-import {
-  endUserErasureStepExecutors,
-  reportedErasureStep,
-} from '@/modules/privacy/application/end-user-erasure-step-executors';
+import { operatorErasureSteps } from '@/cli/clients/operator/operator-end-user-erasure-steps';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import type { StepClaim } from '@/modules/privacy/application/end-user-erasure.port';
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { S3SpeakingAudioAssetStorage } from '@/modules/speaking/audio/infrastructure/s3-speaking-audio-asset.storage';
-import { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
-import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { S3WritingChartUploadStorage } from '@/modules/writing/chart-uploads/infrastructure/s3-writing-chart-upload.storage';
-import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 
-import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import {
@@ -90,24 +85,14 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       readonly audioRepository: PostgresSpeakingAudioErasureRepository;
     } = { chart: chartStorage, audio: audioStorage, audioRepository },
   ) {
-    const chart = new EraseWritingChartUploads(
-      new PostgresWritingChartUploadRepository(client),
-      storage.chart,
-      async () => NOW,
-    );
-    const audio = new EraseSpeakingAudio(
-      storage.audioRepository,
-      storage.audio,
-      async () => NOW,
-    );
     return endUserErasureStepExecutors(
-      erasureStepFixture({
-        writingChartUploads: reportedErasureStep(
-          async (subject, limit) => await chart.execute(subject, limit),
-        ),
-        speakingAudio: reportedErasureStep(
-          async (subject, limit) => await audio.execute(subject, limit),
-        ),
+      operatorErasureSteps({
+        runtime: client,
+        chartStorage: () => storage.chart,
+        audioClient: storage.audioRepository,
+        audioStorage: () => storage.audio,
+        releaseSandboxDispatchReservations,
+        writingProvider: async () => ({ kind: 'completed', evidence: {} }),
         // The real clock: drain compares the fence age with the route
         // deadline, and the fixture's fixed date predates this spec's fence.
         databaseNow: async () => new Date(),

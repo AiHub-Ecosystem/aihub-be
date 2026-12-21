@@ -6,12 +6,14 @@ import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/p
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
+import type { StepOutcome } from '@/modules/privacy/application/end-user-erasure.port';
 import {
   type EndUserErasureStoreSteps,
   countedErasureStep,
   reportedErasureStep,
   writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureRepositoryPort,
@@ -21,12 +23,14 @@ import {
   createOperatorSpeakingSubjectErasure,
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
-import { S3WritingChartUploadStorage } from '@/modules/writing/chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
-import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
+import {
+  EraseWritingChartUploads,
+  type WritingChartUploadStoragePort,
+} from '@/modules/writing/public/chart-uploads';
 import { EraseWritingPracticeAttempts } from '@/modules/writing/public/grading';
 
 /** The token file is an Operator setting, read once per provider call. */
@@ -43,13 +47,23 @@ function tokenFromFile(variable: string): string | undefined {
 export interface OperatorErasureStepDependencies {
   /** The runtime database the stores read (Production or Sandbox). */
   readonly runtime: PrismaClientHolder['prisma'];
-  readonly chartStorage: Pick<
-    S3WritingChartUploadStorage,
-    'deleteStagingObject' | 'deletePublishedObject'
-  >;
+  /**
+   * Built when the step runs, not when the map is: an object-store
+   * configuration fault becomes that step's failed outcome instead of
+   * stopping the database-only steps.
+   */
+  readonly chartStorage: () => WritingChartUploadStoragePort;
   readonly audioClient: SpeakingAudioErasureRepositoryPort;
-  readonly audioStorage: Pick<SpeakingAudioAssetStoragePort, 'deleteObject'>;
+  readonly audioStorage: () => Pick<
+    SpeakingAudioAssetStoragePort,
+    'deleteObject'
+  >;
   readonly releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort;
+  /** The Writing provider call; the Operator client passes the real one. */
+  readonly writingProvider?: (input: {
+    readonly useDev: boolean;
+    readonly subject: ErasureSubject;
+  }) => Promise<StepOutcome>;
   readonly databaseNow: () => Promise<Date>;
 }
 
@@ -61,13 +75,14 @@ export interface OperatorErasureStepDependencies {
 export function operatorErasureSteps(
   dependencies: OperatorErasureStepDependencies,
 ): EndUserErasureStoreSteps {
-  const { runtime, chartStorage, audioClient, audioStorage, databaseNow } =
-    dependencies;
+  const { runtime, audioClient, databaseNow } = dependencies;
   const speaking = createOperatorSpeakingSubjectErasure(
     runtime,
     dependencies.releaseSandboxDispatchReservations,
   );
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(runtime);
+  const writingProvider =
+    dependencies.writingProvider ?? realWritingProvider(databaseNow);
   const attempts = (): EraseWritingPracticeAttempts =>
     new EraseWritingPracticeAttempts(
       new PostgresWritingPracticeAttemptRepository(runtime),
@@ -87,7 +102,7 @@ export function operatorErasureSteps(
       async (subject, limit) =>
         await new EraseWritingChartUploads(
           new PostgresWritingChartUploadRepository(runtime),
-          chartStorage,
+          dependencies.chartStorage(),
           databaseNow,
         ).execute(subject, limit),
     ),
@@ -95,7 +110,7 @@ export function operatorErasureSteps(
       async (subject, limit) =>
         await new EraseSpeakingAudio(
           audioClient,
-          audioStorage,
+          dependencies.audioStorage(),
           databaseNow,
         ).execute(subject, limit),
     ),
@@ -137,20 +152,28 @@ export function operatorErasureSteps(
     writingPracticeGrades: countedErasureStep(
       async (subject, limit) => await attempts().eraseGrades(subject, limit),
     ),
-    writingProvider: async ({ useDev, subject }) => {
-      const setting = useDev
-        ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
-        : 'AIHUB_WRITING_PRIVACY_ERASURE';
-      const requestedAt = await databaseNow();
-      const outcome = await eraseWritingSubject(
-        {
-          url: process.env[`${setting}_URL`] ?? '',
-          token: tokenFromFile(`${setting}_TOKEN_FILE`),
-        },
-        subject,
-      );
-      return writingProviderOutcome(outcome, requestedAt, await databaseNow());
-    },
+    writingProvider,
     databaseNow,
+  };
+}
+
+/** The real Writing provider call, reading its Operator settings per call. */
+function realWritingProvider(databaseNow: () => Promise<Date>): (input: {
+  readonly useDev: boolean;
+  readonly subject: ErasureSubject;
+}) => Promise<StepOutcome> {
+  return async ({ useDev, subject }) => {
+    const setting = useDev
+      ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
+      : 'AIHUB_WRITING_PRIVACY_ERASURE';
+    const requestedAt = await databaseNow();
+    const outcome = await eraseWritingSubject(
+      {
+        url: process.env[`${setting}_URL`] ?? '',
+        token: tokenFromFile(`${setting}_TOKEN_FILE`),
+      },
+      subject,
+    );
+    return writingProviderOutcome(outcome, requestedAt, await databaseNow());
   };
 }

@@ -107,4 +107,33 @@ describe('operator end-user erasure composition', () => {
     );
     expect(kept.rowCount).toBe(1);
   });
+
+  it('keeps the database-only steps working when object storage is misconfigured', async () => {
+    // A credential plus an endpoint the factory rejects makes building the
+    // chart storage throw. That fault must stay inside the chart step instead
+    // of stopping the client from serving the others.
+    process.env['SEAWEEDFS_ACCESS_KEY_ID'] = 'access';
+    process.env['SEAWEEDFS_SECRET_ACCESS_KEY'] = 'secret';
+    process.env['SEAWEEDFS_ENDPOINT_URL'] = 'not-a-url';
+    try {
+      await expect(
+        client.steps.writingChartUploads.eraseBatch(SUBJECT, 10),
+      ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+      // The other steps still run and report their own batch shape.
+      const idempotencyBatch = await client.steps.idempotencyRecords.eraseBatch(
+        SUBJECT,
+        10,
+      );
+      expect(typeof idempotencyBatch.erased).toBe('number');
+      const usageBatch = await client.steps.usageRecords.eraseBatch(
+        SUBJECT,
+        10,
+      );
+      expect(typeof usageBatch.erased).toBe('number');
+    } finally {
+      delete process.env['SEAWEEDFS_ACCESS_KEY_ID'];
+      delete process.env['SEAWEEDFS_SECRET_ACCESS_KEY'];
+      delete process.env['SEAWEEDFS_ENDPOINT_URL'];
+    }
+  });
 });

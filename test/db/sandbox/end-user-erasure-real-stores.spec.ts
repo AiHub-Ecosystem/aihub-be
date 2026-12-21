@@ -28,7 +28,6 @@ import {
   testDatabaseUrl,
 } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-import type { ReadonlySql } from '../shared/object-store';
 import { ChartBucket } from '../writing/support/chart-bucket';
 import { storeChartUpload } from '../writing/support/chart-database';
 
@@ -45,8 +44,16 @@ const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
 };
+/** Provider settings a real Writing erasure call would read. */
+const PROVIDER_VARIABLES = [
+  'AIHUB_WRITING_PRIVACY_ERASURE_URL',
+  'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+  'AIHUB_WRITING_PRIVACY_ERASURE_DEV_URL',
+  'AIHUB_WRITING_PRIVACY_ERASURE_DEV_TOKEN_FILE',
+] as const;
 
 describe('end-user erasure sweep with real stores', () => {
+  const savedProviderEnvironment: Record<string, string | undefined> = {};
   const pool: Pool = createTestPool();
   const client = createFixturePrismaClient(testDatabaseUrl());
   // The Sandbox tier sees only the Sandbox runtime database (ADR-0244).
@@ -71,15 +78,22 @@ describe('end-user erasure sweep with real stores', () => {
     const runtime = environment === 'sandbox' ? sandboxClient : client;
     return operatorErasureSteps({
       runtime,
-      chartStorage: chartObjects.storage(),
+      chartStorage: () => chartObjects.storage(),
       audioClient: new PostgresSpeakingAudioErasureRepository(runtime),
-      audioStorage,
+      audioStorage: () => audioStorage,
       releaseSandboxDispatchReservations,
+      // Deterministic: the Writing provider has no contract in this lane, and
+      // the real one reads Operator settings and could call out.
+      writingProvider: async () => ({ kind: 'completed', evidence: {} }),
       databaseNow: async () => new Date(),
     });
   }
 
   beforeAll(async () => {
+    for (const name of PROVIDER_VARIABLES) {
+      savedProviderEnvironment[name] = process.env[name];
+      delete process.env[name];
+    }
     await sandboxPool.query(
       `INSERT INTO organizations (id, name, status)
        VALUES ($1, $1, 'active'), ($2, $2, 'active')
@@ -116,6 +130,11 @@ describe('end-user erasure sweep with real stores', () => {
   });
 
   afterAll(async () => {
+    for (const name of PROVIDER_VARIABLES) {
+      const value = savedProviderEnvironment[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     await client.close();
     await sandboxClient.close();
     await pool.end();
@@ -512,25 +531,11 @@ describe('end-user erasure sweep with real stores', () => {
           `${database}:req_other_org`,
           `${database}:req_other_user`,
         ],
-        // The subject's Sandbox usage row keeps its actor because the Sandbox
-        // usage step never ran (see usageAnonymized below).
-        usageActors:
-          database === 'production'
-            ? [
-                `${database}:${ORG}:learner-real-other`,
-                `${database}:${OTHER_ORG}:learner-real`,
-              ]
-            : [
-                `${database}:${ORG}:learner-real`,
-                `${database}:${ORG}:learner-real-other`,
-                `${database}:${OTHER_ORG}:learner-real`,
-              ],
-        // Sandbox usage_records waits on the Speaking job steps, which stay
-        // held without a provider contract (#288), so the subject's Sandbox
-        // usage row is not anonymized. Production reaches it because those
-        // steps are not prerequisites there.
-        usageAnonymized:
-          database === 'production' ? [`${database}:usage_subject`] : [],
+        usageActors: [
+          `${database}:${ORG}:learner-real-other`,
+          `${database}:${OTHER_ORG}:learner-real`,
+        ],
+        usageAnonymized: [`${database}:usage_subject`],
         chartUploads: [
           `${database}:${ORG}:learner-real-other`,
           `${database}:${OTHER_ORG}:learner-real`,
@@ -561,40 +566,18 @@ describe('end-user erasure sweep with real stores', () => {
           `${database}:${ORG}:exercise_other_user`,
           `${database}:${OTHER_ORG}:exercise_other_org`,
         ],
-        // Assignments exist only in the Sandbox database. Their step is held
-        // by writing_provider and reached only after that control-plane step
-        // completes, so whether it ran here is timing-dependent and the
-        // seeded rows are not asserted. Assignment erasure is proven in
-        // end-user-erasure-sandbox-assignments.spec.ts, and this test records
-        // that the two-environment sweep cannot pin it.
-        practiceAssignments: [],
+        // Assignments exist only in the Sandbox database. Their step runs once
+        // the Writing provider step completes, so it erases the subject's row
+        // and keeps every other owner's.
+        practiceAssignments:
+          database === 'production'
+            ? []
+            : [
+                `${database}:${ORG}:session_other_user`,
+                `${database}:${OTHER_ORG}:session_other_org`,
+              ],
       };
-      // Assignments run only after the control-plane provider step, so their
-      // outcome varies by round; they are excluded from the exact check and
-      // only the other owners' rows are asserted when the step did run.
-      const { practiceAssignments, ...exact } = remaining;
-      expect(exact).toEqual(
-        Object.fromEntries(
-          Object.entries(expected).filter(
-            ([key]) => key !== 'practiceAssignments',
-          ),
-        ),
-      );
-      // The step runs only after the control-plane provider step, so the list
-      // is either everything seeded (not run) or only the other owners' rows
-      // (run). Anything else, such as the subject surviving a run, fails.
-      const otherOwners = [
-        `${database}:${ORG}:session_other_user`,
-        `${database}:${OTHER_ORG}:session_other_org`,
-      ].sort();
-      const allowedAssignments =
-        database === 'production'
-          ? [[]]
-          : [
-              [...otherOwners, `${database}:${ORG}:session_subject`].sort(),
-              otherOwners,
-            ];
-      expect(allowedAssignments).toContainEqual(practiceAssignments);
+      expect(remaining).toEqual(expected);
     }
     // The Speaking provider step has no contract here (#288), so the steps it
     // holds never ran and their subject rows survive.
@@ -760,12 +743,13 @@ describe('end-user erasure sweep with real stores', () => {
     // that shares the same End-User ID.
     // Each query is a literal at its call site below; this helper only binds
     // the Organization list and labels what comes back.
-    const rows = async (sql: ReadonlySql, column: string): Promise<string[]> =>
+    const rows = async (sql: string, column: string): Promise<string[]> =>
       (
-        await runtime.$queryRawUnsafe<readonly Record<string, unknown>[]>(
-          sql,
-          organizations,
-        )
+        await runtime // arch-check: test wrapper, callers pass literals
+          .$queryRawUnsafe<readonly Record<string, unknown>[]>(
+            sql,
+            organizations,
+          )
       )
         .flatMap((row) => {
           const value = row[column];

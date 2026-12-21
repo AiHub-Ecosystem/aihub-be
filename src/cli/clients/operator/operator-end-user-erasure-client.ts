@@ -58,9 +58,9 @@ export async function createOperatorEndUserErasureClient(
   );
   const steps: EndUserErasureStoreSteps = operatorErasureSteps({
     runtime: runtime.prisma,
-    chartStorage: createCliWritingChartStorage(input.runtimeScope),
+    chartStorage: () => createCliWritingChartStorage(input.runtimeScope),
     audioClient,
-    audioStorage: createCliSpeakingAudioAssetStorage(),
+    audioStorage: () => createCliSpeakingAudioAssetStorage(),
     releaseSandboxDispatchReservations,
     databaseNow,
   });
