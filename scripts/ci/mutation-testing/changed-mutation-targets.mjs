@@ -16,6 +16,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
+/** @param {unknown} value @returns {value is string} */
+function isString(value) {
+  return typeof value === 'string';
+}
+
 /** @param {readonly string[]} changed @param {readonly string[]} targets */
 export function changedMutationTargets(changed, targets) {
   const changedPaths = new Set(
@@ -57,11 +62,20 @@ export function main(args) {
     return 1;
   }
 
-  const config = require('../../../stryker.config.cjs');
-  const targets = changedMutationTargets(
-    diff.stdout.split(/\r?\n/),
-    config.mutate,
+  const config = /** @type {unknown} */ (
+    require('../../../stryker.config.cjs')
   );
+  const mutate =
+    typeof config === 'object' && config !== null && 'mutate' in config
+      ? config.mutate
+      : undefined;
+  if (!Array.isArray(mutate) || !mutate.every(isString)) {
+    process.stderr.write(
+      'mutation targets: stryker config has no mutate list\n',
+    );
+    return 1;
+  }
+  const targets = changedMutationTargets(diff.stdout.split(/\r?\n/), mutate);
   process.stdout.write(targets.length === 0 ? '' : `${targets.join('\n')}\n`);
   return 0;
 }
