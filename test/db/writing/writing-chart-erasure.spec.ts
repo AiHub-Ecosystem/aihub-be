@@ -31,7 +31,7 @@ beforeEach(async () => {
 /** Inserts an upload row and adds its objects to the bucket. */
 async function storeUpload(
   bucket: ChartBucket,
-  input: ChartUploadSeed,
+  input: Partial<ChartUploadSeed> & Pick<ChartUploadSeed, 'status'>,
 ): Promise<StoredChartUpload> {
   const upload = await storeChartUpload(
     database().pool,
@@ -175,10 +175,12 @@ describe('Writing chart erasure', () => {
     bucket.published.add(publishing.publishedKey);
     const open = await storeUpload(bucket, {
       status: 'open',
+      endUserId: END_USER_ID,
       expiresAt: urlOpen,
     });
     const published = await storeUpload(bucket, {
       status: 'published',
+      endUserId: END_USER_ID,
       expiresAt: urlOpen,
     });
     const uploads = [publishing, open, published];
@@ -209,6 +211,7 @@ describe('Writing chart erasure', () => {
     const startedAt = new Date(NOW.getTime() - 60_000);
     const stale = await storeUpload(bucket, {
       status: 'publishing',
+      endUserId: END_USER_ID,
       expiresAt: new Date(NOW.getTime() - URL_TTL_MS - 60_000),
       publicationStartedAt: startedAt,
     });

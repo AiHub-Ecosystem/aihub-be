@@ -25,6 +25,8 @@ export const OBJECT_STORE_ENDPOINT = process.env['OBJECT_STORE_TEST_ENDPOINT'];
 export const OBJECT_STORE_BUCKETS = {
   chartStaging: 'aihub-writing-chart-staging',
   chartPublic: 'aihub-writing-charts',
+  sandboxChartStaging: 'aihub-sandbox-writing-chart-staging',
+  sandboxChartPublic: 'aihub-sandbox-writing-charts',
   audioProduction: 'aihub-speaking-recordings',
   audioSandbox: 'aihub-sandbox-speaking-recordings',
 } as const;
@@ -45,11 +47,13 @@ if (process.env['CI'] === 'true' && OBJECT_STORE_ENDPOINT === undefined) {
 export const describeWithObjectStore =
   OBJECT_STORE_ENDPOINT === undefined ? describe.skip : describe;
 
-/** The lane's object store as a routable target, parsed once. */
+/** The lane's object store as a routable target. */
 export function objectStoreTarget(): LocalStoreTarget {
   if (OBJECT_STORE_ENDPOINT === undefined) {
     throw new Error('OBJECT_STORE_TEST_ENDPOINT is not set');
   }
+  // Parsed per call: the check must not run at module load, where a suite
+  // without a store would import this file only to be skipped.
   const url = new URL(OBJECT_STORE_ENDPOINT);
   if (url.protocol !== 'http:') {
     throw new Error(

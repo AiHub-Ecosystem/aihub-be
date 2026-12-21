@@ -43,12 +43,24 @@ const USER = 'learner-real-object';
 const OTHER_USER = 'learner-real-object-other';
 const SUBJECT = { organizationId: ORG, endUserId: USER };
 const NOW = new Date('2026-12-15T12:00:00Z');
-/** The chart storage every real and simulated client in this spec shares. */
+/** The chart storage of each tier, shared by every client in this spec. */
 const CHART_STORAGE = {
   environment: 'production',
   stagingBucket: OBJECT_STORE_BUCKETS.chartStaging,
   publicBucket: OBJECT_STORE_BUCKETS.chartPublic,
   publicBaseUrl: 'https://s3.wispace.app',
+} as const;
+const SANDBOX_CHART_STORAGE = {
+  ...CHART_STORAGE,
+  environment: 'sandbox',
+  // The Sandbox storage accepts only the Sandbox tier's own buckets.
+  stagingBucket: OBJECT_STORE_BUCKETS.sandboxChartStaging,
+  publicBucket: OBJECT_STORE_BUCKETS.sandboxChartPublic,
+} as const;
+/** The Speaking audio storage both tiers share. */
+const AUDIO_STORAGE = {
+  productionBucket: OBJECT_STORE_BUCKETS.audioProduction,
+  sandboxBucket: OBJECT_STORE_BUCKETS.audioSandbox,
 } as const;
 
 /** Objects the spec wrote, removed after each test so reruns start clean. */
@@ -63,6 +75,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   // adapters it configures are built only when the suite runs.
   let s3: S3Client;
   let chartStorage: S3WritingChartUploadStorage;
+  let sandboxChartStorage: S3WritingChartUploadStorage;
   let audioStorage: S3SpeakingAudioAssetStorage;
 
   /**
@@ -74,7 +87,8 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     storage: {
       readonly chart: S3WritingChartUploadStorage;
       readonly audio: S3SpeakingAudioAssetStorage;
-    } = { chart: chartStorage, audio: audioStorage },
+      readonly audioRepository: PostgresSpeakingAudioErasureRepository;
+    } = { chart: chartStorage, audio: audioStorage, audioRepository },
   ) {
     const chart = new EraseWritingChartUploads(
       new PostgresWritingChartUploadRepository(client),
@@ -82,7 +96,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       async () => NOW,
     );
     const audio = new EraseSpeakingAudio(
-      audioRepository,
+      storage.audioRepository,
       storage.audio,
       async () => NOW,
     );
@@ -116,7 +130,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     };
   }
 
-  /** The subject's workflow, started once per spec file. */
+  /** The subject's workflow, started again before each test. */
   let operationId: string;
 
   async function stepRows() {
@@ -141,10 +155,11 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   beforeAll(async () => {
     s3 = objectStoreClient();
     chartStorage = new S3WritingChartUploadStorage(s3, CHART_STORAGE);
-    audioStorage = new S3SpeakingAudioAssetStorage(s3, {
-      productionBucket: OBJECT_STORE_BUCKETS.audioProduction,
-      sandboxBucket: OBJECT_STORE_BUCKETS.audioSandbox,
-    });
+    sandboxChartStorage = new S3WritingChartUploadStorage(
+      s3,
+      SANDBOX_CHART_STORAGE,
+    );
+    audioStorage = new S3SpeakingAudioAssetStorage(s3, AUDIO_STORAGE);
     await ensureBuckets(s3, Object.values(OBJECT_STORE_BUCKETS));
     for (const id of [ORG, OTHER_ORG]) {
       await pool.query(
@@ -215,46 +230,56 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   async function chartUpload(
     organizationId = ORG,
     endUserId = USER,
+    environment: 'production' | 'sandbox' = 'production',
   ): Promise<{ assetId: string; stagingKey: string; publishedKey: string }> {
     const upload = await storeChartUpload(
       pool,
-      { organizationId, endUserId, status: 'published' },
+      {
+        organizationId,
+        endUserId,
+        environment,
+        status: 'published',
+        // Well past the last upload URL, so erasure does not wait on it.
+        expiresAt: new Date(NOW.getTime() - 60 * 60_000),
+      },
       NOW,
     );
-    await putObject(
-      s3,
-      OBJECT_STORE_BUCKETS.chartStaging,
-      upload.stagingKey,
-      'staging',
-    );
-    await putObject(
-      s3,
-      OBJECT_STORE_BUCKETS.chartPublic,
-      upload.publishedKey,
-      'published',
-    );
+    const { staging, public: publicBucket } = chartBuckets(environment);
+    await putObject(s3, staging, upload.stagingKey, 'staging');
+    await putObject(s3, publicBucket, upload.publishedKey, 'published');
     writtenObjects.push(
-      { bucket: OBJECT_STORE_BUCKETS.chartStaging, key: upload.stagingKey },
-      { bucket: OBJECT_STORE_BUCKETS.chartPublic, key: upload.publishedKey },
+      { bucket: staging, key: upload.stagingKey },
+      { bucket: publicBucket, key: upload.publishedKey },
     );
     return upload;
   }
 
-  async function chartObjects(upload: {
-    stagingKey: string;
-    publishedKey: string;
-  }): Promise<boolean[]> {
+  function chartBuckets(environment: 'production' | 'sandbox'): {
+    staging: string;
+    public: string;
+  } {
+    return environment === 'sandbox'
+      ? {
+          staging: OBJECT_STORE_BUCKETS.sandboxChartStaging,
+          public: OBJECT_STORE_BUCKETS.sandboxChartPublic,
+        }
+      : {
+          staging: OBJECT_STORE_BUCKETS.chartStaging,
+          public: OBJECT_STORE_BUCKETS.chartPublic,
+        };
+  }
+
+  async function chartObjects(
+    upload: {
+      stagingKey: string;
+      publishedKey: string;
+    },
+    environment: 'production' | 'sandbox' = 'production',
+  ): Promise<boolean[]> {
+    const { staging, public: publicBucket } = chartBuckets(environment);
     return [
-      await objectExists(
-        s3,
-        OBJECT_STORE_BUCKETS.chartStaging,
-        upload.stagingKey,
-      ),
-      await objectExists(
-        s3,
-        OBJECT_STORE_BUCKETS.chartPublic,
-        upload.publishedKey,
-      ),
+      await objectExists(s3, staging, upload.stagingKey),
+      await objectExists(s3, publicBucket, upload.publishedKey),
     ];
   }
 
@@ -262,6 +287,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   async function audioAsset(
     organizationId = ORG,
     endUserId = USER,
+    environment: 'production' | 'sandbox' = 'production',
   ): Promise<{ assetId: string; objectKey: string }> {
     const assetId = `aud_${ulid()}`;
     const objectKey = `orgs/${organizationId}/speaking/${assetId}/original`;
@@ -269,25 +295,27 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       `INSERT INTO speaking_audio_assets
          (id, organization_id, end_user_id, environment, object_key,
           content_type, byte_size, accepted_at, retention_expires_at)
-       VALUES ($1, $2, $3, 'production', $4, 'audio/wav', 1024,
+       VALUES ($1, $2, $3, $4, $5, 'audio/wav', 1024,
          now() - interval '1 hour', now() + interval '30 days')`,
-      [assetId, organizationId, endUserId, objectKey],
+      [assetId, organizationId, endUserId, environment, objectKey],
     );
-    await putObject(
-      s3,
-      OBJECT_STORE_BUCKETS.audioProduction,
-      objectKey,
-      'audio',
-    );
-    writtenObjects.push({
-      bucket: OBJECT_STORE_BUCKETS.audioProduction,
-      key: objectKey,
-    });
+    const bucket = audioBucket(environment);
+    await putObject(s3, bucket, objectKey, 'audio');
+    writtenObjects.push({ bucket, key: objectKey });
     return { assetId, objectKey };
   }
 
-  async function audioObjectExists(objectKey: string): Promise<boolean> {
-    return objectExists(s3, OBJECT_STORE_BUCKETS.audioProduction, objectKey);
+  function audioBucket(environment: 'production' | 'sandbox'): string {
+    return environment === 'sandbox'
+      ? OBJECT_STORE_BUCKETS.audioSandbox
+      : OBJECT_STORE_BUCKETS.audioProduction;
+  }
+
+  async function audioObjectExists(
+    objectKey: string,
+    environment: 'production' | 'sandbox' = 'production',
+  ): Promise<boolean> {
+    return objectExists(s3, audioBucket(environment), objectKey);
   }
 
   it('removes the subject chart objects and leaves another Organization and End-User with the same id', async () => {
@@ -320,6 +348,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       const interrupted = executorsFor({
         chart: new S3WritingChartUploadStorage(failing, CHART_STORAGE),
         audio: audioStorage,
+        audioRepository,
       });
 
       await expect(
@@ -370,6 +399,49 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     expect(await audioObjectExists(otherUser.objectKey)).toBe(true);
   });
 
+  it('removes the Sandbox subject chart objects and leaves the Sandbox other owners', async () => {
+    const subject = await chartUpload(ORG, USER, 'sandbox');
+    const otherOrganization = await chartUpload(OTHER_ORG, USER, 'sandbox');
+    const otherUser = await chartUpload(ORG, OTHER_USER, 'sandbox');
+
+    await expect(
+      executorsFor({
+        chart: sandboxChartStorage,
+        audio: audioStorage,
+        audioRepository,
+      })['writing_chart_uploads'](claim('writing_chart_uploads')),
+    ).resolves.toMatchObject({
+      kind: 'completed',
+      evidence: { erased: 1, pending: 0 },
+    });
+
+    expect(await chartObjects(subject, 'sandbox')).toEqual([false, false]);
+    expect(await chartObjects(otherOrganization, 'sandbox')).toEqual([
+      true,
+      true,
+    ]);
+    expect(await chartObjects(otherUser, 'sandbox')).toEqual([true, true]);
+  });
+
+  it('removes the Sandbox subject audio objects and leaves the Sandbox other owners', async () => {
+    const subject = await audioAsset(ORG, USER, 'sandbox');
+    const otherOrganization = await audioAsset(OTHER_ORG, USER, 'sandbox');
+    const otherUser = await audioAsset(ORG, OTHER_USER, 'sandbox');
+
+    await expect(
+      executorsFor()['speaking_audio'](claim('speaking_audio')),
+    ).resolves.toMatchObject({
+      kind: 'completed',
+      evidence: { erased: 1, pending: 0 },
+    });
+
+    expect(await audioObjectExists(subject.objectKey, 'sandbox')).toBe(false);
+    expect(
+      await audioObjectExists(otherOrganization.objectKey, 'sandbox'),
+    ).toBe(true);
+    expect(await audioObjectExists(otherUser.objectKey, 'sandbox')).toBe(true);
+  });
+
   it('continues an audio retry after the object was already deleted', async () => {
     const asset = await audioAsset();
     await deleteObjectIfPresent(
@@ -398,27 +470,32 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       ...objectStoreTarget(),
       port: 9,
     });
+    const unreachableAudioClient = createFixturePrismaClient(testDatabaseUrl());
     try {
       const unavailable = executorsFor({
         chart: new S3WritingChartUploadStorage(unreachable, CHART_STORAGE),
-        audio: new S3SpeakingAudioAssetStorage(unreachable, {
-          productionBucket: OBJECT_STORE_BUCKETS.audioProduction,
-          sandboxBucket: OBJECT_STORE_BUCKETS.audioSandbox,
-        }),
+        audio: new S3SpeakingAudioAssetStorage(unreachable, AUDIO_STORAGE),
+        audioRepository: new PostgresSpeakingAudioErasureRepository(
+          unreachableAudioClient,
+        ),
       });
-      // Several sweeps: drain, then each store step is claimed once.
+      // Four sweeps: drain first, then both store steps once per sweep.
       await sweep(operationId, unavailable, 4);
     } finally {
+      await unreachableAudioClient.close();
       unreachable.destroy();
     }
 
-    // The durable rows say neither step completed: the chart step is still
-    // pending on its row, and the audio step is unresolved on the outage.
-    // Each is asserted on its attempts and recorded batch, so "pending"
-    // cannot be a step that never ran, and every retry kept its counts.
+    // With the store unreachable, neither step completed:
+    // - the chart step stays pending, having retried 3 times, each recording
+    //   one batch of {erased: 0, pending: 1} (batch_count 3, the totals summed);
+    // - the audio step is unresolved with storage_unavailable after 3 tries,
+    //   and an unresolved outcome overwrites evidence with nothing.
     let steps = await stepRows();
-    expect(stepRow(steps, 'writing_chart_uploads')).toMatchObject({
+    expect(stepRow(steps, 'writing_chart_uploads')).toEqual({
+      stepName: 'writing_chart_uploads',
       status: 'pending',
+      attempts: 3,
       lastErrorCode: null,
       evidence: {
         erased: 0,
@@ -431,22 +508,46 @@ describeWithObjectStore('erasure steps against a real object store', () => {
         ],
       },
     });
-    expect(stepRow(steps, 'writing_chart_uploads').attempts).toBeGreaterThan(1);
-    expect(stepRow(steps, 'speaking_audio')).toMatchObject({
+    expect(stepRow(steps, 'speaking_audio')).toEqual({
+      stepName: 'speaking_audio',
       status: 'unresolved',
+      attempts: 3,
       lastErrorCode: 'storage_unavailable',
       evidence: {},
     });
-    expect(stepRow(steps, 'speaking_audio').attempts).toBeGreaterThan(1);
 
-    // The store returns: both steps finish on later passes.
+    // The store returns: four more sweeps finish both steps on one more batch
+    // each, so their attempts and batch counts advance by exactly one.
     await sweep(operationId, executorsFor(), 4);
     steps = await stepRows();
-    expect(stepRow(steps, 'writing_chart_uploads')).toMatchObject({
+    expect(stepRow(steps, 'writing_chart_uploads')).toEqual({
+      stepName: 'writing_chart_uploads',
       status: 'completed',
+      attempts: 4,
+      lastErrorCode: null,
+      evidence: {
+        erased: 1,
+        pending: 0,
+        batch_count: 4,
+        batches: [
+          { erased: 0, pending: 1 },
+          { erased: 0, pending: 1 },
+          { erased: 0, pending: 1 },
+          { erased: 1, pending: 0 },
+        ],
+      },
     });
-    expect(stepRow(steps, 'speaking_audio')).toMatchObject({
+    expect(stepRow(steps, 'speaking_audio')).toEqual({
+      stepName: 'speaking_audio',
       status: 'completed',
+      attempts: 4,
+      lastErrorCode: null,
+      evidence: {
+        erased: 1,
+        pending: 0,
+        batch_count: 1,
+        batches: [{ erased: 1, pending: 0 }],
+      },
     });
     expect(await chartObjects(upload)).toEqual([false, false]);
     expect(await audioObjectExists(asset.objectKey)).toBe(false);

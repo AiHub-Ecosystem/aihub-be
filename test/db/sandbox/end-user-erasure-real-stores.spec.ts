@@ -44,8 +44,10 @@ import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import { ChartBucket } from '../writing/support/chart-bucket';
 import { storeChartUpload } from '../writing/support/chart-database';
 
-// #2259: drives the real sweep over the real idempotency and workflow stores
-// for both tiers, with only the subject stores faked per step.
+// #2259: drives the real sweep over the real stores for both tiers. Object
+// erasure (chart and Speaking audio objects) is proven against a real store
+// in end-user-erasure-real-object-store.spec.ts; here the buckets are in
+// memory.
 
 const ORG = 'org_real_store_erasure';
 const OTHER_ORG = 'org_real_store_erasure_other';
@@ -572,6 +574,18 @@ describe('end-user erasure sweep with real stores', () => {
       ['sandbox', sandboxClient],
     ] as const) {
       const remaining = await remainingRows(runtime, database);
+      // The seed writes each row with its database's environment, so a
+      // Sandbox chart row says 'sandbox' (a row's own column, not the label).
+      const chartEnvironments = await runtime.$queryRawUnsafe<
+        readonly { environment: string }[]
+      >(
+        `SELECT DISTINCT environment FROM writing_chart_uploads
+         WHERE organization_id = ANY($1)`,
+        [ORG, OTHER_ORG],
+      );
+      expect(chartEnvironments.map((row) => row.environment)).toEqual([
+        database,
+      ]);
       // Each store is asserted per owner. The other Organization shares the
       // subject's End-User ID and the other End-User shares its Organization,
       // so a bare ID list could not tell them apart; the environment prefix
@@ -826,9 +840,7 @@ describe('end-user erasure sweep with real stores', () => {
     // Every row is labelled by the database it was read from and by its
     // owner (organization id plus end-user id where the table has both), so
     // one assertion can tell the subject from another Organization's row
-    // that shares the same End-User ID. The database is the prefix because a
-    // row's own environment column can say 'production' even when it lives
-    // in the Sandbox database.
+    // that shares the same End-User ID.
     const rows = async (sql: string, column: string) =>
       (
         await runtime.$queryRawUnsafe<readonly Record<string, unknown>[]>(

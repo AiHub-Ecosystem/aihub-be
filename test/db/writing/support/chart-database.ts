@@ -15,8 +15,8 @@ export interface ChartDatabase {
 }
 
 export interface ChartUploadSeed {
-  readonly organizationId?: string;
-  readonly endUserId?: string;
+  readonly organizationId: string;
+  readonly endUserId: string;
   readonly environment?: 'production' | 'sandbox';
   readonly status: 'open' | 'rejected' | 'publishing' | 'published';
   readonly expiresAt?: Date;
@@ -52,8 +52,8 @@ export async function storeChartUpload(
      ) VALUES ($1, $2, $3, $4, $5, $6, 'image/png', 1, $7, $8, $9, $10, $11, $12, $13)`,
     [
       assetId,
-      input.organizationId ?? 'org_chart_seed',
-      input.endUserId ?? 'learner-seed',
+      input.organizationId,
+      input.endUserId,
       input.environment ?? 'production',
       stagingKey,
       publishedKey,
