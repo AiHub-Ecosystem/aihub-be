@@ -228,7 +228,8 @@ describe('application shutdown drain', () => {
       };
       const quota: QuotaCounterPort = {
         read: async () => 0,
-        increment: async () => undefined,
+        increment: async () => 'counted',
+        release: async () => undefined,
       };
       const runtimeConfiguration = {
         ...appConfig(),

@@ -1,7 +1,11 @@
 import type { PrismaClient } from '@prisma-client/client';
 
 import type { OperationId } from '@/catalog/operations/operation-id';
-import type { QuotaCounterPort } from '@/modules/metering/quota/application/quota-counter.port';
+import type {
+  QuotaCounterPort,
+  QuotaCounterSpendRequest,
+  QuotaIncrementResult,
+} from '@/modules/metering/quota/application/quota-counter.port';
 import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
 import type {
@@ -82,6 +86,8 @@ export class FakeFailureLogger implements MeteringFailureLoggerPort {
 
 export class FakeQuotaCounter implements QuotaCounterPort {
   readonly increments: string[] = [];
+  readonly requestIds: string[] = [];
+  readonly releases: string[] = [];
   readonly occurredAt: Date[] = [];
   shouldFail = false;
 
@@ -89,15 +95,20 @@ export class FakeQuotaCounter implements QuotaCounterPort {
     return Promise.resolve(0);
   }
 
-  async increment(input: {
-    readonly organizationId: string;
-    readonly occurredAt?: Date;
-  }): Promise<void> {
+  async increment(
+    input: QuotaCounterSpendRequest,
+  ): Promise<QuotaIncrementResult> {
     if (this.shouldFail) {
       throw new Error('quota counter unavailable');
     }
     this.increments.push(input.organizationId);
+    this.requestIds.push(input.requestId);
     if (input.occurredAt !== undefined) this.occurredAt.push(input.occurredAt);
+    return 'counted';
+  }
+
+  async release(input: QuotaCounterSpendRequest): Promise<void> {
+    this.releases.push(input.requestId);
   }
 }
 

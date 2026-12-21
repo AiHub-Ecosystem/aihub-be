@@ -3,6 +3,12 @@ export interface QuotaCounterRequest {
   readonly occurredAt?: Date;
 }
 
+export interface QuotaCounterSpendRequest extends QuotaCounterRequest {
+  readonly requestId: string;
+}
+
+export type QuotaIncrementResult = 'counted' | 'already';
+
 export interface QuotaCounterOverwriteRequest {
   readonly organizationId: string;
   readonly month: string;
@@ -21,7 +27,8 @@ export interface QuotaCounterOverwritePort {
 
 export interface QuotaCounterPort {
   read(request: QuotaCounterRequest): Promise<number>;
-  increment(request: QuotaCounterRequest): Promise<void>;
+  increment(request: QuotaCounterSpendRequest): Promise<QuotaIncrementResult>;
+  release(request: QuotaCounterSpendRequest): Promise<void>;
 }
 
 export const QUOTA_COUNTER = Symbol('QUOTA_COUNTER');

@@ -25,6 +25,7 @@ describe('background-completed grading billing', () => {
   const quota: Pick<QuotaCounterPort, 'increment'> = {
     increment: async ({ organizationId }) => {
       increments.push(organizationId);
+      return 'counted';
     },
   };
   const metering = new MeteringService(usage, undefined, quota);
