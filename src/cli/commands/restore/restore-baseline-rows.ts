@@ -42,6 +42,14 @@ export function sandboxRow(value: unknown): RestoreSandboxReservation {
   return {
     requestId: text(entry['requestId'], 'sandbox.requestId'),
     organizationId: text(entry['organizationId'], 'sandbox.organizationId'),
+    ...(entry['apiKeyId'] === undefined
+      ? {}
+      : {
+          apiKeyId:
+            entry['apiKeyId'] === null
+              ? null
+              : text(entry['apiKeyId'], 'sandbox.apiKeyId'),
+        }),
     monthStart: monthDay(entry['monthStart'], 'sandbox.monthStart'),
     pool: text(entry['pool'], 'sandbox.pool'),
     status: oneOf(

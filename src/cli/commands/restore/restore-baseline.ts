@@ -154,6 +154,8 @@ export interface RestoreQuotaCounter {
 export interface RestoreSandboxReservation {
   readonly requestId: string;
   readonly organizationId: string;
+  /** Absent only in baselines captured before trial reservations retained key identity. */
+  readonly apiKeyId?: string | null;
   readonly monthStart: string;
   readonly pool: string;
   readonly status: 'reserved' | 'released';
@@ -300,7 +302,8 @@ export interface RestoreAllowanceEvidence {
 /**
  * A waiver is an explicit operational decision: it clears a gate obligation
  * by recording actor, reason and admission policy, and never creates
- * recovery evidence. Applied steps let a retry skip completed effects.
+ * recovery evidence. Applied step labels record progress; retries still
+ * compare database and Redis effects with their current state.
  */
 export interface RestoreOperationalEvidence {
   readonly appliedSteps?: readonly string[];

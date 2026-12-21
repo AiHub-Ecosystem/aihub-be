@@ -37,6 +37,7 @@ describe('compareSandbox', () => {
       string,
       {
         organizationId: string;
+        apiKeyId?: string | null;
         monthStart: string;
         pool: string;
         status: 'reserved' | 'released';
@@ -68,6 +69,9 @@ describe('compareSandbox', () => {
             'req_2',
             {
               organizationId: fixture.organizationId,
+              ...(fixture.apiKeyId === undefined
+                ? {}
+                : { apiKeyId: fixture.apiKeyId }),
               monthStart: fixture.monthStart,
               pool: fixture.pool,
               status: 'reserved',
@@ -119,6 +123,7 @@ describe('compareSandbox', () => {
     if (reserved === undefined) throw new Error('fixture has no reserved row');
     for (const [changed, expected] of [
       [{ organizationId: 'org_other' }, { organizationId: 'org_other' }],
+      [{ apiKeyId: 'ak_other' }, {}],
       [{ monthStart: '2026-11-01' }, { monthStart: '2026-11-01' }],
       [{ pool: 'environment' }, {}],
     ] as const) {
@@ -129,6 +134,9 @@ describe('compareSandbox', () => {
             reserved.requestId,
             {
               organizationId: reserved.organizationId,
+              ...(reserved.apiKeyId === undefined
+                ? {}
+                : { apiKeyId: reserved.apiKeyId }),
               monthStart: reserved.monthStart,
               pool: reserved.pool,
               status: 'reserved' as const,
@@ -165,6 +173,9 @@ describe('compareSandbox', () => {
           reserved.requestId,
           {
             organizationId: reserved.organizationId,
+            ...(reserved.apiKeyId === undefined
+              ? {}
+              : { apiKeyId: reserved.apiKeyId }),
             monthStart: reserved.monthStart,
             pool: reserved.pool,
             status: 'released' as const,

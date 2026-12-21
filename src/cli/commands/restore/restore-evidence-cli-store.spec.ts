@@ -27,6 +27,7 @@ function storeWithSandboxStatus(status: string): RestoreEvidenceCliStore {
           {
             request_id: 'req_1',
             organization_id: 'org_a',
+            api_key_id: null,
             month_start: '2026-12-01',
             pool: 'customer',
             status,
@@ -94,6 +95,7 @@ describe('RestoreEvidenceCliStore allowance', () => {
                 request_id: 'req_1',
                 status: 'reserved',
                 organization_id: 'org_a',
+                api_key_id: null,
                 month_start: '2026-12-01',
                 pool: 'customer',
               },

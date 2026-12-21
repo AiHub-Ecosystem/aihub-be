@@ -150,7 +150,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
 
     const sandboxRows = await client.$queryRawUnsafe<readonly unknown[]>(
       `SELECT request_id, organization_id, month_start::text AS month_start,
-              pool, status
+              api_key_id, pool, status
        FROM sandbox_dispatch_reservations
        WHERE month_start >= $1::date`,
       monthStart,
@@ -160,12 +160,14 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       RestoreSandboxReservationIdentity
     >();
     for (const value of sandboxRows) {
+      const apiKeyId = isRecord(value) ? value['api_key_id'] : undefined;
       if (
         !isRecord(value) ||
         typeof value['request_id'] !== 'string' ||
         typeof value['organization_id'] !== 'string' ||
         typeof value['month_start'] !== 'string' ||
-        typeof value['pool'] !== 'string'
+        typeof value['pool'] !== 'string' ||
+        (apiKeyId !== null && typeof apiKeyId !== 'string')
       ) {
         throw internalError('restore evidence sandbox row is invalid');
       }
@@ -176,6 +178,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       }
       sandboxReservations.set(value['request_id'], {
         organizationId: value['organization_id'],
+        apiKeyId,
         monthStart: value['month_start'],
         pool: value['pool'],
         status: value['status'],
@@ -347,6 +350,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const remaining = settledBaseline(
       baseline,
       new Set(baseline.operational?.appliedSteps ?? []),
+      state.idempotency,
     );
     // One summary after every unknown class, so it never says reconciled
     // while the gate still has a line to act on.
@@ -384,19 +388,10 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const lines: string[] = [];
     const settled: string[] = [];
     let stop: 'conflict' | 'failed' | undefined;
+    // The plan already reflects current database and Redis state. A recorded
+    // label cannot prove that an effect survived a later restore.
     for (const step of steps) {
       const label = restoreStepLabel(step);
-      if (appliedSteps.has(label)) {
-        // A completed idempotent effect from an earlier run is skipped, so a
-        // retry resumes instead of repeating it.
-        lines.push(
-          JSON.stringify({
-            event: 'restore_evidence_apply_already_done',
-            kind: step.kind,
-          }),
-        );
-        continue;
-      }
       if (stop) {
         lines.push(
           JSON.stringify({
@@ -409,8 +404,8 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       }
       try {
         const outcome = await performRestoreApplyStep(step, this.input);
+        if (!appliedSteps.has(label)) settled.push(label);
         appliedSteps.add(label);
-        settled.push(label);
         lines.push(
           JSON.stringify({ event: 'restore_evidence_apply', ...outcome }),
         );
@@ -446,10 +441,10 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     // The state after apply, from the same comparison a check runs, so an
     // apply cannot report the gate cleared while unknown evidence remains.
     const after = await this.currentState(baseline);
-    // A step settled by this run or an earlier one is not a remaining gap, so
-    // the post-apply comparison reads the baseline as settled effects left it.
+    // Only a still-present failed tombstone leaves the baseline comparison;
+    // every other effect is rechecked against the state read after apply.
     const post = checkRestoreEvidence(
-      settledBaseline(baseline, appliedSteps),
+      settledBaseline(baseline, appliedSteps, after.state.idempotency),
       after.state,
       now,
     );

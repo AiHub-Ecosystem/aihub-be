@@ -17,15 +17,15 @@ import {
 
 const SANDBOX_INSERT_SQL = `
   INSERT INTO sandbox_dispatch_reservations
-    (request_id, organization_id, month_start, pool, status)
-  VALUES ($1, $2, $3::date, $4, 'reserved')
+    (request_id, organization_id, api_key_id, month_start, pool, status)
+  VALUES ($1, $2, $3, $4::date, $5, 'reserved')
   ON CONFLICT (request_id) DO NOTHING
   RETURNING request_id
 `;
 
 const SANDBOX_BY_REQUEST_SQL = `
-  SELECT organization_id, to_char(month_start, 'YYYY-MM-DD') AS month_start, pool,
-         status
+  SELECT organization_id, api_key_id,
+         to_char(month_start, 'YYYY-MM-DD') AS month_start, pool, status
   FROM sandbox_dispatch_reservations
   WHERE request_id = $1
 `;
@@ -90,7 +90,7 @@ export class RestoreConflictError extends Error {
 
 /**
  * Performs one ordered step with an idempotent effect (#2440, ADR-0275): a
- * retry after a partial apply sees the effect already done and skips it.
+ * retry can re-run it safely if the current-state comparison finds it missing.
  */
 export async function performRestoreApplyStep(
   step: RestoreApplyStep,
@@ -153,10 +153,14 @@ export async function performRestoreApplyStep(
   }
 
   if (step.kind === 'sandbox_reservation') {
+    if (step.reservation.apiKeyId === undefined) {
+      throw new RestoreConflictError('sandbox_reservation');
+    }
     const rows = await database.$queryRawUnsafe<readonly unknown[]>(
       SANDBOX_INSERT_SQL,
       step.reservation.requestId,
       step.reservation.organizationId,
+      step.reservation.apiKeyId,
       step.reservation.monthStart,
       step.reservation.pool,
     );
@@ -173,6 +177,7 @@ export async function performRestoreApplyStep(
         !isRecord(stored) ||
         storedField(stored, 'organization_id') !==
           step.reservation.organizationId ||
+        stored['api_key_id'] !== step.reservation.apiKeyId ||
         storedField(stored, 'month_start') !== step.reservation.monthStart ||
         storedField(stored, 'pool') !== step.reservation.pool ||
         storedField(stored, 'status') !== 'reserved'

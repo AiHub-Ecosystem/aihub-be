@@ -1,5 +1,6 @@
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
 import { planRestoreApply, restoreStepLabel } from './restore-apply-plan';
+import { parseRestoreBaseline } from './restore-baseline-parser';
 
 const baseline = exampleBaseline();
 
@@ -63,6 +64,42 @@ describe('planRestoreApply', () => {
       planRestoreApply(baseline, {
         quota: [],
         sandbox: [],
+        idempotency: [],
+        billingMissing: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it('does not reinsert a legacy reservation without its API-key identity', () => {
+    const captured = exampleBaseline();
+    const reservation = captured.sandbox.reserved.rows[0];
+    if (reservation === undefined)
+      throw new Error('fixture has no reservation');
+    const legacyReservation = {
+      requestId: reservation.requestId,
+      organizationId: reservation.organizationId,
+      monthStart: reservation.monthStart,
+      pool: reservation.pool,
+      status: reservation.status,
+    };
+    const legacy = parseRestoreBaseline({
+      ...captured,
+      sandbox: {
+        ...captured.sandbox,
+        reserved: {
+          ...captured.sandbox.reserved,
+          rows: [legacyReservation],
+        },
+      },
+    });
+
+    expect(legacy.sandbox.reserved.rows[0]?.apiKeyId).toBeUndefined();
+    expect(
+      planRestoreApply(legacy, {
+        quota: [],
+        sandbox: [
+          { kind: 'missing_reservation', requestId: reservation.requestId },
+        ],
         idempotency: [],
         billingMissing: [],
       }),

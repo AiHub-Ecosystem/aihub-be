@@ -158,6 +158,7 @@ export interface RestoreSandboxComparison {
 
 export interface RestoreSandboxReservationIdentity {
   readonly organizationId: string;
+  readonly apiKeyId?: string | null;
   readonly monthStart: string;
   readonly pool: string;
   readonly status: 'reserved' | 'released';
@@ -179,8 +180,8 @@ export function compareSandbox(
   const differences: RestoreSandboxComparison[] = [
     ...(current.allowance ?? []),
   ];
-  // A same-request row with another Organization, month or pool is a wrong
-  // row, not the unit the baseline proves: it is reported and never
+  // A same-request row with another Organization, key, month or pool is a
+  // wrong row, not the unit the baseline proves: it is reported and never
   // overwritten, and it gets no apply step. A status difference is not a
   // wrong row: the branches below keep it as its own distinct unknown.
   const conflicting = (requestId: string): boolean => {
@@ -192,6 +193,8 @@ export function compareSandbox(
     if (row === undefined || baselineRow === undefined) return false;
     if (
       row.organizationId === baselineRow.organizationId &&
+      (baselineRow.apiKeyId === undefined ||
+        row.apiKeyId === baselineRow.apiKeyId) &&
       row.monthStart === baselineRow.monthStart &&
       row.pool === baselineRow.pool
     ) {

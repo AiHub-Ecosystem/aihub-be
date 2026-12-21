@@ -114,7 +114,8 @@ const DISPATCH_INVENTORY_TOTAL_SQL = `
 `;
 
 const SANDBOX_RESERVATIONS_SQL = `
-  SELECT request_id, organization_id, month_start::text AS month_start, pool, status
+  SELECT request_id, organization_id, api_key_id, month_start::text AS month_start,
+         pool, status
   FROM sandbox_dispatch_reservations
   WHERE month_start >= $1::date
   ORDER BY request_id
@@ -365,6 +366,10 @@ export async function readRestoreUsageEvidence(
     return {
       requestId: text(entry['request_id'], 'request_id'),
       organizationId: text(entry['organization_id'], 'organization_id'),
+      apiKeyId:
+        entry['api_key_id'] === null
+          ? null
+          : text(entry['api_key_id'], 'api_key_id'),
       monthStart: text(entry['month_start'], 'month_start'),
       pool: text(entry['pool'], 'pool'),
       status,

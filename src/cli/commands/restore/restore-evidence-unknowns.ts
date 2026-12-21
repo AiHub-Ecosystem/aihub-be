@@ -1,6 +1,7 @@
 import type { RestoreBaseline } from './restore-baseline';
+import type { RestoreCurrentState } from './restore-evidence-report';
 import { compareBillingAgainstBaseline } from './restore-guard';
-import { idempotencyStepLabel } from './restore-recovery';
+import { idempotencyIdentity, idempotencyStepLabel } from './restore-recovery';
 
 /**
  * The report lines a stored baseline still leaves unknown, and the baseline
@@ -9,43 +10,25 @@ import { idempotencyStepLabel } from './restore-recovery';
  */
 
 /**
- * The baseline without the rows whose idempotent effects are settled, so a
- * re-run does not report them as unknown again. Only rows a step names are
- * dropped; every other row stays.
+ * The baseline after apply. An idempotency row is removed only while its
+ * recorded failed state still exists; all other effects are checked against
+ * current stores so a later loss remains visible and retryable.
  */
 export function settledBaseline(
   baseline: RestoreBaseline,
   applied: ReadonlySet<string>,
+  current: RestoreCurrentState['idempotency'],
 ): RestoreBaseline {
-  const settled = (kind: string, ...parts: readonly string[]): boolean =>
-    applied.has(`${kind}:${parts.join(':')}`);
   return {
     ...baseline,
-    quota: baseline.quota.filter(
-      (row) => !settled('quota', row.organizationId, row.month),
-    ),
-    sandbox: {
-      ...baseline.sandbox,
-      reserved: {
-        ...baseline.sandbox.reserved,
-        rows: baseline.sandbox.reserved.rows.filter(
-          (row) => !settled('sandbox', row.requestId),
-        ),
-      },
-    },
     idempotency: {
       ...baseline.idempotency,
       rows: baseline.idempotency.rows.filter(
-        (row) => !applied.has(idempotencyStepLabel(row)),
-      ),
-    },
-    billing: {
-      closures: baseline.billing.closures.filter(
         (row) =>
-          !settled('closure', row.organizationId, row.month, row.operation),
-      ),
-      adjustments: baseline.billing.adjustments.filter(
-        (row) => !settled('adjustment', row.id),
+          !(
+            applied.has(idempotencyStepLabel(row)) &&
+            current.get(idempotencyIdentity(row))?.state === 'failed'
+          ),
       ),
     },
   };

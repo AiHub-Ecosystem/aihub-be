@@ -50,6 +50,12 @@ with the fence held for the whole sequence.
    after an error. Use the wrapper after every `record` or `waive` operation;
    direct `docker compose run` cannot read the marker.
 
+   The baseline retains each Sandbox reservation's nullable API-key ID so
+   trial dispatches remain attributed to the same key after recovery. A
+   legacy baseline without this field remains readable, but a missing
+   reservation stays unknown because recovery cannot safely recreate it with
+   an assumed null key ID.
+
    ```sh
    export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
    # The deployment directory holding the held fence marker, mounted
@@ -183,9 +189,10 @@ with the fence held for the whole sequence.
 
    Apply is ordered and retry-safe: quota, Sandbox, idempotency, then billing.
    A failure stops the later kinds and prints what already succeeded; rerun it
-   after fixing the cause, since every completed effect is recorded in the
-   baseline and skipped on retry. To accept an unknown instead of reconciling
-   it, waive it explicitly: `--waiver <labels> --waiver-reason <text>
+   after fixing the cause. Each retry rechecks current database and Redis
+   state, reapplying only safe effects that are still missing. To accept an
+   unknown instead of reconciling it, waive it explicitly:
+   `--waiver <labels> --waiver-reason <text>
 --admission-policy <text>`. The `restore_evidence_gate` line is `cleared`
    only when every unknown was reconciled or waived, and the command exits
    non-zero otherwise.
@@ -218,17 +225,17 @@ recovery evidence. Record the actor, the reason and the admission policy.
 One JSON document, `schemaVersion: 1`, validated on read. Every section is
 required: a missing one fails instead of reading as empty.
 
-| Field                          | Holds                                                                                                                                                                              |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source`                       | `kind` (`live` or `dump`), the dump name for a dump source, the database, the Redis database index, who captured it and when                                                       |
-| `restorePoint`, `window`       | The Restore point and the affected window (`from` the Restore point, `to` the capture)                                                                                             |
-| `quota`                        | The surviving Redis counter per Organization and month                                                                                                                             |
-| `sandbox`                      | `request_id`s `reserved` and `released`, with Organization, month and pool; the allowance `defaults` and `overrides`; and the effective limit and consumed counts per Organization |
-| `idempotency`                  | Operation, Organization, actor scope, SHA-256 of the key, state and `expires_at`                                                                                                   |
-| `usage`                        | Success and billable counts per Organization, operation and month                                                                                                                  |
-| `billing`                      | Every closure and adjustment row                                                                                                                                                   |
-| `requests`, `dispatchAttempts` | Bounded request and dispatch inventory (1,000 rows each) with `total` and `truncated`                                                                                              |
-| `operational`                  | Apply steps already done and the operator's waivers, so a retry resumes and the gate can be read later                                                                             |
+| Field                          | Holds                                                                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`                       | `kind` (`live` or `dump`), the dump name for a dump source, the database, the Redis database index, who captured it and when                                                                            |
+| `restorePoint`, `window`       | The Restore point and the affected window (`from` the Restore point, `to` the capture)                                                                                                                  |
+| `quota`                        | The surviving Redis counter per Organization and month                                                                                                                                                  |
+| `sandbox`                      | `request_id`s `reserved` and `released`, with Organization, nullable API-key ID, month and pool; the allowance `defaults` and `overrides`; and the effective limit and consumed counts per Organization |
+| `idempotency`                  | Operation, Organization, actor scope, SHA-256 of the key, state and `expires_at`                                                                                                                        |
+| `usage`                        | Success and billable counts per Organization, operation and month                                                                                                                                       |
+| `billing`                      | Every closure and adjustment row                                                                                                                                                                        |
+| `requests`, `dispatchAttempts` | Bounded request and dispatch inventory (1,000 rows each) with `total` and `truncated`                                                                                                                   |
+| `operational`                  | Applied step labels record progress, and waivers record operator decisions; every check still compares database and Redis state                                                                         |
 
 It holds no key, request or response body, token total, provider payload or
 credential. Reading it rejects symlinks, a non-regular file, a truncated or

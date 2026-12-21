@@ -31,6 +31,7 @@ export function exampleBaseline(
           {
             requestId: 'req_1',
             organizationId: 'org_a',
+            apiKeyId: null,
             monthStart: '2026-12-01',
             pool: 'customer',
             status: 'reserved',
@@ -44,6 +45,7 @@ export function exampleBaseline(
           {
             requestId: 'req_2',
             organizationId: 'org_a',
+            apiKeyId: null,
             monthStart: '2026-12-01',
             pool: 'customer',
             status: 'released',

@@ -4,6 +4,7 @@ import {
   boundedUnknownLines,
   settledBaseline,
 } from './restore-evidence-unknowns';
+import { idempotencyIdentity } from './restore-recovery';
 
 describe('settledBaseline', () => {
   const baseline = exampleBaseline();
@@ -27,8 +28,16 @@ describe('settledBaseline', () => {
 
   it('drops an idempotency row whose canonical step was applied', () => {
     expect(
-      settledBaseline(baseline, new Set([appliedLabel(record)])).idempotency
-        .rows,
+      settledBaseline(
+        baseline,
+        new Set([appliedLabel(record)]),
+        new Map([
+          [
+            idempotencyIdentity(record),
+            { state: 'failed', expiresAt: new Date(record.expiresAt) },
+          ],
+        ]),
+      ).idempotency.rows,
     ).toEqual([]);
   });
 
@@ -48,7 +57,48 @@ describe('settledBaseline', () => {
     const otherKey = other === undefined ? '' : restoreStepLabel(other);
     expect(otherKey).not.toBe(appliedLabel(record));
     expect(
-      settledBaseline(baseline, new Set([otherKey])).idempotency.rows,
+      settledBaseline(baseline, new Set([otherKey]), new Map()).idempotency
+        .rows,
+    ).toEqual([record]);
+  });
+
+  it('keeps non-idempotency evidence for comparison with current stores', () => {
+    const baseline = exampleBaseline();
+    const adjustment = baseline.billing.adjustments[0];
+    if (adjustment === undefined) throw new Error('fixture has no adjustment');
+
+    const checked = settledBaseline(
+      baseline,
+      new Set([
+        'quota:org_a:2026-12',
+        'sandbox:req_1',
+        'closure:org_a:2026-11:writing.task2.grade',
+        `adjustment:${adjustment.id}`,
+      ]),
+      new Map(),
+    );
+
+    expect(checked.quota).toEqual(baseline.quota);
+    expect(checked.sandbox.reserved.rows).toEqual(
+      baseline.sandbox.reserved.rows,
+    );
+    expect(checked.billing).toEqual(baseline.billing);
+  });
+
+  it('keeps an applied idempotency row when its failed state was lost', () => {
+    const applied = new Set([appliedLabel(record)]);
+
+    expect(
+      settledBaseline(
+        baseline,
+        applied,
+        new Map([
+          [
+            idempotencyIdentity(record),
+            { state: 'pending', expiresAt: new Date(record.expiresAt) },
+          ],
+        ]),
+      ).idempotency.rows,
     ).toEqual([record]);
   });
 });

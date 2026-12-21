@@ -29,6 +29,7 @@ import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 // scenario is the same comparison an operator runs after a real one.
 
 const ORG = 'org_restore_evidence';
+const TRIAL_API_KEY_ID = 'ak_restore_evidence_trial';
 const CREATOR = `usr_${ulid()}`;
 const MONTH = '2026-12';
 const RESTORE_POINT = '2026-12-20T09:00:00.000Z';
@@ -152,6 +153,9 @@ beforeEach(async () => {
      WHERE organization_id = $1 OR request_id LIKE 'req_sandbox_%'`,
     [ORG],
   );
+  await controlPlane.query('DELETE FROM api_keys WHERE id = $1', [
+    TRIAL_API_KEY_ID,
+  ]);
   await controlPlane.query('DELETE FROM sandbox_allowance_overrides');
   await controlPlane.query('DELETE FROM sandbox_allowance_defaults');
   await controlPlane.query(
@@ -208,6 +212,7 @@ async function seedIdempotency(): Promise<void> {
 /** Captures the baseline from the full state, then loses what a restore loses. */
 async function captureThenRestore(
   lose: () => Promise<void>,
+  seedBeforeCapture: () => Promise<void> = async () => undefined,
 ): Promise<RestoreBaseline> {
   await redis.set(quotaKeyForMonth(ORG, MONTH), '7', 'EX', QUOTA_TTL_SECONDS);
   await controlPlane.query(
@@ -241,6 +246,7 @@ async function captureThenRestore(
              'self_declared_operator')`,
     [ORG],
   );
+  await seedBeforeCapture();
   const baseline = await store.readEvidence({
     from: RESTORE_POINT,
     to: CAPTURED_AT,
@@ -303,6 +309,33 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     expect(lines).toContain('"outcome":"missing"');
   });
 
+  it('reapplies a quota step if Redis loses its counter after apply', async () => {
+    const baseline = await captureThenRestore(async () => {
+      await redis.del(quotaKeyForMonth(ORG, MONTH));
+    });
+    const first = await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    expect(first.appliedSteps).toContain(`quota:${ORG}:${MONTH}`);
+    expect(await redis.get(quotaKeyForMonth(ORG, MONTH))).toBe('7');
+
+    const appliedBaseline = {
+      ...baseline,
+      operational: operationalEvidence(baseline, {
+        appliedSteps: first.appliedSteps ?? [],
+        waivers: [],
+      }),
+    };
+    await redis.del(quotaKeyForMonth(ORG, MONTH));
+    expect(
+      (await store.check(appliedBaseline, NOW)).lines.join('\n'),
+    ).toContain('"outcome":"missing"');
+
+    await store.apply(appliedBaseline, NOW, 'ops-alice', APPLY);
+    expect(await redis.get(quotaKeyForMonth(ORG, MONTH))).toBe('7');
+    expect(
+      (await store.check(appliedBaseline, NOW)).lines.join('\n'),
+    ).toContain('"outcome":"preserved"');
+  });
+
   it('reinserts a missing Sandbox reservation by request_id, idempotently', async () => {
     await seedUsage();
     const baseline = await captureThenRestore(async () => {
@@ -330,6 +363,44 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     expect(rows.rows).toEqual([
       { request_id: 'req_sandbox_kept', status: 'reserved' },
     ]);
+  });
+
+  it('restores a missing trial reservation with its API-key identity', async () => {
+    const requestId = 'req_sandbox_trial_restore';
+    const baseline = await captureThenRestore(
+      async () => {
+        await controlPlane.query(
+          'DELETE FROM sandbox_dispatch_reservations WHERE request_id = $1',
+          [requestId],
+        );
+      },
+      async () => {
+        await controlPlane.query(
+          `INSERT INTO api_keys (id, organization_id, key_hash, key_prefix, name)
+           VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x', $1)`,
+          [TRIAL_API_KEY_ID, ORG],
+        );
+        await controlPlane.query(
+          `INSERT INTO sandbox_dispatch_reservations
+             (request_id, organization_id, api_key_id, month_start, pool, status)
+           VALUES ($1, $2, $3, DATE '2026-12-01', 'customer', 'reserved')`,
+          [requestId, ORG, TRIAL_API_KEY_ID],
+        );
+      },
+    );
+
+    expect(
+      baseline.sandbox.reserved.rows.find((row) => row.requestId === requestId)
+        ?.apiKeyId,
+    ).toBe(TRIAL_API_KEY_ID);
+    const applied = await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    expect(applied.lines.join('\n')).toContain('"outcome":"reinserted"');
+    expect(
+      await controlPlane.query<{ api_key_id: string | null }>(
+        'SELECT api_key_id FROM sandbox_dispatch_reservations WHERE request_id = $1',
+        [requestId],
+      ),
+    ).toMatchObject({ rows: [{ api_key_id: TRIAL_API_KEY_ID }] });
   });
 
   it('stops on a same-request Sandbox row with another identity and never overwrites it', async () => {

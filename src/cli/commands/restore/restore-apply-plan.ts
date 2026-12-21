@@ -16,7 +16,8 @@ import {
  * holds idempotent effects only: a quota counter is monotonic, a Sandbox
  * reservation or billing row is inserted with its original identity under an
  * insert-if-absent guard, and a pending idempotency row is failed only when it
- * is expired. A later retry skips a completed effect instead of repeating it.
+ * is expired. Each retry plans from current store state and reapplies only a
+ * safe effect that is still missing or lower.
  */
 export type RestoreApplyStep =
   | {
@@ -83,7 +84,7 @@ export function planRestoreApply(
       difference.requestId !== undefined
     ) {
       const reservation = reservations.get(difference.requestId);
-      if (reservation !== undefined) {
+      if (reservation?.apiKeyId !== undefined) {
         steps.push({ kind: 'sandbox_reservation', reservation });
       }
     }
