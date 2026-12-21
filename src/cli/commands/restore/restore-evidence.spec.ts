@@ -505,4 +505,33 @@ describe('restore:evidence', () => {
     expect(gate).toContain(`"open":[${JSON.stringify(second)}]`);
     expect(gate).not.toContain(JSON.stringify(first));
   });
+
+  it('keeps the gate open for an unexpired pending idempotency row without touching it', async () => {
+    const { apply } = await fencedBaseline();
+    const record = exampleBaseline().idempotency.rows[0];
+    if (record === undefined) throw new Error('fixture has no idempotency row');
+    const lines = [
+      JSON.stringify({
+        event: 'restore_evidence_idempotency',
+        operation: record.operation,
+        organization_id: record.organizationId,
+        actor_scope: record.actorScope,
+        key_sha256: record.keySha256,
+        baseline_state: 'pending',
+        current_state: 'pending',
+        outcome: 'unexpired_pending',
+        at_most_once_held: false,
+        status: 'unknown',
+      }),
+    ];
+
+    const { lines: emitted, error } = await apply(
+      fakeStore({ apply: async () => ({ lines }) }),
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    expect(emitted.at(-1)).toContain('"cleared":false');
+    // The row is reported, never rewritten: no apply step for it.
+    expect(emitted.join('\n')).not.toContain('"kind":"idempotency_failed"');
+  });
 });

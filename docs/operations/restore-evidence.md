@@ -79,25 +79,12 @@ with the fence held for the whole sequence.
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis
    cannot be read, restore the latest R2 dump into a scratch database and
-   capture from it instead:
-
-   ```sh
-   sudo -n docker compose --env-file .env.production --profile ops \
-     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
-     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
-     --restore-point <Restore point ISO> --source dump \
-     --dump <object name> --scratch-database <scratch db> \
-     --scratch-database-url-file /run/scratch-database-url \
-     --out /evidence/restore-baseline-dump.json
-   ```
-
-   Dump capture takes no `--target`: it reads the named scratch database
-   rather than a deployment. Write the scratch connection string into a
-   mode-0600 file owned by the one-off's UID/GID on the host and point
-   `AIHUB_SCRATCH_DATABASE_URL_FILE` at it (it is mounted read-only at
-   `/run/scratch-database-url` and never printed). The one-off runs as
+   capture from it instead. Dump capture takes no `--target`: it reads the
+   named scratch database rather than a deployment. First write the scratch
+   connection string and the declared scratch database into mode-0600 files
+   owned by the one-off's UID/GID on the host (the one-off runs as
    `10001:10001`, so a root-owned file would be unreadable inside it, as with
-   the runtime secret files:
+   the runtime secret files):
 
    ```sh
    sudo install -m 0600 -o 10001 -g 10001 /dev/null /srv/aihub/scratch-database-url
@@ -115,10 +102,23 @@ with the fence held for the whole sequence.
    export AIHUB_SCRATCH_DATABASE_URL_FILE=/srv/aihub/scratch-database-url
    ```
 
-   Both files are mounted read-only (at `/run/scratch-database-url` and
-   `/run/aihub-scratch/target`). The command refuses unless the marker names
-   `--scratch-database`, that connection really reaches it, and it is a
-   restore/scratch database, never a live one. Delete both after the capture:
+   Then run the capture; the two files are mounted read-only at
+   `/run/scratch-database-url` and `/run/aihub-scratch/target` and are never
+   printed:
+
+   ```sh
+   sudo -n docker compose --env-file .env.production --profile ops \
+     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
+     --restore-point <Restore point ISO> --source dump \
+     --dump <object name> --scratch-database <scratch db> \
+     --scratch-database-url-file /run/scratch-database-url \
+     --out /evidence/restore-baseline-dump.json
+   ```
+
+   The command refuses unless the marker names `--scratch-database`, that
+   connection really reaches it, and it is a restore/scratch database, never a
+   live one. Delete both files after the capture:
 
    ```sh
    sudo rm -f /srv/aihub/scratch-database-url /srv/aihub/scratch-target

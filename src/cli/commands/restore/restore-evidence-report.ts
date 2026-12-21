@@ -134,6 +134,9 @@ function idempotencyLines(
             : {}),
           ...(row.outcome === 'state_changed' ||
           row.outcome === 'expiry_changed' ||
+          // A pending row past nothing is untouched but unresolved: it keeps
+          // the gate open until an operator reconciles or waives it.
+          row.outcome === 'unexpired_pending' ||
           row.outcome === 'completed_after_snapshot' ||
           row.outcome === 'missing'
             ? { status: 'unknown' }
