@@ -110,4 +110,10 @@ describe('audit cursor filter hash', () => {
       }),
     );
   });
+
+  it('still rejects a different action set', () => {
+    expect(auditFilterHash({ actions: ['organization.created'] })).not.toBe(
+      auditFilterHash({ actions: ['organization.renamed'] }),
+    );
+  });
 });
