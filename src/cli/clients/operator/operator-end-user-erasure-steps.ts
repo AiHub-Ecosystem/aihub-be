@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs';
+
+import { eraseWritingSubject } from '@/cli/clients/writing/writing-privacy-erasure-client';
+import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
+import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
+import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
+import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
+import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
+import {
+  type EndUserErasureStoreSteps,
+  countedErasureStep,
+  reportedErasureStep,
+  writingProviderOutcome,
+} from '@/modules/privacy/public/end-user-erasure';
+import type {
+  SpeakingAudioAssetStoragePort,
+  SpeakingAudioErasureRepositoryPort,
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import {
+  EraseSpeakingAudio,
+  createOperatorSpeakingSubjectErasure,
+} from '@/modules/speaking/public/speaking-audio-upload-sweep';
+import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
+import { S3WritingChartUploadStorage } from '@/modules/writing/chart-uploads/infrastructure/s3-writing-chart-upload.storage';
+import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
+import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
+import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
+import { EraseWritingPracticeAttempts } from '@/modules/writing/public/grading';
+
+/** The token file is an Operator setting, read once per provider call. */
+function tokenFromFile(variable: string): string | undefined {
+  const file = process.env[variable];
+  if (file === undefined) return undefined;
+  try {
+    return readFileSync(file, 'utf8').trim();
+  } catch {
+    return undefined;
+  }
+}
+
+export interface OperatorErasureStepDependencies {
+  /** The runtime database the stores read (Production or Sandbox). */
+  readonly runtime: PrismaClientHolder['prisma'];
+  readonly chartStorage: Pick<
+    S3WritingChartUploadStorage,
+    'deleteStagingObject' | 'deletePublishedObject'
+  >;
+  readonly audioClient: SpeakingAudioErasureRepositoryPort;
+  readonly audioStorage: Pick<SpeakingAudioAssetStoragePort, 'deleteObject'>;
+  readonly releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort;
+  readonly databaseNow: () => Promise<Date>;
+}
+
+/**
+ * The workflow's step map, composed once for every caller: the Operator
+ * client and the tests inject their own storages and clock but share this
+ * wiring, so a step's adapter cannot drift from production.
+ */
+export function operatorErasureSteps(
+  dependencies: OperatorErasureStepDependencies,
+): EndUserErasureStoreSteps {
+  const { runtime, chartStorage, audioClient, audioStorage, databaseNow } =
+    dependencies;
+  const speaking = createOperatorSpeakingSubjectErasure(
+    runtime,
+    dependencies.releaseSandboxDispatchReservations,
+  );
+  const idempotencyErasure = new PostgresIdempotencySubjectErasure(runtime);
+  const attempts = (): EraseWritingPracticeAttempts =>
+    new EraseWritingPracticeAttempts(
+      new PostgresWritingPracticeAttemptRepository(runtime),
+      new PostgresWritingPracticeGradeRepository(runtime),
+    );
+  return {
+    idempotencyRecords: countedErasureStep(
+      async (subject, limit) =>
+        await idempotencyErasure.eraseBatch(subject, limit),
+    ),
+    pendingIdempotency: async (subject) =>
+      await idempotencyErasure.countPending(subject),
+    // The upload's own result: a refused bucket or a live upload URL keeps the
+    // row pending, and dropping that would let the step complete while the
+    // subject's chart row and objects survived.
+    writingChartUploads: reportedErasureStep(
+      async (subject, limit) =>
+        await new EraseWritingChartUploads(
+          new PostgresWritingChartUploadRepository(runtime),
+          chartStorage,
+          databaseNow,
+        ).execute(subject, limit),
+    ),
+    speakingAudio: reportedErasureStep(
+      async (subject, limit) =>
+        await new EraseSpeakingAudio(
+          audioClient,
+          audioStorage,
+          databaseNow,
+        ).execute(subject, limit),
+    ),
+    speakingGradingJobs: countedErasureStep(
+      async (subject, limit) => await speaking.jobs.execute(subject, limit),
+    ),
+    speakingResultOwnership: countedErasureStep(
+      async (subject, limit) =>
+        await speaking.ownership.execute(subject, limit),
+    ),
+    liveSpeakingJobs: async (subject) => await speaking.jobs.countLive(subject),
+    usageRecords: countedErasureStep(
+      async (subject, limit) =>
+        await new PostgresUsageActorAnonymizationRepository(
+          runtime,
+        ).anonymizeActorBatch(subject, limit),
+    ),
+    practiceUpstreams: async (key) =>
+      await new PostgresWritingPracticeRouting(runtime).listSubjectUpstreams(
+        key,
+      ),
+    writingPracticeAssignments: countedErasureStep(
+      async (subject, limit) =>
+        await new PostgresWritingPracticeRouting(
+          runtime,
+        ).eraseSubjectAssignments(subject, limit),
+    ),
+    writingPracticeExercises: countedErasureStep(
+      async (subject, limit) =>
+        (
+          await new EraseWritingPracticeExercises(
+            new PostgresWritingPracticeExerciseRepository(runtime),
+          ).execute(subject, limit)
+        ).erased,
+    ),
+    writingPracticeAttempts: countedErasureStep(
+      async (subject, limit) => await attempts().eraseAttempts(subject, limit),
+    ),
+    writingPracticeGrades: countedErasureStep(
+      async (subject, limit) => await attempts().eraseGrades(subject, limit),
+    ),
+    writingProvider: async ({ useDev, subject }) => {
+      const setting = useDev
+        ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
+        : 'AIHUB_WRITING_PRIVACY_ERASURE';
+      const requestedAt = await databaseNow();
+      const outcome = await eraseWritingSubject(
+        {
+          url: process.env[`${setting}_URL`] ?? '',
+          token: tokenFromFile(`${setting}_TOKEN_FILE`),
+        },
+        subject,
+      );
+      return writingProviderOutcome(outcome, requestedAt, await databaseNow());
+    },
+    databaseNow,
+  };
+}

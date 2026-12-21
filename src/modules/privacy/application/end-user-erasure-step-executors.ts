@@ -22,31 +22,6 @@ export interface ErasureBatch {
   readonly pending: number;
 }
 
-/** Counters a batch reports; see `batchCounts` for what a batch keeps. */
-export const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
-const BATCH_KEYS = new Set([...COUNTER_KEYS, 'pending']);
-
-/**
- * What one recorded batch keeps: its counts (erased, deleted, anonymized,
- * pending), never a code, timestamp or identifier. The sweep's per-batch
- * report and the durable step evidence share this one definition. A pass
- * with no erasure counter (a drain wait reporting only `pending`) is not a
- * batch.
- */
-export function batchCounts(
-  evidence: Record<string, unknown>,
-): Record<string, number> | undefined {
-  const counts: Record<string, number> = {};
-  let erasedSomething = false;
-  for (const [key, value] of Object.entries(evidence)) {
-    if (BATCH_KEYS.has(key) && typeof value === 'number') {
-      counts[key] = value;
-      if (COUNTER_KEYS.has(key)) erasedSomething = true;
-    }
-  }
-  return erasedSomething ? counts : undefined;
-}
-
 /**
  * The one capability the workflow needs from each owning store: erase at most
  * `limit` subject-owned rows and say how many it saw but must leave for a

@@ -4,10 +4,10 @@ import type {
   ErasureStepName,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 
+import { batchCounts } from './end-user-erasure-batch-evidence';
 import {
   type EndUserErasureStepExecutors,
   type EndUserErasureSweepStore,
-  batchCounts,
 } from './end-user-erasure-step-executors';
 import type { StepOutcome } from './end-user-erasure.port';
 
@@ -51,12 +51,17 @@ export class RunEndUserErasureSweep {
       if (await this.store.record(claim, outcome)) {
         recorded += 1;
         if (outcome.kind === 'progress' || outcome.kind === 'completed') {
-          batches.push({
-            environment: claim.environment,
-            stepName: claim.stepName,
-            status: outcome.kind,
-            batch: batchCounts(outcome.evidence) ?? {},
-          });
+          // Only real erasure batches are reported: a drain wait or an empty
+          // completion is a snapshot in stored evidence, not a batch.
+          const batch = batchCounts(outcome.evidence);
+          if (batch !== undefined) {
+            batches.push({
+              environment: claim.environment,
+              stepName: claim.stepName,
+              status: outcome.kind,
+              batch,
+            });
+          }
         }
       }
     }

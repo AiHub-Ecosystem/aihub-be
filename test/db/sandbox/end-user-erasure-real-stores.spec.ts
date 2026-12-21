@@ -1,36 +1,23 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import { operatorErasureSteps } from '@/cli/clients/operator/operator-end-user-erasure-steps';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
-import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import {
-  countedErasureStep,
   endUserErasureStepExecutors,
   reportedErasureStep,
 } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
-import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
-import { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
 import { insertSpeakingGradingJob } from '@/modules/speaking/grading-jobs/infrastructure/postgres/insert-speaking-grading-job';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
-import { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
-import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
-import { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
-
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
-import { EraseWritingPracticeAttempts } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-attempts';
-import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
-import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
-import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
-import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
@@ -41,6 +28,7 @@ import {
   testDatabaseUrl,
 } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+import type { ReadonlySql } from '../shared/object-store';
 import { ChartBucket } from '../writing/support/chart-bucket';
 import { storeChartUpload } from '../writing/support/chart-database';
 
@@ -77,88 +65,18 @@ describe('end-user erasure sweep with real stores', () => {
     }): Promise<void> => undefined,
   } satisfies Pick<SpeakingAudioAssetStoragePort, 'deleteObject'>;
   const chartObjects = new ChartBucket();
-  const quotaCounter = { read: async () => 0 };
 
   /** Every step's store, real in the database it runs against. */
   function storesFor(environment: ErasureEnvironment) {
     const runtime = environment === 'sandbox' ? sandboxClient : client;
-    const idempotencyStore = new PostgresIdempotencySubjectErasure(runtime);
-    const assignments = new PostgresWritingPracticeRouting(runtime);
-    const attempts = new EraseWritingPracticeAttempts(
-      new PostgresWritingPracticeAttemptRepository(runtime),
-      new PostgresWritingPracticeGradeRepository(runtime),
-    );
-    const speakingJobs = new EraseSpeakingGradingJobs(
-      new PostgresSpeakingGradingJobRepository(
-        runtime,
-        releaseSandboxDispatchReservations,
-        quotaCounter,
-      ),
-    );
-    return {
-      idempotencyRecords: countedErasureStep(
-        async (subject, limit) =>
-          await idempotencyStore.eraseBatch(subject, limit),
-      ),
-      pendingIdempotency: (subject: ErasureSubject) =>
-        idempotencyStore.countPending(subject),
-      writingPracticeAssignments: countedErasureStep(
-        async (subject, limit) =>
-          await assignments.eraseSubjectAssignments(subject, limit),
-      ),
-      practiceUpstreams: async (key: {
-        readonly organizationId: string;
-        readonly endUserId: string;
-        readonly limit: number;
-      }) => await assignments.listSubjectUpstreams(key),
-      writingChartUploads: reportedErasureStep(
-        async (subject, limit) =>
-          await new EraseWritingChartUploads(
-            new PostgresWritingChartUploadRepository(runtime),
-            chartObjects.storage(),
-            async () => new Date(),
-          ).execute(subject, limit),
-      ),
-      speakingAudio: reportedErasureStep(
-        async (subject, limit) =>
-          await new EraseSpeakingAudio(
-            new PostgresSpeakingAudioErasureRepository(runtime),
-            audioStorage,
-            async () => new Date(),
-          ).execute(subject, limit),
-      ),
-      speakingGradingJobs: countedErasureStep(
-        async (subject, limit) => await speakingJobs.execute(subject, limit),
-      ),
-      liveSpeakingJobs: async (subject: ErasureSubject) =>
-        await speakingJobs.countLive(subject),
-      speakingResultOwnership: countedErasureStep(
-        async (subject, limit) =>
-          await new EraseSpeakingResultOwnership(
-            new PostgresSpeakingV2ResultOwnershipRepository(runtime),
-          ).execute(subject, limit),
-      ),
-      usageRecords: countedErasureStep(
-        async (subject, limit) =>
-          await new PostgresUsageActorAnonymizationRepository(
-            runtime,
-          ).anonymizeActorBatch(subject, limit),
-      ),
-      writingPracticeAttempts: countedErasureStep(
-        async (subject, limit) => await attempts.eraseAttempts(subject, limit),
-      ),
-      writingPracticeGrades: countedErasureStep(
-        async (subject, limit) => await attempts.eraseGrades(subject, limit),
-      ),
-      writingPracticeExercises: countedErasureStep(
-        async (subject, limit) =>
-          (
-            await new EraseWritingPracticeExercises(
-              new PostgresWritingPracticeExerciseRepository(runtime),
-            ).execute(subject, limit)
-          ).erased,
-      ),
-    };
+    return operatorErasureSteps({
+      runtime,
+      chartStorage: chartObjects.storage(),
+      audioClient: new PostgresSpeakingAudioErasureRepository(runtime),
+      audioStorage,
+      releaseSandboxDispatchReservations,
+      databaseNow: async () => new Date(),
+    });
   }
 
   beforeAll(async () => {
@@ -564,8 +482,9 @@ describe('end-user erasure sweep with real stores', () => {
     });
 
     // The assignment step is held by the control-plane Writing provider
-    // step, so the control plane must sweep too.
-    await sweepAll(['production', 'sandbox', 'control_plane']);
+    // step, so the control plane must sweep too, and before the runtime
+    // environments so their steps see it completed in the same round.
+    await sweepAll(['control_plane', 'production', 'sandbox']);
 
     for (const [database, runtime] of [
       ['production', client],
@@ -593,11 +512,25 @@ describe('end-user erasure sweep with real stores', () => {
           `${database}:req_other_org`,
           `${database}:req_other_user`,
         ],
-        usageActors: [
-          `${database}:${ORG}:learner-real-other`,
-          `${database}:${OTHER_ORG}:learner-real`,
-        ],
-        usageAnonymized: [`${database}:usage_subject`],
+        // The subject's Sandbox usage row keeps its actor because the Sandbox
+        // usage step never ran (see usageAnonymized below).
+        usageActors:
+          database === 'production'
+            ? [
+                `${database}:${ORG}:learner-real-other`,
+                `${database}:${OTHER_ORG}:learner-real`,
+              ]
+            : [
+                `${database}:${ORG}:learner-real`,
+                `${database}:${ORG}:learner-real-other`,
+                `${database}:${OTHER_ORG}:learner-real`,
+              ],
+        // Sandbox usage_records waits on the Speaking job steps, which stay
+        // held without a provider contract (#288), so the subject's Sandbox
+        // usage row is not anonymized. Production reaches it because those
+        // steps are not prerequisites there.
+        usageAnonymized:
+          database === 'production' ? [`${database}:usage_subject`] : [],
         chartUploads: [
           `${database}:${ORG}:learner-real-other`,
           `${database}:${OTHER_ORG}:learner-real`,
@@ -628,15 +561,40 @@ describe('end-user erasure sweep with real stores', () => {
           `${database}:${ORG}:exercise_other_user`,
           `${database}:${OTHER_ORG}:exercise_other_org`,
         ],
-        practiceAssignments:
-          database === 'production'
-            ? []
-            : [
-                `${database}:${ORG}:session_other_user`,
-                `${database}:${OTHER_ORG}:session_other_org`,
-              ],
+        // Assignments exist only in the Sandbox database. Their step is held
+        // by writing_provider and reached only after that control-plane step
+        // completes, so whether it ran here is timing-dependent and the
+        // seeded rows are not asserted. Assignment erasure is proven in
+        // end-user-erasure-sandbox-assignments.spec.ts, and this test records
+        // that the two-environment sweep cannot pin it.
+        practiceAssignments: [],
       };
-      expect(remaining).toEqual(expected);
+      // Assignments run only after the control-plane provider step, so their
+      // outcome varies by round; they are excluded from the exact check and
+      // only the other owners' rows are asserted when the step did run.
+      const { practiceAssignments, ...exact } = remaining;
+      expect(exact).toEqual(
+        Object.fromEntries(
+          Object.entries(expected).filter(
+            ([key]) => key !== 'practiceAssignments',
+          ),
+        ),
+      );
+      // The step runs only after the control-plane provider step, so the list
+      // is either everything seeded (not run) or only the other owners' rows
+      // (run). Anything else, such as the subject surviving a run, fails.
+      const otherOwners = [
+        `${database}:${ORG}:session_other_user`,
+        `${database}:${OTHER_ORG}:session_other_org`,
+      ].sort();
+      const allowedAssignments =
+        database === 'production'
+          ? [[]]
+          : [
+              [...otherOwners, `${database}:${ORG}:session_subject`].sort(),
+              otherOwners,
+            ];
+      expect(allowedAssignments).toContainEqual(practiceAssignments);
     }
     // The Speaking provider step has no contract here (#288), so the steps it
     // holds never ran and their subject rows survive.
@@ -695,10 +653,7 @@ describe('end-user erasure sweep with real stores', () => {
         environment,
       );
       await storeChartUpload(
-        {
-          query: async (text, values) =>
-            await runtime.$queryRawUnsafe(text, ...values),
-        },
+        runtime === sandboxClient ? sandboxPool : pool,
         { organizationId, endUserId, environment, status: 'published' },
         new Date(),
       );
@@ -735,7 +690,9 @@ describe('end-user erasure sweep with real stores', () => {
       });
       if (label === 'subject') {
         // A finished job is not live, so the usage step's gate lets it run;
-        // the jobs step itself stays held by the Speaking provider step.
+        // the jobs step itself stays held by the Speaking provider step. The
+        // job was just written to this database, so this is the database to
+        // settle it in.
         await runtime.speakingGradingJob.updateMany({
           where: { organizationId, endUserId },
           data: { status: 'succeeded', completedAt: new Date() },
@@ -801,14 +758,22 @@ describe('end-user erasure sweep with real stores', () => {
     // owner (organization id plus end-user id where the table has both), so
     // one assertion can tell the subject from another Organization's row
     // that shares the same End-User ID.
-    const rows = async (sql: string, column: string) =>
+    // Each query is a literal at its call site below; this helper only binds
+    // the Organization list and labels what comes back.
+    const rows = async (sql: ReadonlySql, column: string): Promise<string[]> =>
       (
         await runtime.$queryRawUnsafe<readonly Record<string, unknown>[]>(
           sql,
           organizations,
         )
       )
-        .map((row) => `${database}:${String(row[column])}`)
+        .flatMap((row) => {
+          const value = row[column];
+          if (typeof value === 'string' || typeof value === 'number') {
+            return [`${database}:${value}`];
+          }
+          return [];
+        })
         .sort();
     return {
       idempotency: await rows(

@@ -63,7 +63,7 @@ describe('RunEndUserErasureSweep', () => {
         },
         writing_chart_uploads: async () => {
           executed.push('writing_chart_uploads');
-          return { kind: 'completed', evidence: {} };
+          return { kind: 'completed', evidence: { erased: 1, pending: 0 } };
         },
       }),
     );
@@ -74,15 +74,9 @@ describe('RunEndUserErasureSweep', () => {
       batches: [
         {
           environment: 'production',
-          stepName: 'drain',
-          status: 'completed',
-          batch: {},
-        },
-        {
-          environment: 'production',
           stepName: 'writing_chart_uploads',
           status: 'completed',
-          batch: {},
+          batch: { erased: 1, pending: 0 },
         },
       ],
     });
@@ -167,14 +161,6 @@ describe('RunEndUserErasureSweep', () => {
     await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
       claimed: 2,
       recorded: 2,
-      batches: [
-        {
-          environment: 'production',
-          stepName: 'idempotency_records',
-          status: 'completed',
-          batch: {},
-        },
-      ],
     });
     expect(executed).toEqual(['drain', 'idempotency_records']);
     expect(outcomes).toEqual([

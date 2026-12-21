@@ -6,6 +6,12 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3';
 
+/**
+ * SQL text for `$queryRawUnsafe`: a literal or a same-file const, never a
+ * value built from input (.claude/rules/security.md).
+ */
+export type ReadonlySql = string & { readonly __literalSql?: never };
+
 import { createSeaweedFsS3Client } from '@/modules/secrets/infrastructure/seaweedfs-s3-client.factory';
 import {
   type LocalStoreTarget,
