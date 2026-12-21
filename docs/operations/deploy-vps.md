@@ -145,7 +145,7 @@ Before production rollout:
 
 1. Record fresh dated PostgreSQL settings and host CPU, RAM, swap, and available memory. The shared-cluster owner must set `capacity_evidence_valid_through` in the pooler bundle; provisioning rejects it after that date. Keep `max_connections = 100` and other server settings unchanged unless workload evidence and written shared-cluster-owner approval justify a change.
 2. Obtain written, dated budgets from the owners of all four AIHUB applications and every other client of the cluster, plus a newly agreed operational/monitoring reserve. Have the shared-cluster owner attest that the enumerated aliases and direct clients cover the complete client inventory; record approver, amount, evidence, and date. Unknown or unbounded direct clients block rollout.
-3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap.
+3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap. The backup holds two direct PostgreSQL sessions per database (#2451, ADR-0272): the read-only repeatable-read snapshot session and the `pg_dump` session importing it. It processes one database at a time and never overlaps itself (the backup lock), so at most two direct sessions are counted for `backup-postgres.sh`.
 4. Sum each PgBouncer alias `max_db_connections`, direct-client pool maxima across their own process overlaps, configured PostgreSQL reserved slots, and approved headroom against the fresh `max_connections` measurement. Separately verify the sum of app client caps against `max_client_conn` and set bounded `max_db_client_connections` queues.
 5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; after the ADR-0246 cutover PostgreSQL is the `aihub-postgres` service in the same Compose project, on the `backend` network. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation is ADR-0246's owner/runtime roles.
 6. Keep the single PgBouncer endpoint's single-point-of-failure behavior, health check, restart/rollback procedure, and HA trigger documented. Fail closed with retryable `DATABASE_UNAVAILABLE`; do not fall back to direct PostgreSQL.
@@ -1811,10 +1811,7 @@ stale; it rechecks freshness under the backup lock and refuses while the
 restore fence holds. A failed catch-up is reported but does not undo the
 installed schedule. The Restore fence's post-lift backup stays the only
 mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
-so that restore takes no catch-up, and `restore-fence.sh pre-restore-backup`
-(run after the restore and before `lift`, or before fencing) takes the dump
-that covers the restored point, so the post-lift backup is the only dump
-after it.
+so that restore takes no catch-up.
 
 | Bucket prefix   | Written by               | Kept (R2 lifecycle rule) |
 | --------------- | ------------------------ | ------------------------ |
@@ -1889,14 +1886,10 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 1. **Fence.** Stop every writer before touching the database:
 
    ```sh
-   ./scripts/ops/backups/restore-fence.sh pre-restore-backup
    ./scripts/ops/backups/restore-fence.sh fence
    ./scripts/ops/backups/restore-fence.sh status
    ```
 
-   `pre-restore-backup` takes one full backup first, so the restored point is
-   not the newest dump and the freshness-based catch-up cannot mistake it for
-   one; it refuses while a fence holds.
    `fence` writes the marker `.aihub-restore-fence` in the deployment
    directory, suspends the managed host schedule (draining running jobs),
    stops every running app slot of both tiers with `docker compose stop`,

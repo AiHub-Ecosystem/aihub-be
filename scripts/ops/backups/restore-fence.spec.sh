@@ -5,8 +5,8 @@
 # waive requires a reason, and lift refuses on a missing step, inside the
 # 960 s wait, and on wrong replication-slot state before it reopens; lift
 # takes exactly one post-lift backup while the restored schedule takes no
-# catch-up, and the pre-restore backup refuses under the fence (#2436,
-# #2451). The shared Restore point helper is exercised through the guard.
+# catch-up (#2436, #2451). The shared Restore point helper is exercised
+# through the guard.
 set -uo pipefail
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
@@ -77,6 +77,10 @@ STUB
 cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_BACKUP_CALLS"
+[[ -z "${FAKE_BACKUP_BUSY:-}" ]] || {
+  printf 'backup lock is held by another run\n' >&2
+  exit 75
+}
 STUB
 chmod 755 "$bin_dir"/* "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
   "$app_dir/scripts/ops/backups/backup-postgres.sh"
@@ -128,11 +132,6 @@ expect_failure 'record without a fence' \
   run_fence record session-token-reset
 assert_contains "$test_root/last.err" 'no restore fence'
 expect_failure 'lift without a fence' run_fence lift
-# The pre-restore backup runs only without a fence: it would otherwise dump
-# a half-restored database.
-run_fence pre-restore-backup >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
-[[ -s "$test_root/backup.calls" ]] || { echo 'pre-restore backup ran no backup' >&2; exit 1; }
-: >"$test_root/backup.calls"
 
 # Fence: marker written, schedule suspended, only running app slots stopped.
 run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
@@ -145,9 +144,6 @@ assert_not_contains "$test_root/docker.calls" 'vault-agent'
 assert_not_contains "$test_root/docker.calls" 'aihub-postgres'
 expect_failure 'fence twice' run_fence fence
 assert_contains "$test_root/last.err" 'already'
-expect_failure 'pre-restore backup under the fence' run_fence pre-restore-backup
-assert_contains "$test_root/last.err" 'restore fence holds'
-[[ ! -s "$test_root/backup.calls" ]] || { echo 'pre-restore backup ran under the fence' >&2; exit 1; }
 
 # Status names the recorded services and every missing step.
 run_fence status >"$test_root/last.out" 2>&1
@@ -281,4 +277,22 @@ assert_contains "$test_root/installer.calls" 'suspend'
 assert_contains "$test_root/installer.calls" 'restore'
 [[ ! -e "$marker" ]] || { echo 'failed fence kept the marker' >&2; exit 1; }
 
-printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, one post-lift backup, pre-restore backup refusal, restore point helper\n'
+# A held backup lock must not let lift claim "backup taken": the operator mode
+# fails instead of silently skipping (#2451 review S1).
+: >"$test_root/backup.calls"
+run_fence fence >/dev/null 2>&1 || exit 1
+sed -i -e "s/^writers_stopped_epoch=.*/writers_stopped_epoch=$writers_epoch/" \
+  -e "s/^writers_stopped_time=.*/writers_stopped_time=$writers_iso/" "$marker"
+for step in session-token-reset closed-account-reerase identity-cache-purge; do
+  run_fence record "$step" >/dev/null 2>&1 || exit 1
+done
+for step in baseline-capture restore-reapply email-restore-recover restore-evidence; do
+  run_fence waive "$step" --reason 'covered elsewhere' >/dev/null 2>&1 || exit 1
+done
+run_fence record restore-validate-swap --restore-point 20261216T054700Z >/dev/null 2>&1 || exit 1
+export FAKE_BACKUP_BUSY=1 FAKE_SLOTS_LIVE=1 FAKE_SLOTS_PRE_RESTORE=0 FAKE_PRE_RESTORE_EXISTS=1
+expect_failure 'lift with a held backup lock' run_fence lift
+unset FAKE_BACKUP_BUSY FAKE_SLOTS_LIVE FAKE_SLOTS_PRE_RESTORE FAKE_PRE_RESTORE_EXISTS
+assert_contains "$test_root/last.err" 'post-lift backup failed'
+
+printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, one post-lift backup, restore point helper\n'

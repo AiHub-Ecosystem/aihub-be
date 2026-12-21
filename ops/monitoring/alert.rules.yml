@@ -306,7 +306,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "7d29a78bc9e1982058e72f5efc5fa1d0a25631b14f0ecc67b6f55cea1dc83348"
+          rules_sha256: "4a702d25edd871ebdb0c4bb796a405f48608c91693815052312f44ec1468d41d"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -728,7 +728,12 @@ groups:
       - alert: AIHUBPostgresBackupCadenceMissed
         expr: |
           (
-            max by (cadence) (time() - aihub_backup_cadence_covered_restore_point_seconds)
+            max by (cadence) (
+              (time() - aihub_backup_cadence_covered_restore_point_seconds)
+              or
+              ((time() - aihub_backup_cadence_activated_timestamp_seconds)
+                unless on (cadence, database) aihub_backup_cadence_covered_restore_point_seconds)
+            )
             or
             max by (cadence) (time() - aihub_backup_cadence_activated_timestamp_seconds)
               unless on (cadence) max by (cadence) (aihub_backup_cadence_covered_restore_point_seconds)

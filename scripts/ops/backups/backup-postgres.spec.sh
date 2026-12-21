@@ -15,6 +15,8 @@ test_root="$(mktemp -d)"
 trap '[[ -n "${KEEP:-}" ]] || rm -rf -- "$test_root"' EXIT
 
 bin_dir="$test_root/bin"
+# The timeout stub delegates to the real timeout; PATH puts the stub first.
+real_timeout="$(command -v timeout)"
 home_dir="$test_root/home"
 state_dir="$home_dir/.aihub-backup-state"
 mkdir -p "$bin_dir" "$home_dir"
@@ -37,6 +39,7 @@ exec "$@"
 STUB
 cat >"$bin_dir/flock" <<'STUB'
 #!/usr/bin/env bash
+[[ "${FAKE_FLOCK_BUSY:-false}" == true ]] && exit 1
 exit 0
 STUB
 # docker exec -i <c> sh -c '...psql...' sh <db> <app>
@@ -57,32 +60,43 @@ if [[ "$1" == exec ]]; then
   if [[ "$command_text" == *psql* ]]; then
     db=$1; app_name=$2
     printf '%s %s %s\n' "$container" "$db" "$app_name" >>"$FAKE_SESSION_CALLS"
+    # The session spends part of the shared 900 s deadline before the dump.
+    [[ -z "${FAKE_SNAPSHOT_SECONDS:-}" ]] || sleep "$FAKE_SNAPSHOT_SECONDS"
     while IFS= read -r line; do
-      case "$line" in
-        '' | --*) continue ;;
-        *pg_export_snapshot*)
-          printf '%s-%s-%s\n' 00000003 0000001B 1
-          ;;
-        *'__COUNTS_DONE__'*)
-          printf '{"schema":"public","table":"empty_table","rows":0}\n'
-          printf '{"schema":"public","table":"users","rows":3}\n'
-          printf '__COUNTS_DONE__\n'
-          ;;
-        *'__READY__'*)
-          [[ "${FAKE_MIGRATIONS_EMPTY:-false}" == true ]] ||
-            printf '{"filename":"0100_users.sql","applied_at":"2026-10-01T02:03:04Z"}\n'
-          printf '__READY__\n'
-          ;;
-        COMMIT*|ROLLBACK*)
-          [[ "$line" == ROLLBACK* ]] && printf 'rollback\n' >>"$FAKE_SESSION_CALLS"
-          exit 0
-          ;;
-      esac
+      # The SQL file arrives as one line per statement, but a statement may
+      # span lines: scan each line for every marker in protocol order.
+      [[ "$line" == --* ]] && continue
+      if [[ "$line" == *pg_export_snapshot* ]]; then
+        printf '%s-%s-%s\n' 00000003 0000001B 1
+      fi
+      if [[ "$line" == *'__COUNTS_DONE__'* ]]; then
+        printf '{"schema":"public","table":"empty_table","rows":0}\n'
+        printf '{"schema":"public","table":"users","rows":3}\n'
+        printf '__COUNTS_DONE__\n'
+      fi
+      if [[ "$line" == *'__READY__'* ]]; then
+        [[ "${FAKE_MIGRATIONS_EMPTY:-false}" == true ]] ||
+          printf '{"filename":"0100_users.sql","applied_at":"2026-10-01T02:03:04Z"}\n'
+        printf '__READY__\n'
+      fi
+      if [[ "$line" == COMMIT* || "$line" == ROLLBACK* ]]; then
+        [[ "$line" == ROLLBACK* ]] && printf 'rollback\n' >>"$FAKE_SESSION_CALLS"
+        exit 0
+      fi
     done
     exit 0
   fi
   db=$1; app_name=$2; snapshot=$3
   printf '%s %s %s %s\n' "$container" "$db" "$app_name" "$snapshot" >>"$FAKE_DUMP_CALLS"
+  # The first database's dump takes time, so a later database must stamp its
+  # own Restore point rather than reuse the run start.
+  if [[ -n "${FAKE_SNAPSHOT_ADVANCE_SECONDS:-}" && "$db" == aihub ]]; then
+    if [[ -n "${FAKE_DATE_OFFSET_FILE:-}" ]]; then
+      printf '%s\n' "$FAKE_SNAPSHOT_ADVANCE_SECONDS" >"$FAKE_DATE_OFFSET_FILE"
+    else
+      sleep "$FAKE_SNAPSHOT_ADVANCE_SECONDS"
+    fi
+  fi
   [[ "$snapshot" == 00000003-0000001B-1 ]] || { echo 'pg_dump did not import the exported snapshot' >&2; exit 11; }
   [[ "$db" == "${FAKE_DUMP_FAIL:-none}" ]] && { echo "pg_dump: database \"$db\" is broken" >&2; exit 1; }
   printf 'PGDMP fake dump of %s\n' "$db"
@@ -120,6 +134,11 @@ if [[ "$1" == run ]]; then
       object="$FAKE_BUCKET/$(remote_path "$2")"
       [[ -f "$object" ]] || { echo 'object not found' >&2; exit 3; }
       printf '{"count":1,"bytes":%s}\n' "$(stat -c %s "$object")"
+      ;;
+    sha256sum)
+      object="$FAKE_BUCKET/$(remote_path "$2")"
+      [[ -f "$object" ]] || { echo 'object not found' >&2; exit 3; }
+      sha256sum "$object" | cut -d' ' -f1
       ;;
     copyto)
       source=$2; destination=$3
@@ -161,6 +180,26 @@ plain="$FAKE_AGE_PLAINTEXT_DIR/$(basename -- "$out").plain"
 if [[ -n "$input" ]]; then cat -- "$input"; else cat; fi >"$plain"
 { printf 'age-encrypted:'; cat -- "$plain"; } >"$out"
 STUB
+# Records the dump timeout so the shared 900 s deadline is observable: the
+# snapshot session's elapsed time is published through FAKE_SNAPSHOT_SECONDS.
+cat >"$bin_dir/timeout" <<'STUB'
+#!/usr/bin/env bash
+# Log the duration of each timed command; it follows the two options
+# (--signal=TERM --kill-after=10s). The deadline is shared, so a dump's
+# duration reflects how long the snapshot session already ran.
+duration=
+for argument in "$@"; do
+  if [[ "$argument" =~ ^[0-9]+s$ ]]; then duration=$argument; break; fi
+done
+printf '%s\n' "$duration" >>"$FAKE_TIMEOUT_CALLS"
+[[ " $* " != *" pg_dump "* ]] || printf '%s\n' "$duration" >>"$FAKE_TIMEOUT_CALLS.dump"
+if [[ " $* " == *" pg_dump "* && -n "${FAKE_SNAPSHOT_SECONDS:-}" ]] &&
+  (( ${duration%s} >= 900 )); then
+  echo "pg_dump got ${duration}, but the snapshot already spent part of the shared deadline" >&2
+  exit 1
+fi
+exec "$REAL_TIMEOUT" "$@"
+STUB
 chmod 755 "$bin_dir"/*
 
 config="$home_dir/.aihub-backup.env"
@@ -192,10 +231,14 @@ run_backup() {
     FAKE_RCLONE_CALLS="$test_root/rclone.calls" \
     FAKE_SESSION_CALLS="$test_root/session.calls" \
     FAKE_DUMP_CALLS="$test_root/dump.calls" \
+    FAKE_TIMEOUT_CALLS="$test_root/timeout.calls" \
+    REAL_TIMEOUT="$real_timeout" \
     "$@"
 }
 reset_fakes() {
   : >"$test_root/rclone.calls"; : >"$test_root/session.calls"; : >"$test_root/dump.calls"
+  : >"$test_root/timeout.calls"
+  rm -f -- "$test_root/timeout.calls.dump"
 }
 metrics="$home_dir/.aihub-host-job-metrics"
 seed_baseline() { printf 'baseline=%s\nobject=aihub-20261018T000000Z.dump.age\n' "$1" >"$state_dir/shrink/aihub"; }
@@ -363,9 +406,39 @@ assert_not_contains "$config" 'AIHUB_BACKUP_SHRINK_OVERRIDE'
 
 # First-run bootstrap records itself explicitly when no prior evidence exists.
 rm -rf -- "$state_dir/shrink"
+mv "$fake_bucket/hourly" "$test_root/hourly.saved"
 reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-10-19T01:47:00Z bash "$script"
 assert_contains "$test_root/backup.log" 'shrink_baseline bootstrap bytes='
+assert_contains "$test_root/backup.log" 'reason=no_prior_evidence'
+rm -rf -- "$fake_bucket/hourly"
+mv "$test_root/hourly.saved" "$fake_bucket/hourly"
+
+# First-run bootstrap from reliable prior evidence applies the same half-size
+# check: a shrunken first run fails instead of silently resetting the baseline.
+rm -rf -- "$state_dir/shrink"
+# The fake rclone reads the bucket from its environment, which run_backup would
+# otherwise set only for the backup process.
+export FAKE_BUCKET="$fake_bucket"
+# Newer than every pair an earlier case left in the bucket, so this is the one
+# the bootstrap reads.
+prior_object="$fake_bucket/hourly/aihub/aihub-20261215T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" "$prior_object"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+  "${prior_object%.dump.age}.manifest.age"
+# A fixed prior size, independent of the fake dump's content.
+truncate -s 2000 "$prior_object"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-12-15T01:47:00Z FAKE_DUMP_SIZE=985 bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'a shrunken first run against prior evidence must fail'
+sed -n '/shrink_baseline/p' "$test_root/backup.log" >"$test_root/p4.debug"
+assert_contains "$test_root/backup.log" 'backup aihub failed step=shrink_guard reason=below_half previous_bytes='
+assert_not_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20261020T014700Z.dump.age'
+rm -f -- "$prior_object" "${prior_object%.dump.age}.manifest.age"
+unset FAKE_BUCKET
 
 # Independent hourly/daily/monthly outcomes: a failed monthly copy for one
 # database fails the run while that database's hourly copy still succeeds.
@@ -380,14 +453,37 @@ assert_contains "$test_root/backup.log" 'backup aihub exit=0'
 assert_contains "$metrics/postgres-backup-cadence.prom" 'aihub_backup_cadence_last_failure_timestamp_seconds{cadence="monthly",database="aihub_sandbox"} '
 assert_contains "$metrics/postgres-backup-cadence.prom" 'aihub_backup_cadence_last_success_timestamp_seconds{cadence="hourly",database="aihub_sandbox"} '
 
+# A failed daily copy is an unresolved missing period immediately, even when the
+# next day's run succeeds before the failed day's 26 h window closes: a later
+# covered Restore point never erases it (stories 25, 26, 30).
+cp -a "$state_dir" "$test_root/state.before-p1"
+seed_baseline 10
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-12-04T00:47:00Z FAKE_UPLOAD_FAIL=daily/aihub/ bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1
+failed_period_record="$state_dir/missing/aihub-daily-2026-12-04.state"
+assert_contains "$failed_period_record" 'status=missing'
+cadence_count() { sed -n "s/^aihub_backup_cadence_missing_periods{cadence=\"$1\",database=\"$2\"} //p" "$metrics/postgres-backup-cadence.prom"; }
+(( $(cadence_count daily aihub) > 0 )) || fail_test "the failed daily copy is not counted"
+count_before=$(cadence_count daily aihub)
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-05T00:47:00Z bash "$script"
+assert_contains "$failed_period_record" 'status=missing'
+assert_eq "$(cadence_count daily aihub)" "$count_before" 'a later success changed the gap count'
+# Keep the state this case produced: the next case measures new gaps against it.
+
 # Missing periods are recorded once their window passes, persist after a later
 # success, and can then be repaired from the original hourly pair or
-# acknowledged with a reason.
+# acknowledged with a reason. The run moves past the latest covered point, so
+# a new window is due even though earlier gaps already exist.
 missing_dir="$state_dir/missing"
 missing_count() { ls "$missing_dir" 2>/dev/null | grep -c -- "$1-$2-" || true; }
 before=$(missing_count aihub daily)
 reset_fakes
-run_backup env AIHUB_BACKUP_NOW=2026-12-03T05:00:00Z bash "$script"
+run_backup env AIHUB_BACKUP_NOW=2026-12-20T05:00:00Z bash "$script"
 after=$(missing_count aihub daily)
 (( after > before )) || fail_test 'a missed daily window was not recorded'
 assert_contains "$test_root/backup.log" 'backup aihub cadence=daily missing_period='
@@ -426,6 +522,46 @@ set -e
 assert_eq "$code" 1
 assert_contains "$test_root/repair.out" 'already repaired'
 
+# A period is repaired only from its own original 00 UTC pair. A pair from the
+# next period's first hour is refused, and a later hour inside the window is
+# never preferred over the period's earliest pair (story 31).
+target_period=2026-11-05
+target_record="$missing_dir/aihub-daily-$target_period.state"
+printf 'status=missing\nfirst_seen=1\nexpected_at=1\n' >"$target_record"
+for neighbour in 20261106T004700Z 20261105T234700Z; do
+  cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
+    "$fake_bucket/hourly/aihub/aihub-$neighbour.dump.age"
+  cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+    "$fake_bucket/hourly/aihub/aihub-$neighbour.manifest.age"
+done
+reset_fakes
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261105T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261105T004700Z.manifest.age"
+reset_fakes
+run_backup bash "$script" repair aihub daily "$target_period" >"$test_root/repair.out" 2>&1
+assert_contains "$target_record" 'status=repaired'
+assert_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20261105T004700Z.dump.age -> r2:aihub-backups/daily/aihub/aihub-20261105T004700Z.dump.age'
+assert_not_contains "$test_root/rclone.calls" 'daily/aihub/aihub-20261106T004700Z'
+assert_not_contains "$test_root/rclone.calls" 'daily/aihub/aihub-20261105T234700Z'
+
+# The monthly boundary is exclusive too: November's period is not covered by
+# December 1's 00 UTC pair.
+monthly_record="$missing_dir/aihub-monthly-2026-11.state"
+printf 'status=missing\nfirst_seen=1\nexpected_at=1\n' >"$monthly_record"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261201T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261201T004700Z.manifest.age"
+reset_fakes
+set +e
+run_backup bash "$script" repair aihub monthly 2026-11 >"$test_root/repair.out" 2>&1
+code=$?
+set -e
+assert_eq "$code" 1 'December 1 must not repair November'
+assert_contains "$monthly_record" 'status=missing'
+
 # Acknowledge another missing period: accepted, but never success evidence.
 record=$(grep -l 'status=missing' "$missing_dir"/*.state | head -n 1)
 db=$(basename -- "$record" | cut -d- -f1)
@@ -459,13 +595,14 @@ reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script" catch-up
 assert_contains "$test_root/backup.log" 'backup catch_up starting'
 [[ -s "$test_root/dump.calls" ]] || fail_test 'catch-up did not dump while stale'
-# Once an older period is settled, a later missed window is still recorded:
-# a newer success never rewrites history, and an older record never hides it.
-count_before=$(missing_count "$db" "$cadence")
+# A later run never rewrites history: the settled records keep their status
+# even though their periods are long past the newest covered Restore point.
+acked_record=$(grep -l 'status=acknowledged' "$missing_dir/$db-$cadence-"*.state | head -n 1)
+other_missing=$(grep -l 'status=missing' "$missing_dir/$db-$cadence-"*.state | head -n 1)
 reset_fakes
-run_backup env AIHUB_BACKUP_NOW=2026-12-15T05:00:00Z bash "$script"
-count_after=$(missing_count "$db" "$cadence")
-(( count_after > count_before )) || fail_test 'a new missed window was not recorded after an older one was settled'
+run_backup env AIHUB_BACKUP_NOW=2026-12-20T05:00:00Z bash "$script"
+assert_contains "$acked_record" 'status=acknowledged'
+assert_contains "$other_missing" 'status=missing'
 
 # 00 UTC on the first of a month also copies to daily and monthly.
 reset_fakes
@@ -509,6 +646,32 @@ run_backup env AIHUB_BACKUP_NOW=2027-01-11T00:47:00Z bash "$script"
 assert_not_contains "$test_root/rclone.calls" '/data/aihub-20270111T004700Z.dump.age ->'
 assert_contains "$test_root/rclone.calls" '/data/aihub-20270111T004700Z.manifest.age -> r2:aihub-backups/hourly/aihub/aihub-20270111T004700Z.manifest.age'
 
+# An existing pair is accepted only when its dump is the local ciphertext: a
+# same-size object with another digest is refused, and a fully existing pair is
+# verified too, not returned blindly (story 12).
+# The fake dump's text is deterministic, so a stale object must have the same
+# size as the new ciphertext but different content for this to be a real test.
+head -c 39 /dev/zero | tr '\0' 'x' >"$fake_bucket/hourly/aihub/aihub-20270112T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20270101T004700Z.manifest.age" \
+  "$fake_bucket/hourly/aihub/aihub-20270112T004700Z.manifest.age"
+head -c 39 /dev/zero | tr '\0' 'x' >"$fake_bucket/hourly/aihub/aihub-20270113T004700Z.dump.age"
+rm -f -- "$fake_bucket/hourly/aihub/aihub-20270113T004700Z.manifest.age"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2027-01-12T00:47:00Z bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'a retained dump with another digest was accepted'
+assert_contains "$test_root/backup.log" 'backup aihub failed step=publish prefix=hourly reason=dump_digest_mismatch'
+assert_not_contains "$test_root/rclone.calls" '-> r2:aihub-backups/hourly/aihub/aihub-20270112T004700Z.manifest.age'
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2027-01-13T00:47:00Z bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'a retained half with another digest was paired'
+assert_contains "$test_root/backup.log" 'backup aihub failed step=publish prefix=hourly reason=dump_digest_mismatch'
+
 # A failed dump fails the run but does not stop the other database.
 reset_fakes
 set +e
@@ -521,6 +684,41 @@ assert_contains "$test_root/backup.log" 'error=pg_dump:_database_"aihub_sandbox"
 assert_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20270202T144700Z.dump.age'
 assert_not_contains "$test_root/rclone.calls" 'aihub_sandbox-20270202T144700Z'
 assert_contains "$metrics/postgres-backup-failure.prom" 'aihub_host_job_last_failure_timestamp_seconds{task="postgres-backup"} '
+# Each database's object carries its own Restore point, taken just before its
+# snapshot: the clock advances during the first database's dump, so the second
+# database is stamped later instead of reusing the run start. The script honours
+# the pinned clock, so the stub adds the elapsed time to the pinned instant.
+reset_fakes
+cat >"$bin_dir/date" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1" == -u && "$2" == -d && "$4" == +%s && -n "${FAKE_DATE_OFFSET_FILE:-}" ]]; then
+  printf '%s\n' $(( $(@REAL_DATE@ -u -d "$3" +%s) + $(cat "$FAKE_DATE_OFFSET_FILE") ))
+  exit 0
+fi
+exec @REAL_DATE@ "$@"
+STUB
+sed -i "s|@REAL_DATE@|$(command -v date)|g" "$bin_dir/date"
+chmod 755 "$bin_dir/date"
+reset_fakes
+printf '0\n' >"$test_root/date-offset"
+run_backup env AIHUB_BACKUP_NOW=2027-02-07T14:47:00Z \
+  FAKE_DATE_OFFSET_FILE="$test_root/date-offset" FAKE_SNAPSHOT_ADVANCE_SECONDS=90 bash "$script"
+rm -f -- "$bin_dir/date"
+production_stamp=$(sed -n 's/^.*object=aihub-\([0-9]*T[0-9]*Z\)\.dump\.age.*$/\1/p' "$test_root/backup.log" | tail -n 1)
+sandbox_stamp=$(sed -n 's/^.*object=aihub_sandbox-\([0-9]*T[0-9]*Z\)\.dump\.age.*$/\1/p' "$test_root/backup.log" | tail -n 1)
+[[ "$production_stamp" == 20270207T144700Z ]] ||
+  fail_test "production Restore point $production_stamp is not its own snapshot time"
+[[ "$sandbox_stamp" == 20270207T144830Z ]] ||
+  fail_test "sandbox Restore point $sandbox_stamp did not advance with its own snapshot"
+assert_contains "$plain_dir/aihub_sandbox-$sandbox_stamp.manifest.age.plain" \
+  "\"restore_point\": \"$(date -u -d '2027-02-07T14:48:30Z' +%FT%TZ)\""
+
+# One 900 s deadline covers snapshot acquisition, counts and dump: the dump gets
+# only what the snapshot session left.
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2027-02-08T14:47:00Z FAKE_SNAPSHOT_SECONDS=2 bash "$script"
+assert_contains "$test_root/backup.log" 'backup aihub exit=0'
+assert_not_contains "$test_root/timeout.calls.dump" '900s'
 
 # Missing or empty migration history fails visibly.
 reset_fakes
@@ -578,5 +776,37 @@ set -e
 assert_eq "$code" 1
 assert_contains "$test_root/fence.err" 'restore fence'
 rm "$test_root/restore-fence"
+
+# A held lock skips the cron run, but an operator mode must not report success
+# without doing anything: repair and acknowledge fail with a distinct code.
+target_period=2026-11-07
+target_record="$missing_dir/aihub-daily-$target_period.state"
+printf 'status=missing\nfirst_seen=1\nexpected_at=1\n' >"$target_record"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261107T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261107T004700Z.manifest.age"
+reset_fakes
+set +e
+run_backup env FAKE_FLOCK_BUSY=true AIHUB_BACKUP_NOW=2027-03-01T05:00:00Z bash "$script" repair aihub daily "$target_period" \
+  >"$test_root/lock.out" 2>&1
+code=$?
+set -e
+assert_eq "$code" 75 'repair under a held lock must not exit 0'
+assert_contains "$test_root/lock.out" 'backup lock is held'
+assert_contains "$target_record" 'status=missing'
+set +e
+run_backup env FAKE_FLOCK_BUSY=true bash "$script" acknowledge aihub daily "$target_period" --reason 'x' \
+  >"$test_root/lock.out" 2>&1
+code=$?
+set -e
+assert_eq "$code" 75 'acknowledge under a held lock must not exit 0'
+assert_contains "$target_record" 'status=missing'
+set +e
+run_backup env FAKE_FLOCK_BUSY=true bash "$script" >"$test_root/lock.out" 2>&1
+code=$?
+set -e
+assert_eq "$code" 0 'a cron run under a held lock is skipped, not failed'
+assert_contains "$test_root/backup.log" 'backup skipped reason=already_running'
 
 printf 'postgres backup test passed: pair publication, manifest contents, snapshot import, shrink guard, override, cadences, missing periods, repair, acknowledgement, catch-up, prefixes, partial publication, config, metrics, container selection, restore fence\n'

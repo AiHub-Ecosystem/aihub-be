@@ -33,6 +33,10 @@
 #   backup-postgres.sh repair <db> <cadence> <period>
 #   backup-postgres.sh acknowledge <db> <cadence> <period> --reason <text>
 #
+# A cron run that finds the backup lock held is skipped; an operator mode
+# (repair, acknowledge, catch-up) waits briefly and then fails with code 75, so
+# it never reports success without doing its work.
+#
 # Configuration lives in a mode-0600 file on the host, never in the repository:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, AGE_RECIPIENT
 #   AIHUB_POSTGRES_CONTAINER (optional; default aihub-db)
@@ -45,24 +49,30 @@ readonly AGE_VERSION=v1.3.2
 readonly AGE_TARBALL_SHA256=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
 readonly RCLONE_IMAGE=rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
 readonly DATABASES=(aihub aihub_sandbox)
+# The shared deadline for snapshot acquisition, counts and the dump (#2451).
 readonly STEP_TIMEOUT_SECONDS=900
+# How long an operator mode waits for the backup lock before failing.
+readonly LOCK_WAIT_SECONDS=300
 readonly CONFIG_FILE=${AIHUB_BACKUP_CONFIG:-$HOME/.aihub-backup.env}
 readonly LOG_FILE=${AIHUB_BACKUP_LOG:-$HOME/aihub-postgres-backup.log}
 readonly METRICS_DIR=${AIHUB_HOST_JOB_METRICS_DIR:-$HOME/.aihub-host-job-metrics}
-# Independent windows per cadence (#2451): hourly is two missed hours plus 20
-# minutes, daily one cadence plus two hours, monthly one cadence plus 32 hours.
+# The hourly window is the shortest cadence; backup-cadence.sh holds the
+# per-cadence windows and retention.
 readonly HOURLY_MAX_AGE_SECONDS=8400
-readonly DAILY_MAX_AGE_SECONDS=93600
-readonly MONTHLY_MAX_AGE_SECONDS=2764800
 # A catch-up runs only when hourly evidence is older than this.
 readonly CATCH_UP_MAX_AGE_SECONDS=3600
 readonly TOOLS_DIR=${AIHUB_BACKUP_TOOLS_DIR:-$HOME/.aihub-backup-tools}
 readonly STATE_DIR=${AIHUB_BACKUP_STATE_DIR:-$HOME/.aihub-backup-state}
 # Tests pin the clock; production uses the current time.
 readonly NOW=${AIHUB_BACKUP_NOW:-now}
+if [[ -z "${BASH_SOURCE[0]}" ]]; then
+  printf 'cannot resolve the backup script location; run it by path\n' >&2
+  exit 1
+fi
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly APP_DIR="${APP_DIR:-$(cd -- "$SCRIPT_DIR/../../.." && pwd -P)}"
 readonly SNAPSHOT_SQL="$SCRIPT_DIR/backup-snapshot.sql"
+readonly CADENCE_LIB="$SCRIPT_DIR/backup-cadence.sh"
 
 MODE=run
 case "${1:-}" in
@@ -79,6 +89,12 @@ rclone_env=
 SNAP_PID=
 SNAP_IN=
 SNAP_OUT=
+SNAP_STARTED_EPOCH=
+SHRINK_BASELINE=
+ENCRYPTED_BYTES=
+ENCRYPTED_SHA256=
+OVERRIDE_REASON=
+RUN_EPOCH=
 
 cleanup() {
   snapshot_close failure
@@ -167,169 +183,6 @@ state_set() {
   }
 }
 
-cadence_state_file() { printf '%s/cadence/%s-%s.state' "$STATE_DIR" "$1" "$2"; }
-missing_record_file() { printf '%s/missing/%s-%s-%s.state' "$STATE_DIR" "$1" "$2" "$3"; }
-
-cadence_window() {
-  case "$1" in
-    hourly) printf '%s' "$HOURLY_MAX_AGE_SECONDS" ;;
-    daily) printf '%s' "$DAILY_MAX_AGE_SECONDS" ;;
-    monthly) printf '%s' "$MONTHLY_MAX_AGE_SECONDS" ;;
-  esac
-}
-
-cadence_retention() {
-  case "$1" in
-    hourly) printf 48 ;;
-    daily) printf 30 ;;
-    monthly) printf 12 ;;
-  esac
-}
-
-period_format() {
-  case "$1" in
-    hourly) printf '%%Y%%m%%dT%%H' ;;
-    daily) printf '%%Y-%%m-%%d' ;;
-    monthly) printf '%%Y-%%m' ;;
-  esac
-}
-
-# The first scheduled slot strictly after the point evidence covers.
-first_slot_after() { # cadence epoch
-  local floor
-  case "$1" in
-    hourly)
-      floor=$(date -u -d "@$2" +%FT%H:00:00Z)
-      date -u -d "$floor +1 hour" +%FT%H:00:00Z
-      ;;
-    daily)
-      floor=$(date -u -d "@$2" +%FT00:00:00Z)
-      date -u -d "$floor +1 day" +%FT00:00:00Z
-      ;;
-    monthly)
-      floor=$(date -u -d "@$2" +%Y-%m-01T00:00:00Z)
-      date -u -d "$floor +1 month" +%FT00:00:00Z
-      ;;
-  esac
-}
-
-next_slot() { # cadence slot iso
-  case "$1" in
-    hourly) date -u -d "$2 +1 hour" +%FT%H:00:00Z ;;
-    daily) date -u -d "$2 +1 day" +%FT00:00:00Z ;;
-    monthly) date -u -d "$2 +1 month" +%FT01:00:00Z ;;
-  esac
-}
-
-# Every scheduled slot whose window passed without evidence becomes one
-# missing-period record, capped by retention so a long outage stays bounded.
-# Records are never rewritten: repaired and acknowledged ones keep their
-# outcome after newer successes, so a newer backup cannot rewrite history.
-detect_missing_periods() {
-  local db cadence file window ref slot_epoch step cap count key record now
-  now=$(now_epoch)
-  for db in "${DATABASES[@]}"; do
-    for cadence in hourly daily monthly; do
-      file=$(cadence_state_file "$db" "$cadence")
-      [[ -f "$file" ]] || continue
-      window=$(cadence_window "$cadence")
-      ref=$(state_get "$file" covered_restore_point) ||
-        ref=$(state_get "$file" activated_at) || continue
-      [[ "$ref" =~ ^[0-9]+$ ]] || continue
-      slot_epoch=$(date -u -d "$(first_slot_after "$cadence" "$ref")" +%s) || continue
-      case "$cadence" in
-        hourly) step=3600 ;;
-        daily) step=86400 ;;
-        monthly) step= ;;
-      esac
-      cap=$(cadence_retention "$cadence")
-      count=0
-      while (( count < cap )); do
-        (( slot_epoch + window <= now )) || break
-        key=$(date -u -d "@$slot_epoch" +"$(period_format "$cadence")") || break
-        record=$(missing_record_file "$db" "$cadence" "$key")
-        if [[ ! -e "$record" ]]; then
-          state_set "$record" status=missing "first_seen=$now" "expected_at=$slot_epoch" ||
-            return 1
-          log_line "backup $db cadence=$cadence missing_period=$key"
-        fi
-        if [[ -n "$step" ]]; then
-          slot_epoch=$((slot_epoch + step))
-        else
-          slot_epoch=$(date -u -d "@$slot_epoch +1 month" +%s) || break
-        fi
-        count=$((count + 1))
-      done
-    done
-  done
-}
-
-record_cadence_outcome() { # db cadence success|failure [restore_point_epoch]
-  local file
-  file=$(cadence_state_file "$1" "$2")
-  if [[ ! -f "$file" ]]; then
-    state_set "$file" "activated_at=$(now_epoch)" || return 1
-  fi
-  if [[ "$3" == success ]]; then
-    state_set "$file" "last_success_at=$(now_epoch)" "covered_restore_point=$4"
-  else
-    state_set "$file" "last_failure_at=$(now_epoch)"
-  fi
-}
-
-# Bounded labels only (two databases, three cadences); the per-period detail
-# stays in STATE_DIR for the operator.
-write_cadence_metrics() {
-  local db cadence file key value metric record count tmp
-  tmp="$METRICS_DIR/postgres-backup-cadence.prom.tmp"
-  mkdir -p -- "$METRICS_DIR" && chmod 755 "$METRICS_DIR" || return 1
-  {
-    for cadence in hourly daily monthly; do
-      printf 'aihub_backup_cadence_max_age_seconds{cadence="%s"} %s\n' \
-        "$cadence" "$(cadence_window "$cadence")"
-    done
-    for db in "${DATABASES[@]}"; do
-      for cadence in hourly daily monthly; do
-        file=$(cadence_state_file "$db" "$cadence")
-        if [[ -f "$file" ]]; then
-          for key in activated_at last_success_at covered_restore_point last_failure_at; do
-            value=$(state_get "$file" "$key") || continue
-            [[ "$value" =~ ^[0-9]+$ ]] || continue
-            case "$key" in
-              activated_at) metric=aihub_backup_cadence_activated_timestamp_seconds ;;
-              last_success_at) metric=aihub_backup_cadence_last_success_timestamp_seconds ;;
-              covered_restore_point) metric=aihub_backup_cadence_covered_restore_point_seconds ;;
-              last_failure_at) metric=aihub_backup_cadence_last_failure_timestamp_seconds ;;
-            esac
-            printf '%s{cadence="%s",database="%s"} %s\n' "$metric" "$cadence" "$db" "$value"
-          done
-        fi
-        count=0
-        for record in "$STATE_DIR/missing/$db-$cadence-"*.state; do
-          [[ -e "$record" ]] || continue
-          [[ "$(state_get "$record" status)" == missing ]] && count=$((count + 1))
-        done
-        printf 'aihub_backup_cadence_missing_periods{cadence="%s",database="%s"} %s\n' \
-          "$cadence" "$db" "$count"
-      done
-    done
-  } >"$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$METRICS_DIR/postgres-backup-cadence.prom" || {
-    rm -f -- "$tmp"
-    log_line 'backup metrics_write_failed outcome=cadence'
-    return 1
-  }
-}
-
-activate_cadences() {
-  local db cadence file
-  for db in "${DATABASES[@]}"; do
-    for cadence in hourly daily monthly; do
-      file=$(cadence_state_file "$db" "$cadence")
-      [[ -f "$file" ]] || state_set "$file" "activated_at=$(now_epoch)" || return 1
-    done
-  done
-}
-
 # ---- configuration ----
 
 load_config() {
@@ -406,24 +259,46 @@ remote_bytes() { # remote object path
   printf '%s' "${BASH_REMATCH[1]}"
 }
 
-# The newest hourly dump that has its matching manifest, as "<object> <manifest>".
-newest_remote_pair() { # db prefix
-  local db=$1 prefix=$2 dump manifest
-  while IFS= read -r dump; do
-    [[ -n "$dump" ]] || continue
-    manifest=${dump%.dump.age}.manifest.age
-    if remote_has "$(remote_prefix "$prefix" "$db")/$manifest"; then
-      printf '%s %s' "$dump" "$manifest"
-      return 0
-    fi
-  done < <(rclone lsf --files-only "$(remote_prefix "$prefix" "$db")/" 2>/dev/null |
-    grep -E '\.dump\.age$' | sort -r)
-  return 1
+remote_sha256() { # remote object path
+  local out
+  out=$(rclone sha256sum "$1" 2>/dev/null) || return 1
+  out=${out%% *}
+  [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s' "$out"
+}
+
+# One listing of a prefix's complete dump/manifest pairs, newest first, as
+# "<dump> <manifest>" lines. Selectors glob *.dump.age only, never the
+# manifest sidecar, and the listing is read once instead of one call per
+# candidate.
+list_dump_pairs() { # db [prefix]
+  local db=$1 prefix=${2:-hourly}
+  rclone lsf --files-only "$(remote_prefix "$prefix" "$db")/" 2>/dev/null |
+    awk '
+      /\.dump\.age$/ { dumps[substr($0, 1, length($0) - 9)] = 1; next }
+      /\.manifest\.age$/ { manifests[substr($0, 1, length($0) - 13)] = 1 }
+      END {
+        for (key in dumps)
+          if (key in manifests) printf "%s.dump.age %s.manifest.age\n", key, key
+      }
+    ' | sort -t- -k2,2r
+}
+
+# The newest hourly pair, as "<object> <manifest>".
+newest_remote_pair() { # db
+  # No `| head -n 1`: closing the pipe early fails the pipeline under
+  # pipefail, which would silently skip the prior-evidence branch.
+  local pairs first
+  pairs=$(list_dump_pairs "$1") || return 1
+  first=${pairs%%$'\n'*}
+  [[ -n "$first" ]] || return 1
+  printf '%s' "$first"
 }
 
 # ---- snapshot session ----
 
 snapshot_open() { # db application_name
+  SNAP_STARTED_EPOCH=$SECONDS
   coproc AIHUB_SNAPSHOT {
     timeout --signal=TERM --kill-after=10s "${STEP_TIMEOUT_SECONDS}s" \
       sudo -n docker exec -i "$db_container" \
@@ -461,27 +336,34 @@ snapshot_close() {
   SNAP_IN=
   SNAP_OUT=
   SNAP_PID=
+  SNAP_STARTED_EPOCH=
 }
 
 # ---- shrink guard ----
 
 # Consumes the one-run override: the line leaves the mode-0600 config
 # atomically, so a retry cannot spend it again. Called only after the lock and
-# fence checks and only when the guard would otherwise fail.
+# fence checks and only when the guard would otherwise fail. The reason comes
+# back in OVERRIDE_REASON (not command substitution) so the unset happens in
+# this shell.
 consume_shrink_override() { # db
-  local target reason tmp
+  local target tmp
+  OVERRIDE_REASON=
   [[ -n "${AIHUB_BACKUP_SHRINK_OVERRIDE:-}" ]] || return 1
   target=${AIHUB_BACKUP_SHRINK_OVERRIDE%%:*}
-  reason=${AIHUB_BACKUP_SHRINK_OVERRIDE#*:}
-  [[ "$target" == "$1" && -n "$reason" ]] || return 1
+  OVERRIDE_REASON=${AIHUB_BACKUP_SHRINK_OVERRIDE#*:}
+  [[ "$target" == "$1" && -n "$OVERRIDE_REASON" ]] || {
+    OVERRIDE_REASON=
+    return 1
+  }
   tmp="$CONFIG_FILE.tmp.$$"
   awk '!/^[[:space:]]*(export[[:space:]]+)?AIHUB_BACKUP_SHRINK_OVERRIDE=/' "$CONFIG_FILE" >"$tmp" &&
     chmod 600 "$tmp" && mv -f -- "$tmp" "$CONFIG_FILE" || {
     rm -f -- "$tmp"
+    OVERRIDE_REASON=
     return 1
   }
   unset AIHUB_BACKUP_SHRINK_OVERRIDE
-  printf '%s' "$reason"
 }
 
 # Sets SHRINK_BASELINE (the baseline to persist after a complete hourly pair).
@@ -489,32 +371,33 @@ consume_shrink_override() { # db
 # previous accepted size; exactly half stays admissible. The baseline advances
 # only after a complete hourly pair.
 check_shrink_guard() { # db encrypted_bytes
-  local db=$1 bytes=$2 file="$STATE_DIR/shrink/$1" baseline prior reason
+  local db=$1 bytes=$2 file="$STATE_DIR/shrink/$1" baseline prior
   if [[ -f "$file" ]]; then
     baseline=$(sed -n 's/^baseline=//p' "$file" | head -n 1)
     if [[ ! "$baseline" =~ ^[0-9]+$ ]]; then
       log_line "backup $db failed step=shrink_guard reason=baseline_corrupt"
       return 1
     fi
-    if (( 2 * bytes < baseline )); then
-      if reason=$(consume_shrink_override "$db"); then
-        log_line "backup $db shrink_override used database=$db reason=$reason previous_bytes=$baseline current_bytes=$bytes"
-      else
-        log_line "backup $db failed step=shrink_guard reason=below_half previous_bytes=$baseline current_bytes=$bytes"
-        return 1
-      fi
-    fi
-    SHRINK_BASELINE=$bytes
-    return 0
-  fi
-  # First run: bootstrap from the newest complete prior hourly pair when it is
-  # readable, or record the bootstrap explicitly. Either way the first pair is
-  # not compared, so a rollout cannot create a false shrink failure.
-  if prior=$(newest_remote_pair "$db" hourly) &&
-    baseline=$(remote_bytes "$(remote_prefix hourly "$db")/${prior%% *}"); then
-    log_line "backup $db shrink_baseline initialized bytes=$baseline source=prior_hourly"
   else
-    log_line "backup $db shrink_baseline bootstrap bytes=$bytes reason=no_prior_evidence"
+    # First run: bootstrap from the newest complete prior hourly pair when it
+    # is readable. That evidence is reliable, so it is compared like a stored
+    # baseline; only a first run with no prior evidence skips the comparison.
+    if prior=$(newest_remote_pair "$db") &&
+      baseline=$(remote_bytes "$(remote_prefix hourly "$db")/${prior%% *}"); then
+      log_line "backup $db shrink_baseline initialized bytes=$baseline source=prior_hourly"
+    else
+      log_line "backup $db shrink_baseline bootstrap bytes=$bytes reason=no_prior_evidence"
+      SHRINK_BASELINE=$bytes
+      return 0
+    fi
+  fi
+  if (( 2 * bytes < baseline )); then
+    if consume_shrink_override "$db"; then
+      log_line "backup $db shrink_override used database=$db reason=$OVERRIDE_REASON previous_bytes=$baseline current_bytes=$bytes"
+    else
+      log_line "backup $db failed step=shrink_guard reason=below_half previous_bytes=$baseline current_bytes=$bytes"
+      return 1
+    fi
   fi
   SHRINK_BASELINE=$bytes
 }
@@ -545,8 +428,9 @@ recipient_fingerprint() {
 
 # Publishes one prefix of one database's pair: dump first, manifest last. An
 # existing half is never paired with a different dump: a manifest without its
-# dump fails, and a retained dump must match the local ciphertext size before
-# its manifest is filled in. Returns 0 only for a complete pair.
+# dump fails, and a retained dump must match the local ciphertext (size, then
+# digest) before it is accepted or its manifest is filled in. Returns 0 only
+# for a verified complete pair.
 publish_prefix() { # prefix db dump_name manifest_name
   local prefix=$1 db=$2 name=$3 manifest=$4
   local target_dump target_manifest local_dump local_manifest
@@ -571,10 +455,16 @@ publish_prefix() { # prefix db dump_name manifest_name
       log_line "backup $db failed step=publish prefix=$prefix half=dump error=$(reason_of "$tmp_path/publish.err")"
       return 1
     fi
-  elif [[ "$manifest_exists" == false ]] &&
-    [[ "$(remote_bytes "$target_dump")" != "${ENCRYPTED_BYTES:-}" ]]; then
-    log_line "backup $db failed step=publish prefix=$prefix reason=dump_size_mismatch"
-    return 1
+  else
+    if [[ "$(remote_bytes "$target_dump")" != "${ENCRYPTED_BYTES:-}" ]]; then
+      log_line "backup $db failed step=publish prefix=$prefix reason=dump_size_mismatch"
+      return 1
+    fi
+    if [[ -n "${ENCRYPTED_SHA256:-}" ]] &&
+      [[ "$(remote_sha256 "$target_dump")" != "$ENCRYPTED_SHA256" ]]; then
+      log_line "backup $db failed step=publish prefix=$prefix reason=dump_digest_mismatch"
+      return 1
+    fi
   fi
   if [[ "$manifest_exists" == false ]]; then
     if ! rclone copyto "$local_manifest" "$target_manifest" 2>"$tmp_path/publish.err"; then
@@ -589,11 +479,20 @@ publish_prefix() { # prefix db dump_name manifest_name
 
 backup_one_database() { # db
   local db=$1 scope=production application_name name manifest manifest_plain
-  local file manifest_file restore_point started=$SECONDS snapshot_id migration_line=
+  local file manifest_file restore_point started=$SECONDS snapshot_id migration_line= dump_deadline
   local -a table_lines=() codes=()
   local prefix db_ok=true
   [[ "$db" == aihub_sandbox ]] && scope=sandbox
   application_name="aihub-be:$scope:backup"
+  # Each database carries its own Restore point, taken just before its snapshot
+  # opens: the Sandbox pair is not stamped with the time the Production dump began.
+  # Tests pin the clock with AIHUB_BACKUP_NOW; production reads it live.
+  if [[ "$NOW" == now ]]; then
+    stamp_epoch=$(date -u +%s) || return 1
+  else
+    stamp_epoch=$(date -u -d "$NOW" +%s) || return 1
+  fi
+  stamp=$(date -u -d "@$stamp_epoch" +%Y%m%dT%H%M%SZ) || return 1
   name="$db-$stamp.dump.age"
   manifest="$db-$stamp.manifest.age"
   file="$tmp_path/$name"
@@ -650,7 +549,14 @@ backup_one_database() { # db
     return 1
   fi
 
-  timeout --signal=TERM --kill-after=10s "${STEP_TIMEOUT_SECONDS}s" \
+  # One 900 s deadline covers snapshot acquisition, counts and dump.
+  dump_deadline=$((STEP_TIMEOUT_SECONDS - (SECONDS - SNAP_STARTED_EPOCH)))
+  if (( dump_deadline <= 0 )); then
+    log_line "backup $db failed step=dump reason=deadline_spent"
+    snapshot_close failure
+    return 1
+  fi
+  timeout --signal=TERM --kill-after=10s "${dump_deadline}s" \
     sudo -n docker exec "$db_container" \
     sh -c 'export PGAPPNAME="$2"
       exec pg_dump -Fc --snapshot="$3" -U "$POSTGRES_USER" -d "$1"' \
@@ -667,6 +573,7 @@ backup_one_database() { # db
   ENCRYPTED_BYTES=$(stat -c %s "$file") || return 1
   local digest index last
   digest=$(sha256sum "$file" | cut -d' ' -f1) || return 1
+  ENCRYPTED_SHA256=$digest
   last=$((${#table_lines[@]} - 1))
   {
     printf '{\n'
@@ -698,7 +605,7 @@ backup_one_database() { # db
       record_cadence_outcome "$db" "$prefix" success "$stamp_epoch"
     else
       db_ok=false
-      record_cadence_outcome "$db" "$prefix" failure
+      record_cadence_outcome "$db" "$prefix" failure "$stamp_epoch"
     fi
   done
   if [[ "$db_ok" == true ]]; then
@@ -712,124 +619,10 @@ backup_one_database() { # db
   return 1
 }
 
-# ---- operator subcommands ----
-
-parse_period() { # cadence period
-  case "$1" in
-    hourly) [[ "$2" =~ ^[0-9]{8}T[0-9]{2}$ ]] ;;
-    daily) [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ;;
-    monthly) [[ "$2" =~ ^[0-9]{4}-[0-9]{2}$ ]] ;;
-    *) return 1 ;;
-  esac
-}
-
-require_missing_record() { # db cadence period
-  local record
-  record=$(missing_record_file "$1" "$2" "$3")
-  [[ -f "$record" ]] || {
-    printf 'no missing period recorded for %s %s %s\n' "$1" "$2" "$3" >&2
-    return 1
-  }
-  [[ "$(state_get "$record" status)" == missing ]] || {
-    printf 'missing period %s %s %s is already %s\n' "$1" "$2" "$3" \
-      "$(state_get "$record" status)" >&2
-    return 1
-  }
-}
-
-cmd_acknowledge() { # db cadence period --reason text
-  local db=${1:-} cadence=${2:-} period=${3:-} reason=
-  if [[ "${4:-}" == --reason ]]; then
-    shift 4
-    reason=$*
-  fi
-  if [[ -z "$reason" ]]; then
-    printf 'usage: %s acknowledge <db> <hourly|daily|monthly> <period> --reason <text>\n' "$0" >&2
-    return 2
-  fi
-  parse_period "$cadence" "$period" || {
-    printf 'invalid cadence or period\n' >&2
-    return 2
-  }
-  require_missing_record "$db" "$cadence" "$period" || return 1
-  reason=${reason//$'\n'/ }
-  state_set "$(missing_record_file "$db" "$cadence" "$period")" \
-    status=acknowledged "acknowledged_at=$(now_epoch)" "reason=$reason" || return 1
-  log_line "backup $db cadence=$cadence period=$period acknowledged reason=$reason"
-  printf 'acknowledged %s %s %s: %s\n' "$db" "$cadence" "$period" "$reason"
-}
-
-# The hourly pair whose Restore point falls in the period's slot.
-find_pair_for_period() { # db cadence period
-  local db=$1 cadence=$2 period=$3 dump manifest epoch slot slot_end
-  slot=$(period_slot_iso "$cadence" "$period") || return 1
-  slot=$(date -u -d "$slot" +%s) || return 1
-  slot_end=$(date -u -d "$(next_slot "$cadence" "$(period_slot_iso "$cadence" "$period")")" +%s) || return 1
-  while IFS= read -r dump; do
-    [[ -n "$dump" ]] || continue
-    manifest=${dump%.dump.age}.manifest.age
-    remote_has "$(remote_prefix hourly "$db")/$manifest" || continue
-    epoch=$(aihub_restore_point_epoch "$dump") || continue
-    if (( epoch >= slot && epoch < slot_end )); then
-      printf '%s %s' "$dump" "$manifest"
-      return 0
-    fi
-  done < <(rclone lsf --files-only "$(remote_prefix hourly "$db")/" 2>/dev/null |
-    grep -E '\.dump\.age$' | sort -r)
-  return 1
-}
-
-period_slot_iso() { # cadence period
-  case "$1" in
-    hourly) printf '%s-%s-%sT%s:00:00Z' "${2:0:4}" "${2:4:2}" "${2:6:2}" "${2:9:2}" ;;
-    daily) printf '%sT00:00:00Z' "$2" ;;
-    monthly) printf '%s-01T00:00:00Z' "$2" ;;
-  esac
-}
-
-# Repairs a period from its original retained hourly pair, never from a later
-# dump. The pair's contents are validated by the Restore rehearsal (#2454),
-# since this host cannot decrypt them.
-cmd_repair() { # db cadence period
-  local db=${1:-} cadence=${2:-} period=${3:-} pair object manifest restore_epoch file covered record
-  parse_period "$cadence" "$period" || {
-    printf 'invalid cadence or period\n' >&2
-    return 2
-  }
-  require_missing_record "$db" "$cadence" "$period" || return 1
-  pair=$(find_pair_for_period "$db" "$cadence" "$period") || {
-    printf 'no retained hourly pair covers %s %s %s\n' "$db" "$cadence" "$period" >&2
-    return 1
-  }
-  object=${pair%% *}
-  manifest=${pair##* }
-  restore_epoch=$(aihub_restore_point_epoch "$object") || {
-    printf 'selected pair %s has no Restore point\n' "$object" >&2
-    return 1
-  }
-  if ! rclone copyto "$(remote_prefix hourly "$db")/$object" \
-    "$(remote_prefix "$cadence" "$db")/$object" 2>"$tmp_path/repair.err"; then
-    printf 'could not copy the original dump: %s\n' "$(reason_of "$tmp_path/repair.err")" >&2
-    return 1
-  fi
-  if ! rclone copyto "$(remote_prefix hourly "$db")/$manifest" \
-    "$(remote_prefix "$cadence" "$db")/$manifest" 2>"$tmp_path/repair.err"; then
-    printf 'could not copy the original manifest: %s\n' "$(reason_of "$tmp_path/repair.err")" >&2
-    return 1
-  fi
-  record=$(missing_record_file "$db" "$cadence" "$period")
-  state_set "$record" status=repaired "repaired_at=$(now_epoch)" \
-    "restore_point=$restore_epoch" "object=$object" || return 1
-  # The actual operation time is now; the covered Restore point stays the
-  # pair's, so a late repair cannot make an old snapshot look fresh.
-  file=$(cadence_state_file "$db" "$cadence")
-  state_set "$file" "last_success_at=$(now_epoch)"
-  covered=$(state_get "$file" covered_restore_point) || covered=0
-  if (( restore_epoch > covered )); then
-    state_set "$file" "covered_restore_point=$restore_epoch"
-  fi
-  log_line "backup $db cadence=$cadence period=$period repaired object=$object restore_point=$(date -u -d "@$restore_epoch" +%FT%TZ)"
-  printf 'repaired %s %s %s from %s\n' "$db" "$cadence" "$period" "$object"
+# shellcheck source=backup-cadence.sh
+source "$CADENCE_LIB" || {
+  printf 'cannot load the cadence helper: %s\n' "$CADENCE_LIB" >&2
+  exit 1
 }
 
 # ---- main ----
@@ -850,10 +643,23 @@ fi
 lock_dir="$HOME/.aihub-host-job-locks"
 mkdir -p -- "$lock_dir" && chmod 700 "$lock_dir" || fail lock_directory_unavailable
 exec 9>"$lock_dir/backup.lock" || fail lock_file_unavailable
-if ! flock -n 9; then
-  log_line 'backup skipped reason=already_running'
-  exit 0
-fi
+# A cron run that loses the race is skipped, not failed. An operator mode must
+# not report success without doing its work (a repair that never happened, or
+# a lift that claims its backup was taken), so it waits briefly, then fails
+# with 75 (EX_TEMPFAIL) and says why.
+case "$MODE" in
+  run) flock -n 9 || {
+      log_line 'backup skipped reason=already_running'
+      exit 0
+    } ;;
+  *) flock -w "$LOCK_WAIT_SECONDS" 9 || {
+      printf 'backup lock is held by another run after waiting %ss; retry %s later\n' \
+        "$LOCK_WAIT_SECONDS" "$MODE" >&2
+      log_line "backup $MODE failed reason=lock_busy"
+      exit 75
+    } ;;
+esac
+RUN_EPOCH=$(now_epoch) || fail clock
 
 if [[ "$MODE" == acknowledge ]]; then
   cmd_acknowledge "$@"
@@ -876,10 +682,8 @@ setup_age
 setup_rclone
 activate_cadences || fail state_directory_unavailable
 
-stamp="$(date -u -d "$NOW" +%Y%m%dT%H%M%SZ)" || fail clock
-stamp_epoch="$(date -u -d "$NOW" +%s)" || fail clock
-hour="$(date -u -d "$NOW" +%H)"
-day="$(date -u -d "$NOW" +%d)"
+hour="$(date -u -d "@$RUN_EPOCH" +%H)"
+day="$(date -u -d "@$RUN_EPOCH" +%d)"
 prefixes=(hourly)
 if [[ "$hour" == 00 ]]; then
   prefixes+=(daily)
