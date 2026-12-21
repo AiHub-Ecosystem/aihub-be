@@ -40,6 +40,12 @@ STUB
 cat >"$bin_dir/flock" <<'STUB'
 #!/usr/bin/env bash
 [[ "${FAKE_FLOCK_BUSY:-false}" == true ]] && exit 1
+# Waiting for the lock gives a concurrent cron run time to succeed.
+if [[ "${FAKE_FLOCK_AFTER_WAIT:-}" == recheck && " $* " == *" -w "* ]]; then
+  for state in "$HOME/.aihub-backup-state/cadence"/*-hourly.state; do
+    sed -i "s/^last_success_at=.*/last_success_at=$(date -u +%s)/" "$state"
+  done
+fi
 exit 0
 STUB
 # docker exec -i <c> sh -c '...psql...' sh <db> <app>
@@ -625,6 +631,22 @@ printf 'activated_at=1\nlast_success_at=%s\n' "$(date -u -d 2026-12-05T05:00:00Z
 run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script" catch-up
 assert_contains "$test_root/backup.log" 'backup catch_up starting'
 [[ -s "$test_root/dump.calls" ]] || fail_test 'catch-up did not dump while stale'
+# Catch-up rechecks freshness under the lock, after the pre-lock check said
+# stale: a concurrent cron run that just succeeded leaves no second dump.
+for state in aihub aihub_sandbox; do
+  sed -i "s/^last_success_at=.*/last_success_at=$(date -u -d 2026-12-05T06:09:00Z +%s)/" \
+    "$state_dir/cadence/$state-hourly.state"
+done
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z FAKE_FLOCK_AFTER_WAIT=recheck bash "$script" catch-up
+assert_contains "$test_root/backup.log" 'backup catch_up skipped reason=fresh'
+[[ ! -s "$test_root/dump.calls" ]] || fail_test 'catch-up dumped after a concurrent run made it fresh'
+# With no hourly state at all, catch-up treats every database as stale.
+rm -f -- "$state_dir/cadence/aihub-hourly.state" "$state_dir/cadence/aihub_sandbox-hourly.state"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script" catch-up
+assert_contains "$test_root/backup.log" 'backup catch_up starting reason=stale database=aihub aihub_sandbox'
+[[ -s "$test_root/dump.calls" ]] || fail_test 'catch-up did not dump without hourly state'
 # A later run never rewrites history: the settled records keep their status
 # even though their periods are long past the newest covered Restore point.
 acked_record=$(grep -l 'status=acknowledged' "$missing_dir/$db-$cadence-"*.state)
