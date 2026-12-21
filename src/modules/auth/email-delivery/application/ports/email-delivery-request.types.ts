@@ -146,6 +146,8 @@ interface InsertEmailDeliveryRequestBase {
   readonly createdAt: Date;
   /** Non-secret id of the token row or invitation the request serves (#441). */
   readonly credentialId?: string;
+  /** The User Account whose address or key owns this request, when it has one. */
+  readonly userAccountId?: string;
 }
 
 export type InsertEmailDeliveryRequestInput =

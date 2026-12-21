@@ -21,13 +21,21 @@ import {
 export type EraseAccountEmail = (
   transaction: AuthTransactionClient,
   subject: AccountErasureSubject,
-) => Promise<ErasureStoreStatus>;
+  after?: string,
+) => Promise<{
+  readonly status: ErasureStoreStatus;
+  readonly cursor?: string;
+}>;
 
-// shortcut: legacy outbox matching scans under a 60-second budget, add resumable matching if backlogs outgrow it.
+// Each attempt examines a bounded number of outbox pages; its cursor resumes
+// the rest, so this budget bounds one transaction rather than the backlog.
 const ERASURE_TRANSACTION_OPTIONS = { maxWait: 1_000, timeout: 60_000 };
 
 class UnconfirmedOutbox extends Error {
-  constructor(readonly status: ErasureStoreStatus) {
+  constructor(
+    readonly status: ErasureStoreStatus,
+    readonly cursor?: string,
+  ) {
     super('Email outbox erasure is incomplete');
   }
 }
@@ -45,6 +53,7 @@ export async function eraseAccountIdentity(
   eraseEmail: EraseAccountEmail,
   organizations: AccountOrganizationErasure<AuthTransactionClient>,
   userAccountId: string,
+  emailCursor?: string,
 ): Promise<IdentityErasureStores> {
   const pending = {
     email_delivery_requests: 'in progress',
@@ -145,14 +154,50 @@ export async function eraseAccountIdentity(
           await organizations.lockInvitationRecipient(transaction, email);
         }
         stage = 'email_delivery_requests';
-        const emailStatus = await eraseEmail(transaction, {
-          id: userAccountId,
-          username: account.username,
-          canonicalEmails,
-          placeholder,
-        });
-        if (!confirmedErasure(emailStatus))
-          throw new UnconfirmedOutbox(emailStatus);
+        const email = await eraseEmail(
+          transaction,
+          {
+            id: userAccountId,
+            username: account.username,
+            canonicalEmails,
+            placeholder,
+          },
+          emailCursor,
+        );
+        if (email.status === 'in progress') {
+          // Commit the bounded page and its cursor: throwing here would roll
+          // back the erasures the page just made.
+          await authQueryRows(
+            transaction,
+            `UPDATE user_account_erasure_steps
+             SET status = 'unresolved', last_error_code = 'outbox_busy',
+                 completion_evidence = jsonb_build_object(
+                   'status', 'in progress',
+                   'recorded_at', now(),
+                   'cursor', $3::text
+                 ),
+                 updated_at = now()
+             WHERE operation_id = $1 AND step_name = $2`,
+            [
+              workflow.operation_id,
+              'email_delivery_requests',
+              email.cursor ?? null,
+            ],
+          );
+          return {
+            email_delivery_requests: 'in progress',
+            organization_audit_labels: 'in progress',
+            organization_invitations: 'in progress',
+            auth_identities: 'in progress',
+            user_accounts: 'in progress',
+          };
+        }
+        if (!confirmedErasure(email.status))
+          throw new UnconfirmedOutbox(email.status, email.cursor);
+        // The outbox was not exhaustively scanned: keep the step resumable
+        // instead of reporting the account erased from a partial pass.
+        if (email.cursor !== undefined && email.cursor !== emailCursor)
+          throw new UnconfirmedOutbox('in progress', email.cursor);
         stage = 'organization_audit_labels';
         const auditRows = await organizations.redactAccountAudit(
           transaction,
@@ -174,7 +219,7 @@ export async function eraseAccountIdentity(
           data: { username: placeholder, updatedAt: new Date() },
         });
         const stores = {
-          email_delivery_requests: emailStatus,
+          email_delivery_requests: email.status,
           organization_audit_labels: erasureStatusFor(auditRows),
           organization_invitations: erasureStatusFor(invitations),
           auth_identities: erasureStatusFor(count),
@@ -205,7 +250,11 @@ export async function eraseAccountIdentity(
       client,
       `UPDATE user_account_erasure_steps
        SET status = $3, attempts = attempts + 1, last_error_code = $4,
-           completion_evidence = jsonb_build_object('status', $5::text, 'recorded_at', now()),
+           completion_evidence = jsonb_build_object(
+             'status', $5::text,
+             'recorded_at', now(),
+             'cursor', $6::text
+           ),
            claimed_by = NULL, lease_expires_at = NULL, updated_at = now()
        WHERE operation_id = (SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1)
          AND step_name = $2 AND status <> 'completed'`,
@@ -215,6 +264,7 @@ export async function eraseAccountIdentity(
         status === 'in progress' ? 'unresolved' : 'failed',
         code,
         status,
+        error instanceof UnconfirmedOutbox ? (error.cursor ?? null) : null,
       ],
     );
     return stores;

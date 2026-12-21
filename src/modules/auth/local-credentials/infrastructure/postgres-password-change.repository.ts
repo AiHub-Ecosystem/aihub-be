@@ -92,6 +92,7 @@ export class PostgresPasswordChangeRepository
         transaction,
         this.emailOutbox,
         input.emailDelivery,
+        input.userId,
       );
       return true;
     });

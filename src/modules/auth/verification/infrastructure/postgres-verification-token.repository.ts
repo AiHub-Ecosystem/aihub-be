@@ -97,6 +97,7 @@ export class PostgresVerificationTokenRepository
           transaction,
           this.emailOutbox,
           input.emailDelivery,
+          row.id,
         );
         return { email: row.email };
       });

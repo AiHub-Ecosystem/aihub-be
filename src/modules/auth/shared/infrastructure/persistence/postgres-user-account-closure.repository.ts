@@ -199,11 +199,16 @@ export class PostgresUserAccountClosureRepository
         );
         if (result.kind === 'sole_owner') throw new SelfClosureRollback(result);
 
-        await insertEmailDelivery(transaction, emailOutbox, {
-          kind: 'account_closure_confirmation_email',
-          payload: { email: identity.email },
-          createdAt: occurredAt,
-        });
+        await insertEmailDelivery(
+          transaction,
+          emailOutbox,
+          {
+            kind: 'account_closure_confirmation_email',
+            payload: { email: identity.email },
+            createdAt: occurredAt,
+          },
+          input.userId,
+        );
         if (session.expiresAt <= input.now()) {
           throw new SelfClosureRollback({ kind: 'invalid_session' });
         }

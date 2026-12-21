@@ -54,6 +54,9 @@ export class EmailOutbox implements EmailOutboxPort {
       payloadCiphertext,
       createdAt: input.createdAt,
       ...('credentialId' in input ? { credentialId: input.credentialId } : {}),
+      ...('userAccountId' in input
+        ? { userAccountId: input.userAccountId }
+        : {}),
     };
     if (input.kind === 'organization_invite_email') {
       await this.requests.insert(transaction, {

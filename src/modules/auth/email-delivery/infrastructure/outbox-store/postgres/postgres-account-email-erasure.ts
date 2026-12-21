@@ -19,6 +19,21 @@ import type {
 import type { Prisma } from '@prisma-client/client';
 
 const PAGE_SIZE = 100;
+// One attempt examines one page; the durable cursor resumes the rest.
+const MAX_PAGES = 1;
+
+export interface AccountEmailErasureResult {
+  readonly status: ErasureStoreStatus;
+  /** Exclusive id cursor to resume from after an incomplete attempt. */
+  readonly cursor?: string;
+}
+
+function resultAt(
+  status: ErasureStoreStatus,
+  cursor: string | undefined,
+): AccountEmailErasureResult {
+  return cursor === undefined ? { status } : { status, cursor };
+}
 
 interface OutboxCandidate {
   readonly kind: string;
@@ -65,23 +80,22 @@ export async function eraseQueuedAccountEmail(
   createCipher: () => EmailPayloadCipherPort,
   subject: AccountErasureSubject,
   findInvitationCredentials: AccountOrganizationErasure<Prisma.TransactionClient>['findInvitationCredentials'],
-): Promise<ErasureStoreStatus> {
-  let cursor = '';
+  after?: string,
+): Promise<AccountEmailErasureResult> {
+  let cursor = after ?? '';
   let changed = false;
   let inProgress = false;
   let cipher: EmailPayloadCipherPort | undefined;
-  const upperBound = await transaction.emailDeliveryRequest.findFirst({
-    where: { status: 'queued' },
-    orderBy: { id: 'desc' },
-    select: { id: true },
-  });
-  if (upperBound === null) return 'already absent';
-  for (;;) {
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const pageStart = cursor === '' ? undefined : cursor;
     const rows = await transaction.emailDeliveryRequest.findMany({
       where: {
         status: 'queued',
         kind: { not: ACCOUNT_CLOSURE_CONFIRMATION_KIND },
-        id: { gt: cursor, lte: upperBound.id },
+        id: { gt: cursor },
+        // The ownership index bounds this to the subject's rows; NULL keeps
+        // pre-ownership rows reachable until the cursor passes them.
+        OR: [{ userAccountId: subject.id }, { userAccountId: null }],
       },
       orderBy: { id: 'asc' },
       take: PAGE_SIZE,
@@ -95,7 +109,6 @@ export async function eraseQueuedAccountEmail(
     });
     const last = rows.at(-1);
     if (last === undefined) break;
-    cursor = last.id;
 
     const unrelated = await unrelatedAuthCredentials(
       transaction,
@@ -137,14 +150,14 @@ export async function eraseQueuedAccountEmail(
       )
         continue;
       if (!isEmailDeliveryKind(kind) || payloadCiphertext === null)
-        return 'failed';
+        return resultAt('failed', pageStart);
       cipher ??= createCipher();
       const context: EmailPayloadContext = { id, kind };
       let payload: unknown;
       try {
         payload = JSON.parse(cipher.decrypt(payloadCiphertext, context));
       } catch {
-        return 'failed';
+        return resultAt('failed', pageStart);
       }
       const action = accountEmailErasureAction(
         kind,
@@ -152,12 +165,12 @@ export async function eraseQueuedAccountEmail(
         inviterId ?? invitation?.invitedBy ?? null,
         subject,
       );
-      if (action === 'invalid') return 'failed';
+      if (action === 'invalid') return resultAt('failed', pageStart);
       if (action === 'keep') continue;
       const [clock] = await transaction.$queryRaw<
         readonly { now: Date }[]
       >`SELECT clock_timestamp() AS now`;
-      if (clock === undefined) return 'failed';
+      if (clock === undefined) return resultAt('failed', pageStart);
       const { count } = await transaction.emailDeliveryRequest.updateMany({
         where: {
           id,
@@ -193,7 +206,23 @@ export async function eraseQueuedAccountEmail(
         inProgress ||= current?.status === 'queued';
       }
     }
+    if (inProgress) return resultAt('in progress', pageStart);
+    cursor = last.id;
+    if (rows.length < PAGE_SIZE) break;
   }
-  if (inProgress) return 'in progress';
-  return changed ? 'erased' : 'already absent';
+  // A full final page may have more work; the cursor makes the next attempt
+  // start after everything this one examined.
+  if (cursor !== (after ?? '') && cursor !== '') {
+    const more = await transaction.emailDeliveryRequest.findFirst({
+      where: {
+        status: 'queued',
+        kind: { not: ACCOUNT_CLOSURE_CONFIRMATION_KIND },
+        id: { gt: cursor },
+        OR: [{ userAccountId: subject.id }, { userAccountId: null }],
+      },
+      select: { id: true },
+    });
+    if (more !== null) return resultAt('in progress', cursor);
+  }
+  return resultAt(changed ? 'erased' : 'already absent', undefined);
 }

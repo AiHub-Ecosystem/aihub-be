@@ -159,6 +159,8 @@ model EmailDeliveryRequest {
   organizationId                  String?  @map("organization_id")
   inviterId                       String?  @map("inviter_id")
   credentialId                    String?  @map("credential_id")
+  /// The User Account the request belongs to; account erasure scans by it.
+  userAccountId                   String?  @map("user_account_id")
   /// First provider call confirmed by a response; durable deduplication for #2005 telemetry.
   firstProviderHandoffAt           DateTime? @map("first_provider_handoff_at") @db.Timestamptz(6)
   /// Opaque provider identifier retained for delivery-event correlation (#2238).
@@ -175,6 +177,8 @@ model EmailDeliveryRequest {
   outcomeUnknownReason            String?  @map("outcome_unknown_reason")
 
   @@index([status, createdAt], map: "email_delivery_requests_status_created_idx")
+  @@index([userAccountId, status], map: "email_delivery_requests_user_account_status_idx")
+  @@index([kind, createdAt], map: "email_delivery_requests_kind_created_idx")
   @@map("email_delivery_requests")
 }
 

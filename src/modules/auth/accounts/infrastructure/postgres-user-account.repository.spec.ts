@@ -179,7 +179,9 @@ describe('PostgresUserAccountRepository', () => {
       'emailVerificationToken.updateMany',
       'emailVerificationToken.create',
     ]);
-    expect(emailRequests.queued).toEqual([emailDelivery]);
+    expect(emailRequests.queued).toEqual([
+      { ...emailDelivery, userAccountId: USER_ID },
+    ]);
   });
 
   it('still creates a new suppressed account when the reservation is refused', async () => {

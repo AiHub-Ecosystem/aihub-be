@@ -145,7 +145,7 @@ describe('User Account erasure process termination', () => {
 
     const repository = new PostgresUserAccountErasureRepository(
       client,
-      async () => 'already absent',
+      async () => ({ status: 'already absent' }),
       database,
     );
     const replacement = await repository.claimStep(userAccountId, 'avatar');

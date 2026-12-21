@@ -103,7 +103,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
           updatedAt: input.now,
         },
       });
-      await this.insertEmailDelivery(transaction, input.emailDelivery);
+      await this.insertEmailDelivery(
+        transaction,
+        input.emailDelivery,
+        input.userId,
+      );
       return 'replaced';
     });
   }
@@ -204,7 +208,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         data: { status: 'enabled', updatedAt: input.now },
       });
       await this.writeRecoveryCodes(transaction, input);
-      await this.insertEmailDelivery(transaction, input.emailDelivery);
+      await this.insertEmailDelivery(
+        transaction,
+        input.emailDelivery,
+        input.userId,
+      );
       return true;
     });
   }
@@ -263,7 +271,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       });
       await revokeUserWebSessions(transaction, input.userId, input.now);
       if (input.emailDelivery !== undefined) {
-        await this.insertEmailDelivery(transaction, input.emailDelivery);
+        await this.insertEmailDelivery(
+          transaction,
+          input.emailDelivery,
+          input.userId,
+        );
       }
       return true;
     });
@@ -315,11 +327,12 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
   private async insertEmailDelivery(
     transaction: AuthTransactionClient,
     input: QueueEmailDeliveryRequestInput,
+    userAccountId: string,
   ): Promise<void> {
-    await this.emailOutbox.queue(
-      createEmailDeliveryTransaction(transaction),
-      input,
-    );
+    await this.emailOutbox.queue(createEmailDeliveryTransaction(transaction), {
+      ...input,
+      userAccountId,
+    });
   }
 
   private async writeRecoveryCodes(

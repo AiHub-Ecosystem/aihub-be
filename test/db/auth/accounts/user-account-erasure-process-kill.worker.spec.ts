@@ -18,7 +18,7 @@ describe('user account erasure crash worker', () => {
     const client = createPostgresAuthClient(testDatabaseUrl());
     const repository = new PostgresUserAccountErasureRepository(
       client,
-      async () => 'already absent',
+      async () => ({ status: 'already absent' }),
       {
         lockInvitationRecipient,
         findInvitationCredentials,

@@ -99,6 +99,7 @@ describe('PostgresEmailDeliveryRequestRepository', () => {
               payloadCiphertext: input.payloadCiphertext,
               createdAt: input.createdAt,
               credentialId: '{{SECRET_mbhgnfyp}}',
+              userAccountId: null,
             },
           },
         ],

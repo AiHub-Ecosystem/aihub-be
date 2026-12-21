@@ -405,7 +405,7 @@ it('fences an expired Avatar claim from recording over its replacement', async (
   const userAccountId = await account('closed');
   const repository = new PostgresUserAccountErasureRepository(
     client,
-    async () => 'already absent' as const,
+    async () => ({ status: 'already absent' as const }),
     {
       lockInvitationRecipient,
       findInvitationCredentials,
@@ -517,7 +517,11 @@ function invite(invitedBy: string, invitationId: string, email = EMAIL) {
 async function queue(
   kind: EmailDeliveryKind,
   payload: object,
-  options: { lease?: boolean; keyring?: EmailOutboxRuntimeSecrets } = {},
+  options: {
+    lease?: boolean;
+    keyring?: EmailOutboxRuntimeSecrets;
+    userAccountId?: string;
+  } = {},
 ) {
   const id = `edr_${ulid()}`;
   await client.emailDeliveryRequest.create({
@@ -529,6 +533,9 @@ async function queue(
         : cipher
       ).encrypt(JSON.stringify(payload), { id, kind }),
       createdAt: new Date(),
+      ...(options.userAccountId === undefined
+        ? {}
+        : { userAccountId: options.userAccountId }),
       ...(options.lease === true
         ? {
             leaseOwner: 'test-worker',
@@ -1089,4 +1096,78 @@ it('includes a concurrent invitation that commits before release and preserves l
   await expect(
     client.organizationInvitation.findUnique({ where: { id: afterReleaseId } }),
   ).resolves.toMatchObject({ email: EMAIL });
+});
+
+it('resumes a tail-owned email through its durable cursor without scanning unrelated rows', async () => {
+  const userAccountId = await account('closed');
+  const unrelated = await account(
+    'active',
+    'unrelated',
+    'unrelated@example.test',
+  );
+  for (let index = 0; index < 6; index += 1) {
+    await queue(
+      'password_changed_notification',
+      { email: 'unrelated@example.test' },
+      { userAccountId: unrelated },
+    );
+  }
+  // One full owned page precedes the target.
+  for (let index = 0; index < 100; index += 1) {
+    await queue(
+      'password_changed_notification',
+      { email: EMAIL },
+      { userAccountId },
+    );
+  }
+  const target = await queue(
+    'password_changed_notification',
+    { email: EMAIL },
+    { userAccountId },
+  );
+  const seeded = await pool.query<{ readonly id: string }>(
+    `SELECT id FROM email_delivery_requests
+     WHERE user_account_id = $1 AND status = 'queued'
+     ORDER BY id`,
+    [userAccountId],
+  );
+  const targetRank = seeded.rows.findIndex(({ id }) => id === target);
+  if (targetRank < 5) {
+    throw new Error(`target ranks ${targetRank} of ${seeded.rows.length}`);
+  }
+  await expect(erase(userAccountId)).resolves.toMatchObject({
+    kind: 'incomplete',
+    stores: { email_delivery_requests: 'in progress' },
+  });
+  const workflow = await client.userAccountErasureWorkflow.findUniqueOrThrow({
+    where: { userAccountId },
+  });
+  const step = await client.userAccountErasureWorkflowStep.findUniqueOrThrow({
+    where: {
+      operationId_stepName: {
+        operationId: workflow.operationId,
+        stepName: 'email_delivery_requests',
+      },
+    },
+  });
+  expect(step.completionEvidence).toMatchObject({
+    cursor: expect.any(String) as string,
+  });
+
+  for (let pass = 0; pass < 5; pass += 1) {
+    const result = await erase(userAccountId);
+    if (result.kind === 'erased') break;
+    expect(result).toMatchObject({
+      kind: 'incomplete',
+      stores: { email_delivery_requests: 'in progress' },
+    });
+  }
+  await expect(
+    client.emailDeliveryRequest.findUnique({ where: { id: target } }),
+  ).resolves.toMatchObject({ status: 'cancelled', payloadCiphertext: null });
+  await expect(
+    client.emailDeliveryRequest.count({
+      where: { userAccountId: unrelated, status: 'queued' },
+    }),
+  ).resolves.toBe(6);
 });

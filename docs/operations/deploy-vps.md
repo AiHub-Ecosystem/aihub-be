@@ -1281,6 +1281,16 @@ docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.
 
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
 canonical email stays reserved until the cleanup that depends on it is confirmed.
+Queued-email erasure is resumable: each attempt examines at most one
+100-row page of requests owned by the account (or legacy rows with no owner)
+and records the last examined ID in the `email_delivery_requests` step's
+completion evidence. A step left `unresolved` with `outbox_busy` resumes from
+that cursor on the next `user:erase`. A timeout or unreadable outbox leaves the
+step incomplete; it never reports the account erased. Ownership is written
+`user_account_id` for account, verification, reset, MFA and password-change
+messages; invitations and notifications keep their existing correlation and
+payload checks. The cursor and status are the only retained evidence: no
+address, token or payload body is logged.
 
 To inspect durable erasure progress without changing anything, run
 `user:erasure-status` from the same tier service. It needs no `--reviewed`,

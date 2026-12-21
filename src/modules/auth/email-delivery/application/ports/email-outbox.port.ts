@@ -19,6 +19,8 @@ export type QueueEmailDeliveryRequestInput = {
     readonly kind: K;
     readonly payload: EmailDeliveryPayloadByKind[K];
     readonly createdAt: Date;
+    /** The User Account the request belongs to; account erasure scans by it. */
+    readonly userAccountId?: string;
   } & (K extends 'organization_invite_email'
     ? { readonly organizationId: string; readonly inviterId: string }
     : object) &

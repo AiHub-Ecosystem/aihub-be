@@ -10,7 +10,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | OperatorRedisFailure                | identity    | 2       |
 | NotificationEvent                   | identity    | 8       |
 | AuthIdentity                        | auth        | 8       |
-| EmailDeliveryRequest                | auth        | 23      |
+| EmailDeliveryRequest                | auth        | 24      |
 | ResendWebhookEvent                  | auth        | 6       |
 | AuthEmailRecipientRateLimit         | auth        | 5       |
 | UndeliverableRecipient              | auth        | 13      |
@@ -159,6 +159,7 @@ Owner: `auth`
 | organizationId              | String?   | @map("organization_id")                                                                                                    |
 | inviterId                   | String?   | @map("inviter_id")                                                                                                         |
 | credentialId                | String?   | @map("credential_id")                                                                                                      |
+| userAccountId               | String?   | @map("user_account_id")                                                                                                    |
 | firstProviderHandoffAt      | DateTime? | @map("first_provider_handoff_at") @db.Timestamptz(6)                                                                       |
 | providerMessageId           | String?   | @unique(map: "email_delivery_requests_provider_message_id_key") @map("provider_message_id")                                |
 | refundIntent                | Json?     | @map("refund_intent")                                                                                                      |

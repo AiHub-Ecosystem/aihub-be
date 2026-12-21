@@ -76,11 +76,14 @@ export async function insertEmailDelivery(
   transaction: AuthTransactionClient,
   emailOutbox: EmailOutboxPort,
   emailDelivery: QueueEmailDeliveryRequestInput | undefined,
+  userAccountId?: string,
 ): Promise<void> {
   if (emailDelivery !== undefined) {
     await emailOutbox.queue(
       createEmailDeliveryTransaction(transaction),
-      emailDelivery,
+      userAccountId === undefined
+        ? emailDelivery
+        : { ...emailDelivery, userAccountId },
     );
   }
 }

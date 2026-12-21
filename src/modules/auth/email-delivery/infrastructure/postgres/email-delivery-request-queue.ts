@@ -56,6 +56,7 @@ export class EmailDeliveryRequestQueue {
         payloadCiphertext: input.payloadCiphertext,
         createdAt: input.createdAt,
         credentialId: input.credentialId ?? null,
+        userAccountId: input.userAccountId ?? null,
         ...(input.kind === 'organization_invite_email'
           ? {
               organizationId: input.organizationId,

@@ -243,16 +243,21 @@ export class PostgresUserAccountStatusRepository
             requiresPassword: input.requiresPassword,
           },
         });
-        await insertEmailDelivery(transaction, emailOutbox, {
-          kind: 'verification_email',
-          payload: {
-            email: identity.canonicalEmail,
-            token: token.raw,
-            expiresAt: token.expiresAt.toISOString(),
+        await insertEmailDelivery(
+          transaction,
+          emailOutbox,
+          {
+            kind: 'verification_email',
+            payload: {
+              email: identity.canonicalEmail,
+              token: token.raw,
+              expiresAt: token.expiresAt.toISOString(),
+            },
+            createdAt: input.occurredAt,
+            credentialId: token.id,
           },
-          createdAt: input.occurredAt,
-          credentialId: token.id,
-        });
+          target.id,
+        );
         await recordStatusAudit(transaction, {
           userAccountId: target.id,
           actorUserAccountId: actorId,

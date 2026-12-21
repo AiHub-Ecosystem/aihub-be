@@ -131,6 +131,7 @@ export class PostgresUserAccountRepository
             transaction,
             this.emailOutbox,
             input.emailDelivery,
+            userId,
           );
         }
         return recipientAllowed ? 'queued' : 'suppressed';

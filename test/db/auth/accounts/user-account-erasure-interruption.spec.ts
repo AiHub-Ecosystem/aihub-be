@@ -175,7 +175,7 @@ function harness(
     client,
     async () => {
       emailCalls += 1;
-      return 'already absent' as const;
+      return { status: 'already absent' as const };
     },
     {
       lockInvitationRecipient,

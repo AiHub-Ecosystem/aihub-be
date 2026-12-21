@@ -180,11 +180,24 @@ export class PostgresUserAccountErasureRepository
   }
 
   async eraseIdentity(userAccountId: string): Promise<IdentityErasureStores> {
+    const [checkpoint] = await authQueryRows<{
+      readonly cursor: string | null;
+    }>(
+      this.client,
+      `SELECT step.completion_evidence->>'cursor' AS cursor
+       FROM user_account_erasure_steps step
+       WHERE step.operation_id = (
+         SELECT operation_id FROM user_account_erasure_workflows
+         WHERE user_account_id = $1
+       ) AND step.step_name = 'email_delivery_requests'`,
+      [userAccountId],
+    );
     return eraseAccountIdentity(
       this.client,
       this.eraseEmail,
       this.organizations,
       userAccountId,
+      checkpoint?.cursor ?? undefined,
     );
   }
 
