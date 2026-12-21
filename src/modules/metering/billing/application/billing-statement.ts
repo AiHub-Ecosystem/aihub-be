@@ -1,6 +1,10 @@
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import { parseQuotaMonth } from '@/modules/metering/public/quota-counter';
 
+/** Operator-supported statement cardinality, measured by the billing benchmark. */
+export const MAX_BILLING_STATEMENT_ORGANIZATIONS = 8_000;
+export const MAX_BILLING_STATEMENT_OPERATIONS = 16;
+
 export type BillingActorSource =
   | 'authenticated_user'
   | 'self_declared_operator'
@@ -21,7 +25,8 @@ export type BillingStatementErrorCode =
   | 'BILLING_MONTH_NOT_ENDED'
   | 'BILLING_MONTH_CLOSED'
   | 'BILLING_INVALID_ADJUSTMENT'
-  | 'BILLING_DATABASE_FAILURE';
+  | 'BILLING_DATABASE_FAILURE'
+  | 'BILLING_STATEMENT_TOO_LARGE';
 
 /**
  * How far a multi-Organization close got before it failed (#1618). Closing is
@@ -251,6 +256,23 @@ export function buildBillingStatement(
   closures: readonly BillingClosureRecord[],
   organizations: readonly BillingOrganizationTerms[],
 ): BillingStatement {
+  const organizationIds = new Set(
+    usage.map(({ organizationId }) => organizationId),
+  );
+  const operationIds = new Set(usage.map(({ operation }) => operation));
+  for (const row of [...adjustments, ...closures]) {
+    organizationIds.add(row.organizationId);
+    operationIds.add(row.operation);
+  }
+  if (
+    organizationIds.size > MAX_BILLING_STATEMENT_ORGANIZATIONS ||
+    operationIds.size > MAX_BILLING_STATEMENT_OPERATIONS
+  ) {
+    throw new BillingStatementError(
+      'BILLING_STATEMENT_TOO_LARGE',
+      'billing statement exceeds its supported cardinality',
+    );
+  }
   const lines = new Map<string, BillingStatementLine>();
   const empty = (organizationId: string, operation: string) => ({
     organizationId,
@@ -347,31 +369,33 @@ export function buildBillingStatement(
     { closedBy: string; actorSource: BillingActorSource; closedAt: Date }
   >();
   const closedTotals = new Map<string, number>();
+  const linesByOrganization = new Map<string, Set<string>>();
+  const closuresByOrganization = new Map<string, Set<string>>();
+  for (const line of sorted) {
+    const keys = linesByOrganization.get(line.organizationId) ?? new Set();
+    keys.add(key(line.organizationId, line.operation));
+    linesByOrganization.set(line.organizationId, keys);
+  }
   for (const closure of closures) {
     closedBy.set(closure.organizationId, {
       closedBy: closure.closedBy,
       actorSource: closure.actorSource,
       closedAt: closure.closedAt,
     });
-    closedTotals.set(
-      key(closure.organizationId, closure.operation),
-      closure.totalRequests,
-    );
+    const k = key(closure.organizationId, closure.operation);
+    closedTotals.set(k, closure.totalRequests);
+    const keys =
+      closuresByOrganization.get(closure.organizationId) ?? new Set();
+    keys.add(k);
+    closuresByOrganization.set(closure.organizationId, keys);
   }
 
   const differences: BillingClosureDifference[] = [];
   for (const organizationId of closedBy.keys()) {
-    const keys = new Set<string>();
-    for (const line of sorted) {
-      if (line.organizationId === organizationId) {
-        keys.add(key(line.organizationId, line.operation));
-      }
-    }
-    for (const closure of closures) {
-      if (closure.organizationId === organizationId) {
-        keys.add(key(closure.organizationId, closure.operation));
-      }
-    }
+    const keys = new Set([
+      ...(linesByOrganization.get(organizationId) ?? []),
+      ...(closuresByOrganization.get(organizationId) ?? []),
+    ]);
     for (const k of [...keys].sort()) {
       const current = lines.get(k)?.totalRequests ?? 0;
       const stored = closedTotals.get(k) ?? 0;
