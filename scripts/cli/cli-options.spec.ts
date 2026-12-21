@@ -111,6 +111,7 @@ describe('COMMAND_OPTIONS', () => {
         'source',
         'dump',
         'scratch-database',
+        'scratch-database-url-file',
         'acknowledge-dump-source',
         'dump-source-reason',
         'admission-policy',
@@ -315,6 +316,39 @@ describe('operator CLI unknown options', () => {
       expect(result.status).toBe(2);
     }
   });
+
+  it('reads the scratch connection only for a dump capture', async () => {
+    // A live capture takes the ordinary preflight and never reads the file:
+    // with no DATABASE_URL it fails on the missing live URL instead of the
+    // scratch one.
+    const live = await runCli([
+      'restore:evidence',
+      '--capture',
+      'true',
+      '--actor',
+      'ops-alice',
+      '--scratch-database-url-file',
+      'does-not-exist',
+    ]);
+    expect(live.status).not.toBe(0);
+    expect(live.stderr).not.toContain('does-not-exist');
+    // A dump capture reads it, so a missing file fails closed by name.
+    const dump = await runCli([
+      'restore:evidence',
+      '--capture',
+      'true',
+      '--source',
+      'dump',
+      '--actor',
+      'ops-alice',
+      '--scratch-database',
+      'aihub_restore',
+      '--scratch-database-url-file',
+      'does-not-exist',
+    ]);
+    expect(dump.status).not.toBe(0);
+    expect(dump.stderr).toContain('does-not-exist');
+  }, 30_000);
 });
 describe('quotaOption', () => {
   it('reads an absent quota as unlimited', () => {

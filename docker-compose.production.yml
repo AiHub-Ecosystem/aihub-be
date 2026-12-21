@@ -547,6 +547,10 @@ services:
       - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
       # Read-only: the one-off must see the fence, never change it.
       - ${AIHUB_DEPLOY_DIR:?AIHUB_DEPLOY_DIR is required}:/run/aihub-app:ro
+      # The scratch connection for a dump capture, when it is used. The file
+      # holds credentials, so it is read-only, separate from the live runtime
+      # secrets, and never printed.
+      - ${AIHUB_SCRATCH_DATABASE_URL_FILE:-./.aihub-scratch-url}:/run/scratch-database-url:ro
     restart: "no"
 
   # The Sandbox tier's restore:evidence one-off: the Sandbox realm's own
@@ -568,6 +572,7 @@ services:
       - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
       - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
       - ${AIHUB_DEPLOY_DIR:?AIHUB_DEPLOY_DIR is required}:/run/aihub-app:ro
+      - ${AIHUB_SCRATCH_DATABASE_URL_FILE:-./.aihub-scratch-url}:/run/scratch-database-url:ro
     restart: "no"
 
   app-slot-b:

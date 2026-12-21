@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import process, { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -1121,7 +1121,9 @@ function requireAvatarDeployment(deployment) {
 async function prepareScratchCapture(options) {
   if (options.has('target') || options.has('dry-run')) usageError();
   const scratch = requiredOption(options, 'scratch-database');
-  const databaseUrl = process.env.DATABASE_URL ?? '';
+  // The container's DATABASE_URL is the live tier's; a scratch capture names
+  // its own connection in a mounted file, which is never printed.
+  const databaseUrl = scratchDatabaseUrl(options);
   const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
   if (target.database !== scratch) {
     throw new Error(
@@ -1130,7 +1132,7 @@ async function prepareScratchCapture(options) {
   }
   console.error(formatOperatorTarget(target));
   console.error(
-    `database source: selected=${selectedDatabaseConfigurationSource('restore:evidence')}; DATABASE_URL=${databaseConfigurationSource('DATABASE_URL')}; CONTROL_PLANE_DATABASE_URL=${databaseConfigurationSource('CONTROL_PLANE_DATABASE_URL')}`,
+    'database source: selected=restore:evidence scratch connection file',
   );
   if (options.has('actor')) {
     console.error('actor identity source: self-declared via --actor');
@@ -1140,6 +1142,23 @@ async function prepareScratchCapture(options) {
     maintenanceClock: effectiveMaintenanceTime(new Date(), target.databaseNow),
     previewed: false,
   };
+}
+
+/**
+ * The scratch connection for a dump capture: the file named by
+ * --scratch-database-url-file, or the container's DATABASE_URL when the
+ * operator points the whole one-off at the scratch database.
+ * @param {CliOptions} options
+ */
+function scratchDatabaseUrl(options) {
+  const file = options.get('scratch-database-url-file');
+  if (file === undefined) return process.env.DATABASE_URL ?? '';
+  const value = readFileSync(
+    requiredOption(options, 'scratch-database-url-file'),
+    'utf8',
+  ).trim();
+  if (value === '') throw new Error('the scratch database URL file is empty');
+  return value;
 }
 
 /** @param {OperatorMutationSafety | undefined} safety @returns {OperatorMutationSafety} */
@@ -1813,7 +1832,12 @@ async function restoreEvidenceCommand(options) {
     usageError();
   }
   const dumpSourced = source === 'dump';
-  const databaseUrl = process.env.DATABASE_URL ?? '';
+  // A dump capture may name its scratch connection in a file; every other
+  // mode uses the container's live tier URL.
+  const databaseUrl =
+    dumpSourced && capture
+      ? scratchDatabaseUrl(options)
+      : (process.env.DATABASE_URL ?? '');
   const redisUrl = process.env.REDIS_URL ?? '';
   // A dump capture reads a restored scratch copy, not a live deployment, so
   // it may name a scratch database the deployment map cannot classify. The

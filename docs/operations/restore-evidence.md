@@ -87,12 +87,25 @@ with the fence held for the whole sequence.
      scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
      --restore-point <Restore point ISO> --source dump \
      --dump <object name> --scratch-database <scratch db> \
+     --scratch-database-url-file /run/scratch-database-url \
      --out /evidence/restore-baseline-dump.json
    ```
 
    Dump capture takes no `--target`: it reads the named scratch database
-   rather than a deployment, and the command refuses unless `DATABASE_URL`
-   really reaches `--scratch-database`.
+   rather than a deployment. Write the scratch connection string into a
+   root-owned, mode-0600 file on the host and point
+   `AIHUB_SCRATCH_DATABASE_URL_FILE` at it (it is mounted read-only at
+   `/run/scratch-database-url` and never printed):
+
+   ```sh
+   sudo install -m 0600 /dev/null /srv/aihub/scratch-database-url
+   sudo sh -c 'printf "%s\n" "<scratch DATABASE_URL>" >/srv/aihub/scratch-database-url'
+   export AIHUB_SCRATCH_DATABASE_URL_FILE=/srv/aihub/scratch-database-url
+   ```
+
+   The command refuses unless that connection really reaches
+   `--scratch-database` (a restore/scratch database, never a live one). Delete
+   the file after the capture.
 
    The command refuses unless the connection really reaches that scratch
    restore, and it reads no live Redis. A dump
@@ -102,9 +115,10 @@ with the fence held for the whole sequence.
    label with a reason and the admission policy. `--check` may inspect a dump
    baseline as it is; only `--apply` asks you to acknowledge the weaker source
    with `--acknowledge-dump-source true --dump-source-reason <why>
-Pass `--source dump` to check or apply a dump baseline too (steps 5 and 6
-   show it): it is then read without any live Redis connection, and its source
-   identity is exempt from the live database/Redis comparison.
+--admission-policy <how admission is held>`. Pass `--source dump` to check
+   or apply a dump baseline too (steps 5 and 6 show it): it is then read
+   without any live Redis connection, and its source identity is exempt from
+   the live database/Redis comparison.
 
 4. **Build, swap and validate.** As in `deploy-vps.md`, recording
    `restore-validate-swap --restore-point <dump stamp>`.
@@ -123,8 +137,8 @@ Pass `--source dump` to check or apply a dump baseline too (steps 5 and 6
    `--check` is the default and writes nothing. Review every
    `restore_evidence_*` line before applying. A live baseline must match this
    deployment's database and Redis database; check and apply refuse one from
-   another tier or store, and a dump baseline must be passed with `--source
-dump`.
+   another tier or store, and a dump baseline must be passed with
+   `--source dump`.
 
 6. **Apply the conservative recovery.**
 
