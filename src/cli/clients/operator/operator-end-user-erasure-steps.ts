@@ -6,14 +6,12 @@ import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/p
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
-import type { StepOutcome } from '@/modules/privacy/application/end-user-erasure.port';
 import {
   type EndUserErasureStoreSteps,
   countedErasureStep,
   reportedErasureStep,
   writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
-import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureRepositoryPort,
@@ -59,11 +57,11 @@ export interface OperatorErasureStepDependencies {
     'deleteObject'
   >;
   readonly releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort;
-  /** The Writing provider call; the Operator client passes the real one. */
-  readonly writingProvider?: (input: {
-    readonly useDev: boolean;
-    readonly subject: ErasureSubject;
-  }) => Promise<StepOutcome>;
+  /**
+   * Production omits this and gets the real provider call; specs override it
+   * with a completed double so the lane never calls out.
+   */
+  readonly writingProvider?: EndUserErasureStoreSteps['writingProvider'];
   readonly databaseNow: () => Promise<Date>;
 }
 
@@ -158,10 +156,9 @@ export function operatorErasureSteps(
 }
 
 /** The real Writing provider call, reading its Operator settings per call. */
-function realWritingProvider(databaseNow: () => Promise<Date>): (input: {
-  readonly useDev: boolean;
-  readonly subject: ErasureSubject;
-}) => Promise<StepOutcome> {
+function realWritingProvider(
+  databaseNow: () => Promise<Date>,
+): EndUserErasureStoreSteps['writingProvider'] {
   return async ({ useDev, subject }) => {
     const setting = useDev
       ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'

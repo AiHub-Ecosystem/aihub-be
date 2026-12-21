@@ -63,7 +63,7 @@ describe('end-user erasure sweep with real stores', () => {
   const idempotency = new PostgresIdempotencyRepository(client);
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(client);
   /**
-   * A recording audio object store; it deletes nothing, since the real S3
+   * A no-op audio object store; it records and deletes nothing, since the real S3
    * erasure is proven in end-user-erasure-real-object-store.spec.ts.
    */
   const audioStorage = {
