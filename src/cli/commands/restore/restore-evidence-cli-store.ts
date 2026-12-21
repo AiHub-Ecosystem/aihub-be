@@ -344,10 +344,14 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     now: Date,
   ): Promise<RestoreEvidenceReport> {
     const { state } = await this.currentState(baseline);
+    const remaining = settledBaseline(
+      baseline,
+      new Set(baseline.operational?.appliedSteps ?? []),
+    );
     // One summary after every unknown class, so it never says reconciled
     // while the gate still has a line to act on.
     const lines = [
-      ...checkRestoreEvidence(baseline, state, now).lines,
+      ...checkRestoreEvidence(remaining, state, now).lines,
       ...boundedUnknownLines(baseline),
       ...unavailableLines(baseline),
       ...billingUnknownLines(

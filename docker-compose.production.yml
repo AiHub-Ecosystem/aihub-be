@@ -524,8 +524,9 @@ services:
 
   # The restore:evidence one-off (#2440): the app image's read-only root has
   # no evidence mount, so this service adds one writable host directory for
-  # the baseline file. It holds no secrets, listens on nothing and is only
-  # started with `docker compose run --rm --no-deps`.
+  # the baseline file. Use restore-fence.sh evidence-run so the held marker
+  # gets temporary read access for UID 10001. It holds no secrets, listens on
+  # nothing and is only started as a one-off.
   ops-evidence:
     <<: *app-service
     profiles:

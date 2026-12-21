@@ -6,6 +6,7 @@ import {
   RestoreEvidenceCliStore,
   type RestoreSandboxBudget,
 } from '@/cli/commands/restore/restore-evidence-cli-store';
+import { operationalEvidence } from '@/cli/commands/restore/restore-gate';
 import { compareBillingAgainstBaseline } from '@/cli/commands/restore/restore-guard';
 import type { RestoreRedisClient } from '@/cli/commands/restore/restore-redis-evidence';
 import {
@@ -412,7 +413,7 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     await seedIdempotency();
     const baseline = await captureThenRestore(async () => undefined);
 
-    await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    const applied = await store.apply(baseline, NOW, 'ops-alice', APPLY);
 
     const rows = await controlPlane.query<{
       idempotency_key: string;
@@ -426,6 +427,20 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       { idempotency_key: 'idem-expired', state: 'failed' },
       { idempotency_key: 'idem-unexpired', state: 'pending' },
     ]);
+    const checked = (
+      await store.check(
+        {
+          ...baseline,
+          operational: operationalEvidence(baseline, {
+            appliedSteps: applied.appliedSteps ?? [],
+            waivers: [],
+          }),
+        },
+        NOW,
+      )
+    ).lines.join('\n');
+    expect(checked).not.toContain('"outcome":"state_changed"');
+    expect(checked).toContain('"outcome":"unexpired_pending"');
   });
 
   it('leaves a pending idempotency row alone when its expiry changed', async () => {

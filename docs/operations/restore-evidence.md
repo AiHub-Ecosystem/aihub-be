@@ -44,6 +44,12 @@ with the fence held for the whole sequence.
    whose host directory is mounted writable at `/evidence` (it holds no
    secrets):
 
+   Run each evidence one-off through `restore-fence.sh evidence-run`. It holds
+   the fence lock, grants the UID-10001 container temporary read access to the
+   owner-only marker, and removes that access after the command, including
+   after an error. Use the wrapper after every `record` or `waive` operation;
+   direct `docker compose run` cannot read the marker.
+
    ```sh
    export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
    # The deployment directory holding the held fence marker, mounted
@@ -53,8 +59,7 @@ with the fence held for the whole sequence.
    # Compose creates a missing bind source as root, but the one-off runs as
    # 10001, so the directory must exist and belong to it first.
    sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
-   sudo -n docker compose --env-file .env.production --profile ops \
-     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+   ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
      scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
      --target production \
      --restore-point <Restore point ISO> \
@@ -115,8 +120,7 @@ with the fence held for the whole sequence.
    printed:
 
    ```sh
-   sudo -n docker compose --env-file .env.production --profile ops \
-     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+   ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
      scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
      --restore-point <Restore point ISO> --source dump \
      --dump <object name> --scratch-database <scratch db> \
@@ -151,8 +155,7 @@ with the fence held for the whole sequence.
 5. **Check the baseline against the restored database.**
 
    ```sh
-   sudo -n docker compose --env-file .env.production --profile ops \
-     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+   ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
      scripts/cli/cli.mjs restore:evidence --actor <you> \
      --baseline /evidence/restore-baseline.json
    ```
@@ -169,8 +172,7 @@ with the fence held for the whole sequence.
 6. **Apply the conservative recovery.**
 
    ```sh
-   sudo -n docker compose --env-file .env.production --profile ops \
-     -f docker-compose.production.yml run --rm --no-deps -T ops-evidence \
+   ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
      scripts/cli/cli.mjs restore:evidence --apply true --actor <you> \
      --target production \
      --out /evidence/restore-baseline.json
