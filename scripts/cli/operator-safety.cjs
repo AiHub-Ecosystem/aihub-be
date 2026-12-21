@@ -326,7 +326,7 @@ function isMutatingCommand(command, options) {
     (command !== 'billing:statement' ||
       options.get('close')?.trim().toLowerCase() === 'true') &&
     // restore:evidence --check only reads; --capture writes the baseline file
-    // and --apply writes recovery, so both are mutating (ADR-0273).
+    // and --apply writes recovery, so both are mutating (ADR-0275).
     (command !== 'restore:evidence' ||
       options.get('apply')?.trim().toLowerCase() === 'true' ||
       options.get('capture')?.trim().toLowerCase() === 'true')

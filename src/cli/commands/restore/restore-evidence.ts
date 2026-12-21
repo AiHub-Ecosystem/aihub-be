@@ -125,7 +125,7 @@ async function runWithStore(
 ): Promise<RestoreBaseline> {
   if (input.mode === 'capture') {
     const point = restorePoint(input.restorePoint);
-    // ADR-0273: capture also runs under the held fence with the marker's
+    // ADR-0275: capture also runs under the held fence with the marker's
     // Restore point, so traffic or a restore cannot change the snapshot.
     requireHeldFence(input.env ?? process.env, point);
     const capturedAt = now();

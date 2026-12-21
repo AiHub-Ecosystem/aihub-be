@@ -83,7 +83,7 @@ export function adjustmentKey(row: {
 
 /**
  * The fields that make one closure row exactly itself. Any difference is a
- * month closed differently, never a row to reinsert over (ADR-0273).
+ * month closed differently, never a row to reinsert over (ADR-0275).
  */
 function closureDifference(
   baseline: RestoreBaseline['billing']['closures'][number],

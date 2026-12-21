@@ -225,7 +225,7 @@ async function requireBaselineRows(
   // The guard runs under the close's own month lock and transaction, so a
   // concurrent close or adjustment cannot slip between the check and the
   // write. It compares only the baseline rows of the locked Organization and
-  // month, never every row of the whole baseline (ADR-0273).
+  // month, never every row of the whole baseline (ADR-0275).
   return async (identities) => {
     refuseOnMissingBaselineRows(
       'billing:statement',

@@ -4,7 +4,7 @@ import type {
 } from './restore-baseline';
 
 /**
- * The restore-evidence gate (#2440, ADR-0273): an unknown is cleared only by a
+ * The restore-evidence gate (#2440, ADR-0275): an unknown is cleared only by a
  * reconciliation or by an explicit operator waiver that records an actor, a
  * reason and the admission policy. A waiver clears the obligation; it never
  * creates recovery evidence.

@@ -9,7 +9,7 @@ import type { BillingIdentities } from '@/modules/metering/billing/application/b
  * The closure/adjustment identity reads, owned here because billing owns the
  * two tables and their SQL (#2440, ADR-0232). Scoped to one Organization and
  * month when a scope is given, so a close or adjustment guard compares only
- * what its month lock covers (ADR-0273); no scope serves the read-only
+ * what its month lock covers (ADR-0275); no scope serves the read-only
  * whole-baseline check.
  */
 export const BILLING_IDENTITIES_CLOSURES_SQL = `
