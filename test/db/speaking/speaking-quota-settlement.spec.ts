@@ -424,7 +424,7 @@ describe('Speaking quota settlement', () => {
     expect(await admitProbe(organizationId, 1)).toBe(false);
   }, 10_000);
 
-  it('does not double count a successful increment when the usage write fails', async () => {
+  it('releases a counted unit when the usage write fails, so a retry counts once (#918)', async () => {
     const organizationId = `org_${ulid()}`;
     await seedQuotaCounter(organizationId);
     const job = await createSucceededJob(organizationId);
@@ -444,7 +444,7 @@ describe('Speaking quota settlement', () => {
     await writer.inserted.promise;
     await expect(
       quotaCounter.read({ organizationId, occurredAt: NOW }),
-    ).resolves.toBe(1);
+    ).resolves.toBe(0);
     await expect(
       workerRepository.countInFlight({
         organizationId,
@@ -453,11 +453,22 @@ describe('Speaking quota settlement', () => {
     ).resolves.toBe(0);
 
     expect(await admitProbe(organizationId, 2)).toBe(true);
-    expect(await admitProbe(organizationId, 1)).toBe(false);
+    expect(await admitProbe(organizationId, 1)).toBe(true);
     await expect(releaseAtGraceElapsed(119_999)).resolves.toBe(0);
     expect(await admitProbe(organizationId, 2)).toBe(true);
-    expect(await admitProbe(organizationId, 1)).toBe(false);
+    expect(await admitProbe(organizationId, 1)).toBe(true);
     await expect(releaseAtGraceElapsed(120_001)).resolves.toBe(0);
+
+    // The completed spend claim was released with the failed write, so a
+    // retry with a healthy usage repository counts the request exactly once.
+    await finalizeSuccessfulUsage(
+      meteringFinalizer(new PostgresUsageRepository(workerClient)),
+      job,
+    );
+    await expect(
+      quotaCounter.read({ organizationId, occurredAt: NOW }),
+    ).resolves.toBe(1);
+    expect(await admitProbe(organizationId, 1)).toBe(false);
   });
 
   it('keeps a reservation when metering reports quota_unverified', async () => {
