@@ -338,8 +338,17 @@ function classifyDatabase(databaseName) {
   return DEPLOYMENT_BY_DATABASE.get(databaseName) ?? 'unknown';
 }
 
-/** @param {OperatorDeployment} deployment @param {string | undefined} requestedTarget */
-function requireTargetConfirmation(deployment, requestedTarget) {
+/**
+ * @param {OperatorDeployment} deployment
+ * @param {string | undefined} requestedTarget
+ * @param {boolean} [explicitTargetEverywhere] restore:evidence writes to both
+ *   tiers, so it must name its target on Sandbox too, not only Production.
+ */
+function requireTargetConfirmation(
+  deployment,
+  requestedTarget,
+  explicitTargetEverywhere = false,
+) {
   if (deployment === 'unknown') {
     throw new Error(
       'database deployment cannot be identified; refusing mutation',
@@ -354,6 +363,13 @@ function requireTargetConfirmation(deployment, requestedTarget) {
   }
   if (requestedTarget !== undefined && requestedTarget !== deployment) {
     throw new Error(`database target is ${deployment}, not ${requestedTarget}`);
+  }
+  if (
+    explicitTargetEverywhere &&
+    requestedTarget === undefined &&
+    (deployment === 'production' || deployment === 'sandbox')
+  ) {
+    throw new Error(`--target ${deployment} is required for this write`);
   }
   if (deployment === 'production' && requestedTarget !== 'production') {
     throw new Error('production writes require --target production');

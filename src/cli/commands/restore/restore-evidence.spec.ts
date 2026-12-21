@@ -470,4 +470,39 @@ describe('restore:evidence', () => {
     expect(waived.error).toBeUndefined();
     expect(waived.lines.at(-1)).toContain('"cleared":true');
   });
+
+  it('keeps two idempotency rows of one scope distinct, so one waiver clears one', async () => {
+    const { apply } = await fencedBaseline();
+    const row = (keySha256: string) =>
+      JSON.stringify({
+        event: 'restore_evidence_idempotency',
+        operation: 'writing.task2.grade',
+        organization_id: 'org_a',
+        actor_scope: '',
+        key_sha256: keySha256,
+        baseline_state: 'pending',
+        current_state: 'completed',
+        outcome: 'completed_after_snapshot',
+        status: 'unknown',
+      });
+    const first = `restore_evidence_idempotency:org_a:writing.task2.grade::${'a'.repeat(64)}`;
+    const second = `restore_evidence_idempotency:org_a:writing.task2.grade::${'b'.repeat(64)}`;
+    const lines = [row('a'.repeat(64)), row('b'.repeat(64))];
+
+    const { lines: emitted, error } = await apply(
+      fakeStore({ apply: async () => ({ lines }) }),
+      {
+        waiver: first,
+        waiverReason: 'the first request is reconciled',
+        admissionPolicy: 'admission stays closed for the second',
+      },
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    const gate = emitted.at(-1) ?? '';
+    expect(gate).toContain('"cleared":false');
+    // Exactly the unwaived row stays open: the waiver cleared only its own.
+    expect(gate).toContain(`"open":[${JSON.stringify(second)}]`);
+    expect(gate).not.toContain(JSON.stringify(first));
+  });
 });

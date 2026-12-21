@@ -73,8 +73,8 @@ with the fence held for the whole sequence.
    a Production run never reads Sandbox state.
 
    A mutating command (capture or apply) must pass `--target` matching the
-   deployment, or the CLI refuses before dispatch; `--check` is read-only and
-   takes no target.
+   deployment on both tiers (including `--target sandbox`), or the CLI refuses
+   before dispatch; `--check` is read-only and takes no target.
 
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis
@@ -93,19 +93,37 @@ with the fence held for the whole sequence.
 
    Dump capture takes no `--target`: it reads the named scratch database
    rather than a deployment. Write the scratch connection string into a
-   root-owned, mode-0600 file on the host and point
+   mode-0600 file owned by the one-off's UID/GID on the host and point
    `AIHUB_SCRATCH_DATABASE_URL_FILE` at it (it is mounted read-only at
-   `/run/scratch-database-url` and never printed):
+   `/run/scratch-database-url` and never printed). The one-off runs as
+   `10001:10001`, so a root-owned file would be unreadable inside it, as with
+   the runtime secret files:
 
    ```sh
-   sudo install -m 0600 /dev/null /srv/aihub/scratch-database-url
+   sudo install -m 0600 -o 10001 -g 10001 /dev/null /srv/aihub/scratch-database-url
    sudo sh -c 'printf "%s\n" "<scratch DATABASE_URL>" >/srv/aihub/scratch-database-url'
+   # The redirect above runs as root, so restore the owner and mode it needs.
+   sudo chown 10001:10001 /srv/aihub/scratch-database-url
+   sudo chmod 0600 /srv/aihub/scratch-database-url
+   # Declare the restored dump database: a name that merely looks scratchy is
+   # not proof, so the marker must name exactly --scratch-database.
+   sudo install -m 0600 -o 10001 -g 10001 /dev/null /srv/aihub/scratch-target
+   sudo sh -c 'printf "%s\n" "<scratch db>" >/srv/aihub/scratch-target'
+   sudo chown 10001:10001 /srv/aihub/scratch-target
+   sudo chmod 0600 /srv/aihub/scratch-target
+   export AIHUB_RESTORE_SCRATCH_MARKER_FILE=/srv/aihub/scratch-target
    export AIHUB_SCRATCH_DATABASE_URL_FILE=/srv/aihub/scratch-database-url
    ```
 
-   The command refuses unless that connection really reaches
-   `--scratch-database` (a restore/scratch database, never a live one). Delete
-   the file after the capture.
+   Both files are mounted read-only (at `/run/scratch-database-url` and
+   `/run/aihub-scratch/target`). The command refuses unless the marker names
+   `--scratch-database`, that connection really reaches it, and it is a
+   restore/scratch database, never a live one. Delete both after the capture:
+
+   ```sh
+   sudo rm -f /srv/aihub/scratch-database-url /srv/aihub/scratch-target
+   unset AIHUB_SCRATCH_DATABASE_URL_FILE AIHUB_RESTORE_SCRATCH_MARKER_FILE
+   ```
 
    The command refuses unless the connection really reaches that scratch
    restore, and it reads no live Redis. A dump

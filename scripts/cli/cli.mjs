@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import process, { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -195,6 +195,12 @@ const restoreEvidenceDescriptor = cliRunnerDescriptor(
   'commands/restore/restore-evidence',
   'runRestoreEvidenceCommand',
   'restore evidence command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-fence').readSafeSecretFile>} */
+const readSafeSecretFileDescriptor = cliRunnerDescriptor(
+  'commands/restore/restore-fence',
+  'readSafeSecretFile',
+  'restore secret file reader is unavailable',
 );
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/redis-ttl-audit').runRedisTtlAuditCommand>} */
 const redisTtlAuditDescriptor = cliRunnerDescriptor(
@@ -1041,7 +1047,11 @@ async function prepareOperatorMutation(command, options) {
     databaseUrl,
     CONTROL_PLANE_COMMANDS.has(command) ? 'control-plane' : 'runtime',
   );
-  requireTargetConfirmation(target.deployment, requestedTarget);
+  requireTargetConfirmation(
+    target.deployment,
+    requestedTarget,
+    command === 'restore:evidence',
+  );
   if (command === 'user:erase') {
     if (target.deployment !== 'test' && requestedTarget === undefined) {
       throw new Error('user:erase requires an explicit --target');
@@ -1121,13 +1131,26 @@ function requireAvatarDeployment(deployment) {
 async function prepareScratchCapture(options) {
   if (options.has('target') || options.has('dry-run')) usageError();
   const scratch = requiredOption(options, 'scratch-database');
+  // A name that merely contains "scratch" is not proof: the operator must
+  // declare this exact database as the dump target in a mounted marker.
+  const declared = (await readRestoreScratchMarker()).trim();
+  if (declared !== scratch) {
+    throw new Error(
+      'the scratch marker does not name --scratch-database; declare the restored dump database first',
+    );
+  }
   // The container's DATABASE_URL is the live tier's; a scratch capture names
   // its own connection in a mounted file, which is never printed.
-  const databaseUrl = scratchDatabaseUrl(options);
+  const databaseUrl = await scratchDatabaseUrl(options);
   const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
   if (target.database !== scratch) {
     throw new Error(
       'DATABASE_URL does not point at --scratch-database; restore the dump there and point the container at it',
+    );
+  }
+  if (!/restore|scratch/i.test(target.database)) {
+    throw new Error(
+      '--scratch-database must be a restore or scratch database, not a live one',
     );
   }
   console.error(formatOperatorTarget(target));
@@ -1149,16 +1172,39 @@ async function prepareScratchCapture(options) {
  * --scratch-database-url-file, or the container's DATABASE_URL when the
  * operator points the whole one-off at the scratch database.
  * @param {CliOptions} options
+ * @returns {Promise<string>}
  */
-function scratchDatabaseUrl(options) {
+async function scratchDatabaseUrl(options) {
   const file = options.get('scratch-database-url-file');
   if (file === undefined) return process.env.DATABASE_URL ?? '';
-  const value = readFileSync(
-    requiredOption(options, 'scratch-database-url-file'),
-    'utf8',
+  const value = (
+    await readSafeScratchUrlFile(
+      requiredOption(options, 'scratch-database-url-file'),
+    )
   ).trim();
   if (value === '') throw new Error('the scratch database URL file is empty');
   return value;
+}
+
+/**
+ * The scratch URL file is secret-bearing: it must be a regular file reached
+ * without symlinks and not group/world-readable. The value is never printed.
+ * @param {string} path
+ * @returns {Promise<string>}
+ */
+async function readSafeScratchUrlFile(path) {
+  return runCliCommand(readSafeSecretFileDescriptor, path);
+}
+
+/**
+ * The operator-declared dump target, mounted read-only.
+ * @returns {Promise<string>}
+ */
+async function readRestoreScratchMarker() {
+  const path =
+    process.env.AIHUB_RESTORE_SCRATCH_MARKER?.trim() ??
+    '/run/aihub-scratch/target';
+  return readSafeScratchUrlFile(path);
 }
 
 /** @param {OperatorMutationSafety | undefined} safety @returns {OperatorMutationSafety} */
@@ -1836,7 +1882,7 @@ async function restoreEvidenceCommand(options) {
   // mode uses the container's live tier URL.
   const databaseUrl =
     dumpSourced && capture
-      ? scratchDatabaseUrl(options)
+      ? await scratchDatabaseUrl(options)
       : (process.env.DATABASE_URL ?? '');
   const redisUrl = process.env.REDIS_URL ?? '';
   // A dump capture reads a restored scratch copy, not a live deployment, so

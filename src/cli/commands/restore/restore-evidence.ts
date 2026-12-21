@@ -384,9 +384,16 @@ function label(
     record['organization_id'],
     record['month'],
     record['operation'],
+    record['actor_scope'],
+    record['key_sha256'],
     record['request_id'],
     record['id'],
-  ].filter((part): part is string => typeof part === 'string' && part !== '');
+  ]
+    // A present field keeps its position even when empty (an idempotency row's
+    // actor scope may be ''), and each part is encoded so a ':' inside one can
+    // never shift the next: the label is one canonical identity.
+    .filter((part): part is string => typeof part === 'string')
+    .map((part) => encodeURIComponent(part));
   return [kind, ...parts].join(':');
 }
 

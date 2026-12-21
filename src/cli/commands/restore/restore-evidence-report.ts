@@ -110,6 +110,12 @@ function idempotencyLines(
           event: 'restore_evidence_idempotency',
           operation: row.record.operation,
           organization_id: row.record.organizationId,
+          // The full identity (ADR-0273): two rows in one Organization and
+          // operation differ only by actor scope and key, so a label without
+          // them would let one waiver clear both. The key hash is a hash,
+          // never the raw key.
+          actor_scope: row.record.actorScope,
+          key_sha256: row.record.keySha256,
           baseline_state: row.record.state,
           current_state: row.currentState,
           outcome: row.outcome,

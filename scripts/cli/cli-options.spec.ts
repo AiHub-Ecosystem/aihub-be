@@ -34,7 +34,10 @@ interface CliResult {
 
 async function runCli(
   args: readonly string[],
-  env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: '' },
+  env: NodeJS.ProcessEnv = {
+    ...process.env,
+    DATABASE_URL: '',
+  },
 ): Promise<CliResult> {
   return new Promise((resolve) => {
     execFile(
@@ -321,31 +324,40 @@ describe('operator CLI unknown options', () => {
     // A live capture takes the ordinary preflight and never reads the file:
     // with no DATABASE_URL it fails on the missing live URL instead of the
     // scratch one.
-    const live = await runCli([
-      'restore:evidence',
-      '--capture',
-      'true',
-      '--actor',
-      'ops-alice',
-      '--scratch-database-url-file',
-      'does-not-exist',
-    ]);
+    // The scratch reader runs in the TypeScript source, which needs the
+    // bun/tsx toolchain on PATH, so the child inherits this process's env.
+    const env = { ...process.env, DATABASE_URL: '' };
+    const live = await runCli(
+      [
+        'restore:evidence',
+        '--capture',
+        'true',
+        '--actor',
+        'ops-alice',
+        '--scratch-database-url-file',
+        'does-not-exist',
+      ],
+      env,
+    );
     expect(live.status).not.toBe(0);
     expect(live.stderr).not.toContain('does-not-exist');
     // A dump capture reads it, so a missing file fails closed by name.
-    const dump = await runCli([
-      'restore:evidence',
-      '--capture',
-      'true',
-      '--source',
-      'dump',
-      '--actor',
-      'ops-alice',
-      '--scratch-database',
-      'aihub_restore',
-      '--scratch-database-url-file',
-      'does-not-exist',
-    ]);
+    const dump = await runCli(
+      [
+        'restore:evidence',
+        '--capture',
+        'true',
+        '--source',
+        'dump',
+        '--actor',
+        'ops-alice',
+        '--scratch-database',
+        'aihub_restore',
+        '--scratch-database-url-file',
+        'does-not-exist',
+      ],
+      env,
+    );
     expect(dump.status).not.toBe(0);
     expect(dump.stderr).toContain('does-not-exist');
   }, 30_000);
@@ -480,6 +492,21 @@ describe('operator CLI safety', () => {
     expect(() => requireTargetConfirmation('test', 'production')).toThrow(
       'database target is test, not production',
     );
+  });
+
+  it('requires an explicit target on both tiers for restore:evidence writes', () => {
+    // The default rule only forces a target for Production; restore writes to
+    // both tiers, so Sandbox must name its target too.
+    expect(() => requireTargetConfirmation('sandbox', undefined)).not.toThrow();
+    expect(() => requireTargetConfirmation('sandbox', undefined, true)).toThrow(
+      '--target sandbox is required for this write',
+    );
+    expect(() =>
+      requireTargetConfirmation('sandbox', 'sandbox', true),
+    ).not.toThrow();
+    expect(() =>
+      requireTargetConfirmation('production', 'production', true),
+    ).not.toThrow();
   });
 
   it('refuses control-plane writes against Sandbox and unknown databases', () => {

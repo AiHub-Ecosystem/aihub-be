@@ -189,6 +189,45 @@ export function readSafeBaselineFile(path: string): string {
   }
 }
 
+/**
+ * Reads a secret-bearing operator file (the scratch connection URL) from a
+ * regular file reached without symlinks, refusing a group/world-readable one:
+ * the value is never printed, only used.
+ */
+export function readSafeSecretFile(path: string): string {
+  if (path.trim() === '') {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      'the secret file path is required',
+    );
+  }
+  const absolute = resolve(path);
+  try {
+    assertNoSymlinkedParent(absolute);
+    const stats = lstatSync(absolute);
+    if (!stats.isFile()) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the secret file is not a regular file',
+      );
+    }
+    if (process.platform !== 'win32' && (stats.mode & 0o077) !== 0) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the secret file is readable by group or others; use mode 0600',
+      );
+    }
+    return readFileSync(absolute, 'utf8');
+  } catch (error) {
+    if (error instanceof RestoreBaselineError) throw error;
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_IO_FAILED',
+      // The path is not the secret; the file's contents never appear.
+      `the secret file could not be read: ${absolute}`,
+    );
+  }
+}
+
 export interface AtomicBaselineWrite {
   readonly path: string;
   readonly content: string;
