@@ -36,19 +36,36 @@ const DAY_MS = 24 * HOUR_MS;
 
 class FakeRedis implements RedisMeteringClient {
   readonly values = new Map<string, string>();
+  readonly sets = new Map<string, Set<string>>();
 
-  // The counter's only script increments a counter that already exists.
   eval(
-    _script: string,
-    _numberOfKeys: number,
+    script: string,
+    numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
+    if (numberOfKeys === 1) {
+      const key = String(args[0]);
+      if (!this.values.has(key)) return Promise.resolve(-1);
+      const next = Number(this.values.get(key)) + 1;
+      this.values.set(key, String(next));
+      return Promise.resolve(next);
+    }
     const key = String(args[0]);
-    const current = this.values.get(key);
-    if (current === undefined) return Promise.resolve(0);
-    const next = Number(current) + 1;
-    this.values.set(key, String(next));
-    return Promise.resolve(next);
+    const spend = String(args[1]);
+    const digest = String(args[2]);
+    const members = this.sets.get(spend) ?? new Set<string>();
+    if (script.includes('SADD')) {
+      if (members.has(digest)) return Promise.resolve(0);
+      members.add(digest);
+      this.sets.set(spend, members);
+      if (!this.values.has(key)) return Promise.resolve(-1);
+      const next = Number(this.values.get(key)) + 1;
+      this.values.set(key, String(next));
+      return Promise.resolve(next);
+    }
+    if (!members.delete(digest)) return Promise.resolve(0);
+    const value = Number(this.values.get(key) ?? '0');
+    return Promise.resolve(value > 0 ? value - 1 : 0);
   }
 
   get(key: string): Promise<string | null> {
@@ -138,6 +155,7 @@ class Harness {
 
     const outcome = this.counter.increment({
       organizationId: ORGANIZATION_ID,
+      requestId: `req_${occurredAtMs}_${this.durable.get(month) ?? 0}`,
       occurredAt: new Date(occurredAtMs),
     });
     const held = this.expected.get(month);

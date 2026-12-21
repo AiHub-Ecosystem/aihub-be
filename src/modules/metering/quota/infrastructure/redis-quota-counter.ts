@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { internalError } from '@/common/errors/app-error';
 import { Logger, type OnApplicationShutdown } from '@nestjs/common';
 
@@ -8,6 +10,8 @@ import type {
   QuotaCounterPort,
   QuotaCounterRequest,
   QuotaCounterSeedPort,
+  QuotaCounterSpendRequest,
+  QuotaIncrementResult,
 } from '@/modules/metering/quota/application/quota-counter.port';
 import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
 import { quotaPeriod } from '@/modules/metering/quota/application/quota-period';
@@ -41,12 +45,36 @@ function unavailable(): Error {
   return internalError('Redis quota counter is unavailable');
 }
 
-// Incrementing a missing counter would restart it at 1 and hide the month's
-// usage; only a seeded or reconciled counter is incremented (#371).
-const INCREMENT_EXISTING_SCRIPT = `
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+// The spend set makes the counter projection idempotent per request (#918).
+// A claim is kept when the counter is missing or seeding fails, so a retry
+// cannot add a second unit; release is the only path that removes a claim.
+const INCREMENT_ONCE_SCRIPT = `
+local member = redis.call('SADD', KEYS[2], ARGV[1])
+if member == 0 then return 0 end
+redis.call('EXPIRE', KEYS[2], ARGV[2])
+if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
 return redis.call('INCR', KEYS[1])
 `;
+
+const INCREMENT_CLAIMED_SCRIPT = `
+if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
+return redis.call('INCR', KEYS[1])
+`;
+
+const RELEASE_SCRIPT = `
+if redis.call('SREM', KEYS[2], ARGV[1]) == 0 then return 0 end
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+if tonumber(redis.call('GET', KEYS[1])) <= 0 then return 0 end
+return redis.call('DECR', KEYS[1])
+`;
+
+function spendKeyForMonth(organizationId: string, now: Date): string {
+  return `aihub:v1:quota-spent:${organizationId}:${quotaPeriod(now).key}`;
+}
+
+function spendMember(requestId: string): string {
+  return createHash('sha256').update(requestId).digest('hex');
+}
 
 export class RedisQuotaCounter
   implements QuotaCounterPort, OnApplicationShutdown
@@ -99,7 +127,9 @@ export class RedisQuotaCounter
     }
   }
 
-  async increment(request: QuotaCounterRequest): Promise<void> {
+  async increment(
+    request: QuotaCounterSpendRequest,
+  ): Promise<QuotaIncrementResult> {
     if (this.client === undefined) {
       this.health.reportDegraded();
       throw unavailable();
@@ -107,18 +137,56 @@ export class RedisQuotaCounter
 
     const client = this.client;
     try {
-      const key = monthKey(
-        request.organizationId,
-        request.occurredAt ?? this.now(),
+      const now = request.occurredAt ?? this.now();
+      const key = monthKey(request.organizationId, now);
+      const spend = spendKeyForMonth(request.organizationId, now);
+      const digest = spendMember(request.requestId);
+      let result = await client.eval(
+        INCREMENT_ONCE_SCRIPT,
+        2,
+        key,
+        spend,
+        digest,
+        String(QUOTA_TTL_SECONDS),
       );
-      const count = await client.eval(INCREMENT_EXISTING_SCRIPT, 1, key);
-      if (count === 0) {
-        throw internalError('Redis quota counter is missing');
+      if (result === -1) {
+        if (this.seeder === undefined) {
+          throw internalError('Redis quota counter is missing');
+        }
+        await this.seeder.seed(request.organizationId, now);
+        result = await client.eval(INCREMENT_CLAIMED_SCRIPT, 1, key);
+        if (result === -1) {
+          throw internalError('Redis quota counter is missing');
+        }
       }
-      if (!isUsableCount(count)) {
+      if (result === 0) return 'already';
+      if (!isUsableCount(result)) {
         throw internalError('Redis quota counter result is invalid');
       }
 
+      this.health.reportRecovered();
+      return 'counted';
+    } catch (error) {
+      this.health.reportDegraded();
+      throw error;
+    }
+  }
+
+  async release(request: QuotaCounterSpendRequest): Promise<void> {
+    if (this.client === undefined) {
+      this.health.reportDegraded();
+      throw unavailable();
+    }
+
+    try {
+      const now = request.occurredAt ?? this.now();
+      await this.client.eval(
+        RELEASE_SCRIPT,
+        2,
+        monthKey(request.organizationId, now),
+        spendKeyForMonth(request.organizationId, now),
+        spendMember(request.requestId),
+      );
       this.health.reportRecovered();
     } catch (error) {
       this.health.reportDegraded();

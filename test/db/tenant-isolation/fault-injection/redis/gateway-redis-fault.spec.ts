@@ -518,7 +518,11 @@ it('does not replay a quota increment when reconnect follows a lost reply', asyn
 
   await proxy.setMode('slow');
   const pending = timed(() =>
-    counter.increment({ organizationId: organization, occurredAt: now }),
+    counter.increment({
+      organizationId: organization,
+      requestId: 'req_fault',
+      occurredAt: now,
+    }),
   );
   await eventually(async () => (await raw.get(key)) === '1');
   await proxy.setMode('refuse');
