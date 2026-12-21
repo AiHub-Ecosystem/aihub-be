@@ -1859,11 +1859,22 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 2. **Baseline capture.** Before the restore, capture the usage, quota,
    Sandbox, idempotency and billing evidence the restore will lose
    ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)),
-   with a one-off container that has the evidence directory mounted. The
-   plain `app` one-off is read-only with no evidence mount, so use the
-   `ops-evidence` service and point `AIHUB_EVIDENCE_HOST_DIR` at a persistent
-   host directory (it is mounted writable at `/evidence` and holds no
-   secrets):
+   after recording the Restore point on the fence: the capture requires a
+   held fence with `restore_point`, and binds its window to it.
+   `baseline-capture` is recordable once the operator declares its command
+   available:
+
+   ```sh
+   export AIHUB_RESTORE_COMMANDS_AVAILABLE=baseline-capture
+   ./scripts/ops/backups/restore-fence.sh record baseline-capture \
+     --restore-point <Restore point ISO>
+   ```
+
+   Then capture with a one-off container that has the evidence directory
+   mounted. The plain `app` one-off is read-only with no evidence mount, so
+   use the `ops-evidence` service and point `AIHUB_EVIDENCE_HOST_DIR` at a
+   persistent host directory (it is mounted writable at `/evidence` and holds
+   no secrets):
 
    ```sh
    export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
@@ -1879,16 +1890,6 @@ from `~/.aihub-backup.env` (default `aihub-db`).
      --target production \
      --restore-point <Restore point ISO> \
      --out /evidence/restore-baseline.json
-   ```
-
-   The baseline must be bound to the fence's Restore point, so record it
-   before capturing. `baseline-capture` is recordable once the operator
-   declares its command available:
-
-   ```sh
-   export AIHUB_RESTORE_COMMANDS_AVAILABLE=baseline-capture
-   ./scripts/ops/backups/restore-fence.sh record baseline-capture \
-     --restore-point <Restore point ISO>
    ```
 
    The capture reads the live database and Redis while they are still
