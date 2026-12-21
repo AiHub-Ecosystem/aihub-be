@@ -70,7 +70,10 @@ describe('CD shipping the backup scripts', () => {
   // The host is not a git checkout: every file the backup reads at runtime
   // must arrive in the sync step, or the first hourly backup fails after a
   // deploy (#2451).
-  const sync = step('Sync deployment files to VPS', 'Restore host files and schedule after sync failure');
+  const sync = step(
+    'Sync deployment files to VPS',
+    'Restore host files and schedule after sync failure',
+  );
   // The last remote block only chmods and tests the files; every scp line
   // ships one, and it comes before that block.
   const copies = sync.slice(0, sync.lastIndexOf("<<'REMOTE'"));
