@@ -76,6 +76,7 @@ case "$JOB" in
   speaking-upload-sweep) commands=(speaking:audio-upload-sweep); timeout_seconds=1800; max_age_seconds=90000 ;;
   notification-sweep) commands=(notifications:sweep); timeout_seconds=900; max_age_seconds=90000 ;;
   registration-sweep) commands=(registrations:sweep); timeout_seconds=900; max_age_seconds=90000 ;;
+  idempotency-cleanup) commands=(idempotency:cleanup); timeout_seconds=900; max_age_seconds=90000 ;;
   *) printf 'usage: %s quota [--month YYYY-MM] [--dry-run true]|prune [--dry-run true]|report [--from UTC --to UTC]|ttl-audit|avatar-sweep [--dry-run true]|chart-upload-sweep [--dry-run true]|speaking-upload-sweep [--dry-run true]|end-user-erase-sweep|notification-sweep\n' "$0" >&2; exit 2 ;;
 esac
 

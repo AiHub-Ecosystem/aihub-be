@@ -693,13 +693,13 @@ when a newer healthy success or failure is recorded. The failure rule similarly
 clears when attention is newer; infrastructure failures remain
 `AIHUBScheduledJobFailed`.
 
-| Task                                                                                                               | Window before `AIHUBScheduledJobMissed` |
-| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| `quota`, `prune`, `ttl-audit`, `avatar-sweep`, `speaking-upload-sweep`, `notification-sweep`, `registration-sweep` | 25 hours                                |
-| `report`, `postgres-backup`                                                                                        | 2 hours 20 minutes                      |
-| `chart-upload-sweep`                                                                                               | 50 minutes                              |
-| `sandbox-mint-probe` (monitoring host, below)                                                                      | 5 minutes                               |
-| `alert-rule-drift` (monitoring host, below)                                                                        | 2 hours 20 minutes                      |
+| Task                                                                                                                                      | Window before `AIHUBScheduledJobMissed` |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `quota`, `prune`, `ttl-audit`, `avatar-sweep`, `speaking-upload-sweep`, `notification-sweep`, `registration-sweep`, `idempotency-cleanup` | 25 hours                                |
+| `report`, `postgres-backup`                                                                                                               | 2 hours 20 minutes                      |
+| `chart-upload-sweep`                                                                                                                      | 50 minutes                              |
+| `sandbox-mint-probe` (monitoring host, below)                                                                                             | 5 minutes                               |
+| `alert-rule-drift` (monitoring host, below)                                                                                               | 2 hours 20 minutes                      |
 
 `AIHUBScheduledJobFailed` fires as soon as a run's failure is newer than its last success, and clears on the next success. `AIHUBScheduledJobMissed` fires when no success arrived inside the window, which covers a stopped cron, a schedule CD left suspended, a deferred run (`deferred reason=host_job_active` is not a failure), and a host that is down. Faster jobs get two cadences so one run skipped during a deploy does not page. CD also records an unresolved host-job suspension as `aihub_host_jobs_suspended{reason}`; `AIHUBHostJobsSuspended` alerts immediately and names the reason, before the next scheduled job can be missed. Follow [the deployment runbook](deploy-vps.md#scheduled-operator-jobs) to resolve and clear it.
 

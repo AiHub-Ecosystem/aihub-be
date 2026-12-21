@@ -1467,8 +1467,9 @@ The schedule uses the VPS's UTC clock:
 - `registration-sweep` runs `registrations:sweep` at 01:35 daily, deleting
   registrations that stayed unverified for seven days
   ([Pending registration expiry](#pending-registration-expiry), ADR-0123).
+- `idempotency-cleanup` runs `idempotency:cleanup` at 02:50 daily, deleting
+  expired idempotency records in bounded batches (#1486).
 
-`idempotency:cleanup` is the one cleanup command not scheduled yet (#272).
 `scripts/ci/cleanup-commands-scheduled.spec.ts` fails when a sweep, prune, or
 cleanup command is neither in this schedule nor listed there as manual with a
 reason, so a new one cannot be added and forgotten.
@@ -1491,6 +1492,7 @@ and on a run that did not succeed in time
 | `quota`, `prune`, `report`, `ttl-audit` | `~/aihub-ops-job.log`                    |
 | `notification-sweep`                    | `~/aihub-ops-job.log`                    |
 | `registration-sweep`                    | `~/aihub-ops-job.log`                    |
+| `idempotency-cleanup`                   | `~/aihub-ops-job.log`                    |
 | `avatar-sweep`                          | `~/aihub-avatar-sweep.log`               |
 | `chart-upload-sweep`                    | `~/aihub-writing-chart-upload-sweep.log` |
 | `speaking-upload-sweep`                 | `~/aihub-speaking-upload-sweep.log`      |
@@ -1520,6 +1522,7 @@ and does not prevent the Sandbox invocation.
 | `speaking-upload-sweep` |           30 minutes |
 | `notification-sweep`    |           15 minutes |
 | `registration-sweep`    |           15 minutes |
+| `idempotency-cleanup`   |           15 minutes |
 
 The wrapper also caps deployment-status lookup at 30 seconds. The in-container
 CLI stops at its listed deadline; if Docker exec has not returned 15 seconds

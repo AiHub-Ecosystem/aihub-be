@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs';
 // A cleanup command is how AIHUB keeps a retention promise. One that nothing
 // runs keeps none, so each must be scheduled by the host crontab or named here
 // as manual, with the reason it is not scheduled.
-const MANUAL_CLEANUP_COMMANDS: Readonly<Record<string, string>> = {
-  'idempotency:cleanup':
-    'Scheduling and batching are owned by #272; until then it runs by hand.',
-};
+const MANUAL_CLEANUP_COMMANDS: Readonly<Record<string, string>> = {};
 
 const CLEANUP_COMMAND = /(?:sweep|prune|cleanup)$/;
 
