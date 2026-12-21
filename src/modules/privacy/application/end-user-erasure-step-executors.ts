@@ -24,7 +24,6 @@ export interface ErasureBatch {
 
 /** Per-batch counters sum; snapshot fields keep the latest value (D6). */
 export const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
-/** What one recorded batch keeps: its counters and the remainder it saw. */
 const BATCH_KEYS = new Set([...COUNTER_KEYS, 'pending']);
 
 /**

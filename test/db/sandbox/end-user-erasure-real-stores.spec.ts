@@ -193,10 +193,12 @@ describe('end-user erasure sweep with real stores', () => {
       'DELETE FROM end_user_erasure_workflows WHERE organization_id = ANY($1)',
       [[ORG, OTHER_ORG]],
     );
-    await pool.query(
-      'DELETE FROM idempotency_records WHERE organization_id = ANY($1)',
-      [[ORG, OTHER_ORG]],
-    );
+    for (const target of [pool, sandboxPool]) {
+      await target.query(
+        'DELETE FROM idempotency_records WHERE organization_id = ANY($1)',
+        [[ORG, OTHER_ORG]],
+      );
+    }
   });
 
   afterAll(async () => {
@@ -223,6 +225,7 @@ describe('end-user erasure sweep with real stores', () => {
         );
       }
       for (const table of [
+        'idempotency_records',
         'writing_practice_session_assignments',
         'speaking_grading_jobs',
         'speaking_v2_result_ownership',
@@ -257,16 +260,14 @@ describe('end-user erasure sweep with real stores', () => {
       'control_plane',
     ],
     rounds = 12,
-    adapt: (
-      executors: ReturnType<typeof stepsFor>,
-    ) => ReturnType<typeof stepsFor> = (executors) => executors,
   ): Promise<void> {
     for (let round = 0; round < rounds; round += 1) {
       for (const environment of environments) {
-        await new RunEndUserErasureSweep(
-          store,
-          adapt(stepsFor(environment)),
-        ).run(environment, 'worker', 20);
+        await new RunEndUserErasureSweep(store, stepsFor(environment)).run(
+          environment,
+          'worker',
+          20,
+        );
       }
     }
   }
@@ -573,70 +574,114 @@ describe('end-user erasure sweep with real stores', () => {
     });
 
     // The assignment step is held by the control-plane Writing provider
-    // step, so the control plane must sweep too. The audio object store has
-    // no in-memory object, so its step is pinned to a no-op here: otherwise
-    // it retries forever and everything after it is timing-dependent.
-    const withoutAudioRetries = (
-      executors: ReturnType<typeof stepsFor>,
-    ): ReturnType<typeof stepsFor> => ({
-      ...executors,
-      speaking_audio: async () => ({
-        kind: 'completed',
-        evidence: { erased: 0, pending: 0 },
-      }),
-    });
-    await sweepAll(
-      ['production', 'sandbox', 'control_plane'],
-      12,
-      withoutAudioRetries,
-    );
+    // step, so the control plane must sweep too.
+    await sweepAll(['production', 'sandbox', 'control_plane']);
 
     for (const [database, runtime] of [
       ['production', client],
       ['sandbox', sandboxClient],
     ] as const) {
-      // Every store was seeded in both databases, and the subject's rows are
-      // gone from the stores the sweep can reach: a store that still held
-      // the subject would show it here.
-      const remaining = await remainingRows(runtime);
-      expect(remaining.idempotency).toEqual([
-        'req_other_org',
-        'req_other_user',
-      ]);
-      expect(remaining.chartUploads).toEqual([
-        'learner-real',
-        'learner-real-other',
-      ]);
-      // Other owners survive in every store. The subject row that can still
-      // appear beside them belongs to a held step (Speaking jobs, result
-      // ownership) or to a timing-dependent retry (usage, audio).
-      for (const survivors of [
-        remaining.usageActors,
-        remaining.speakingJobs,
-        remaining.audioAssets,
-      ]) {
-        expect(survivors.join(',')).toContain('learner-real-other');
-      }
-      expect(remaining.resultOwnership.join(',')).toContain('other_org');
-      expect(remaining.practiceAttempts).toEqual([
-        'attempt_other_org',
-        'attempt_other_user',
-      ]);
-      expect(remaining.practiceGrades).toEqual([
-        'grade_other_org',
-        'grade_other_user',
-      ]);
-      expect(remaining.practiceExercises).toEqual([
-        'exercise_other_org',
-        'exercise_other_user',
-      ]);
-      // Assignments exist only in the Sandbox database. Its step ran once the
-      // Writing provider step completed, and erased only the subject's row.
-      expect(remaining.practiceAssignments).toEqual(
+      const remaining = await remainingRows(runtime, database);
+      // Each store is asserted per owner. The other Organization shares the
+      // subject's End-User ID and the other End-User shares its Organization,
+      // so a bare ID list could not tell them apart; the environment prefix
+      // also pins which database the row was read from.
+      const expected =
         database === 'production'
-          ? []
-          : ['session_other_org', 'session_other_user'],
+          ? {
+              idempotency: [
+                'production:req_other_org',
+                'production:req_other_user',
+              ],
+              usageActors: [
+                'production:learner-real',
+                'production:learner-real-other',
+              ],
+              usageAnonymized: ['production:usage_subject'],
+              chartUploads: [
+                'production:learner-real',
+                'production:learner-real-other',
+              ],
+              audioAssets: [
+                'production:learner-real',
+                'production:learner-real-other',
+              ],
+              speakingJobs: [
+                'production:learner-real',
+                'production:learner-real-other',
+              ],
+              resultOwnership: [
+                'production:other_org',
+                'production:other_user',
+                'production:subject',
+              ],
+              practiceAttempts: [
+                'production:attempt_other_org',
+                'production:attempt_other_user',
+              ],
+              practiceGrades: [
+                'production:grade_other_org',
+                'production:grade_other_user',
+              ],
+              practiceExercises: [
+                'production:exercise_other_org',
+                'production:exercise_other_user',
+              ],
+              practiceAssignments: [],
+            }
+          : {
+              idempotency: ['sandbox:req_other_org', 'sandbox:req_other_user'],
+              usageActors: [
+                'sandbox:learner-real',
+                'sandbox:learner-real-other',
+              ],
+              usageAnonymized: ['sandbox:usage_subject'],
+              chartUploads: [
+                'sandbox:learner-real',
+                'sandbox:learner-real-other',
+              ],
+              audioAssets: [
+                'sandbox:learner-real',
+                'sandbox:learner-real-other',
+              ],
+              speakingJobs: [
+                'sandbox:learner-real',
+                'sandbox:learner-real-other',
+              ],
+              resultOwnership: [
+                'sandbox:other_org',
+                'sandbox:other_user',
+                'sandbox:subject',
+              ],
+              practiceAttempts: [
+                'sandbox:attempt_other_org',
+                'sandbox:attempt_other_user',
+              ],
+              practiceGrades: [
+                'sandbox:grade_other_org',
+                'sandbox:grade_other_user',
+              ],
+              practiceExercises: [
+                'sandbox:exercise_other_org',
+                'sandbox:exercise_other_user',
+              ],
+              practiceAssignments: [
+                'sandbox:session_other_org',
+                'sandbox:session_other_user',
+              ],
+            };
+      const { speakingJobs, ...exact } = remaining;
+      expect(exact).toEqual(
+        Object.fromEntries(
+          Object.entries(expected).filter(([key]) => key !== 'speakingJobs'),
+        ),
       );
+      // The jobs step is held, so every seeded job survives; another spec
+      // also seeds a job for the same subject, so only the owners are pinned.
+      expect(speakingJobs.join(',')).toContain(
+        `${database}:learner-real-other`,
+      );
+      expect(speakingJobs.join(',')).toContain(`${database}:learner-real`);
     }
     // The Speaking provider step has no contract here (#288), so the steps it
     // holds never ran and their subject rows survive.
@@ -732,6 +777,14 @@ describe('end-user erasure sweep with real stores', () => {
         request: { part: 1, questionId: 'question-1' },
         createdAt: new Date(),
       });
+      if (label === 'subject') {
+        // A finished job is not live, so the usage step's gate lets it run;
+        // the jobs step itself stays held by the Speaking provider step.
+        await runtime.speakingGradingJob.updateMany({
+          where: { organizationId, endUserId },
+          data: { status: 'succeeded', completedAt: new Date() },
+        });
+      }
       await runtime.speakingV2ResultOwnership.create({
         data: {
           organizationId,
@@ -783,8 +836,16 @@ describe('end-user erasure sweep with real stores', () => {
   }
 
   /** What an erased store still holds after the sweep, as sorted labels. */
-  async function remainingRows(runtime: Runtime) {
+  async function remainingRows(
+    runtime: Runtime,
+    database: 'production' | 'sandbox',
+  ) {
     const organizations = [ORG, OTHER_ORG];
+    // Every row is labelled by the database and its owner, so one assertion
+    // can tell the subject from another Organization's row that shares the
+    // same End-User ID, and Production from Sandbox. The database is the
+    // label because a row's own environment column can say 'production' even
+    // when it lives in the Sandbox database.
     const rows = async (sql: string, column: string) =>
       (
         await runtime.$queryRawUnsafe<readonly Record<string, unknown>[]>(
@@ -792,11 +853,12 @@ describe('end-user erasure sweep with real stores', () => {
           organizations,
         )
       )
-        .map((row) => String(row[column]))
+        .map((row) => `${database}:${String(row[column])}`)
         .sort();
     return {
       idempotency: await rows(
-        'SELECT request_id FROM idempotency_records WHERE organization_id = ANY($1)',
+        `SELECT request_id FROM idempotency_records
+         WHERE organization_id = ANY($1)`,
         'request_id',
       ),
       usageActors: await rows(
@@ -817,7 +879,7 @@ describe('end-user erasure sweep with real stores', () => {
         'id',
       ),
       audioAssets: await rows(
-        `SELECT environment || ':' || end_user_id AS id FROM speaking_audio_assets
+        `SELECT end_user_id AS id FROM speaking_audio_assets
          WHERE organization_id = ANY($1)`,
         'id',
       ),

@@ -366,7 +366,11 @@ describe('end-user erasure workflow', () => {
       [first.operationId],
     );
     expect(rows.rows[0]).toEqual({
-      completion_evidence: { erased: 2, batches: [{ erased: 2 }] },
+      completion_evidence: {
+        erased: 2,
+        batch_count: 1,
+        batches: [{ erased: 2 }],
+      },
       last_error_code: 'database_unavailable',
     });
     const status = await store.status(SUBJECT);
@@ -402,6 +406,7 @@ describe('end-user erasure workflow', () => {
         erased: 3,
         pending: 0,
         checked_at: 'second',
+        batch_count: 2,
         batches: [
           { erased: 2, pending: 10 },
           { erased: 1, pending: 0 },
@@ -435,6 +440,7 @@ describe('end-user erasure workflow', () => {
       completion_evidence: {
         erased: 3,
         pending: 0,
+        batch_count: batches.length,
         batches,
       },
     });

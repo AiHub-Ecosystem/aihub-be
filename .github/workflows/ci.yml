@@ -1056,8 +1056,10 @@ jobs:
             chrislusf/seaweedfs:4.41@sha256:43b768cd62b00d132439cda881b93fd1adebf1b315e996e794087743821d771d \
             server -dir=/data -s3 -s3.port=8333
           for _ in $(seq 1 120); do
-            if printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' \
-              | nc 127.0.0.1 8333 | head -1 | grep -q 'HTTP/1.1'; then
+            # Any HTTP status means S3 is answering; 000 means no response.
+            code="$(curl --silent --output /dev/null --max-time 2 \
+              --write-out '%{http_code}' http://127.0.0.1:8333/ || true)"
+            if [ "$code" != "000" ] && [ -n "$code" ]; then
               exit 0
             fi
             sleep 1

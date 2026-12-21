@@ -45,13 +45,8 @@ if (process.env['CI'] === 'true' && OBJECT_STORE_ENDPOINT === undefined) {
 export const describeWithObjectStore =
   OBJECT_STORE_ENDPOINT === undefined ? describe.skip : describe;
 
-/**
- * The production SeaweedFS client, signed for the real origin and sent to
- * the lane's store. The factory accepts only the production endpoint, so the
- * transport is rerouted by the shared helper, without relaxing the allowlist
- * (S1: the target must be loopback over plain HTTP).
- */
-export function objectStoreClient(): S3Client {
+/** The lane's object store as a routable target, parsed once. */
+export function objectStoreTarget(): LocalStoreTarget {
   if (OBJECT_STORE_ENDPOINT === undefined) {
     throw new Error('OBJECT_STORE_TEST_ENDPOINT is not set');
   }
@@ -61,10 +56,20 @@ export function objectStoreClient(): S3Client {
       `OBJECT_STORE_TEST_ENDPOINT must be plain http to a loopback store, not ${url.protocol}`,
     );
   }
-  return objectStoreClientAt({
+  return {
     host: url.hostname,
     port: Number(url.port === '' ? 80 : url.port),
-  });
+  };
+}
+
+/**
+ * The production SeaweedFS client, signed for the real origin and sent to
+ * the lane's store. The factory accepts only the production endpoint, so the
+ * transport is rerouted by the shared helper, without relaxing the allowlist
+ * (S1: the target must be loopback over plain HTTP).
+ */
+export function objectStoreClient(): S3Client {
+  return objectStoreClientAt(objectStoreTarget());
 }
 
 /**

@@ -51,8 +51,9 @@ lane's Postgres and Redis:
 1. `docker run -d --name aihub-lane-seaweedfs -p 8333:8333 -v aihub-seaweedfs-data:/data chrislusf/seaweedfs:4.41@sha256:43b768cd62b00d132439cda881b93fd1adebf1b315e996e794087743821d771d server -dir=/data -s3 -s3.port=8333 -master.port=9333 -volume.port=8080 -filer -filer.port=8888`
 2. `$env:OBJECT_STORE_TEST_ENDPOINT='http://127.0.0.1:8333'` (PowerShell) or
    `OBJECT_STORE_TEST_ENDPOINT=http://127.0.0.1:8333` (POSIX), with
-   `OBJECT_STORE_TEST_ACCESS_KEY` / `OBJECT_STORE_TEST_SECRET_KEY` when they are
-   not SeaweedFS's default `admin`/`admin`.
+   `OBJECT_STORE_TEST_ACCESS_KEY` / `OBJECT_STORE_TEST_SECRET_KEY` when the
+   container has S3 identities configured. A fresh SeaweedFS has none, so S3
+   authentication is off and any key is accepted.
 3. Run the lane as above, e.g.
    `bun run test:db -- test/db/writing/end-user-erasure-real-object-store.spec.ts`.
 

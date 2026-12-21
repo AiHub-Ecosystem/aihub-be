@@ -7,7 +7,7 @@ export interface LocalStoreTarget {
   readonly port: number;
 }
 
-const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1'];
 
 /**
  * Points a real S3 client's transport at a local S3-compatible store.

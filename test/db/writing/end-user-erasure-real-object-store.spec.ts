@@ -22,13 +22,13 @@ import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import {
   OBJECT_STORE_BUCKETS,
-  OBJECT_STORE_ENDPOINT,
   deleteObjectIfPresent,
   describeWithObjectStore,
   ensureBuckets,
   objectExists,
   objectStoreClient,
   objectStoreClientAt,
+  objectStoreTarget,
   putObject,
 } from '../shared/object-store';
 import { storeChartUpload } from './support/chart-database';
@@ -43,6 +43,13 @@ const USER = 'learner-real-object';
 const OTHER_USER = 'learner-real-object-other';
 const SUBJECT = { organizationId: ORG, endUserId: USER };
 const NOW = new Date('2026-12-15T12:00:00Z');
+/** The chart storage every real and simulated client in this spec shares. */
+const CHART_STORAGE = {
+  environment: 'production',
+  stagingBucket: OBJECT_STORE_BUCKETS.chartStaging,
+  publicBucket: OBJECT_STORE_BUCKETS.chartPublic,
+  publicBaseUrl: 'https://s3.wispace.app',
+} as const;
 
 /** Objects the spec wrote, removed after each test so reruns start clean. */
 const writtenObjects: { bucket: string; key: string }[] = [];
@@ -133,12 +140,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 
   beforeAll(async () => {
     s3 = objectStoreClient();
-    chartStorage = new S3WritingChartUploadStorage(s3, {
-      environment: 'production',
-      stagingBucket: OBJECT_STORE_BUCKETS.chartStaging,
-      publicBucket: OBJECT_STORE_BUCKETS.chartPublic,
-      publicBaseUrl: 'https://s3.wispace.app',
-    });
+    chartStorage = new S3WritingChartUploadStorage(s3, CHART_STORAGE);
     audioStorage = new S3SpeakingAudioAssetStorage(s3, {
       productionBucket: OBJECT_STORE_BUCKETS.audioProduction,
       sandboxBucket: OBJECT_STORE_BUCKETS.audioSandbox,
@@ -316,12 +318,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
           calls += 1;
           return calls > 1;
         }),
-        {
-          environment: 'production',
-          stagingBucket: OBJECT_STORE_BUCKETS.chartStaging,
-          publicBucket: OBJECT_STORE_BUCKETS.chartPublic,
-          publicBaseUrl: 'https://s3.wispace.app',
-        },
+        CHART_STORAGE,
       ),
       audio: audioStorage,
     });
@@ -395,27 +392,13 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   it('records an unavailable store as a non-completed step with a retryable error code', async () => {
     const upload = await chartUpload();
     const asset = await audioAsset();
-    // The Speaking audio step is held by the Speaking provider step, which
-    // has no contract here; completing its holder is what lets the audio
-    // store run in this spec.
-    await pool.query(
-      `UPDATE end_user_erasure_steps SET status = 'completed'
-       WHERE operation_id = $1 AND environment = 'control_plane'
-         AND step_name = 'speaking_provider'`,
-      [operationId],
-    );
     const unreachable = objectStoreClientAt({
-      host: new URL(OBJECT_STORE_ENDPOINT ?? '').hostname,
+      ...objectStoreTarget(),
       port: 9,
     });
     try {
       const unavailable = executorsFor({
-        chart: new S3WritingChartUploadStorage(unreachable, {
-          environment: 'production',
-          stagingBucket: OBJECT_STORE_BUCKETS.chartStaging,
-          publicBucket: OBJECT_STORE_BUCKETS.chartPublic,
-          publicBaseUrl: 'https://s3.wispace.app',
-        }),
+        chart: new S3WritingChartUploadStorage(unreachable, CHART_STORAGE),
         audio: new S3SpeakingAudioAssetStorage(unreachable, {
           productionBucket: OBJECT_STORE_BUCKETS.audioProduction,
           sandboxBucket: OBJECT_STORE_BUCKETS.audioSandbox,
@@ -498,22 +481,16 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 });
 
 /**
- * A second real client for the same store, where a selected request fails
- * like an outage. The predicate sees the SDK command name
- * (`DeleteObjectCommand`, ...), so a test can stop the first pass after a
- * fixed number of successful deletes without touching the shared client.
+ * A second real client for the same store, where every request after the
+ * predicate turns true fails like an outage. A test stops the first pass
+ * after a fixed number of successful deletes without touching the shared
+ * client.
  */
-function storeFailingAfter(shouldFail: (command: string) => boolean): S3Client {
-  const endpoint = new URL(OBJECT_STORE_ENDPOINT ?? '');
-  const failing = objectStoreClientAt({
-    host: endpoint.hostname,
-    port: Number(endpoint.port === '' ? 80 : endpoint.port),
-  });
+function storeFailingAfter(shouldFail: () => boolean): S3Client {
+  const failing = objectStoreClientAt(objectStoreTarget());
   failing.middlewareStack.add(
     (next) => async (args) => {
-      const command = (args.input as { constructor?: { name?: string } })
-        ?.constructor?.name;
-      if (command !== undefined && shouldFail(command)) {
+      if (shouldFail()) {
         throw Object.assign(new Error('store refused the request'), {
           name: 'ServiceUnavailable',
           $metadata: { httpStatusCode: 503 },
