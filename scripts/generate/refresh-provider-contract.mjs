@@ -16,6 +16,8 @@
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
+import { fetchProviderContract } from './provider-contract-refresh/fetch.mjs';
+
 const PROVIDERS = {
   speaking: {
     url: 'https://api-ielts-speaking.aihubproduction.com/openapi.json',
@@ -54,13 +56,14 @@ function isProviderName(name) {
 /** @param {ProviderName} name @returns {Promise<void>} */
 async function refresh(name) {
   const provider = PROVIDERS[name];
-  const response = await fetch(provider.url, {
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) {
-    throw new Error(`${name}: ${provider.url} answered ${response.status}`);
+  let document;
+  try {
+    document = await fetchProviderContract(provider.url);
+  } catch (error) {
+    throw new Error(
+      `${name}: ${error instanceof Error ? error.message : 'refresh failed'}`,
+    );
   }
-  const document = /** @type {unknown} */ (await response.json());
   await writeFile(
     new URL(provider.file, import.meta.url),
     `${JSON.stringify(sorted(document), null, 2)}\n`,
