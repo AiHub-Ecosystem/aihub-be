@@ -17,6 +17,7 @@ trap '[[ -n "${KEEP:-}" ]] || rm -rf -- "$test_root"' EXIT
 bin_dir="$test_root/bin"
 # The timeout stub delegates to the real timeout; PATH puts the stub first.
 real_timeout="$(command -v timeout)"
+real_mv="$(command -v mv)"
 home_dir="$test_root/home"
 state_dir="$home_dir/.aihub-backup-state"
 mkdir -p "$bin_dir" "$home_dir"
@@ -141,15 +142,14 @@ if [[ "$1" == run ]]; then
       [[ -f "$object" ]] || { echo 'object not found' >&2; exit 3; }
       printf '{"count":1,"bytes":%s}\n' "$(stat -c %s "$object")"
       ;;
-    sha256sum)
+    hashsum)
       # The R2/S3 backend exposes only MD5 natively, so rclone returns no
       # SHA-256 without --download; refuse like the real backend would.
-      [[ "${2:-}" == --download ]] || {
+      [[ "${2:-}" == sha256 && "${4:-}" == --download ]] || {
         echo 'hash type not supported without --download' >&2
         exit 6
       }
-      shift
-      object="$FAKE_BUCKET/$(remote_path "$2")"
+      object="$FAKE_BUCKET/$(remote_path "$3")"
       [[ -f "$object" ]] || { echo 'object not found' >&2; exit 3; }
       # A stored object never changes, so hash a copy: the script appends to
       # its log during the run, and the fake bucket may hold that log.
@@ -218,6 +218,20 @@ if [[ " $* " == *" pg_dump "* && -n "${FAKE_SNAPSHOT_SECONDS:-}" ]] &&
 fi
 exec "$REAL_TIMEOUT" "$@"
 STUB
+cat >"$bin_dir/mv" <<'STUB'
+#!/usr/bin/env bash
+target=${!#}
+if [[ "$target" == "$HOME/.aihub-backup-state/cadence/aihub-daily.state" &&
+  -n "${FAKE_CADENCE_MV_FAIL_AT:-}" ]]; then
+  count_file="$HOME/.aihub-backup-state/cadence-mv-count"
+  count=0
+  [[ ! -f "$count_file" ]] || read -r count <"$count_file"
+  count=$((count + 1))
+  printf '%s\n' "$count" >"$count_file"
+  [[ "$count" != "$FAKE_CADENCE_MV_FAIL_AT" ]] || exit 1
+fi
+exec "$REAL_MV" "$@"
+STUB
 chmod 755 "$bin_dir"/*
 
 config="$home_dir/.aihub-backup.env"
@@ -251,6 +265,7 @@ run_backup() {
     FAKE_DUMP_CALLS="$test_root/dump.calls" \
     FAKE_TIMEOUT_CALLS="$test_root/timeout.calls" \
     REAL_TIMEOUT="$real_timeout" \
+    REAL_MV="$real_mv" \
     "$@"
 }
 reset_fakes() {
@@ -316,6 +331,32 @@ awk '/hourly\/aihub\/aihub-20261018T134700Z\.dump\.age$/ { d = NR }
      /hourly\/aihub\/aihub-20261018T134700Z\.manifest\.age$/ { m = NR }
      END { exit !(d && m && d < m) }' "$test_root/rclone.calls" ||
   fail_test 'manifest published before its dump'
+
+# A repair must refuse a same-sized but different retained dump instead of
+# publishing the original pair's manifest beside it (finding 5).
+repair_period=2026-10-19
+repair_expected=$(date -u -d "${repair_period}T00:00:00Z" +%s)
+repair_record="$state_dir/missing/aihub-daily-$repair_period.state"
+repair_dump="$fake_bucket/hourly/aihub/aihub-20261019T004700Z.dump.age"
+repair_manifest="${repair_dump%.dump.age}.manifest.age"
+target_dump="$fake_bucket/daily/aihub/$(basename -- "$repair_dump")"
+target_manifest="${target_dump%.dump.age}.manifest.age"
+mkdir -p -- "$(dirname -- "$repair_record")" "$(dirname -- "$target_dump")"
+printf 'status=missing\nfirst_seen=1\nexpected_at=%s\n' "$repair_expected" >"$repair_record"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" "$repair_dump"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" "$repair_manifest"
+repair_size=$(stat -c %s "$repair_dump")
+head -c "$repair_size" /dev/zero | tr '\0' x >"$target_dump"
+reset_fakes
+set +e
+run_backup bash "$script" repair aihub daily "$repair_period" >"$test_root/repair.out" 2>&1
+code=$?
+set -e
+assert_eq "$code" 1 'repair must reject a same-sized dump with another digest'
+assert_contains "$test_root/backup.log" 'reason=dump_digest_mismatch'
+assert_contains "$repair_record" 'status=missing'
+[[ ! -e "$target_manifest" ]] || fail_test 'repair published a manifest beside a different dump'
+rm -f -- "$repair_record" "$repair_dump" "$repair_manifest" "$target_dump" "$target_manifest"
 
 # Shrink guard: exactly half the previous accepted size is admissible, one
 # byte fewer fails before publication. The baseline is seeded explicitly so
@@ -477,14 +518,26 @@ assert_contains "$test_root/backup.log" 'backup aihub exit=0'
 assert_contains "$metrics/postgres-backup-cadence.prom" 'aihub_backup_cadence_last_failure_timestamp_seconds{cadence="monthly",database="aihub_sandbox"} '
 assert_contains "$metrics/postgres-backup-cadence.prom" 'aihub_backup_cadence_last_success_timestamp_seconds{cadence="hourly",database="aihub_sandbox"} '
 
-# A failed daily copy is an unresolved missing period immediately, even when the
-# next day's run succeeds before the failed day's 26 h window closes: a later
-# covered Restore point never erases it (stories 25, 26, 30).
+# Calendar advancement uses GNU date on the actual month starts: both
+# consecutive missed months are found, rather than stopping after November.
+missing_dir="$state_dir/missing"
+rm -f -- "$missing_dir"/aihub-monthly-*.state
+monthly_state="$state_dir/cadence/aihub-monthly.state"
+covered_before=$(date -u -d '2026-10-01T00:00:00Z' +%s)
+sed -i "s/^covered_restore_point=.*/covered_restore_point=$covered_before/" "$monthly_state"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-03T05:00:00Z bash "$script"
+assert_contains "$missing_dir/aihub-monthly-2026-11.state" 'status=missing'
+assert_contains "$missing_dir/aihub-monthly-2026-12.state" 'status=missing'
+
+# A dump failure before the publish loop is an unresolved daily period
+# immediately, even when the next day's run succeeds: later evidence must not
+# erase that gap (stories 25, 26, 30).
 cp -a "$state_dir" "$test_root/state.before-p1"
 seed_baseline 10
 reset_fakes
 set +e
-run_backup env AIHUB_BACKUP_NOW=2026-12-04T00:47:00Z FAKE_UPLOAD_FAIL=daily/aihub/ bash "$script"
+run_backup env AIHUB_BACKUP_NOW=2026-12-04T00:47:00Z FAKE_DUMP_FAIL=aihub bash "$script"
 code=$?
 set -e
 assert_eq "$code" 1
@@ -498,6 +551,22 @@ run_backup env AIHUB_BACKUP_NOW=2026-12-05T00:47:00Z bash "$script"
 assert_contains "$failed_period_record" 'status=missing'
 assert_eq "$(cadence_count daily aihub)" "$count_before" 'a later success changed the gap count'
 # Keep the state this case produced: the next case measures new gaps against it.
+
+# A day with no 00 UTC invocation is detected on the next hourly run, and a
+# later daily success does not clear that missed slot.
+missing_dir="$state_dir/missing"
+daily_state="$state_dir/cadence/aihub-daily.state"
+skipped_slot=$(date -u -d '2026-12-09T00:00:00Z' +%s)
+covered_before=$(date -u -d '2026-12-08T00:00:00Z' +%s)
+sed -i "s/^covered_restore_point=.*/covered_restore_point=$covered_before/" "$daily_state"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-09T01:47:00Z bash "$script"
+skipped_record="$missing_dir/aihub-daily-2026-12-09.state"
+assert_contains "$skipped_record" 'status=missing'
+assert_contains "$skipped_record" "expected_at=$skipped_slot"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-10T00:47:00Z bash "$script"
+assert_contains "$skipped_record" 'status=missing'
 
 # Missing periods are recorded once their window passes, persist after a later
 # success, and can then be repaired from the original hourly pair or
@@ -548,19 +617,64 @@ set -e
 assert_eq "$code" 1
 assert_contains "$test_root/repair.out" 'already repaired'
 
-# A period is repaired only from its own original 00 UTC pair. A pair from the
-# next period's first hour is refused, and a later hour inside the window is
-# never preferred over the period's earliest pair (story 31).
+# A repair that published but cannot record its state fails instead of
+# printing repaired and exiting 0 (finding 8): both the success time and the
+# covered Restore point are checked. The fake mv fails only the requested
+# cadence-state replacement, matching state_set's atomic replacement path.
+for failure in last_success_at covered_restore_point; do
+  target_period=2026-11-09
+  [[ "$failure" == last_success_at ]] && target_period=2026-11-08
+  target_record="$missing_dir/aihub-daily-$target_period.state"
+  expected_at=$(date -u -d "${target_period}T00:00:00Z" +%s)
+  printf 'status=missing\nfirst_seen=1\nexpected_at=%s\n' "$expected_at" >"$target_record"
+  stamp="${target_period//-/}T004700Z"
+  cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
+    "$fake_bucket/hourly/aihub/aihub-$stamp.dump.age"
+  cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+    "$fake_bucket/hourly/aihub/aihub-$stamp.manifest.age"
+  state="$state_dir/cadence/aihub-daily.state"
+  cp "$state" "$state.saved"
+  # A lower covered point makes the covered_restore_point write run.
+  sed -i 's/^covered_restore_point=.*/covered_restore_point=1/' "$state"
+  fail_at=1
+  [[ "$failure" == covered_restore_point ]] && fail_at=2
+  rm -f -- "$home_dir/.aihub-backup-state/cadence-mv-count"
+  set +e
+  run_backup env FAKE_CADENCE_MV_FAIL_AT="$fail_at" \
+    bash "$script" repair aihub daily "$target_period" >"$test_root/repair.out" 2>&1
+  code=$?
+  set -e
+  cp "$state.saved" "$state"
+  assert_eq "$code" 1 "a repair that cannot record $failure must fail"
+  assert_contains "$test_root/repair.out" 'could not record its'
+  assert_not_contains "$test_root/repair.out" 'repaired aihub daily'
+  assert_contains "$target_record" 'status=missing'
+done
+
+# A period is repaired only from its own original Restore point. A nearby time
+# or the next period's pair cannot be relabeled as the missing period (story 31).
 target_period=2026-11-05
 target_record="$missing_dir/aihub-daily-$target_period.state"
-printf 'status=missing\nfirst_seen=1\nexpected_at=1\n' >"$target_record"
-for neighbour in 20261106T004700Z 20261105T234700Z; do
+expected_at=$(date -u -d "${target_period}T00:47:00Z" +%s)
+printf 'status=missing\nfirst_seen=1\nexpected_at=%s\n' "$expected_at" >"$target_record"
+# The original 00:47 Restore-point pair is absent; nearby times and the next
+# day's pair cannot stand in for it.
+rm -f -- "$fake_bucket/hourly/aihub/aihub-20261105T004700Z".*
+for neighbour in 20261106T004700Z 20261105T234700Z 20261105T014700Z 20261105T001500Z; do
   cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
     "$fake_bucket/hourly/aihub/aihub-$neighbour.dump.age"
   cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
     "$fake_bucket/hourly/aihub/aihub-$neighbour.manifest.age"
 done
 reset_fakes
+set +e
+run_backup bash "$script" repair aihub daily "$target_period" >"$test_root/repair.out" 2>&1
+code=$?
+set -e
+assert_eq "$code" 1 'repair must fail when the original Restore-point pair is absent'
+assert_contains "$test_root/repair.out" 'no retained hourly pair from the original slot'
+assert_contains "$target_record" 'status=missing'
+assert_not_contains "$test_root/rclone.calls" 'daily/aihub/'
 cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
   "$fake_bucket/hourly/aihub/aihub-20261105T004700Z.dump.age"
 cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
@@ -572,12 +686,17 @@ assert_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20261105T004700Z.d
 assert_not_contains "$test_root/rclone.calls" 'daily/aihub/aihub-20261106T004700Z'
 assert_not_contains "$test_root/rclone.calls" 'daily/aihub/aihub-20261105T234700Z'
 
-# The monthly boundary is exclusive too: November's period is not covered by
-# December 1's 00 UTC pair, even when no November pair is retained.
-# November's own 00 UTC pair exists (seeded by an earlier case), so the repair
-# succeeds, but only from it: December 1's pair is never the one relabeled.
+# December 1's pair cannot fill November's period, even when both pairs are
+# retained. Seed November's own 00 UTC pair so repair can succeed only from it.
 monthly_record="$missing_dir/aihub-monthly-2026-11.state"
-printf 'status=missing\nfirst_seen=1\nexpected_at=1\n' >"$monthly_record"
+expected_at=$(date -u -d '2026-11-01T00:00:00Z' +%s)
+printf 'status=missing\nfirst_seen=1\nexpected_at=%s\n' "$expected_at" >"$monthly_record"
+# The earlier November backup used a different dump; clear that destination.
+rm -f -- "$fake_bucket/monthly/aihub/aihub-20261101T004700Z".*
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261101T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+  "$fake_bucket/hourly/aihub/aihub-20261101T004700Z.manifest.age"
 cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" \
   "$fake_bucket/hourly/aihub/aihub-20261201T004700Z.dump.age"
 cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
@@ -841,7 +960,8 @@ rm "$test_root/restore-fence"
 # without doing anything: repair and acknowledge fail with a distinct code.
 target_period=2026-11-07
 target_record="$missing_dir/aihub-daily-$target_period.state"
-printf 'status=missing\nfirst_seen=1\nexpected_at=1\n' >"$target_record"
+expected_at=$(date -u -d "${target_period}T00:00:00Z" +%s)
+printf 'status=missing\nfirst_seen=1\nexpected_at=%s\n' "$expected_at" >"$target_record"
 # Earlier cases may have pruned the seed pair; a repair needs one.
 [[ -f "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" ]] || {
   cp "$fake_bucket/hourly/aihub/aihub-20270101T004700Z.dump.age" \

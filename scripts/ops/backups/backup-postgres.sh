@@ -95,6 +95,7 @@ ENCRYPTED_SHA256=
 OVERRIDE_REASON=
 RUN_EPOCH=
 STAMP_EPOCH=
+PUBLICATION_ATTEMPTED=false
 
 cleanup() {
   snapshot_close failure
@@ -262,10 +263,10 @@ remote_bytes() { # remote object path
 remote_sha256() { # remote object path
   local out
   # S3-compatible storage (R2) exposes only MD5 natively, so rclone returns no
-  # SHA-256 unless it downloads the object to hash it (rclone docs: sha256sum
+  # SHA-256 unless it downloads the object to hash it (rclone docs: hashsum
   # --download). Without --download every retry over an existing dump would
   # fail as dump_digest_mismatch.
-  out=$(rclone sha256sum --download "$1" 2>/dev/null) || return 1
+  out=$(rclone hashsum sha256 "$1" --download 2>/dev/null) || return 1
   out=${out%% *}
   [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s' "$out"
@@ -603,10 +604,12 @@ capture_one_database() { # db
 
   check_shrink_guard "$db" "$ENCRYPTED_BYTES" || return 1
 
+  PUBLICATION_ATTEMPTED=true
   for prefix in "${prefixes[@]}"; do
     if publish_prefix "$prefix" "$db" "$name" "$manifest"; then
-      record_cadence_outcome "$db" "$prefix" success "$stamp_epoch"
+      record_cadence_outcome "$db" "$prefix" success "$stamp_epoch" || db_ok=false
     else
+      record_cadence_outcome "$db" "$prefix" failure "$stamp_epoch" || db_ok=false
       db_ok=false
     fi
   done
@@ -621,63 +624,27 @@ capture_one_database() { # db
   return 1
 }
 
-# A failed publication is a gap the moment it happens, for every prefix the
-# run attempted: a later success moves covered_restore_point past it, so
-# detection from covered state would never see it (story 30). The hourly gap
-# is recorded too, because the same run's hourly success can cover it.
+# A pre-publication failure means every scheduled prefix is absent; record
+# each against this database's Restore point before any later success can
+# advance covered_restore_point past the gap (story 30).
 record_failed_run() { # db restore_point_epoch
-  local db=$1 epoch=$2 prefix cadence file
+  local db=$1 epoch=$2 prefix
   for prefix in "${prefixes[@]}"; do
-    cadence=$prefix
-    file=$(cadence_state_file "$db" "$cadence")
-    [[ -f "$file" ]] || state_set "$file" "activated_at=$(now_epoch)" || return 1
-    state_set "$file" "last_failure_at=$(now_epoch)" || return 1
-    record_missing_period "$db" "$cadence" "$(period_of_epoch "$cadence" "$epoch")" "$epoch" ||
-      return 1
+    record_cadence_outcome "$db" "$prefix" failure "$epoch" || return 1
   done
   return 0
 }
 
-# A run that fails before it publishes (snapshot, manifest, shrink guard) or
-# whose upload fails leaves the same gap; record it now, while the run's own
-# Restore point still names the period (story 30).
+# A run that fails before its first publication records every scheduled prefix
+# here; per-prefix upload failures are recorded inside capture_one_database.
 backup_one_database() { # db
   local db=$1 code=0
+  PUBLICATION_ATTEMPTED=false
   capture_one_database "$db" || code=$?
-  if (( code != 0 )) && [[ -n "$STAMP_EPOCH" ]]; then
+  if (( code != 0 )) && [[ "$PUBLICATION_ATTEMPTED" == false && -n "$STAMP_EPOCH" ]]; then
     record_failed_run "$db" "$STAMP_EPOCH" || log_line "backup $db gap_record_failed"
   fi
   return "$code"
-}
-
-# Records every daily and monthly slot whose window has passed since the
-# cadence's evidence covered it, on every run. A run that fails before it
-# publishes, a skipped slot, and a failed upload all leave the same gap, and a
-# later success moves covered_restore_point past it: detecting from covered
-# state keeps the gap visible (story 30). A missing hourly run is covered by
-# the hourly window on purpose (one skipped hour is still inside the RPO).
-record_run_gaps() { # db
-  local db=$1 cadence file ref window slot cap count key now
-  now=$(now_epoch)
-  for cadence in daily monthly; do
-    file=$(cadence_state_file "$db" "$cadence")
-    [[ -f "$file" ]] || continue
-    ref=$(state_get "$file" covered_restore_point) ||
-      ref=$(state_get "$file" activated_at) || continue
-    [[ "$ref" =~ ^[0-9]+$ ]] || continue
-    window=$(cadence_window "$cadence")
-    key=$(period_of_epoch "$cadence" "$ref") || continue
-    slot=$(next_slot_epoch "$cadence" "$(period_slot "$cadence" "$key")") || continue
-    cap=$(cadence_retention "$cadence")
-    count=0
-    while (( count < cap )); do
-      (( slot + window <= now )) || break
-      key=$(period_of_epoch "$cadence" "$slot") || break
-      record_missing_period "$db" "$cadence" "$key" "$slot" || return 1
-      slot=$(next_slot_epoch "$cadence" "$slot") || break
-      count=$((count + 1))
-    done
-  done
 }
 
 # shellcheck source=backup-cadence.sh
@@ -768,16 +735,14 @@ if [[ "$MODE" == catch-up ]]; then
   log_line "backup catch_up starting reason=stale database=${stale% }"
 fi
 
+detect_missing_periods daily monthly || log_line 'backup missing_period_detection_failed'
 status=0
 for db in "${DATABASES[@]}"; do
-  if backup_one_database "$db"; then
-    record_run_gaps "$db" || log_line "backup $db missing_period_detection_failed"
-  else
-    status=1
-  fi
+  backup_one_database "$db" || status=1
 done
-
-detect_missing_periods || log_line 'backup missing_period_detection_failed'
+if (( status != 0 )); then
+  detect_missing_periods hourly || log_line 'backup missing_period_detection_failed'
+fi
 if [[ "$status" == 0 ]]; then
   record_job_result success
 else
