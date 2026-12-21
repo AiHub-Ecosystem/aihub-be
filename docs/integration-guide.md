@@ -1391,7 +1391,10 @@ After completing an Audio upload, submit its `audio_asset_id` with the same
 question fields used by v2 question grading. `POST /v2/ielts/speaking/grading-jobs`
 answers `202` with `{ "job_id", "status": "queued" }` without calling the AI
 Service. You may send an `Idempotency-Key` to replay that acceptance after a
-lost response; reusing it with a different body answers `409`.
+lost response. For 24 hours from the first accepted request, the same key and
+body replay the original acceptance; a different body answers `409
+IDEMPOTENCY_CONFLICT`. After that window, the key may be reused for a new job,
+including with a different body.
 
 A `202` confirms durable acceptance; it does not guarantee success or completion
 within 15 minutes. A job expires with `JOB_EXPIRED` while still queued for 15
@@ -2059,14 +2062,14 @@ call to the AI Service and bills nothing. The AI Speaking service, however,
 has no idempotency key, so AIHUB cannot tell whether it had already finished
 the work. Never assume a retry leaves the AI Service untouched.
 
-| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                               |
-| ----------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body with the same key answers `409 IDEMPOTENCY_CONFLICT` |
-| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`       |
-| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                            |
-| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                           |
-| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                |
-| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                              |
+| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                                                                            |
+| ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Within 24 hours, resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body answers `409 IDEMPOTENCY_CONFLICT`. After 24 hours, the key can create a new job |
+| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`                                                    |
+| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                                                                         |
+| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                                                                        |
+| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                                                             |
+| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                                                                           |
 
 Look a Part or Test result up only after your first request has ended: your
 client timed out or closed the connection. A `GET` is never billed.

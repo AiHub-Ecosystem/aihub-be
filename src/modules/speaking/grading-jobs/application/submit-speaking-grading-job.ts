@@ -28,6 +28,7 @@ import {
 import { type IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
 import {
   SPEAKING_GRADING_JOB_CREATE_OPERATION,
+  createIdempotencyFingerprint,
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
 import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
@@ -155,6 +156,17 @@ export class SubmitSpeakingGradingJob {
       requestId: context.requestId,
       operation: 'speaking.v2.question-grading',
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      ...(idempotencyKey === undefined
+        ? {}
+        : {
+            idempotencyFingerprint: createIdempotencyFingerprint({
+              organizationId: owner.organizationId,
+              operation: SPEAKING_GRADING_JOB_CREATE_OPERATION,
+              environment: owner.environment,
+              actorId: owner.endUserId,
+              requestBody: request,
+            }),
+          }),
       environment: owner.environment,
       monthlyRequestQuota: authenticated.monthlyRequestQuota,
       hardStopOnQuota: authenticated.hardStopOnQuota,

@@ -44,7 +44,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | SpeakingAudioAsset                  | speaking    | 10      |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
-| SpeakingGradingJob                  | speaking    | 28      |
+| SpeakingGradingJob                  | speaking    | 29      |
 | SpeakingV2ResultOwnership           | speaking    | 7       |
 | SpeakingAudioUploadIntent           | speaking    | 12      |
 | WritingPracticeSessionAssignment    | gateway     | 4       |
@@ -720,6 +720,7 @@ Owner: `speaking`
 | testCode               | String?   | @map("test_code")                                     |
 | partResultId           | String?   | @map("part_result_id")                                |
 | idempotencyKey         | String?   | @map("idempotency_key")                               |
+| idempotencyFingerprint | Bytes?    | @map("idempotency_fingerprint")                       |
 | status                 | String    | @default("queued")                                    |
 | leaseExpiresAt         | DateTime? | @map("lease_expires_at") @db.Timestamptz(6)           |
 | dispatchStartedAt      | DateTime? | @map("dispatch_started_at") @db.Timestamptz(6)        |
