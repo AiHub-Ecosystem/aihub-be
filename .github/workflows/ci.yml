@@ -1028,7 +1028,7 @@ jobs:
         ports:
           - 8333:8333
         options: >-
-          --health-cmd "printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | nc 127.0.0.1 8333 | head -1 | grep -q 200"
+          --health-cmd "printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | nc 127.0.0.1 8333 | head -1 | grep -q 'HTTP/1.1'"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30

@@ -1,6 +1,4 @@
 export {
-  RETAINED_BATCH_COUNT,
-  batchCounts,
   countedErasureStep,
   endUserErasureStepExecutors,
   type EndUserErasureStepExecutors,
