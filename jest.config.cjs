@@ -70,7 +70,10 @@ module.exports = {
   coverageThreshold: {
     global: {
       lines: 83,
-      branches: 72,
+      // Ratcheted from 72 against the measured unit lane (76.4% branches on
+      // 2026-12-21). The margin absorbs tooling noise; high-consequence paths
+      // get their own delta gate in scripts/checks/changed/merged-coverage.cjs.
+      branches: 74,
     },
   },
   clearMocks: true,
