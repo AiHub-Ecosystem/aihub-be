@@ -28,17 +28,12 @@ import {
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
-import { invalidVerificationToken } from '@/modules/auth/shared/application/local-auth-errors';
-import { recordCredentialLoginFailure } from '@/modules/auth/shared/application/record-credential-login-failure';
 import type { VerificationTokenRepositoryPort } from '@/modules/auth/verification/application/verification-token-repository.port';
 import type { VerificationTokenPort } from '@/modules/auth/verification/application/verification-token.port';
 import {
-  proveVerificationPassword,
-  verificationPasswordInvalid,
-} from '@/modules/auth/verification/public/verification-password';
-import {
   browserBindingHash,
   enforceVerificationRateLimit,
+  signInFromVerification,
 } from '@/modules/auth/verification/public/verification-sign-in';
 import type {
   LocalRegistrationPort,
@@ -158,71 +153,31 @@ export class LocalRegistrationService implements LocalRegistrationPort {
     browserBinding?: string,
     password?: string,
   ): Promise<IssuedSession | undefined> {
-    await enforceVerificationRateLimit(this.credentials.rateLimiter, ip);
-
-    const now = this.clock.now();
-    // Pre-issued so Verification Sign-in commits the one-time claim and its
-    // Refresh Session together (ADR-0054). A write failure rolls the claim
-    // back, leaving the sign-in available while the token is unexpired.
-    const refreshToken = this.sessionIssuers.refreshTokens.issue(now);
-    const tokenHash = this.tokenIssuer.hash(token);
-    let userAccountId: string | undefined;
-    let proof: Awaited<ReturnType<typeof proveVerificationPassword>>;
-    try {
-      proof = await proveVerificationPassword(
-        {
-          store: this.verificationTokens,
-          hasher: this.credentials.passwordHasher,
-          rememberUserAccountId: (userId) => {
-            userAccountId = userId;
+    return signInFromVerification(
+      {
+        store: this.verificationTokens,
+        tokens: this.tokenIssuer,
+        passwordHasher: this.credentials.passwordHasher,
+        clock: this.clock,
+        securityEvents: this.securityEvents,
+        enforceRateLimit: async () =>
+          enforceVerificationRateLimit(this.credentials.rateLimiter, ip),
+      },
+      { token, browserBinding, password },
+      (now) => {
+        // The claim and Refresh Session commit in one repository transaction (ADR-0054).
+        const refreshToken = this.sessionIssuers.refreshTokens.issue(now);
+        return {
+          signInSession: {
+            kind: 'refresh',
+            token: refreshToken,
+            issuedAt: now,
           },
-        },
-        { tokenHash, password, now },
-      );
-    } catch (error) {
-      recordCredentialLoginFailure(
-        error,
-        userAccountId,
-        this.clock,
-        this.securityEvents,
-      );
-      throw error;
-    }
-    const outcome = await this.verificationTokens.consumeVerificationToken({
-      tokenHash,
-      ...browserBindingHash(this.tokenIssuer, browserBinding),
-      ...proof,
-      signInSession: { kind: 'refresh', token: refreshToken, issuedAt: now },
-      now,
-    });
-    if (outcome.kind === 'password_required') {
-      const error = verificationPasswordInvalid();
-      recordCredentialLoginFailure(
-        error,
-        userAccountId,
-        this.clock,
-        this.securityEvents,
-      );
-      throw error;
-    }
-    if (outcome.kind === 'invalid') {
-      throw invalidVerificationToken();
-    }
-    if (outcome.kind === 'verified') {
-      return undefined;
-    }
-
-    const session = await issueSession(
-      this.sessionIssuers,
-      outcome.userId,
-      refreshToken,
+          issue: async (userId) =>
+            issueSession(this.sessionIssuers, userId, refreshToken),
+        };
+      },
     );
-    this.securityEvents.record({
-      event: 'verification_sign_in',
-      userAccountId: outcome.userId,
-      occurredAt: now,
-    });
-    return session;
   }
 
   async resend(
