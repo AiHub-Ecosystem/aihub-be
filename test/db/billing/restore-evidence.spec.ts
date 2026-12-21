@@ -147,7 +147,8 @@ beforeEach(async () => {
        billing_month_closures, billing_adjustments`,
   );
   await controlPlane.query(
-    'DELETE FROM sandbox_dispatch_reservations WHERE organization_id = $1',
+    `DELETE FROM sandbox_dispatch_reservations
+     WHERE organization_id = $1 OR request_id LIKE 'req_sandbox_%'`,
     [ORG],
   );
   await controlPlane.query('DELETE FROM sandbox_allowance_overrides');
@@ -328,6 +329,46 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     expect(rows.rows).toEqual([
       { request_id: 'req_sandbox_kept', status: 'reserved' },
     ]);
+  });
+
+  it('stops on a same-request Sandbox row with another identity and never overwrites it', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      // The restored database holds a different reservation under the same
+      // request id: another Organization owns the unit.
+      await controlPlane.query(
+        `UPDATE sandbox_dispatch_reservations
+         SET organization_id = 'org_restore_other'
+         WHERE request_id = 'req_sandbox_kept'`,
+      );
+    });
+
+    const checked = (await store.check(baseline, NOW)).lines.join('\n');
+    expect(checked).toContain('"kind":"reservation_conflict"');
+    expect(checked).not.toContain('"kind":"missing_reservation"');
+
+    const applied = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
+    // The conflict gets no apply step at all: nothing is inserted for it.
+    expect(applied).not.toContain('"kind":"sandbox_reservation"');
+    expect(applied).toContain('"stopped":false');
+    // The conflicting row is never overwritten with the baseline identity.
+    expect(
+      await controlPlane.query(
+        `SELECT organization_id, month_start::text, pool, status
+         FROM sandbox_dispatch_reservations WHERE request_id = 'req_sandbox_kept'`,
+      ),
+    ).toMatchObject({
+      rows: [
+        {
+          organization_id: 'org_restore_other',
+          month_start: '2026-12-01',
+          pool: 'customer',
+          status: 'reserved',
+        },
+      ],
+    });
   });
 
   it('lists a released unit the restore brought back reserved and never releases it', async () => {

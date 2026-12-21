@@ -1,8 +1,12 @@
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { BillingIdentities } from '@/modules/metering/public/billing-statement';
-import { type RestoreBaseline } from './restore-baseline';
+import { type RestoreBaseline, RestoreBaselineError } from './restore-baseline';
 import { parseRestoreBaselineText } from './restore-baseline-parser';
-import { readRestoreFence, readSafeBaselineFile } from './restore-fence';
+import {
+  readRestoreFence,
+  readSafeBaselineFile,
+  requireHeldFence,
+} from './restore-fence';
 
 export type { RestoreBaseline } from './restore-baseline';
 /**
@@ -189,12 +193,66 @@ export function compareBillingAgainstBaseline(
   return { blocked: missing.length > 0, missing };
 }
 
-/** Reads `--baseline` when the command was given one; otherwise there is no guard. */
+/**
+ * Reads `--baseline` when the command was given one; otherwise there is no
+ * guard. Under a held fence the baseline itself must be the one captured for
+ * that restore: a stale or empty file that merely parses is refused, so it
+ * cannot let a write or prune proceed against a restored database.
+ */
 export function readSuppliedBaseline(
   path: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
 ): RestoreBaseline | undefined {
   if (path === undefined) return undefined;
-  return parseRestoreBaselineText(readSafeBaselineFile(path));
+  const baseline = parseRestoreBaselineText(readSafeBaselineFile(path));
+  if (!restoreGuardRequired(env)) return baseline;
+  // Same Restore point as the fence, or this baseline is for another restore.
+  requireHeldFence(env, baseline.restorePoint);
+  if (baseline.source.kind === 'live') databaseSourceIdentity(env, baseline);
+  return baseline;
+}
+
+/**
+ * A live baseline must name the database and Redis database the guarded
+ * command is about to write to. A dump baseline has no live identity to
+ * check (its scratch database is deliberately different), so it is exempt.
+ */
+function databaseSourceIdentity(
+  env: NodeJS.ProcessEnv,
+  baseline: RestoreBaseline,
+): void {
+  const databaseUrl = env['DATABASE_URL']?.trim() ?? '';
+  let database: string | undefined;
+  try {
+    database = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
+  } catch {
+    database = undefined;
+  }
+  if (database === undefined || database === '') {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'a held fence needs a readable DATABASE_URL to verify the baseline source',
+    );
+  }
+  const redisUrl = env['REDIS_URL']?.trim() ?? '';
+  let redisDatabase: number | undefined;
+  try {
+    const index = new URL(redisUrl).pathname.replace(/^\//, '');
+    redisDatabase = index === '' ? 0 : Number(index);
+  } catch {
+    redisDatabase = undefined;
+  }
+  if (
+    baseline.source.database !== database ||
+    (baseline.source.redisDatabase !== undefined &&
+      redisDatabase !== undefined &&
+      baseline.source.redisDatabase !== redisDatabase)
+  ) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'the supplied baseline was captured from another database or Redis database',
+    );
+  }
 }
 
 export function refuseOnMissingBaselineRows(

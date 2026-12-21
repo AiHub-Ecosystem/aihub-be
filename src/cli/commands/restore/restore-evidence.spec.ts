@@ -463,8 +463,7 @@ describe('restore:evidence', () => {
           {
             quota: new Map([['org_a:2026-12', null]]),
             sandbox: {
-              reserved: new Set<string>(),
-              released: new Set<string>(),
+              reservations: new Map(),
               defaults: new Map<string, number>(),
               overrides: new Map<string, number>(),
             },

@@ -23,6 +23,13 @@ const SANDBOX_INSERT_SQL = `
   RETURNING request_id
 `;
 
+const SANDBOX_BY_REQUEST_SQL = `
+  SELECT organization_id, to_char(month_start, 'YYYY-MM-DD') AS month_start, pool,
+         status
+  FROM sandbox_dispatch_reservations
+  WHERE request_id = $1
+`;
+
 const CLOSURE_INSERT_SQL = `
   INSERT INTO billing_month_closures
     (organization_id, billing_month, operation, billable_requests,
@@ -153,6 +160,26 @@ export async function performRestoreApplyStep(
       step.reservation.monthStart,
       step.reservation.pool,
     );
+    if (rows.length === 0) {
+      // The request id already exists. It is only idempotent when that row is
+      // the same reservation, status included; another Organization, month,
+      // pool or a released unit is a conflict that is never overwritten.
+      const existing = await database.$queryRawUnsafe<readonly unknown[]>(
+        SANDBOX_BY_REQUEST_SQL,
+        step.reservation.requestId,
+      );
+      const stored = existing[0];
+      if (
+        !isRecord(stored) ||
+        storedField(stored, 'organization_id') !==
+          step.reservation.organizationId ||
+        storedField(stored, 'month_start') !== step.reservation.monthStart ||
+        storedField(stored, 'pool') !== step.reservation.pool ||
+        storedField(stored, 'status') !== 'reserved'
+      ) {
+        throw new RestoreConflictError('sandbox_reservation');
+      }
+    }
     return {
       kind: step.kind,
       request_id: step.reservation.requestId,

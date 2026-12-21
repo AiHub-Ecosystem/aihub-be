@@ -1,4 +1,5 @@
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
+import { planRestoreApply } from './restore-apply-plan';
 import { sandboxInventory } from './restore-evidence-report';
 import {
   compareIdempotency,
@@ -32,17 +33,47 @@ describe('compareQuota', () => {
 describe('compareSandbox', () => {
   const baseline = exampleBaseline();
   const current = {
-    reserved: new Set<string>(),
-    released: new Set<string>(),
+    reservations: new Map<
+      string,
+      {
+        organizationId: string;
+        monthStart: string;
+        pool: string;
+        status: 'reserved' | 'released';
+      }
+    >(),
     defaults: new Map<string, number>(),
     overrides: new Map<string, number>(),
   };
+  const fixture = baseline.sandbox.released.rows[0];
+  if (fixture === undefined) throw new Error('fixture has no released row');
+  /** The planned Sandbox steps for one comparison: conflicts must plan none. */
+  function plannedSandboxSteps(
+    comparison: ReturnType<typeof compareSandbox>,
+  ): readonly unknown[] {
+    return planRestoreApply(baseline, {
+      quota: [],
+      sandbox: comparison,
+      idempotency: [],
+      billingMissing: [],
+    }).filter((step) => step.kind === 'sandbox_reservation');
+  }
 
   it('lists a missing reservation and a released unit brought back reserved', () => {
     expect(
       compareSandbox(baseline, {
         ...current,
-        reserved: new Set(['req_2']),
+        reservations: new Map([
+          [
+            'req_2',
+            {
+              organizationId: fixture.organizationId,
+              monthStart: fixture.monthStart,
+              pool: fixture.pool,
+              status: 'reserved',
+            },
+          ],
+        ]),
       }).map((row) => row.kind),
     ).toEqual([
       'missing_reservation',
@@ -50,6 +81,103 @@ describe('compareSandbox', () => {
       'missing_allowance_default',
       'missing_allowance_override',
     ]);
+  });
+
+  it('reports a same-request row with another identity and plans no reinsert', () => {
+    const reserved = baseline.sandbox.reserved.rows[0];
+    if (reserved === undefined) throw new Error('fixture has no reserved row');
+    // Same request id, wrong Organization: it is not the unit the baseline
+    // proves, so it is a conflict, never overwritten or applied.
+    const comparison = compareSandbox(baseline, {
+      ...current,
+      reservations: new Map([
+        [
+          reserved.requestId,
+          {
+            organizationId: 'org_other',
+            monthStart: reserved.monthStart,
+            pool: reserved.pool,
+            status: 'reserved' as const,
+          },
+        ],
+      ]),
+    });
+    expect(comparison).toContainEqual(
+      expect.objectContaining({
+        kind: 'reservation_conflict',
+        requestId: reserved.requestId,
+      }),
+    );
+    expect(comparison.map((row) => row.kind)).not.toContain(
+      'missing_reservation',
+    );
+    expect(plannedSandboxSteps(comparison)).toEqual([]);
+  });
+
+  it('reports every identity field that differs as one distinct conflict', () => {
+    const reserved = baseline.sandbox.reserved.rows[0];
+    if (reserved === undefined) throw new Error('fixture has no reserved row');
+    for (const [changed, expected] of [
+      [{ organizationId: 'org_other' }, { organizationId: 'org_other' }],
+      [{ monthStart: '2026-11-01' }, { monthStart: '2026-11-01' }],
+      [{ pool: 'environment' }, {}],
+    ] as const) {
+      const comparison = compareSandbox(baseline, {
+        ...current,
+        reservations: new Map([
+          [
+            reserved.requestId,
+            {
+              organizationId: reserved.organizationId,
+              monthStart: reserved.monthStart,
+              pool: reserved.pool,
+              status: 'reserved' as const,
+              ...changed,
+            },
+          ],
+        ]),
+      });
+      expect(comparison).toContainEqual(
+        expect.objectContaining({
+          kind: 'reservation_conflict',
+          requestId: reserved.requestId,
+          ...expected,
+        }),
+      );
+      // Never a missing unit: the row exists with another identity, so an
+      // insert-if-absent would treat it as already present.
+      expect(comparison.map((row) => row.kind)).not.toContain(
+        'missing_reservation',
+      );
+      expect(plannedSandboxSteps(comparison)).toEqual([]);
+    }
+  });
+
+  it('keeps a status difference as its own unknown, not a row conflict', () => {
+    const reserved = baseline.sandbox.reserved.rows[0];
+    if (reserved === undefined) throw new Error('fixture has no reserved row');
+    // Same Organization, month and pool, but the unit now reads released:
+    // that is the released-after-reserved unknown, never overwritten.
+    const comparison = compareSandbox(baseline, {
+      ...current,
+      reservations: new Map([
+        [
+          reserved.requestId,
+          {
+            organizationId: reserved.organizationId,
+            monthStart: reserved.monthStart,
+            pool: reserved.pool,
+            status: 'released' as const,
+          },
+        ],
+      ]),
+    });
+    expect(comparison.map((row) => row.kind)).toContain(
+      'released_after_reserved',
+    );
+    expect(comparison.map((row) => row.kind)).not.toContain(
+      'reservation_conflict',
+    );
   });
 
   it('reports a conflicting limit instead of overwriting it', () => {

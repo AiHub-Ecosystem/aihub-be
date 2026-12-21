@@ -1192,7 +1192,8 @@ async function scratchDatabaseUrl(options) {
  * @returns {Promise<string>}
  */
 async function readSafeScratchUrlFile(path) {
-  return runCliCommand(readSafeSecretFileDescriptor, path);
+  const content = await runCliCommand(readSafeSecretFileDescriptor, path);
+  return typeof content === 'string' ? content : String(content);
 }
 
 /**

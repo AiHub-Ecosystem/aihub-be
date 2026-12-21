@@ -41,6 +41,99 @@ export function compareQuota(
   });
 }
 
+/**
+ * The admission-seam conflicts of one baseline's effective allowance: a
+ * consumed count that went down, an over-limit month, a changed policy, or an
+ * Organization the capture could not read. `read` returns null when the policy
+ * is unreadable, which is an explicit unknown, never a default.
+ */
+export async function compareAllowance(
+  baseline: RestoreBaseline,
+  monthStart: Date,
+  read: (
+    organizationId: string,
+    monthStart: Date,
+  ) => Promise<{
+    readonly monthlyLimit: number;
+    readonly reserved: number;
+    readonly sharedMonthlyLimit: number;
+    readonly sharedReserved: number;
+  } | null>,
+): Promise<readonly RestoreSandboxComparison[]> {
+  const conflicts: RestoreSandboxComparison[] = [];
+  for (const row of baseline.sandbox.allowance.effective) {
+    const now = await read(row.organizationId, monthStart);
+    if (now === null) {
+      conflicts.push({
+        kind: 'allowance_unreadable',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+      });
+      continue;
+    }
+    if (
+      now.reserved < row.reserved ||
+      now.sharedReserved < row.sharedReserved
+    ) {
+      conflicts.push({
+        kind: 'allowance_lowered',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: row.reserved,
+        current: now.reserved,
+      });
+    }
+    if (now.sharedReserved > now.sharedMonthlyLimit) {
+      conflicts.push({
+        kind: 'shared_limit_exceeded',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: now.sharedMonthlyLimit,
+        current: now.sharedReserved,
+      });
+    }
+    if (now.reserved > now.monthlyLimit) {
+      conflicts.push({
+        kind: 'organization_limit_exceeded',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: now.monthlyLimit,
+        current: now.reserved,
+      });
+    }
+    // A changed policy is a reconciliation item: admission must not resume on
+    // a limit the baseline never recorded.
+    if (now.monthlyLimit !== row.monthlyLimit) {
+      conflicts.push({
+        kind: 'allowance_limit_changed',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: row.monthlyLimit,
+        current: now.monthlyLimit,
+      });
+    }
+    if (now.sharedMonthlyLimit !== row.sharedMonthlyLimit) {
+      conflicts.push({
+        kind: 'shared_limit_changed',
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+        baseline: row.sharedMonthlyLimit,
+        current: now.sharedMonthlyLimit,
+      });
+    }
+  }
+  // Organizations the capture could not read are still unknown, and one that
+  // reads now is not a reason to clear them.
+  for (const organizationId of baseline.sandbox.allowance.unreadable ?? []) {
+    conflicts.push({
+      kind: 'allowance_unreadable',
+      organizationId,
+      monthStart: monthStart.toISOString().slice(0, 10),
+    });
+  }
+  return conflicts;
+}
+
 export interface RestoreSandboxComparison {
   readonly kind:
     | 'missing_reservation'
@@ -54,7 +147,8 @@ export interface RestoreSandboxComparison {
     | 'shared_limit_exceeded'
     | 'organization_limit_exceeded'
     | 'allowance_limit_changed'
-    | 'shared_limit_changed';
+    | 'shared_limit_changed'
+    | 'reservation_conflict';
   readonly requestId?: string;
   readonly organizationId?: string;
   readonly monthStart?: string;
@@ -63,8 +157,16 @@ export interface RestoreSandboxComparison {
 }
 
 export interface RestoreSandboxCurrent {
-  readonly reserved: ReadonlySet<string>;
-  readonly released: ReadonlySet<string>;
+  /** Every surviving reservation by request id, with its full identity. */
+  readonly reservations: ReadonlyMap<
+    string,
+    {
+      readonly organizationId: string;
+      readonly monthStart: string;
+      readonly pool: string;
+      readonly status: 'reserved' | 'released';
+    }
+  >;
   readonly defaults: ReadonlyMap<string, number>;
   readonly overrides: ReadonlyMap<string, number>;
   /** Admission-seam conflicts the store already read. */
@@ -78,24 +180,46 @@ export function compareSandbox(
   const differences: RestoreSandboxComparison[] = [
     ...(current.allowance ?? []),
   ];
+  // A same-request row with another Organization, month or pool is a wrong
+  // row, not the unit the baseline proves: it is reported and never
+  // overwritten, and it gets no apply step. A status difference is not a
+  // wrong row: the branches below keep it as its own distinct unknown.
+  const conflicting = (requestId: string): boolean => {
+    const row = current.reservations.get(requestId);
+    const baselineRow = [
+      ...baseline.sandbox.reserved.rows,
+      ...baseline.sandbox.released.rows,
+    ].find((entry) => entry.requestId === requestId);
+    if (row === undefined || baselineRow === undefined) return false;
+    if (
+      row.organizationId === baselineRow.organizationId &&
+      row.monthStart === baselineRow.monthStart &&
+      row.pool === baselineRow.pool
+    ) {
+      return false;
+    }
+    differences.push({
+      kind: 'reservation_conflict',
+      requestId,
+      organizationId: row.organizationId,
+      monthStart: row.monthStart,
+    });
+    return true;
+  };
   for (const row of baseline.sandbox.reserved.rows) {
+    if (conflicting(row.requestId)) continue;
+    const currentRow = current.reservations.get(row.requestId);
     // A reserved unit that now reads released is still treated as held: the
     // baseline proves it was reserved, so the conservative recovery restores
     // it (the insert-if-absent reuses the row's month and pool).
-    if (
-      !current.reserved.has(row.requestId) &&
-      !current.released.has(row.requestId)
-    ) {
+    if (currentRow === undefined) {
       differences.push({
         kind: 'missing_reservation',
         requestId: row.requestId,
         organizationId: row.organizationId,
         monthStart: row.monthStart,
       });
-    } else if (
-      !current.reserved.has(row.requestId) &&
-      current.released.has(row.requestId)
-    ) {
+    } else if (currentRow.status === 'released') {
       differences.push({
         kind: 'released_after_reserved',
         requestId: row.requestId,
@@ -107,7 +231,8 @@ export function compareSandbox(
   // A released unit the restore brought back reserved is never released
   // automatically: the Organization may already have spent it.
   for (const row of baseline.sandbox.released.rows) {
-    if (current.reserved.has(row.requestId)) {
+    if (conflicting(row.requestId)) continue;
+    if (current.reservations.get(row.requestId)?.status === 'reserved') {
       differences.push({
         kind: 'resurrected_released',
         requestId: row.requestId,

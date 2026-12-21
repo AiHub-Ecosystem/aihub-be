@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import {
   constants,
-  type Stats,
   closeSync,
+  existsSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, parse, resolve, sep } from 'node:path';
 
 import { RestoreBaselineError } from './restore-baseline';
 
@@ -48,73 +48,251 @@ function markerValue(content: string, key: string): string | undefined {
   return value === undefined || value === '' ? undefined : value;
 }
 
+/** One ancestor directory's filesystem identity (device and inode). */
+export interface DirectoryIdentity {
+  readonly path: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+}
+
 /**
- * Refuses a path that reaches its target through a symlink or a non-directory
- * component: a marker or baseline redirected elsewhere is not the file the
- * operator named. Only the final component may be absent, which the caller
- * then treats as its own ordinary case; a missing parent is refused, because a
- * later step could recreate it as a symlink.
+ * Every existing ancestor directory's identity, root first. Where a held
+ * descriptor cannot be used (see `holdParentChain`), this is what brackets a
+ * pathname open or rename: a parent that changes identity in between is
+ * detected and refused.
  */
-function assertNoSymlinkedParent(absolute: string): void {
-  const parts = resolve(absolute).split(sep);
-  let current = parts[0] === '' ? sep : (parts[0] ?? sep);
-  const rest = parts.slice(1);
-  for (const [index, part] of rest.entries()) {
+export function parentChain(absolute: string): readonly DirectoryIdentity[] {
+  const root = parse(resolve(absolute)).root;
+  const parts = resolve(absolute).slice(root.length).split(sep).slice(0, -1);
+  let current = root;
+  const chain: DirectoryIdentity[] = [];
+  for (const part of parts) {
     current = join(current, part);
-    let stats;
-    try {
-      stats = lstatSync(current);
-    } catch (error) {
-      if (
-        (error as NodeJS.ErrnoException).code === 'ENOENT' &&
-        index === rest.length - 1
-      ) {
-        return;
-      }
-      throw new RestoreBaselineError(
-        'RESTORE_BASELINE_PATH_UNSAFE',
-        'the path has a missing parent or cannot be inspected; refusing to guess',
-      );
-    }
-    if (stats.isSymbolicLink()) {
-      throw new RestoreBaselineError(
-        'RESTORE_BASELINE_PATH_UNSAFE',
-        'the path goes through a symlink',
-      );
-    }
-    if (index < rest.length - 1 && !stats.isDirectory()) {
+    const stats = lstatSync(current, { bigint: true });
+    if (!stats.isDirectory()) {
       throw new RestoreBaselineError(
         'RESTORE_BASELINE_PATH_UNSAFE',
         'the path goes through a non-directory',
       );
     }
+    chain.push({ path: current, dev: stats.dev, ino: stats.ino });
+  }
+  return chain;
+}
+
+/**
+ * Refuses when any ancestor changed identity since `before`, which is what a
+ * parent swapped for a symlink does. This is the fallback for platforms where
+ * `holdParentChain` cannot resolve through a descriptor: a swap reverted
+ * exactly inside the bracket is the documented remaining window there.
+ */
+export function assertStableParents(
+  absolute: string,
+  before: readonly DirectoryIdentity[],
+): void {
+  const after = parentChain(absolute);
+  let changed = after.length !== before.length;
+  // Same length, so every index exists on both sides.
+  for (const [index, entry] of after.entries()) {
+    const previous = before[index];
+    if (
+      previous === undefined ||
+      entry.dev !== previous.dev ||
+      entry.ino !== previous.ino
+    ) {
+      changed = true;
+    }
+  }
+  if (changed) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      'a parent directory changed while the path was in use; refusing to guess',
+    );
   }
 }
 
 // O_NOFOLLOW refuses a final-component symlink at open time, closing the gap
-// between the check above and the open. It is unsupported on Windows (zero),
-// where the lstat check stays the best effort; the one-off container is Linux.
+// between a check and the open. It is unsupported on Windows (zero), where the
+// held-chain fallback's identity checks stay the best effort.
 const O_NOFOLLOW =
   (constants as { readonly O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+const O_DIRECTORY =
+  (constants as { readonly O_DIRECTORY?: number }).O_DIRECTORY ?? 0;
 const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW;
+const DIRECTORY_FLAGS = constants.O_RDONLY | O_NOFOLLOW | O_DIRECTORY;
+// /proc/self/fd/<fd>/<name> resolves from the held directory inode, so on Linux
+// it gives Node the descriptor-relative open and rename it does not expose.
+const PROC_SELF_FD =
+  process.platform !== 'win32' && existsSync('/proc/self/fd');
+
+/**
+ * One held ancestor chain. Operations resolve through it instead of the
+ * pathname, so a parent renamed away and replaced by a symlink cannot redirect
+ * them.
+ */
+export interface HeldParents {
+  /** The path of `name` inside the held directory. */
+  pathFor(name: string): string;
+  /**
+   * Refuses when the pathname no longer names the held chain. A no-op where
+   * the held descriptor already guarantees it.
+   */
+  assertUnchanged(): void;
+  close(): void;
+}
+
+export interface HoldParentsOptions {
+  /** Creates missing components through the held chain, never by pathname. */
+  readonly create?: boolean;
+}
+
+function unsafePath(message: string): RestoreBaselineError {
+  return new RestoreBaselineError('RESTORE_BASELINE_PATH_UNSAFE', message);
+}
+
+function parentOpenError(error: unknown): RestoreBaselineError {
+  if (error instanceof RestoreBaselineError) return error;
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ELOOP' || code === 'ENOTDIR') {
+    return unsafePath('the path goes through a symlink or a non-directory');
+  }
+  return unsafePath(
+    'the path has a missing parent or cannot be inspected; refusing to guess',
+  );
+}
+
+function openHeldDirectory(path: string): number {
+  const descriptor = openSync(path, DIRECTORY_FLAGS);
+  try {
+    if (!fstatSync(descriptor).isDirectory()) {
+      throw unsafePath('the path goes through a non-directory');
+    }
+    return descriptor;
+  } catch (error) {
+    closeSync(descriptor);
+    throw error;
+  }
+}
+
+/**
+ * Opens `directory` and every ancestor, holding the final descriptor. On a
+ * platform with `/proc/self/fd` each component is opened from the previous
+ * held descriptor with O_NOFOLLOW, so the walk is an `openat` chain: a parent
+ * swapped for a symlink at any point either fails the open or is irrelevant,
+ * because later operations resolve through the descriptor, never the
+ * pathname. Windows has no descriptor-relative open, so there the chain is
+ * recorded by identity and re-checked around each operation: a swap is
+ * detected and refused, with the syscall between the check and the operation
+ * as the documented remaining window.
+ */
+export function holdParentChain(
+  directory: string,
+  options: HoldParentsOptions = {},
+): HeldParents {
+  const resolved = resolve(directory);
+  // A swap reverted exactly inside the check-operation-check bracket is the
+  // documented remaining window of this fallback.
+  if (!PROC_SELF_FD) {
+    if (options.create === true) {
+      mkdirSync(resolved, { recursive: true, mode: 0o700 });
+    }
+    let chain: readonly DirectoryIdentity[];
+    try {
+      // The chain of a child of the directory includes the directory itself.
+      chain = parentChain(join(resolved, 'held'));
+    } catch (error) {
+      throw parentOpenError(error);
+    }
+    return {
+      pathFor: (name) => join(resolved, name),
+      assertUnchanged: () => {
+        try {
+          assertStableParents(join(resolved, 'held'), chain);
+        } catch (error) {
+          throw parentOpenError(error);
+        }
+      },
+      close: () => undefined,
+    };
+  }
+  const root = parse(resolved).root;
+  const parts = resolved.slice(root.length).split(sep).filter(Boolean);
+  let descriptor: number;
+  try {
+    descriptor = openHeldDirectory(root);
+  } catch (error) {
+    throw parentOpenError(error);
+  }
+  try {
+    for (const part of parts) {
+      const path = join('/proc/self/fd', String(descriptor), part);
+      let next: number;
+      try {
+        next = openHeldDirectory(path);
+      } catch (error) {
+        if (
+          options.create !== true ||
+          (error as NodeJS.ErrnoException).code !== 'ENOENT'
+        ) {
+          throw error;
+        }
+        // mkdirat through the held descriptor: a swapped pathname cannot
+        // redirect the new directory, because it is created inside the
+        // directory already resolved from its inode.
+        mkdirSync(path, { mode: 0o700 });
+        next = openHeldDirectory(path);
+      }
+      closeSync(descriptor);
+      descriptor = next;
+    }
+  } catch (error) {
+    closeSync(descriptor);
+    throw parentOpenError(error);
+  }
+  const fd = descriptor;
+  return {
+    pathFor: (name) => join('/proc/self/fd', String(fd), name),
+    assertUnchanged: () => undefined,
+    close: () => closeSync(fd),
+  };
+}
 
 /**
  * Opens the path once and decides on the descriptor, so the checked file is
- * exactly the one consumed: a swap after the parent check can only make the
- * open fail, never redirect it.
+ * exactly the one consumed: the open and the final check resolve through the
+ * held parent chain, so a swapped parent can only make it fail.
  */
 function readCheckedFile(
   absolute: string,
-  refuse: (stats: Stats) => RestoreBaselineError | undefined,
+  refuse: (stats: {
+    readonly isFile: () => boolean;
+    readonly mode: bigint;
+  }) => RestoreBaselineError | undefined,
 ): string {
-  const descriptor = openSync(absolute, READ_FLAGS);
+  const held = holdParentChain(dirname(absolute));
   try {
-    const stats = fstatSync(descriptor);
-    const error = refuse(stats);
-    if (error !== undefined) throw error;
-    return readFileSync(descriptor, 'utf8');
+    const target = held.pathFor(basename(absolute));
+    held.assertUnchanged();
+    const descriptor = openSync(target, READ_FLAGS);
+    try {
+      const stats = fstatSync(descriptor, { bigint: true });
+      const error = refuse(stats);
+      if (error !== undefined) throw error;
+      // The path still names this descriptor: on the fallback a parent swap
+      // before or after the open is caught here.
+      held.assertUnchanged();
+      const named = lstatSync(target, { bigint: true });
+      if (named.dev !== stats.dev || named.ino !== stats.ino) {
+        throw unsafePath(
+          'the path no longer names the opened file; refusing to guess',
+        );
+      }
+      return readFileSync(descriptor, 'utf8');
+    } finally {
+      closeSync(descriptor);
+    }
   } finally {
-    closeSync(descriptor);
+    held.close();
   }
 }
 
@@ -129,7 +307,6 @@ export function readRestoreFence(
 ): RestoreFenceMarker | undefined {
   const path = fencePath(env);
   if (path === '') return undefined;
-  assertNoSymlinkedParent(path);
   let content: string;
   try {
     // A symlink or a directory at the marker path is not absent: it is a
@@ -200,7 +377,6 @@ export function readSafeBaselineFile(path: string): string {
   }
   const absolute = resolve(path);
   try {
-    assertNoSymlinkedParent(absolute);
     return readCheckedFile(absolute, (stats) =>
       stats.isFile()
         ? undefined
@@ -232,7 +408,6 @@ export function readSafeSecretFile(path: string): string {
   }
   const absolute = resolve(path);
   try {
-    assertNoSymlinkedParent(absolute);
     return readCheckedFile(absolute, (stats) => {
       if (!stats.isFile()) {
         return new RestoreBaselineError(
@@ -240,7 +415,7 @@ export function readSafeSecretFile(path: string): string {
           'the secret file is not a regular file',
         );
       }
-      if (process.platform !== 'win32' && (stats.mode & 0o077) !== 0) {
+      if (process.platform !== 'win32' && (stats.mode & 0o077n) !== 0n) {
         return new RestoreBaselineError(
           'RESTORE_BASELINE_PATH_UNSAFE',
           'the secret file is readable by group or others; use mode 0600',
@@ -272,8 +447,17 @@ export interface AtomicBaselineWrite {
  */
 export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
   const target = resolve(input.path);
-  const directory = input.directory ?? dirname(target);
-  assertNoSymlinkedParent(directory);
+  const directory = resolve(input.directory ?? dirname(target));
+  const targetDirectory = resolve(dirname(target));
+  if (
+    !directory.startsWith(targetDirectory + sep) &&
+    directory !== targetDirectory
+  ) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_PATH_UNSAFE',
+      'the baseline directory is outside the target directory',
+    );
+  }
   if (
     lstatExists(target) &&
     (lstatSync(target).isSymbolicLink() || !lstatSync(target).isFile())
@@ -283,49 +467,58 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
       'the baseline target is a symlink or not a regular file',
     );
   }
-  if (
-    !resolve(directory).startsWith(resolve(dirname(target)) + sep) &&
-    resolve(directory) !== resolve(dirname(target))
-  ) {
-    throw new RestoreBaselineError(
-      'RESTORE_BASELINE_PATH_UNSAFE',
-      'the baseline directory is outside the target directory',
-    );
-  }
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  // A parent created above could race with a symlink swap: verify the whole
-  // path again now that every component exists, before anything is opened.
-  assertNoSymlinkedParent(target);
-  const name = target.split(sep).pop() ?? 'baseline.json';
-  const temporary = join(
-    directory,
-    `.${name}.${process.pid}.${createHash('sha256').update(String(Date.now())).digest('hex').slice(0, 8)}.tmp`,
-  );
-  const descriptor = openSync(
-    temporary,
-    // O_NOFOLLOW: a symlink planted at the temp name is refused, never followed.
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW,
-    0o600,
-  );
+  // Every operation below resolves through the held parent chain, not the
+  // pathname, so a directory swapped for a symlink cannot redirect the
+  // creation, the temp file or the rename.
+  const held = holdParentChain(directory, { create: true });
+  const name = basename(target);
+  const temporary = `.${name}.${process.pid}.${createHash('sha256').update(String(Date.now())).digest('hex').slice(0, 8)}.tmp`;
+  let descriptor: number | undefined;
   try {
+    // Re-checked through the held chain, so a target swapped after the walk
+    // above is still refused rather than renamed over.
+    const existing = held.pathFor(name);
+    if (
+      lstatExists(existing) &&
+      (lstatSync(existing).isSymbolicLink() || !lstatSync(existing).isFile())
+    ) {
+      throw new RestoreBaselineError(
+        'RESTORE_BASELINE_PATH_UNSAFE',
+        'the baseline target is a symlink or not a regular file',
+      );
+    }
+    descriptor = openSync(
+      held.pathFor(temporary),
+      // O_EXCL and O_NOFOLLOW: a symlink planted at the temp name is refused.
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW,
+      0o600,
+    );
     writeFileSync(descriptor, input.content, 'utf8');
     closeSync(descriptor);
-    // Re-check immediately before the rename: the directory could have been
-    // swapped while the content was written.
-    assertNoSymlinkedParent(target);
-    renameSync(temporary, target);
+    descriptor = undefined;
+    held.assertUnchanged();
+    renameSync(held.pathFor(temporary), held.pathFor(name));
+    held.assertUnchanged();
   } catch (error) {
-    try {
-      closeSync(descriptor);
-    } catch {
-      // Already closed by the success path.
+    if (descriptor !== undefined) {
+      try {
+        closeSync(descriptor);
+      } catch {
+        // Already closed by the success path.
+      }
     }
-    rmSync(temporary, { force: true });
+    try {
+      rmSync(held.pathFor(temporary), { force: true });
+    } catch {
+      // Nothing was created, or the directory is already gone.
+    }
     if (error instanceof RestoreBaselineError) throw error;
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_IO_FAILED',
       'the baseline file could not be written',
     );
+  } finally {
+    held.close();
   }
   return target;
 }

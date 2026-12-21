@@ -23,7 +23,15 @@ function storeWithSandboxStatus(status: string): RestoreEvidenceCliStore {
     // Only the Sandbox read is reached: it runs first and must refuse.
     database: {
       $queryRawUnsafe: async <T>() =>
-        [{ request_id: 'req_1', status }] as unknown as T,
+        [
+          {
+            request_id: 'req_1',
+            organization_id: 'org_a',
+            month_start: '2026-12-01',
+            pool: 'customer',
+            status,
+          },
+        ] as unknown as T,
       $executeRawUnsafe: async () => 0,
       $transaction: async (work) => work(undefined as never),
     },

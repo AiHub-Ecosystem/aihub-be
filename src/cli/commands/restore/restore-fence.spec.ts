@@ -1,9 +1,19 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { RestoreBaselineError } from './restore-baseline';
 import {
+  assertStableParents,
+  holdParentChain,
+  parentChain,
   readRestoreFence,
   readSafeBaselineFile,
   readSafeSecretFile,
@@ -114,5 +124,49 @@ describe('baseline path safety', () => {
     expect(() =>
       readSafeBaselineFile(join(root, 'absent-dir', 'baseline.json')),
     ).toThrow(RestoreBaselineError);
+  });
+
+  it('refuses when a parent changed identity between the two checks', () => {
+    const root = mkdtempSync(join(tmpdir(), 'restore-baseline-swap-'));
+    const nested = join(root, 'nested');
+    mkdirSync(nested);
+    const target = join(nested, 'baseline.json');
+    const before = parentChain(target);
+    // Simulate the swap: the recorded identity of the last parent is stale.
+    const swapped = before.map((entry, index) =>
+      index === before.length - 1 ? { ...entry, ino: entry.ino + 1n } : entry,
+    );
+    expect(() => assertStableParents(target, swapped)).toThrow(
+      RestoreBaselineError,
+    );
+    expect(() => assertStableParents(target, before)).not.toThrow();
+  });
+
+  it('detects a parent swapped for a symlink through the held chain', () => {
+    const root = mkdtempSync(join(tmpdir(), 'restore-hold-'));
+    const parent = join(root, 'parent');
+    const inner = join(parent, 'inner');
+    mkdirSync(inner, { recursive: true });
+    writeFileSync(join(inner, 'baseline.json'), 'held\n');
+    const elsewhere = mkdtempSync(join(tmpdir(), 'restore-elsewhere-'));
+    mkdirSync(join(elsewhere, 'inner'));
+    writeFileSync(join(elsewhere, 'inner', 'baseline.json'), 'redirected\n');
+
+    const held = holdParentChain(inner);
+    try {
+      expect(() => held.assertUnchanged()).not.toThrow();
+      // Swap the whole parent for a symlink to another tree.
+      renameSync(parent, `${parent}-moved`);
+      symlinkSync(elsewhere, parent, 'dir');
+      expect(() => held.assertUnchanged()).toThrow(RestoreBaselineError);
+      // Where the chain is held by descriptor, the pathname swap is already
+      // irrelevant: the read resolves from the held directory inode.
+      if (process.platform === 'win32') return;
+      expect(readFileSync(held.pathFor('baseline.json'), 'utf8')).toBe(
+        'held\n',
+      );
+    } finally {
+      held.close();
+    }
   });
 });

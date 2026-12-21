@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
 import {
   compareBillingAgainstBaseline,
+  readSuppliedBaseline,
   refuseOnMissingBaselineRows,
   restoreGuardRequired,
 } from './restore-guard';
@@ -203,5 +204,76 @@ describe('restoreGuardRequired', () => {
     expect(restoreGuardRequired({ AIHUB_RESTORE_FENCE_MARKER: marker })).toBe(
       true,
     );
+  });
+});
+
+describe('readSuppliedBaseline under a held fence', () => {
+  function fencedFile(content: unknown): {
+    readonly path: string;
+    readonly env: NodeJS.ProcessEnv;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), 'restore-guard-baseline-'));
+    const path = join(dir, 'baseline.json');
+    writeFileSync(path, JSON.stringify(content));
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    return {
+      path,
+      env: {
+        AIHUB_RESTORE_FENCE_MARKER: marker,
+        DATABASE_URL: 'postgres://user:secret@db.internal:5432/aihub',
+        REDIS_URL: 'redis://redis.internal:6379/0',
+      },
+    };
+  }
+
+  it('refuses a stale baseline for another Restore point', () => {
+    // A parser-valid baseline captured before a different restore must not
+    // let a guarded billing close, adjust or usage prune proceed.
+    const stalePoint = '2026-12-20T08:00:00.000Z';
+    const { path, env } = fencedFile(
+      exampleBaseline({
+        restorePoint: stalePoint,
+        // The parser requires the window to begin at the Restore point, so a
+        // stale baseline is one captured for its own earlier point.
+        window: { from: stalePoint, to: '2026-12-20T09:00:00.000Z' },
+      }),
+    );
+    expect(() => readSuppliedBaseline(path, env)).toThrow(
+      'does not match the restore fence',
+    );
+  });
+
+  it('refuses a live baseline from another database', () => {
+    const captured = exampleBaseline({
+      source: {
+        ...exampleBaseline().source,
+        database: 'aihub_sandbox',
+      },
+    });
+    const { path, env } = fencedFile(captured);
+    expect(() => readSuppliedBaseline(path, env)).toThrow(
+      'captured from another database or Redis database',
+    );
+  });
+
+  it('accepts the matching baseline and keeps opt-in reads outside a fence', () => {
+    const { path, env } = fencedFile(exampleBaseline());
+    expect(readSuppliedBaseline(path, env)?.restorePoint).toBe(
+      '2026-12-20T09:00:00.000Z',
+    );
+    // Outside a held fence an explicitly supplied baseline stays opt-in.
+    const stalePoint = '2026-12-20T08:00:00.000Z';
+    const stale = fencedFile(
+      exampleBaseline({
+        restorePoint: stalePoint,
+        window: { from: stalePoint, to: '2026-12-20T09:00:00.000Z' },
+      }),
+    );
+    expect(
+      readSuppliedBaseline(stale.path, {
+        AIHUB_RESTORE_FENCE_MARKER: join(tmpdir(), 'no-fence-here'),
+      })?.restorePoint,
+    ).toBe(stalePoint);
   });
 });

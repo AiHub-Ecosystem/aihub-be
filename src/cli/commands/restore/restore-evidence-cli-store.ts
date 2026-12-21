@@ -35,7 +35,7 @@ import {
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
 import {
-  type RestoreSandboxComparison,
+  compareAllowance,
   compareIdempotency,
   compareQuota,
   compareSandbox,
@@ -77,8 +77,15 @@ export interface RestoreEvidenceCliStoreInput {
 }
 
 interface EvidenceTables {
-  readonly sandboxReserved: ReadonlySet<string>;
-  readonly sandboxReleased: ReadonlySet<string>;
+  readonly sandboxReservations: ReadonlyMap<
+    string,
+    {
+      readonly organizationId: string;
+      readonly monthStart: string;
+      readonly pool: string;
+      readonly status: 'reserved' | 'released';
+    }
+  >;
   readonly allowanceDefaults: ReadonlyMap<string, number>;
   readonly allowanceOverrides: ReadonlyMap<string, number>;
   readonly idempotency: ReadonlyMap<
@@ -144,95 +151,6 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     };
   }
 
-  /**
-   * The consumed Sandbox allowance now, per Organization the baseline saw,
-   * read through the admission seam the dispatcher uses. A month whose rows
-   * were rolled back reads lower, which is exactly the replenishment the
-   * baseline must expose before admission resumes.
-   */
-  private async allowanceConflicts(
-    baseline: RestoreBaseline,
-  ): Promise<RestoreSandboxComparison[]> {
-    const conflicts: RestoreSandboxComparison[] = [];
-    const monthStart = new Date(
-      `${baseline.window.from.slice(0, 7)}-01T00:00:00.000Z`,
-    );
-    for (const row of baseline.sandbox.allowance.effective) {
-      const now = await this.input.sandbox.allowanceFor(
-        row.organizationId,
-        monthStart,
-      );
-      if (now === null) {
-        conflicts.push({
-          kind: 'allowance_unreadable',
-          organizationId: row.organizationId,
-          monthStart: row.monthStart,
-        });
-        continue;
-      }
-      if (
-        now.reserved < row.reserved ||
-        now.sharedReserved < row.sharedReserved
-      ) {
-        conflicts.push({
-          kind: 'allowance_lowered',
-          organizationId: row.organizationId,
-          monthStart: row.monthStart,
-          baseline: row.reserved,
-          current: now.reserved,
-        });
-      }
-      if (now.sharedReserved > now.sharedMonthlyLimit) {
-        conflicts.push({
-          kind: 'shared_limit_exceeded',
-          organizationId: row.organizationId,
-          monthStart: row.monthStart,
-          baseline: now.sharedMonthlyLimit,
-          current: now.sharedReserved,
-        });
-      }
-      if (now.reserved > now.monthlyLimit) {
-        conflicts.push({
-          kind: 'organization_limit_exceeded',
-          organizationId: row.organizationId,
-          monthStart: row.monthStart,
-          baseline: now.monthlyLimit,
-          current: now.reserved,
-        });
-      }
-      // A changed policy is a reconciliation item: admission must not resume
-      // on a limit the baseline never recorded.
-      if (now.monthlyLimit !== row.monthlyLimit) {
-        conflicts.push({
-          kind: 'allowance_limit_changed',
-          organizationId: row.organizationId,
-          monthStart: row.monthStart,
-          baseline: row.monthlyLimit,
-          current: now.monthlyLimit,
-        });
-      }
-      if (now.sharedMonthlyLimit !== row.sharedMonthlyLimit) {
-        conflicts.push({
-          kind: 'shared_limit_changed',
-          organizationId: row.organizationId,
-          monthStart: row.monthStart,
-          baseline: row.sharedMonthlyLimit,
-          current: now.sharedMonthlyLimit,
-        });
-      }
-    }
-    // Organizations the capture could not read are still unknown, and one
-    // that reads now is not a reason to clear them.
-    for (const organizationId of baseline.sandbox.allowance.unreadable ?? []) {
-      conflicts.push({
-        kind: 'allowance_unreadable',
-        organizationId,
-        monthStart: `${baseline.window.from.slice(0, 7)}-01`,
-      });
-    }
-    return conflicts;
-  }
-
   private async readTables(baseline: RestoreBaseline): Promise<EvidenceTables> {
     const client = this.input.database;
     const windowFrom = new Date(baseline.window.from);
@@ -240,25 +158,42 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const monthStart = monthStartOf(windowFrom);
 
     const sandboxRows = await client.$queryRawUnsafe<readonly unknown[]>(
-      `SELECT request_id, status FROM sandbox_dispatch_reservations
+      `SELECT request_id, organization_id, month_start::text AS month_start,
+              pool, status
+       FROM sandbox_dispatch_reservations
        WHERE month_start >= $1::date`,
       monthStart,
     );
-    const sandboxReserved = new Set<string>();
-    const sandboxReleased = new Set<string>();
+    const sandboxReservations = new Map<
+      string,
+      {
+        organizationId: string;
+        monthStart: string;
+        pool: string;
+        status: 'reserved' | 'released';
+      }
+    >();
     for (const value of sandboxRows) {
-      if (!isRecord(value) || typeof value['request_id'] !== 'string') {
+      if (
+        !isRecord(value) ||
+        typeof value['request_id'] !== 'string' ||
+        typeof value['organization_id'] !== 'string' ||
+        typeof value['month_start'] !== 'string' ||
+        typeof value['pool'] !== 'string'
+      ) {
         throw internalError('restore evidence sandbox row is invalid');
       }
       // A corrupted status is refused: reading it as released would suppress
       // the missing-reservation unknown for a unit that may still be held.
-      if (value['status'] === 'reserved') {
-        sandboxReserved.add(value['request_id']);
-      } else if (value['status'] === 'released') {
-        sandboxReleased.add(value['request_id']);
-      } else {
+      if (value['status'] !== 'reserved' && value['status'] !== 'released') {
         throw internalError('restore evidence sandbox status is invalid');
       }
+      sandboxReservations.set(value['request_id'], {
+        organizationId: value['organization_id'],
+        monthStart: value['month_start'],
+        pool: value['pool'],
+        status: value['status'],
+      });
     }
     const defaults = await client.$queryRawUnsafe<readonly unknown[]>(
       'SELECT month_start::text AS month_start, allowance FROM sandbox_allowance_defaults',
@@ -337,8 +272,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       return out;
     };
     return {
-      sandboxReserved,
-      sandboxReleased,
+      sandboxReservations,
       allowanceDefaults: new Map(
         defaults.map((value) => {
           if (
@@ -401,11 +335,15 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       state: {
         quota,
         sandbox: {
-          reserved: tables.sandboxReserved,
-          released: tables.sandboxReleased,
+          reservations: tables.sandboxReservations,
           defaults: tables.allowanceDefaults,
           overrides: tables.allowanceOverrides,
-          allowance: await this.allowanceConflicts(baseline),
+          allowance: await compareAllowance(
+            baseline,
+            new Date(`${baseline.window.from.slice(0, 7)}-01T00:00:00.000Z`),
+            async (organizationId, monthStart) =>
+              this.input.sandbox.allowanceFor(organizationId, monthStart),
+          ),
         },
         idempotency: tables.idempotency,
         usage: currentUsage,
