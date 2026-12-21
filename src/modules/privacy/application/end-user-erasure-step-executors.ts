@@ -22,7 +22,7 @@ export interface ErasureBatch {
   readonly pending: number;
 }
 
-/** Per-batch counters sum; snapshot fields keep the latest value (D6). */
+/** Counters a batch reports; see `batchCounts` for what a batch keeps. */
 export const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
 const BATCH_KEYS = new Set([...COUNTER_KEYS, 'pending']);
 

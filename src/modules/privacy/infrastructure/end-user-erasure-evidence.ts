@@ -54,6 +54,10 @@ export function outcomeMapping(outcome: StepOutcome): OutcomeMapping {
 
 const BATCHES_KEY = 'batches';
 
+/**
+ * Per-batch counters sum; snapshot fields keep the latest value (D6). Each
+ * batch is also kept under `batches` (bounded) with a running `batch_count`.
+ */
 export function mergeEvidence(
   previous: unknown,
   next: Record<string, unknown>,

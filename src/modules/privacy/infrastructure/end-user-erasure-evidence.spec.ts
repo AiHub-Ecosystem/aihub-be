@@ -50,4 +50,22 @@ describe('end-user erasure evidence', () => {
     expect(evidence?.['batch_count']).toBe(RETAINED_BATCH_COUNT + 5);
     expect(evidence?.['erased']).toBe(RETAINED_BATCH_COUNT + 5);
   });
+
+  it('merges into legacy evidence that has no batches', () => {
+    // Older evidence summed counters but kept no batch list. The totals keep
+    // summing; batch_count starts at the batches recorded from now on, so it
+    // does not pretend to know the batches behind the legacy total.
+    expect(
+      mergeEvidence(
+        { erased: 5, pending: 0, checked_at: 'old' },
+        { erased: 2, pending: 3 },
+      ),
+    ).toEqual({
+      erased: 7,
+      pending: 3,
+      checked_at: 'old',
+      batches: [{ erased: 2, pending: 3 }],
+      batch_count: 1,
+    });
+  });
 });
