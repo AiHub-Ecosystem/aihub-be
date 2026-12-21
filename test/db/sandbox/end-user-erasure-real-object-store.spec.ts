@@ -29,7 +29,7 @@ import {
   objectStoreTarget,
   putObject,
 } from '../shared/object-store';
-import { storeChartUpload } from './support/chart-database';
+import { storeChartUpload } from '../writing/support/chart-database';
 
 // #2259: the chart and audio erasure steps against a real S3-compatible
 // store, not the in-memory bucket. Runs in the database lane with

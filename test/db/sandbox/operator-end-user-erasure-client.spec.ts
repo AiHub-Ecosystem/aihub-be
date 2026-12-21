@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { createOperatorEndUserErasureClient } from '@/cli/clients/operator/operator-end-user-erasure-client';
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
-import { storeChartUpload } from './support/chart-database';
+import { storeChartUpload } from '../writing/support/chart-database';
 
 // #2259: the Operator composition is what a real erasure runs, so its chart
 // step must report pending uploads too. With countedErasureStep it dropped

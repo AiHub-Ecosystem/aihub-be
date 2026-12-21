@@ -41,7 +41,7 @@ default verification loop.
 
 ## Running a spec against a real object store
 
-The erasure specs that touch object storage (`test/db/writing/end-user-erasure-real-object-store.spec.ts`)
+The erasure specs that touch object storage (`test/db/sandbox/end-user-erasure-real-object-store.spec.ts`)
 are skipped unless `OBJECT_STORE_TEST_ENDPOINT` names a running S3-compatible
 store; they never fall back to the in-memory bucket. In CI the database job
 starts one, so a missing store fails the spec there instead of skipping it.
@@ -55,7 +55,7 @@ lane's Postgres and Redis:
    container has S3 identities configured. A fresh SeaweedFS has none, so S3
    authentication is off and any key is accepted.
 3. Run the lane as above, e.g.
-   `bun run test:db -- test/db/writing/end-user-erasure-real-object-store.spec.ts`.
+   `bun run test:db -- test/db/sandbox/end-user-erasure-real-object-store.spec.ts`.
 
 The spec creates the buckets it writes to, builds the production SeaweedFS
 client through its factory, and reroutes only the transport to the lane's
