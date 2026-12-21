@@ -176,7 +176,17 @@ export class PostgresResendWebhookEventPurger
   constructor(private readonly client: AuthRepositoryClient) {}
 
   async prune(now: Date): Promise<number> {
-    return pruneResendWebhookEvents(this.client, now);
+    let deleted = 0;
+    for (
+      let batch = 0;
+      batch < RESEND_WEBHOOK_EVENT_PRUNE_MAX_BATCHES;
+      batch += 1
+    ) {
+      const rows = await pruneResendWebhookEvents(this.client, now);
+      deleted += rows;
+      if (rows < RESEND_WEBHOOK_EVENT_PRUNE_BATCH_SIZE) break;
+    }
+    return deleted;
   }
 
   async pruneClosedRecipients(now: Date): Promise<number> {
@@ -187,22 +197,51 @@ export class PostgresResendWebhookEventPurger
 export async function pruneResendWebhookEvents(
   client: AuthRepositoryClient,
   now: Date,
+  batchSize = RESEND_WEBHOOK_EVENT_PRUNE_BATCH_SIZE,
 ): Promise<number> {
   const rows = await authQueryRows<{ readonly svix_id: string }>(
     client,
-    `DELETE FROM resend_webhook_events event
-     WHERE event.received_at <= CASE
-       WHEN EXISTS (
-         SELECT 1 FROM email_delivery_requests request
-         WHERE request.provider_message_id = event.email_id
-       ) THEN $1::timestamptz - INTERVAL '30 days'
-       ELSE $1::timestamptz - INTERVAL '7 days'
-     END
-     RETURNING event.svix_id`,
-    [now],
+    RESEND_WEBHOOK_EVENT_PRUNE_SQL,
+    [now, batchSize],
   );
   return rows.length;
 }
+
+export const RESEND_WEBHOOK_EVENT_PRUNE_SQL = `
+  WITH candidates AS MATERIALIZED (
+    SELECT event.svix_id
+    FROM resend_webhook_events event
+    WHERE event.received_at <= $1::timestamptz - INTERVAL '30 days'
+       OR (
+         event.received_at <= $1::timestamptz - INTERVAL '7 days'
+         AND NOT EXISTS (
+           SELECT 1 FROM email_delivery_requests request
+           WHERE request.provider_message_id = event.email_id
+         )
+       )
+    ORDER BY event.received_at, event.svix_id
+    LIMIT $2
+    FOR UPDATE OF event SKIP LOCKED
+  )
+  DELETE FROM resend_webhook_events event
+  USING candidates
+  WHERE event.svix_id = candidates.svix_id
+    AND (
+      event.received_at <= $1::timestamptz - INTERVAL '30 days'
+      OR (
+        event.received_at <= $1::timestamptz - INTERVAL '7 days'
+        AND NOT EXISTS (
+          SELECT 1 FROM email_delivery_requests request
+          WHERE request.provider_message_id = event.email_id
+        )
+      )
+    )
+  RETURNING event.svix_id
+`;
+
+export const RESEND_WEBHOOK_EVENT_PRUNE_BATCH_SIZE = 500;
+// The runtime pool bounds each statement at 4 s; this caps the whole pass.
+export const RESEND_WEBHOOK_EVENT_PRUNE_MAX_BATCHES = 100;
 
 export async function pruneClosedUndeliverableRecipients(
   client: AuthRepositoryClient,

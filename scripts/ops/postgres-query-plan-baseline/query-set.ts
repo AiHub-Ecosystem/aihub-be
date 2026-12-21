@@ -1,4 +1,8 @@
 import {
+  RESEND_WEBHOOK_EVENT_PRUNE_BATCH_SIZE,
+  RESEND_WEBHOOK_EVENT_PRUNE_SQL,
+} from '@/modules/auth/email-deliverability/infrastructure/postgres-resend-webhook-receiver';
+import {
   IDEMPOTENCY_COMPLETED_REPLAY_SQL,
   IDEMPOTENCY_INSERT_SQL,
   IDEMPOTENCY_RESERVATION_READ_SQL,
@@ -241,6 +245,17 @@ export function baselineQueries(now: Date): readonly BaselineQuery[] {
       parameters: [cutoff, BASELINE.retentionBatchSize],
       tables: ['idempotency_records'],
       expectedIndexes: ['idempotency_records_expires_idx'],
+      mutates: true,
+    },
+    {
+      name: 'Resend webhook event retention batch',
+      sql: RESEND_WEBHOOK_EVENT_PRUNE_SQL,
+      parameters: [cutoff, RESEND_WEBHOOK_EVENT_PRUNE_BATCH_SIZE],
+      tables: ['resend_webhook_events', 'email_delivery_requests'],
+      expectedIndexes: [
+        'resend_webhook_events_received_at_idx',
+        'email_delivery_requests_provider_message_id_key',
+      ],
       mutates: true,
     },
   ];

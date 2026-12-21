@@ -6,6 +6,7 @@ import {
   PostgresResendWebhookEventPurger,
   PostgresResendWebhookReceiver,
   pruneClosedUndeliverableRecipients,
+  pruneResendWebhookEvents,
 } from '@/modules/auth/email-deliverability/infrastructure/postgres-resend-webhook-receiver';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
@@ -298,6 +299,40 @@ describe('verified Resend delivery persistence', () => {
         )
       ).rows.map((row) => row.svix_id),
     ).toEqual(['joined-live', 'unmatched-live']);
+  });
+
+  it('prunes in bounded batches and preserves rows that become correlated', async () => {
+    const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86400000);
+    for (let index = 0; index < 3; index += 1) {
+      await receiver.receive(
+        event(`batch-${index}`, {
+          eventType: 'future.event',
+          emailId: 'missing',
+          receivedAt: daysAgo(8),
+        }),
+      );
+    }
+    await receiver.receive(
+      event('late-correlation', {
+        eventType: 'email.delivered',
+        receivedAt: daysAgo(8),
+      }),
+    );
+    await pool.query(
+      "INSERT INTO email_delivery_requests (id,kind,status,attempts,created_at,completed_at,last_attempt_at,provider_message_id) VALUES ($2,'api_key_near_expiry_notification','provider_accepted',1,$1,$1,$1,'provider-1')",
+      [NOW, prefixedIdGenerator('edr_')(NOW)],
+    );
+
+    expect(await pruneResendWebhookEvents(client, NOW, 2)).toBe(2);
+    expect(await pruneResendWebhookEvents(client, NOW, 2)).toBe(1);
+    expect(await pruneResendWebhookEvents(client, NOW, 2)).toBe(0);
+    expect(
+      (
+        await pool.query<{ svix_id: string }>(
+          'SELECT svix_id FROM resend_webhook_events',
+        )
+      ).rows.map(({ svix_id }) => svix_id),
+    ).toEqual(['late-correlation']);
   });
 
   it('purges only closed listings after one year and keeps active rows', async () => {
