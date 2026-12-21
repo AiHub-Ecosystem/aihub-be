@@ -970,7 +970,7 @@ jobs:
         if: steps.targets.outputs.run == 'true'
         env:
           AIHUB_MUTATION_OUTPUT_DIR: temp/mutation-testing-pr
-        run: bun run stryker run --mutate $(cat temp/mutation-targets.txt)
+        run: bun run stryker run --mutate "$(paste -sd, temp/mutation-targets.txt)"
 
       - name: Upload mutation report
         if: always() && steps.targets.outputs.run == 'true'

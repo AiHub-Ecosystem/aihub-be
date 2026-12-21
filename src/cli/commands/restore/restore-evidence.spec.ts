@@ -495,6 +495,56 @@ describe('restore:evidence', () => {
     expect(lines.at(-1)).toContain('"waived":1');
   });
 
+  it('keeps Sandbox allowance waivers distinct by month_start', async () => {
+    const { apply } = await fencedBaseline();
+    const lines = [
+      JSON.stringify({
+        event: 'restore_evidence_sandbox',
+        kind: 'missing_allowance_default',
+        month_start: '2026-11-01',
+        unknown: true,
+      }),
+      JSON.stringify({
+        event: 'restore_evidence_sandbox',
+        kind: 'missing_allowance_default',
+        month_start: '2026-12-01',
+        unknown: true,
+      }),
+      JSON.stringify({
+        event: 'restore_evidence_sandbox',
+        kind: 'missing_allowance_override',
+        organization_id: 'org_a',
+        month_start: '2026-11-01',
+        unknown: true,
+      }),
+      JSON.stringify({
+        event: 'restore_evidence_sandbox',
+        kind: 'missing_allowance_override',
+        organization_id: 'org_a',
+        month_start: '2026-12-01',
+        unknown: true,
+      }),
+    ];
+
+    const { lines: emitted, error } = await apply(
+      fakeStore({ apply: async () => ({ lines }) }),
+      {
+        waiver:
+          'missing_allowance_default:2026-11-01,missing_allowance_override:org_a:2026-11-01',
+        waiverReason: 'November allowance rows were reconciled',
+        admissionPolicy: 'keep the gate open for unreconciled December rows',
+      },
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    const gate = emitted.at(-1) ?? '';
+    expect(gate).toContain('"cleared":false');
+    expect(gate).toContain(
+      '"open":["missing_allowance_default:2026-12-01","missing_allowance_override:org_a:2026-12-01"]',
+    );
+    expect(gate).toContain('"waived":2');
+  });
+
   it('keeps the gate open for a missing quota counter and a lost reservation', async () => {
     const { apply } = await fencedBaseline();
     // Real report output, not a hand-written line, so the marker the gate
@@ -526,7 +576,7 @@ describe('restore:evidence', () => {
     const gate = lines.at(-1) ?? '';
     expect(gate).toContain('"cleared":false');
     expect(gate).toContain('restore_evidence_quota:org_a');
-    expect(gate).toContain('missing_reservation:org_a:req_1');
+    expect(gate).toContain('missing_reservation:org_a:2026-12-01:req_1');
   });
 
   it('clears the gate once the actionable unknowns are waived, even with a summary', async () => {

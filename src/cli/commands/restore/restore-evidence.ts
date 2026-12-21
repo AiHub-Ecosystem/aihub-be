@@ -400,6 +400,7 @@ function label(
   const parts = [
     record['organization_id'],
     record['month'],
+    record['month_start'],
     record['operation'],
     record['actor_scope'],
     record['key_sha256'],
