@@ -66,7 +66,7 @@ export function objectStoreTarget(): LocalStoreTarget {
  * The production SeaweedFS client, signed for the real origin and sent to
  * the lane's store. The factory accepts only the production endpoint, so the
  * transport is rerouted by the shared helper, without relaxing the allowlist
- * (S1: the target must be loopback over plain HTTP).
+ * (the helper accepts only a loopback target over plain HTTP).
  */
 export function objectStoreClient(): S3Client {
   return objectStoreClientAt(objectStoreTarget());

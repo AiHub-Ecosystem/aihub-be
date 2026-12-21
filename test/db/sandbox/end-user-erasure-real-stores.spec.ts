@@ -55,10 +55,6 @@ const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
 };
-const OTHER_USER_SAME_ORG = {
-  organizationId: ORG,
-  endUserId: 'learner-real-other',
-};
 
 describe('end-user erasure sweep with real stores', () => {
   const pool: Pool = createTestPool();
@@ -214,17 +210,11 @@ describe('end-user erasure sweep with real stores', () => {
         `DELETE FROM usage_records WHERE organization_id = ANY($1)`,
         [[ORG, OTHER_ORG]],
       );
+      // Ordered: children before the rows they reference.
       for (const table of [
         'writing_practice_grades',
         'writing_practice_attempts',
         'writing_practice_exercises',
-      ]) {
-        await target.query(
-          `DELETE FROM ${table} WHERE organization_id = ANY($1)`,
-          [[ORG, OTHER_ORG]],
-        );
-      }
-      for (const table of [
         'idempotency_records',
         'writing_practice_session_assignments',
         'speaking_grading_jobs',
@@ -549,7 +539,7 @@ describe('end-user erasure sweep with real stores', () => {
   // Organization, in both runtime databases.
   const SUBJECTS = [
     { label: 'subject', value: SUBJECT },
-    { label: 'other_user', value: OTHER_USER_SAME_ORG },
+    { label: 'other_user', value: OTHER_USER },
     { label: 'other_org', value: SAME_ID_OTHER_ORG },
   ] as const;
 
@@ -594,21 +584,22 @@ describe('end-user erasure sweep with real stores', () => {
                 'production:req_other_user',
               ],
               usageActors: [
-                'production:learner-real',
-                'production:learner-real-other',
+                'production:org_real_store_erasure:learner-real-other',
+                'production:org_real_store_erasure_other:learner-real',
               ],
               usageAnonymized: ['production:usage_subject'],
               chartUploads: [
-                'production:learner-real',
-                'production:learner-real-other',
+                'production:org_real_store_erasure:learner-real-other',
+                'production:org_real_store_erasure_other:learner-real',
               ],
               audioAssets: [
-                'production:learner-real',
-                'production:learner-real-other',
+                'production:org_real_store_erasure:learner-real-other',
+                'production:org_real_store_erasure_other:learner-real',
               ],
               speakingJobs: [
-                'production:learner-real',
-                'production:learner-real-other',
+                'production:org_real_store_erasure:learner-real',
+                'production:org_real_store_erasure:learner-real-other',
+                'production:org_real_store_erasure_other:learner-real',
               ],
               resultOwnership: [
                 'production:other_org',
@@ -616,37 +607,38 @@ describe('end-user erasure sweep with real stores', () => {
                 'production:subject',
               ],
               practiceAttempts: [
-                'production:attempt_other_org',
-                'production:attempt_other_user',
+                'production:org_real_store_erasure:attempt_other_user',
+                'production:org_real_store_erasure_other:attempt_other_org',
               ],
               practiceGrades: [
-                'production:grade_other_org',
-                'production:grade_other_user',
+                'production:org_real_store_erasure:grade_other_user',
+                'production:org_real_store_erasure_other:grade_other_org',
               ],
               practiceExercises: [
-                'production:exercise_other_org',
-                'production:exercise_other_user',
+                'production:org_real_store_erasure:exercise_other_user',
+                'production:org_real_store_erasure_other:exercise_other_org',
               ],
               practiceAssignments: [],
             }
           : {
               idempotency: ['sandbox:req_other_org', 'sandbox:req_other_user'],
               usageActors: [
-                'sandbox:learner-real',
-                'sandbox:learner-real-other',
+                'sandbox:org_real_store_erasure:learner-real-other',
+                'sandbox:org_real_store_erasure_other:learner-real',
               ],
               usageAnonymized: ['sandbox:usage_subject'],
               chartUploads: [
-                'sandbox:learner-real',
-                'sandbox:learner-real-other',
+                'sandbox:org_real_store_erasure:learner-real-other',
+                'sandbox:org_real_store_erasure_other:learner-real',
               ],
               audioAssets: [
-                'sandbox:learner-real',
-                'sandbox:learner-real-other',
+                'sandbox:org_real_store_erasure:learner-real-other',
+                'sandbox:org_real_store_erasure_other:learner-real',
               ],
               speakingJobs: [
-                'sandbox:learner-real',
-                'sandbox:learner-real-other',
+                'sandbox:org_real_store_erasure:learner-real',
+                'sandbox:org_real_store_erasure:learner-real-other',
+                'sandbox:org_real_store_erasure_other:learner-real',
               ],
               resultOwnership: [
                 'sandbox:other_org',
@@ -654,34 +646,23 @@ describe('end-user erasure sweep with real stores', () => {
                 'sandbox:subject',
               ],
               practiceAttempts: [
-                'sandbox:attempt_other_org',
-                'sandbox:attempt_other_user',
+                'sandbox:org_real_store_erasure:attempt_other_user',
+                'sandbox:org_real_store_erasure_other:attempt_other_org',
               ],
               practiceGrades: [
-                'sandbox:grade_other_org',
-                'sandbox:grade_other_user',
+                'sandbox:org_real_store_erasure:grade_other_user',
+                'sandbox:org_real_store_erasure_other:grade_other_org',
               ],
               practiceExercises: [
-                'sandbox:exercise_other_org',
-                'sandbox:exercise_other_user',
+                'sandbox:org_real_store_erasure:exercise_other_user',
+                'sandbox:org_real_store_erasure_other:exercise_other_org',
               ],
               practiceAssignments: [
-                'sandbox:session_other_org',
-                'sandbox:session_other_user',
+                'sandbox:org_real_store_erasure:session_other_user',
+                'sandbox:org_real_store_erasure_other:session_other_org',
               ],
             };
-      const { speakingJobs, ...exact } = remaining;
-      expect(exact).toEqual(
-        Object.fromEntries(
-          Object.entries(expected).filter(([key]) => key !== 'speakingJobs'),
-        ),
-      );
-      // The jobs step is held, so every seeded job survives; another spec
-      // also seeds a job for the same subject, so only the owners are pinned.
-      expect(speakingJobs.join(',')).toContain(
-        `${database}:learner-real-other`,
-      );
-      expect(speakingJobs.join(',')).toContain(`${database}:learner-real`);
+      expect(remaining).toEqual(expected);
     }
     // The Speaking provider step has no contract here (#288), so the steps it
     // holds never ran and their subject rows survive.
@@ -713,7 +694,8 @@ describe('end-user erasure sweep with real stores', () => {
     subjects: typeof SUBJECTS,
   ): Promise<void> {
     // Each row carries the environment of the database it lives in, so the
-    // stores read exactly what a real tier would have written.
+    // stores read exactly what a real tier would have written; the chart seed
+    // is given it explicitly because its default is 'production'.
     for (const { label, value } of subjects) {
       const { organizationId, endUserId } = value;
       const environment =
@@ -743,7 +725,7 @@ describe('end-user erasure sweep with real stores', () => {
           query: async (text, values) =>
             await runtime.$queryRawUnsafe(text, ...values),
         },
-        { organizationId, endUserId, status: 'published' },
+        { organizationId, endUserId, environment, status: 'published' },
         new Date(),
       );
       const audioId = `aud_${ulid()}`;
@@ -841,11 +823,12 @@ describe('end-user erasure sweep with real stores', () => {
     database: 'production' | 'sandbox',
   ) {
     const organizations = [ORG, OTHER_ORG];
-    // Every row is labelled by the database and its owner, so one assertion
-    // can tell the subject from another Organization's row that shares the
-    // same End-User ID, and Production from Sandbox. The database is the
-    // label because a row's own environment column can say 'production' even
-    // when it lives in the Sandbox database.
+    // Every row is labelled by the database it was read from and by its
+    // owner (organization id plus end-user id where the table has both), so
+    // one assertion can tell the subject from another Organization's row
+    // that shares the same End-User ID. The database is the prefix because a
+    // row's own environment column can say 'production' even when it lives
+    // in the Sandbox database.
     const rows = async (sql: string, column: string) =>
       (
         await runtime.$queryRawUnsafe<readonly Record<string, unknown>[]>(
@@ -862,10 +845,10 @@ describe('end-user erasure sweep with real stores', () => {
         'request_id',
       ),
       usageActors: await rows(
-        `SELECT actor_id FROM usage_records
+        `SELECT organization_id || ':' || actor_id AS id FROM usage_records
          WHERE organization_id = ANY($1) AND actor_id IS NOT NULL
          ORDER BY actor_id`,
-        'actor_id',
+        'id',
       ),
       usageAnonymized: await rows(
         `SELECT request_id AS id FROM usage_records
@@ -874,37 +857,44 @@ describe('end-user erasure sweep with real stores', () => {
         'id',
       ),
       chartUploads: await rows(
-        `SELECT end_user_id AS id FROM writing_chart_uploads
+        `SELECT organization_id || ':' || end_user_id AS id
+         FROM writing_chart_uploads
          WHERE organization_id = ANY($1)`,
         'id',
       ),
       audioAssets: await rows(
-        `SELECT end_user_id AS id FROM speaking_audio_assets
+        `SELECT organization_id || ':' || end_user_id AS id
+         FROM speaking_audio_assets
          WHERE organization_id = ANY($1)`,
         'id',
       ),
       practiceAttempts: await rows(
-        `SELECT attempt_id AS id FROM writing_practice_attempts
+        `SELECT organization_id || ':' || attempt_id AS id
+         FROM writing_practice_attempts
          WHERE organization_id = ANY($1)`,
         'id',
       ),
       practiceGrades: await rows(
-        `SELECT grade_id AS id FROM writing_practice_grades
+        `SELECT organization_id || ':' || grade_id AS id
+         FROM writing_practice_grades
          WHERE organization_id = ANY($1)`,
         'id',
       ),
       practiceExercises: await rows(
-        `SELECT exercise_id AS id FROM writing_practice_exercises
+        `SELECT organization_id || ':' || exercise_id AS id
+         FROM writing_practice_exercises
          WHERE organization_id = ANY($1)`,
         'id',
       ),
       practiceAssignments: await rows(
-        `SELECT session_key AS id FROM writing_practice_session_assignments
+        `SELECT organization_id || ':' || session_key AS id
+         FROM writing_practice_session_assignments
          WHERE organization_id = ANY($1)`,
         'id',
       ),
       speakingJobs: await rows(
-        `SELECT end_user_id AS id FROM speaking_grading_jobs
+        `SELECT organization_id || ':' || end_user_id AS id
+         FROM speaking_grading_jobs
          WHERE organization_id = ANY($1)`,
         'id',
       ),

@@ -206,6 +206,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   afterAll(async () => {
     await chartStorage.close();
     await audioStorage.close();
+    s3.destroy();
     await client.close();
     await pool.end();
   });
@@ -311,30 +312,31 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     // The first pass deletes the staging object, then the store refuses the
     // public delete: the step cannot complete and the row stays for retry.
     let calls = 0;
-    const interrupted = executorsFor({
-      chart: new S3WritingChartUploadStorage(
-        // The staging delete succeeds, then the next request fails.
-        storeFailingAfter(() => {
-          calls += 1;
-          return calls > 1;
-        }),
-        CHART_STORAGE,
-      ),
-      audio: audioStorage,
+    const failing = storeFailingAfter(() => {
+      calls += 1;
+      return calls > 1;
     });
+    try {
+      const interrupted = executorsFor({
+        chart: new S3WritingChartUploadStorage(failing, CHART_STORAGE),
+        audio: audioStorage,
+      });
 
-    await expect(
-      interrupted['writing_chart_uploads'](claim('writing_chart_uploads')),
-    ).resolves.toEqual({
-      kind: 'progress',
-      evidence: { erased: 0, pending: 1 },
-    });
-    expect(await chartObjects(upload)).toEqual([false, true]);
-    const kept = await pool.query(
-      'SELECT 1 FROM writing_chart_uploads WHERE id = $1',
-      [upload.assetId],
-    );
-    expect(kept.rowCount).toBe(1);
+      await expect(
+        interrupted['writing_chart_uploads'](claim('writing_chart_uploads')),
+      ).resolves.toEqual({
+        kind: 'progress',
+        evidence: { erased: 0, pending: 1 },
+      });
+      expect(await chartObjects(upload)).toEqual([false, true]);
+      const kept = await pool.query(
+        'SELECT 1 FROM writing_chart_uploads WHERE id = $1',
+        [upload.assetId],
+      );
+      expect(kept.rowCount).toBe(1);
+    } finally {
+      failing.destroy();
+    }
 
     // The retry resumes from the store's actual state and finishes the row.
     await expect(
