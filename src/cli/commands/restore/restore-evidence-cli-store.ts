@@ -35,6 +35,7 @@ import {
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
 import {
+  type RestoreSandboxReservationIdentity,
   compareAllowance,
   compareIdempotency,
   compareQuota,
@@ -79,12 +80,7 @@ export interface RestoreEvidenceCliStoreInput {
 interface EvidenceTables {
   readonly sandboxReservations: ReadonlyMap<
     string,
-    {
-      readonly organizationId: string;
-      readonly monthStart: string;
-      readonly pool: string;
-      readonly status: 'reserved' | 'released';
-    }
+    RestoreSandboxReservationIdentity
   >;
   readonly allowanceDefaults: ReadonlyMap<string, number>;
   readonly allowanceOverrides: ReadonlyMap<string, number>;
@@ -166,12 +162,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     );
     const sandboxReservations = new Map<
       string,
-      {
-        organizationId: string;
-        monthStart: string;
-        pool: string;
-        status: 'reserved' | 'released';
-      }
+      RestoreSandboxReservationIdentity
     >();
     for (const value of sandboxRows) {
       if (

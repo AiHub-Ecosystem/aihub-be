@@ -253,8 +253,48 @@ describe('readSuppliedBaseline under a held fence', () => {
     });
     const { path, env } = fencedFile(captured);
     expect(() => readSuppliedBaseline(path, env)).toThrow(
-      'captured from another database or Redis database',
+      'captured from another database, Redis database or host',
     );
+  });
+
+  it('refuses the same database name or Redis index on another host', () => {
+    const captured = exampleBaseline();
+    for (const source of [
+      { ...captured.source, databaseHost: 'db-other.internal:5432' },
+      { ...captured.source, redisHost: 'redis-other.internal:6379' },
+    ]) {
+      const { path, env } = fencedFile({ ...captured, source });
+      expect(() => readSuppliedBaseline(path, env)).toThrow(
+        'captured from another database, Redis database or host',
+      );
+    }
+  });
+
+  it('refuses missing or malformed current Redis identity', () => {
+    const { path, env } = fencedFile(exampleBaseline());
+    for (const redisUrl of [
+      undefined,
+      'not-a-url',
+      'redis://redis.internal/NaN',
+    ]) {
+      expect(() =>
+        readSuppliedBaseline(path, { ...env, REDIS_URL: redisUrl }),
+      ).toThrow('readable DATABASE_URL and REDIS_URL');
+    }
+  });
+
+  it('refuses a live baseline with missing source identity', () => {
+    const captured = exampleBaseline();
+    for (const source of [
+      { ...captured.source, databaseHost: undefined },
+      { ...captured.source, redisDatabase: undefined },
+      { ...captured.source, redisHost: undefined },
+    ]) {
+      const { path, env } = fencedFile({ ...captured, source });
+      expect(() => readSuppliedBaseline(path, env)).toThrow(
+        'captured from another database, Redis database or host',
+      );
+    }
   });
 
   it('accepts the matching baseline and keeps opt-in reads outside a fence', () => {

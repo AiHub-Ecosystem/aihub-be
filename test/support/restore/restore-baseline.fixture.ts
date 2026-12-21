@@ -12,7 +12,9 @@ export function exampleBaseline(
     source: {
       kind: 'live',
       database: 'aihub',
+      databaseHost: 'db.internal:5432',
       redisDatabase: 0,
+      redisHost: 'redis.internal:6379',
       capturedAt: '2026-12-20T10:00:00.000Z',
       capturedBy: 'ops-alice',
     },

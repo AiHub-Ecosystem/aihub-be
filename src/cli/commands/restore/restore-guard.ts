@@ -221,36 +221,48 @@ function databaseSourceIdentity(
   env: NodeJS.ProcessEnv,
   baseline: RestoreBaseline,
 ): void {
-  const databaseUrl = env['DATABASE_URL']?.trim() ?? '';
-  let database: string | undefined;
+  let database: string;
+  let databaseHost: string;
+  let redisDatabase: number;
+  let redisHost: string;
   try {
-    database = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
-  } catch {
-    database = undefined;
-  }
-  if (database === undefined || database === '') {
-    throw new RestoreBaselineError(
-      'RESTORE_BASELINE_INVALID',
-      'a held fence needs a readable DATABASE_URL to verify the baseline source',
-    );
-  }
-  const redisUrl = env['REDIS_URL']?.trim() ?? '';
-  let redisDatabase: number | undefined;
-  try {
-    const index = new URL(redisUrl).pathname.replace(/^\//, '');
+    const databaseUrl = new URL(env['DATABASE_URL']?.trim() ?? '');
+    database = decodeURIComponent(databaseUrl.pathname.slice(1));
+    databaseHost = databaseUrl.host;
+    const redisUrl = new URL(env['REDIS_URL']?.trim() ?? '');
+    redisHost = redisUrl.host;
+    const index = redisUrl.pathname.replace(/^\//, '');
     redisDatabase = index === '' ? 0 : Number(index);
   } catch {
-    redisDatabase = undefined;
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'a held fence needs readable DATABASE_URL and REDIS_URL values to verify the baseline source',
+    );
   }
   if (
-    baseline.source.database !== database ||
-    (baseline.source.redisDatabase !== undefined &&
-      redisDatabase !== undefined &&
-      baseline.source.redisDatabase !== redisDatabase)
+    database === '' ||
+    databaseHost === '' ||
+    !Number.isSafeInteger(redisDatabase) ||
+    redisDatabase < 0 ||
+    redisHost === ''
   ) {
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_INVALID',
-      'the supplied baseline was captured from another database or Redis database',
+      'a held fence needs readable DATABASE_URL and REDIS_URL values to verify the baseline source',
+    );
+  }
+  if (
+    baseline.source.database !== database ||
+    baseline.source.databaseHost === undefined ||
+    baseline.source.databaseHost !== databaseHost ||
+    baseline.source.redisDatabase === undefined ||
+    baseline.source.redisDatabase !== redisDatabase ||
+    baseline.source.redisHost === undefined ||
+    baseline.source.redisHost !== redisHost
+  ) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'the supplied baseline was captured from another database, Redis database or host',
     );
   }
 }

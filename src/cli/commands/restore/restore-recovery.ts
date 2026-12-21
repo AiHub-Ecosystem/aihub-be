@@ -156,17 +156,16 @@ export interface RestoreSandboxComparison {
   readonly current?: number;
 }
 
+export interface RestoreSandboxReservationIdentity {
+  readonly organizationId: string;
+  readonly monthStart: string;
+  readonly pool: string;
+  readonly status: 'reserved' | 'released';
+}
+
 export interface RestoreSandboxCurrent {
   /** Every surviving reservation by request id, with its full identity. */
-  readonly reservations: ReadonlyMap<
-    string,
-    {
-      readonly organizationId: string;
-      readonly monthStart: string;
-      readonly pool: string;
-      readonly status: 'reserved' | 'released';
-    }
-  >;
+  readonly reservations: ReadonlyMap<string, RestoreSandboxReservationIdentity>;
   readonly defaults: ReadonlyMap<string, number>;
   readonly overrides: ReadonlyMap<string, number>;
   /** Admission-seam conflicts the store already read. */
