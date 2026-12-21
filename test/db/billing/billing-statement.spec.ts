@@ -11,6 +11,7 @@ import { MeteringService } from '@/modules/metering/usage-recording/application/
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import { INERT_QUOTA_COUNTER } from '../../support/metering/metering.service.spec-support';
 import {
   createTestPool,
   resetIdentityTables,
@@ -148,7 +149,11 @@ async function runAdjustmentCli(
 
 describe('billing statement', () => {
   it('counts a successful usage row written by the metering finalizer for the same month', async () => {
-    const finalizer = new MeteringService(new PostgresUsageRepository(client));
+    const finalizer = new MeteringService(
+      new PostgresUsageRepository(client),
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
     const occurredAt = new Date('2026-10-15T08:00:00Z');
     await client.$connect();
 
