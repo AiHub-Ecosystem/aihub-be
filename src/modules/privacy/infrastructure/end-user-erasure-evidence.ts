@@ -1,9 +1,18 @@
 import {
-  RETAINED_BATCH_COUNT,
+  COUNTER_KEYS,
   batchCounts,
 } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import type { StepOutcome } from '@/modules/privacy/application/end-user-erasure.port';
 import type { ErasureStepStatus } from '@/modules/privacy/domain/end-user-erasure-steps';
+
+/**
+ * How many recent batches one step keeps beside its summed totals. A step
+ * retried for days would otherwise grow jsonb without bound and print one
+ * ever-longer CLI line; the totals stay exact, and `batch_count` records how
+ * many batches there were, so a capped list never reads as the whole history.
+ */
+export const RETAINED_BATCH_COUNT = 20;
+const BATCH_COUNT_KEY = 'batch_count';
 
 interface OutcomeMapping {
   readonly status: ErasureStepStatus;
@@ -43,8 +52,6 @@ export function outcomeMapping(outcome: StepOutcome): OutcomeMapping {
   }
 }
 
-/** Per-batch counters sum; snapshot fields keep the latest value (D6). */
-const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
 const BATCHES_KEY = 'batches';
 
 export function mergeEvidence(
@@ -71,11 +78,16 @@ export function mergeEvidence(
   if (batch !== undefined) {
     // Each batch stays durable beside the summed total, so an operator can
     // see how the erasure advanced instead of only its final count. Only the
-    // most recent batches are kept; the totals above remain exact.
+    // most recent batches are kept; batch_count keeps the real total.
     const batches = Array.isArray(merged[BATCHES_KEY])
       ? (merged[BATCHES_KEY] as unknown[])
       : [];
+    const count =
+      typeof merged[BATCH_COUNT_KEY] === 'number'
+        ? merged[BATCH_COUNT_KEY]
+        : batches.length;
     merged[BATCHES_KEY] = [...batches, batch].slice(-RETAINED_BATCH_COUNT);
+    merged[BATCH_COUNT_KEY] = count + 1;
   }
   return merged;
 }

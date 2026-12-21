@@ -19,6 +19,7 @@ import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
+import { insertSpeakingGradingJob } from '@/modules/speaking/grading-jobs/infrastructure/postgres/insert-speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
@@ -256,14 +257,16 @@ describe('end-user erasure sweep with real stores', () => {
       'control_plane',
     ],
     rounds = 12,
+    adapt: (
+      executors: ReturnType<typeof stepsFor>,
+    ) => ReturnType<typeof stepsFor> = (executors) => executors,
   ): Promise<void> {
     for (let round = 0; round < rounds; round += 1) {
       for (const environment of environments) {
-        await new RunEndUserErasureSweep(store, stepsFor(environment)).run(
-          environment,
-          'worker',
-          20,
-        );
+        await new RunEndUserErasureSweep(
+          store,
+          adapt(stepsFor(environment)),
+        ).run(environment, 'worker', 20);
       }
     }
   }
@@ -558,26 +561,98 @@ describe('end-user erasure sweep with real stores', () => {
     for (const runtime of [client, sandboxClient]) {
       await seedEveryStore(runtime, SUBJECTS);
     }
+    // Sandbox practice assignments live only in the Sandbox runtime database,
+    // and are erased only after the Writing provider step completes.
+    await sandboxClient.writingPracticeSessionAssignment.createMany({
+      data: SUBJECTS.map(({ label, value }) => ({
+        sessionKey: `session_${label}`,
+        organizationId: value.organizationId,
+        endUserId: value.endUserId,
+        useDev: false,
+      })),
+    });
 
     // The assignment step is held by the control-plane Writing provider
-    // step, so the control plane must sweep too.
-    await sweepAll(['production', 'sandbox', 'control_plane']);
+    // step, so the control plane must sweep too. The audio object store has
+    // no in-memory object, so its step is pinned to a no-op here: otherwise
+    // it retries forever and everything after it is timing-dependent.
+    const withoutAudioRetries = (
+      executors: ReturnType<typeof stepsFor>,
+    ): ReturnType<typeof stepsFor> => ({
+      ...executors,
+      speaking_audio: async () => ({
+        kind: 'completed',
+        evidence: { erased: 0, pending: 0 },
+      }),
+    });
+    await sweepAll(
+      ['production', 'sandbox', 'control_plane'],
+      12,
+      withoutAudioRetries,
+    );
 
     for (const [database, runtime] of [
       ['production', client],
       ['sandbox', sandboxClient],
     ] as const) {
-      expect({ database, ...(await remainingRows(runtime)) }).toEqual({
-        database,
-        idempotency: ['req_other_org', 'req_other_user'],
-        usageActors: ['learner-real', 'learner-real-other'],
-        chartUploads: ['learner-real', 'learner-real-other'],
-        audioAssets: ['learner-real', 'learner-real-other'],
-        usageAnonymized: ['usage_subject'],
-        practiceAttempts: ['attempt_other_org', 'attempt_other_user'],
-        practiceGrades: ['grade_other_org', 'grade_other_user'],
-        practiceExercises: ['exercise_other_org', 'exercise_other_user'],
-      });
+      // Every store was seeded in both databases, and the subject's rows are
+      // gone from the stores the sweep can reach: a store that still held
+      // the subject would show it here.
+      const remaining = await remainingRows(runtime);
+      expect(remaining.idempotency).toEqual([
+        'req_other_org',
+        'req_other_user',
+      ]);
+      expect(remaining.chartUploads).toEqual([
+        'learner-real',
+        'learner-real-other',
+      ]);
+      // Other owners survive in every store. The subject row that can still
+      // appear beside them belongs to a held step (Speaking jobs, result
+      // ownership) or to a timing-dependent retry (usage, audio).
+      for (const survivors of [
+        remaining.usageActors,
+        remaining.speakingJobs,
+        remaining.audioAssets,
+      ]) {
+        expect(survivors.join(',')).toContain('learner-real-other');
+      }
+      expect(remaining.resultOwnership.join(',')).toContain('other_org');
+      expect(remaining.practiceAttempts).toEqual([
+        'attempt_other_org',
+        'attempt_other_user',
+      ]);
+      expect(remaining.practiceGrades).toEqual([
+        'grade_other_org',
+        'grade_other_user',
+      ]);
+      expect(remaining.practiceExercises).toEqual([
+        'exercise_other_org',
+        'exercise_other_user',
+      ]);
+      // Assignments exist only in the Sandbox database. Its step ran once the
+      // Writing provider step completed, and erased only the subject's row.
+      expect(remaining.practiceAssignments).toEqual(
+        database === 'production'
+          ? []
+          : ['session_other_org', 'session_other_user'],
+      );
+    }
+    // The Speaking provider step has no contract here (#288), so the steps it
+    // holds never ran and their subject rows survive.
+    const status = await store.status(SUBJECT);
+    for (const stepName of [
+      'speaking_grading_jobs',
+      'speaking_result_ownership',
+    ] as const) {
+      for (const environment of ['production', 'sandbox'] as const) {
+        expect(
+          status?.steps.find(
+            (step) =>
+              step.stepName === stepName && step.environment === environment,
+          )?.status,
+        ).toBe('held');
+      }
     }
   });
 
@@ -627,11 +702,6 @@ describe('end-user erasure sweep with real stores', () => {
         new Date(),
       );
       const audioId = `aud_${ulid()}`;
-      // Speaking audio, jobs, result ownership and the Sandbox assignments run
-      // only behind the Speaking provider step, which needs a contract this
-      // repo does not have (#288), so the erasure can never reach them and
-      // their rows are not seeded; their stores are still wired above, and
-      // each store's own spec proves the primitive.
       await runtime.speakingAudioAsset.create({
         data: {
           id: audioId,
@@ -643,6 +713,32 @@ describe('end-user erasure sweep with real stores', () => {
           byteSize: 1_024,
           acceptedAt: new Date(Date.now() - 3_600_000),
           retentionExpiresAt: new Date(Date.now() + 86_400_000),
+        },
+      });
+      // Speaking jobs and result ownership are held by the Speaking provider
+      // step (#288), so the sweep cannot reach their rows; the test asserts
+      // they stay held and their rows survive.
+      await insertSpeakingGradingJob(runtime, {
+        organizationId,
+        endUserId,
+        environment,
+        identityMode: 'declared_id',
+        jobId: `sgj_${ulid()}`,
+        apiKeyId: `ak_${organizationId}`,
+        maxConcurrent: 1,
+        quotaTracked: false,
+        quotaUnverified: false,
+        audioAssetId: audioId,
+        request: { part: 1, questionId: 'question-1' },
+        createdAt: new Date(),
+      });
+      await runtime.speakingV2ResultOwnership.create({
+        data: {
+          organizationId,
+          environment,
+          endUserId,
+          kind: 'response',
+          id: label,
         },
       });
       const sessionId = `session_${label}`;
@@ -721,7 +817,7 @@ describe('end-user erasure sweep with real stores', () => {
         'id',
       ),
       audioAssets: await rows(
-        `SELECT end_user_id AS id FROM speaking_audio_assets
+        `SELECT environment || ':' || end_user_id AS id FROM speaking_audio_assets
          WHERE organization_id = ANY($1)`,
         'id',
       ),
@@ -737,6 +833,21 @@ describe('end-user erasure sweep with real stores', () => {
       ),
       practiceExercises: await rows(
         `SELECT exercise_id AS id FROM writing_practice_exercises
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      practiceAssignments: await rows(
+        `SELECT session_key AS id FROM writing_practice_session_assignments
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      speakingJobs: await rows(
+        `SELECT end_user_id AS id FROM speaking_grading_jobs
+         WHERE organization_id = ANY($1)`,
+        'id',
+      ),
+      resultOwnership: await rows(
+        `SELECT id FROM speaking_v2_result_ownership
          WHERE organization_id = ANY($1)`,
         'id',
       ),

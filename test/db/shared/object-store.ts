@@ -10,7 +10,7 @@ import { createSeaweedFsS3Client } from '@/modules/secrets/infrastructure/seawee
 import {
   type LocalStoreTarget,
   routeS3TransportToLocalStore,
-} from '../../../test/support/s3/route-s3-transport';
+} from '../../support/s3/route-s3-transport';
 
 /**
  * A real S3-compatible object store for the database lane.
@@ -33,13 +33,9 @@ const OBJECT_STORE_ACCESS_KEY =
 const OBJECT_STORE_SECRET_KEY =
   process.env['OBJECT_STORE_TEST_SECRET_KEY'] ?? 'admin';
 
-function ciWithoutObjectStore(): boolean {
-  if (process.env['CI'] !== 'true') {
-    return false;
-  }
-  if (OBJECT_STORE_ENDPOINT !== undefined) return false;
-  // The CI database job starts a SeaweedFS service; skipping there would
-  // hide a broken service instead of failing on it.
+if (process.env['CI'] === 'true' && OBJECT_STORE_ENDPOINT === undefined) {
+  // CI starts the object store itself, so a missing endpoint there means the
+  // store failed to start; skipping would hide it instead of failing.
   throw new Error(
     'CI runs the object-store specs, but OBJECT_STORE_TEST_ENDPOINT is unset',
   );
@@ -47,9 +43,7 @@ function ciWithoutObjectStore(): boolean {
 
 /** Runs the specs only when the lane has a real object store. */
 export const describeWithObjectStore =
-  OBJECT_STORE_ENDPOINT === undefined && !ciWithoutObjectStore()
-    ? describe.skip
-    : describe;
+  OBJECT_STORE_ENDPOINT === undefined ? describe.skip : describe;
 
 /**
  * The production SeaweedFS client, signed for the real origin and sent to

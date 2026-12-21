@@ -23,15 +23,9 @@ export interface ErasureBatch {
 }
 
 /** Per-batch counters sum; snapshot fields keep the latest value (D6). */
-const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
+export const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
 /** What one recorded batch keeps: its counters and the remainder it saw. */
 const BATCH_KEYS = new Set([...COUNTER_KEYS, 'pending']);
-/**
- * How many recent batches one step keeps beside its summed totals. A step
- * retried for days would otherwise grow jsonb without bound and print one
- * ever-longer CLI line; the totals stay exact, the tail is what is bounded.
- */
-export const RETAINED_BATCH_COUNT = 20;
 
 /**
  * What one recorded batch keeps: its counts (erased, deleted, anonymized,

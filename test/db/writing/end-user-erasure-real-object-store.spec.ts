@@ -112,23 +112,20 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   /** The subject's workflow, started once per spec file. */
   let operationId: string;
 
-  async function stepRows(): Promise<
-    { stepName: string; status: string; lastErrorCode: string | null }[]
-  > {
+  async function stepRows() {
     const status = await store.status(SUBJECT);
     return (
       status?.steps.map((step) => ({
         stepName: step.stepName,
         status: step.status,
+        attempts: step.attempts,
         lastErrorCode: step.lastErrorCode,
+        evidence: step.evidence,
       })) ?? []
     );
   }
 
-  function stepRow(
-    steps: { stepName: string; status: string; lastErrorCode: string | null }[],
-    name: string,
-  ) {
+  function stepRow(steps: Awaited<ReturnType<typeof stepRows>>, name: string) {
     const row = steps.find((step) => step.stepName === name);
     if (row === undefined) throw new Error(`missing step ${name}`);
     return row;
@@ -432,20 +429,40 @@ describeWithObjectStore('erasure steps against a real object store', () => {
 
     // The durable rows say neither step completed: the chart step is still
     // pending on its row, and the audio step is unresolved on the outage.
+    // Each is asserted on its attempts and recorded batch, so "pending"
+    // cannot be a step that never ran, and every retry kept its counts.
     let steps = await stepRows();
     expect(stepRow(steps, 'writing_chart_uploads')).toMatchObject({
       status: 'pending',
+      lastErrorCode: null,
+      evidence: {
+        erased: 0,
+        pending: 1,
+        batch_count: 3,
+        batches: [
+          { erased: 0, pending: 1 },
+          { erased: 0, pending: 1 },
+          { erased: 0, pending: 1 },
+        ],
+      },
     });
+    expect(stepRow(steps, 'writing_chart_uploads').attempts).toBeGreaterThan(1);
     expect(stepRow(steps, 'speaking_audio')).toMatchObject({
       status: 'unresolved',
       lastErrorCode: 'storage_unavailable',
+      evidence: {},
     });
+    expect(stepRow(steps, 'speaking_audio').attempts).toBeGreaterThan(1);
 
     // The store returns: both steps finish on later passes.
     await sweep(operationId, executorsFor(), 4);
     steps = await stepRows();
-    expect(stepRow(steps, 'writing_chart_uploads').status).toBe('completed');
-    expect(stepRow(steps, 'speaking_audio').status).toBe('completed');
+    expect(stepRow(steps, 'writing_chart_uploads')).toMatchObject({
+      status: 'completed',
+    });
+    expect(stepRow(steps, 'speaking_audio')).toMatchObject({
+      status: 'completed',
+    });
     expect(await chartObjects(upload)).toEqual([false, false]);
     expect(await audioObjectExists(asset.objectKey)).toBe(false);
   });
