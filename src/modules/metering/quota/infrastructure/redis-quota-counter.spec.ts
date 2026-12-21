@@ -8,6 +8,7 @@ class FakeRedis implements RedisQuotaCounterClient {
   readonly values = new Map<string, string>();
   readonly reads: string[] = [];
   failAfterIncrement = false;
+  afterGet: (() => void) | undefined;
 
   // The counter's only script increments a counter that already exists.
   async eval(
@@ -27,7 +28,9 @@ class FakeRedis implements RedisQuotaCounterClient {
 
   async get(key: string): Promise<string | null> {
     this.reads.push(key);
-    return this.values.get(key) ?? null;
+    const value = this.values.get(key) ?? null;
+    this.afterGet?.();
+    return value;
   }
 
   async quit(): Promise<'OK'> {
@@ -96,6 +99,26 @@ describe('RedisQuotaCounter', () => {
       37,
     );
     expect(seeder.seed).toHaveBeenCalledWith('org_lost', now());
+  });
+
+  it('uses the captured quota month when Redis crosses a month before seeding', async () => {
+    const redis = new FakeRedis();
+    const admittedAt = new Date('2026-10-31T23:59:59.999Z');
+    const seeder = seederFor(redis, 37);
+    redis.afterGet = () => {
+      current = new Date('2026-11-01T00:00:00.000Z');
+    };
+    const counter = new RedisQuotaCounter(redis, now, undefined, seeder);
+
+    await expect(
+      counter.read({ organizationId: 'org_lost', occurredAt: admittedAt }),
+    ).resolves.toBe(37);
+
+    expect(seeder.seed).toHaveBeenCalledWith('org_lost', admittedAt);
+    expect(redis.reads).toEqual([
+      'aihub:v1:quota:org_lost:2026-10',
+      'aihub:v1:quota:org_lost:2026-10',
+    ]);
   });
 
   it('treats the quota as unverified when the rebuild fails', async () => {

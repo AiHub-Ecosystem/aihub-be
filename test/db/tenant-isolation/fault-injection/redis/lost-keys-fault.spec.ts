@@ -16,6 +16,8 @@ import {
 } from '@/modules/metering/public/quota-counter';
 import type { MonthlyBillableUsagePort } from '@/modules/metering/quota/application/monthly-billable-usage.port';
 import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastructure/postgres-monthly-billable-usage';
+import { createRedisMeteringClient } from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
@@ -50,6 +52,7 @@ const NOOP_LOGGER = { warn: () => undefined, log: () => undefined };
 let pool: ReturnType<typeof createTestPool>;
 let raw: ReturnType<typeof createTenantIsolationRedis>;
 let gatewayRedis: RedisGatewayClient;
+let meteringRedis: NonNullable<ReturnType<typeof createRedisMeteringClient>>;
 let holder: PrismaClientHolder;
 let fixture: TenantIsolationFixture;
 let durableReads: number;
@@ -83,11 +86,14 @@ beforeAll(async () => {
   pool = createTestPool();
   raw = createTenantIsolationRedis();
   const target = redisTarget();
-  const client = createRedisGatewayClient(
-    `redis://${target.host}:${target.port}${target.database}`,
-  );
+  const url = `redis://${target.host}:${target.port}${target.database}`;
+  const client = createRedisGatewayClient(url);
   if (client === undefined) throw new Error('Gateway Redis client missing');
   gatewayRedis = client;
+  const createdMetering = createRedisMeteringClient(url);
+  if (createdMetering === undefined)
+    throw new Error('Metering Redis client missing');
+  meteringRedis = createdMetering;
   await redisAnswers(client);
   holder = createPrismaClient('integration-test', testDatabaseUrl());
 });
@@ -124,7 +130,12 @@ beforeEach(async () => {
     () => Date.now(),
     Math.random,
     NOOP_LOGGER,
-    new RedisQuotaSeeder(gatewayRedis, source),
+    new RedisQuotaCounter(
+      meteringRedis,
+      undefined,
+      NOOP_LOGGER,
+      new RedisQuotaSeeder(meteringRedis, source),
+    ),
   );
   await raw.del(quotaKey(ORGANIZATION_A));
 });
@@ -132,6 +143,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await holder.close();
   await gatewayRedis.quit();
+  await meteringRedis.quit();
   await raw.quit();
   await pool.end();
 });
@@ -176,7 +188,12 @@ describe('Redis keys lost under load', () => {
       () => windowNow,
       Math.random,
       NOOP_LOGGER,
-      new RedisQuotaSeeder(gatewayRedis, { billableCount: async () => 0 }),
+      new RedisQuotaCounter(
+        meteringRedis,
+        undefined,
+        NOOP_LOGGER,
+        new RedisQuotaSeeder(meteringRedis, { billableCount: async () => 0 }),
+      ),
     );
     const limited = request({
       organizationId,
@@ -258,9 +275,14 @@ describe('a lost quota counter whose durable usage source is down', () => {
       () => Date.now(),
       Math.random,
       NOOP_LOGGER,
-      new RedisQuotaSeeder(
-        gatewayRedis,
-        new PostgresMonthlyBillableUsage(proxiedHolder.prisma),
+      new RedisQuotaCounter(
+        meteringRedis,
+        undefined,
+        NOOP_LOGGER,
+        new RedisQuotaSeeder(
+          meteringRedis,
+          new PostgresMonthlyBillableUsage(proxiedHolder.prisma),
+        ),
       ),
     );
   });

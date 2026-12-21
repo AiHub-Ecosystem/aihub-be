@@ -81,11 +81,17 @@ beforeAll(async () => {
     }
   }
   const now = () => clockMs;
-  admission = new RedisGradedAdmission(gateway, now);
   counter = new RedisQuotaCounter(metering, () => new Date(clockMs), {
     warn: () => undefined,
     log: () => undefined,
   });
+  admission = new RedisGradedAdmission(
+    gateway,
+    now,
+    Math.random,
+    undefined,
+    counter,
+  );
   reconciliation = new RedisQuotaReconciliationCounter(metering);
 });
 

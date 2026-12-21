@@ -78,12 +78,13 @@ export class RedisQuotaCounter
     }
 
     try {
-      const key = monthKey(request.organizationId, this.now());
+      const now = request.occurredAt ?? this.now();
+      const key = monthKey(request.organizationId, now);
       let value = await this.client.get(key);
       // A missing counter is not zero usage: rebuild it from durable usage,
       // or let the caller treat the quota as unverified.
       if (value === null && this.seeder !== undefined) {
-        await this.seeder.seed(request.organizationId, this.now());
+        await this.seeder.seed(request.organizationId, now);
         value = await this.client.get(key);
       }
       if (value === null) {

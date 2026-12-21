@@ -59,9 +59,7 @@ function gradedAdmission(
     () => TEST_NOW.getTime(),
     () => 0,
     NOOP_LOGGER,
-    new RedisQuotaSeeder(redisClients.gateway, {
-      billableCount: async () => 0,
-    }),
+    quotaCounter(),
   );
 }
 

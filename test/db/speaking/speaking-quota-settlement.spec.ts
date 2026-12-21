@@ -5,6 +5,7 @@ import { ulid } from 'ulid';
 import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { admitGradedRequest } from '@/modules/gateway/graded-request/application/admit-graded-request';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import { createRedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import type {
   MeteringFinalizeInput,
@@ -64,6 +65,8 @@ const gradedAdmission = new RedisGradedAdmission(
   redisGatewayClient,
   () => NOW.getTime(),
   () => 0,
+  undefined,
+  quotaCounter,
 );
 const submitRepository = new PostgresSpeakingGradingJobRepository(
   submitClient,
@@ -475,5 +478,37 @@ describe('Speaking quota settlement', () => {
         environment: 'production',
       }),
     ).resolves.toBe(1);
+  });
+
+  it('marks admission and finalization unverified for the same corrupt counter', async () => {
+    if (sandboxRedis === undefined) throw new Error('Test Redis is not ready');
+    const organizationId = `org_${ulid()}`;
+    await createOrganization(organizationId);
+    const key = quotaKeyForMonth(organizationId, quotaPeriod(NOW).key);
+    await sandboxRedis.set(key, 'not-a-number');
+    const job = makeJob(organizationId);
+
+    await expect(
+      gradedAdmission.consume({
+        apiKeyId: job.apiKeyId,
+        rateLimitRpm: 100,
+        organizationId,
+        requestId: job.jobId,
+        operation: 'speaking.v2.question-grading',
+        monthlyRequestQuota: 1,
+        hardStopOnQuota: false,
+        retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,
+      }),
+    ).resolves.toMatchObject({
+      stage: 'admitted',
+      quotaUnverified: true,
+    });
+    await expect(
+      finalizeSuccessfulUsage(
+        meteringFinalizer(new PostgresUsageRepository(workerClient)),
+        job,
+      ),
+    ).resolves.toBe('quota_unverified');
+    await expect(sandboxRedis.get(key)).resolves.toBe('not-a-number');
   });
 });
