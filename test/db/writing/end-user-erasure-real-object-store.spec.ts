@@ -7,7 +7,10 @@ import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/
 import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import type { StepClaim } from '@/modules/privacy/application/end-user-erasure.port';
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
-import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
+import type {
+  ErasureEnvironment,
+  ErasureStepName,
+} from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { S3SpeakingAudioAssetStorage } from '@/modules/speaking/audio/infrastructure/s3-speaking-audio-asset.storage';
@@ -57,6 +60,8 @@ const AUDIO_STORAGE = {
   productionBucket: OBJECT_STORE_BUCKETS.audioProduction,
   sandboxBucket: OBJECT_STORE_BUCKETS.audioSandbox,
 } as const;
+/** The two runtime tiers; the control plane owns no customer objects. */
+type RuntimeEnvironment = Exclude<ErasureEnvironment, 'control_plane'>;
 
 /** Objects the spec wrote, removed after each test so reruns start clean. */
 const writtenObjects: { bucket: string; key: string }[] = [];
@@ -86,17 +91,20 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     } = { chart: chartStorage, audio: audioStorage, audioRepository },
   ) {
     return endUserErasureStepExecutors(
-      operatorErasureSteps({
-        runtime: client,
-        chartStorage: () => storage.chart,
-        audioClient: storage.audioRepository,
-        audioStorage: () => storage.audio,
-        releaseSandboxDispatchReservations,
+      {
+        ...operatorErasureSteps({
+          runtime: client,
+          chartStorage: () => storage.chart,
+          audioClient: storage.audioRepository,
+          audioStorage: () => storage.audio,
+          releaseSandboxDispatchReservations,
+          // The real clock: drain compares the fence age with the route
+          // deadline, and the fixture's fixed date predates this spec's fence.
+          databaseNow: async () => new Date(),
+        }),
+        // No provider contract in this lane, and the real call could call out.
         writingProvider: async () => ({ kind: 'completed', evidence: {} }),
-        // The real clock: drain compares the fence age with the route
-        // deadline, and the fixture's fixed date predates this spec's fence.
-        databaseNow: async () => new Date(),
-      }),
+      },
       { batchSize: 10 },
     );
   }
@@ -215,7 +223,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   async function chartUpload(
     organizationId = ORG,
     endUserId = USER,
-    environment: 'production' | 'sandbox' = 'production',
+    environment: RuntimeEnvironment = 'production',
   ): Promise<{ assetId: string; stagingKey: string; publishedKey: string }> {
     const upload = await storeChartUpload(
       pool,
@@ -239,19 +247,13 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     return upload;
   }
 
-  function chartBuckets(environment: 'production' | 'sandbox'): {
+  function chartBuckets(environment: RuntimeEnvironment): {
     staging: string;
     public: string;
   } {
-    return environment === 'sandbox'
-      ? {
-          staging: OBJECT_STORE_BUCKETS.sandboxChartStaging,
-          public: OBJECT_STORE_BUCKETS.sandboxChartPublic,
-        }
-      : {
-          staging: OBJECT_STORE_BUCKETS.chartStaging,
-          public: OBJECT_STORE_BUCKETS.chartPublic,
-        };
+    const storage =
+      environment === 'sandbox' ? SANDBOX_CHART_STORAGE : CHART_STORAGE;
+    return { staging: storage.stagingBucket, public: storage.publicBucket };
   }
 
   async function chartObjects(
@@ -259,7 +261,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       stagingKey: string;
       publishedKey: string;
     },
-    environment: 'production' | 'sandbox' = 'production',
+    environment: RuntimeEnvironment = 'production',
   ): Promise<boolean[]> {
     const { staging, public: publicBucket } = chartBuckets(environment);
     return [
@@ -272,7 +274,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
   async function audioAsset(
     organizationId = ORG,
     endUserId = USER,
-    environment: 'production' | 'sandbox' = 'production',
+    environment: RuntimeEnvironment = 'production',
   ): Promise<{ assetId: string; objectKey: string }> {
     const assetId = `aud_${ulid()}`;
     const objectKey = `orgs/${organizationId}/speaking/${assetId}/original`;
@@ -290,15 +292,15 @@ describeWithObjectStore('erasure steps against a real object store', () => {
     return { assetId, objectKey };
   }
 
-  function audioBucket(environment: 'production' | 'sandbox'): string {
+  function audioBucket(environment: RuntimeEnvironment): string {
     return environment === 'sandbox'
-      ? OBJECT_STORE_BUCKETS.audioSandbox
-      : OBJECT_STORE_BUCKETS.audioProduction;
+      ? AUDIO_STORAGE.sandboxBucket
+      : AUDIO_STORAGE.productionBucket;
   }
 
   async function audioObjectExists(
     objectKey: string,
-    environment: 'production' | 'sandbox' = 'production',
+    environment: RuntimeEnvironment = 'production',
   ): Promise<boolean> {
     return objectExists(s3, audioBucket(environment), objectKey);
   }

@@ -99,7 +99,8 @@ The workflow is `completed` only when every step is `completed`; any `unresolved
 ## Error handling
 
 - Database outage in a step → step `unresolved` with `database_unavailable`, retried next sweep.
-- Object delete failure → upload/asset stays pending; step stays `running→pending` with counts.
+- Chart object delete failure → the upload stays pending; the step stays `running→pending` with counts (`erased`, `pending`).
+- Speaking audio object delete failure → `EraseSpeakingAudio` throws `storageUnavailable`; the step becomes `unresolved` with `storage_unavailable` and is retried next sweep.
 - Provider uncertain outcome (timeout after send) → `unresolved`; retried only because the Writing delete is idempotent by contract.
 - Stale claim → `recordStep` refuses; the late result is logged as evidence only.
 

@@ -5,9 +5,9 @@ import type {
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 
 import { batchCounts } from './end-user-erasure-batch-evidence';
-import {
-  type EndUserErasureStepExecutors,
-  type EndUserErasureSweepStore,
+import type {
+  EndUserErasureStepExecutors,
+  EndUserErasureSweepStore,
 } from './end-user-erasure-step-executors';
 import type { StepOutcome } from './end-user-erasure.port';
 

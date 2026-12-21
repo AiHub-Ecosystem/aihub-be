@@ -8,6 +8,7 @@ import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrast
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import {
+  type EndUserErasureStoreSteps,
   endUserErasureStepExecutors,
   reportedErasureStep,
 } from '@/modules/privacy/application/end-user-erasure-step-executors';
@@ -74,19 +75,23 @@ describe('end-user erasure sweep with real stores', () => {
   const chartObjects = new ChartBucket();
 
   /** Every step's store, real in the database it runs against. */
+  /** A deterministic Writing provider: the lane never calls out. */
+  const completedWritingProvider: EndUserErasureStoreSteps['writingProvider'] =
+    async () => ({ kind: 'completed', evidence: {} });
+
   function storesFor(environment: ErasureEnvironment) {
     const runtime = environment === 'sandbox' ? sandboxClient : client;
-    return operatorErasureSteps({
-      runtime,
-      chartStorage: () => chartObjects.storage(),
-      audioClient: new PostgresSpeakingAudioErasureRepository(runtime),
-      audioStorage: () => audioStorage,
-      releaseSandboxDispatchReservations,
-      // Deterministic: the Writing provider has no contract in this lane, and
-      // the real one reads Operator settings and could call out.
-      writingProvider: async () => ({ kind: 'completed', evidence: {} }),
-      databaseNow: async () => new Date(),
-    });
+    return {
+      ...operatorErasureSteps({
+        runtime,
+        chartStorage: () => chartObjects.storage(),
+        audioClient: new PostgresSpeakingAudioErasureRepository(runtime),
+        audioStorage: () => audioStorage,
+        releaseSandboxDispatchReservations,
+        databaseNow: async () => new Date(),
+      }),
+      writingProvider: completedWritingProvider,
+    };
   }
 
   beforeAll(async () => {

@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import {
   writingChartPublishedKey,
   writingChartStagingKey,
@@ -17,7 +18,7 @@ export interface ChartDatabase {
 export interface ChartUploadSeed {
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment?: 'production' | 'sandbox';
+  readonly environment?: Exclude<ErasureEnvironment, 'control_plane'>;
   readonly status: 'open' | 'rejected' | 'publishing' | 'published';
   readonly expiresAt?: Date;
   readonly publicationStartedAt?: Date | null;

@@ -57,11 +57,6 @@ export interface OperatorErasureStepDependencies {
     'deleteObject'
   >;
   readonly releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort;
-  /**
-   * Production omits this and gets the real provider call; specs override it
-   * with a completed double so the lane never calls out.
-   */
-  readonly writingProvider?: EndUserErasureStoreSteps['writingProvider'];
   readonly databaseNow: () => Promise<Date>;
 }
 
@@ -79,8 +74,6 @@ export function operatorErasureSteps(
     dependencies.releaseSandboxDispatchReservations,
   );
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(runtime);
-  const writingProvider =
-    dependencies.writingProvider ?? realWritingProvider(databaseNow);
   const attempts = (): EraseWritingPracticeAttempts =>
     new EraseWritingPracticeAttempts(
       new PostgresWritingPracticeAttemptRepository(runtime),
@@ -150,7 +143,7 @@ export function operatorErasureSteps(
     writingPracticeGrades: countedErasureStep(
       async (subject, limit) => await attempts().eraseGrades(subject, limit),
     ),
-    writingProvider,
+    writingProvider: realWritingProvider(databaseNow),
     databaseNow,
   };
 }

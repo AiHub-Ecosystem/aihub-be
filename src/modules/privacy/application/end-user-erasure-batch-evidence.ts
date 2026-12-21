@@ -1,5 +1,5 @@
 /** Counters a batch reports; see `batchCounts` for what a batch keeps. */
-export const COUNTER_KEYS: ReadonlySet<string> = new Set([
+const COUNTER_KEYS: ReadonlySet<string> = new Set([
   'erased',
   'deleted',
   'anonymized',
