@@ -119,6 +119,7 @@
     "check:domain-globals": "node scripts/checks/data/check-domain-globals.mjs",
     "test:related": "bun run test -- --changed=origin/main",
     "test:mutation": "node scripts/ci/mutation-testing/mutation-runner.cjs",
+    "test:mutation-targets": "node --test scripts/ci/mutation-testing/changed-mutation-targets.spec.mjs",
     "test:jest-specs": "node scripts/generate/generate-prisma-client.mjs --runtime && jest --coverage=false --passWithNoTests --runTestsByPath",
     "check:changed": "node scripts/checks/changed/check-changed.mjs",
     "check:batch": "node scripts/checks/changed/check-batch.cjs",
