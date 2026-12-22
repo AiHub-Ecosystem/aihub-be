@@ -1167,8 +1167,8 @@ the slot automatically.
 
 A restored dump can hold rows that Resend accepted after the dump, or that
 carry tokens the post-restore reset has invalidated. Before any poller starts,
-run the recovery from the restore checklist (#2436). The command ships in
-#2439; until then, waive the `email-restore-recover` step with a reason.
+run the recovery from the restore checklist (#2436), then record the
+`email-restore-recover` step.
 
 ```sh
 ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
@@ -1203,7 +1203,10 @@ The output prints `safe_until`, the end of Resend's 24-hour key retention. If
 the Restore point has passed 20 hours when you are ready to lift, run the
 command again first; repeating it is safe.
 
-The output lists every cancelled row id with its reason. The
+The output lists the counts, the actor, the Restore point, `safe_until`, the
+missing key versions when any, and every cancelled row id with its reason. The
+`cancellations` list is the plan unless `"written"` is true; `cancelled` counts
+the rows actually cancelled and `planned_cancellations` counts the plan. The
 `aihub_email_delivery_cancelled_timestamp_seconds{kind,reason}` gauge shows the
 latest cancellation for each reason, not a count. Suppression state is not
 reconciled. Keep every poller stopped until the recovery and the rest of the

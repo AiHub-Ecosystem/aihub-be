@@ -1,17 +1,14 @@
 import { Gauge, type Registry } from '@prometheus-io/client';
 
+import type { EmailDeliveryCancelReason } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+
 import { createSingleFlightMetric } from './single-flight-metric';
 
 export type EmailDeliveryKindLabel = string;
 
 export interface EmailOutboxCancellationSample {
   readonly kind: EmailDeliveryKindLabel;
-  readonly reason:
-    | 'credential_expired'
-    | 'credential_superseded'
-    | 'credential_revoked'
-    | 'not_actionable'
-    | 'recipient_undeliverable';
+  readonly reason: EmailDeliveryCancelReason;
   readonly timestampSeconds: number;
 }
 

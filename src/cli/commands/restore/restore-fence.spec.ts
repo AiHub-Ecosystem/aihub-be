@@ -18,6 +18,7 @@ import {
   readRestoreFence,
   readSafeBaselineFile,
   readSafeSecretFile,
+  requireRestoreFenceTime,
   writeAtomicBaseline,
 } from './restore-fence';
 import { restoreGuardRequired } from './restore-guard';
@@ -218,5 +219,18 @@ describe('baseline path safety', () => {
     } finally {
       held.close();
     }
+  });
+});
+
+describe('requireRestoreFenceTime', () => {
+  it('refuses a damaged marker with no readable fence_time and says not to recreate it', () => {
+    const path = markerPath();
+    writeFileSync(path, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    const marker = readRestoreFence({ AIHUB_RESTORE_FENCE_MARKER: path });
+    if (marker === undefined) throw new Error('expected a held marker');
+
+    expect(() => requireRestoreFenceTime(marker)).toThrow(
+      'the restore fence marker has no readable fence_time and is damaged; check it with restore-fence.sh status and do not remove or recreate the marker',
+    );
   });
 });

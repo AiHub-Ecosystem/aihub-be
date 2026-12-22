@@ -51,6 +51,7 @@
     "src/cli/commands/organization/organization-first-owner.ts",
     "src/cli/commands/organization/organization-identity-issuer-release.ts",
     "src/cli/commands/organization/organization-status.ts",
+    "src/cli/commands/restore/email-restore-recover.ts",
     "src/cli/commands/usage/public-api-major-report.ts",
     "src/cli/commands/usage/quota-reconcile.ts",
     "src/cli/commands/redis-ttl-audit.ts",

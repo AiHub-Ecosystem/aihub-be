@@ -72,6 +72,10 @@ const MUTATION_ACTIONS = {
     'capture, check or conservatively recover restore lost-window evidence',
     'baseline',
   ],
+  'email:restore-recover': [
+    'resolve the restored email outbox before dispatch resumes',
+    'restore-point',
+  ],
   'email:undeliverable:remove': [
     'remove an Undeliverable Recipient listing',
     'id',
@@ -164,6 +168,12 @@ const MUTATION_PREVIEW_OPTIONS = {
     'admission-policy',
     'waiver',
     'waiver-reason',
+  ],
+  'email:restore-recover': [
+    'actor',
+    'apply',
+    'discard-missing-key',
+    'restore-point',
   ],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
@@ -268,6 +278,12 @@ const COMMAND_OPTIONS = {
     'waiver',
     'waiver-reason',
   ],
+  'email:restore-recover': [
+    'actor',
+    'apply',
+    'discard-missing-key',
+    'restore-point',
+  ],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erasure-status': ['organization', 'end-user'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
@@ -329,7 +345,10 @@ function isMutatingCommand(command, options) {
     // and --apply writes recovery, so both are mutating (ADR-0275).
     (command !== 'restore:evidence' ||
       options.get('apply')?.trim().toLowerCase() === 'true' ||
-      options.get('capture')?.trim().toLowerCase() === 'true')
+      options.get('capture')?.trim().toLowerCase() === 'true') &&
+    // email:restore-recover is a dry run unless --apply true is given.
+    (command !== 'email:restore-recover' ||
+      options.get('apply')?.trim().toLowerCase() === 'true')
   );
 }
 
@@ -341,8 +360,9 @@ function classifyDatabase(databaseName) {
 /**
  * @param {OperatorDeployment} deployment
  * @param {string | undefined} requestedTarget
- * @param {boolean} [explicitTargetEverywhere] restore:evidence writes to both
- *   tiers, so it must name its target on Sandbox too, not only Production.
+ * @param {boolean} [explicitTargetEverywhere] restore:evidence and
+ *   email:restore-recover touch both tiers, so they must name their target on
+ *   Sandbox too, not only Production.
  */
 function requireTargetConfirmation(
   deployment,

@@ -45,22 +45,24 @@ readonly JWT_WAIT_SECONDS=960
 # Mandatory reopen checklist, in order (#2436): baseline capture and evidence
 # recovery are #2440, restore:reapply is #2438, email:restore-recover is
 # #2439, and #2437 owns the session reset, cache purge and closed-account
-# erasure. A step whose command does not exist yet can only be waived with a
-# reason, which the restore log keeps.
+# erasure. email:restore-recover follows restore-validate-swap so a missing
+# payload key surfaces before account erasure decrypts related queued email.
+# A step whose command does not exist yet can only be waived with a reason,
+# which the restore log keeps.
 readonly MANDATORY_STEPS=(
   baseline-capture
   restore-validate-swap
+  email-restore-recover
   restore-reapply
   session-token-reset
   closed-account-reerase
   identity-cache-purge
-  email-restore-recover
   restore-evidence
 )
 # A waive-only step becomes recordable once its owning command ships and the
 # operator declares it available; until then record refuses and waive keeps
-# the gap visible (#2436, #2438-#2440).
-readonly WAIVE_ONLY_STEPS=(baseline-capture restore-reapply email-restore-recover restore-evidence)
+# the gap visible (#2436, #2438, #2440).
+readonly WAIVE_ONLY_STEPS=(baseline-capture restore-reapply restore-evidence)
 readonly APP_SERVICES=(app app-slot-b app-sandbox app-sandbox-slot-b)
 
 cd "$APP_DIR" || { printf 'cannot enter AIHUB deployment directory: %s\n' "$APP_DIR" >&2; exit 1; }

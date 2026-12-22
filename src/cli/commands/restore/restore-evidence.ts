@@ -28,6 +28,7 @@ import {
   evaluateRestoreGate,
   operationalEvidence,
 } from './restore-gate';
+import { restorePoint } from './restore-point';
 
 /**
  * `restore:evidence` (#2440, ADR-0265, ADR-0275): one command with three
@@ -50,14 +51,6 @@ function requireUrl(value: string, name: string): string {
     throw internalError(`${name} is required`);
   }
   return value;
-}
-
-function restorePoint(value: string | undefined): string {
-  const parsed = value === undefined ? Number.NaN : Date.parse(value);
-  if (!Number.isFinite(parsed)) {
-    throw internalError('--restore-point must be an ISO-8601 timestamp');
-  }
-  return new Date(parsed).toISOString();
 }
 
 function source(
