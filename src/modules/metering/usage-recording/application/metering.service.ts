@@ -199,12 +199,12 @@ export class MeteringService implements MeteringFinalizerPort {
         record = { ...record, meteringStatus: 'quota_unverified' };
       }
     }
-    // Announced only once the record is final, after the quota mutation that
-    // can still change the status. A reader that learns the status earlier
-    // would report `missing_usage` for a record persisted as
-    // `quota_unverified`.
-    input.onStatusWritten?.(record.meteringStatus);
     const outcome = await this.writeBounded(record);
+    // Announced only for a row the insert confirmed (#646), and so also after
+    // the quota mutation that can still change the status.
+    if (outcome === 'landed') {
+      input.onStatusWritten?.(record.meteringStatus);
+    }
     if (outcome === 'failed' && counted) {
       try {
         await this.quotaCounter.release(spend);

@@ -303,6 +303,35 @@ describe('MeteringService', () => {
     expect(counter.releases).toEqual([input.requestId]);
   });
 
+  it.each([
+    ['fails', { shouldFail: true }, 'error'],
+    ['times out', { delayMs: 150 }, 'timeout'],
+  ] as const)(
+    'announces no status when the usage write %s (#646)',
+    async (_name, fault, reason) => {
+      const repository = Object.assign(new FakeUsageRepository(), fault);
+      const logger = new FakeFailureLogger();
+      const telemetry = new FakeTelemetry();
+      const service = new MeteringService(
+        repository,
+        logger,
+        INERT_QUOTA_COUNTER,
+        undefined,
+        telemetry,
+      );
+      const statuses: string[] = [];
+
+      await service.finalize({
+        ...input,
+        onStatusWritten: (status) => statuses.push(status),
+      });
+
+      expect(statuses).toEqual([]);
+      expect(telemetry.failures).toEqual([reason]);
+      expect(logger.reasons).toEqual([reason]);
+    },
+  );
+
   it('keeps the counted unit when the usage write only times out', async () => {
     const repository = new FakeUsageRepository();
     repository.delayMs = 150;

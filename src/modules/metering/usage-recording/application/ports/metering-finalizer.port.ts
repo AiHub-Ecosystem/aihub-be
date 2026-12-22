@@ -65,7 +65,8 @@ export interface MeteringFinalizeInput {
   readonly billingBasis?: BillingBasis;
   /**
    * Called with the status the record was finally written with, after every
-   * mutation the finalizer applies.
+   * mutation the finalizer applies. Not called when the usage write fails or
+   * times out, because no row is confirmed (#646).
    *
    * The port returns `void`, so without this a reader that needs the persisted
    * status has no way to learn it and recomputes one that can disagree with

@@ -1628,3 +1628,29 @@ tests:
               summary: "AIHUB JWKS resolver hit its process-wide ceiling"
               description: "aihub-app of aihub-production-app refused JWKS resolutions three or more times in ten minutes because all 8 resolver slots were held (ADR-0255 section 8). This is local capacity, not a customer endpoint failure: the caller received a retryable 503 IDENTITY_JWKS_SOURCE_UNAVAILABLE and the log line carries diagnostic identity:jwks_resolver_full. Check which customer JWKS sources are slow to answer and hold slots. Threshold is provisional pending #903 and #2423 calibration."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#jwks-resolver-capacity
+
+  # #646: the series is exposed at 0, so a single lost usage write fires.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_metering_write_failed_total{job="aihub-production-app",instance="a",reason="error"}'
+        values: "0x5 1x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AIHUBMeteringWriteFailed
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AIHUBMeteringWriteFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              reason: error
+            exp_annotations:
+              summary: "A usage record write was not confirmed"
+              description: "aihub-production-app had Metering writes fail with reason=error in the last five minutes. Find the metering_write_failed log lines and confirm each request has a usage row, per the runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#metering-write-failures
+      - eval_time: 15m
+        alertname: AIHUBMeteringWriteFailed
+        exp_alerts: []
