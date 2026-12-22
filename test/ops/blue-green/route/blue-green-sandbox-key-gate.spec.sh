@@ -239,7 +239,8 @@ start_edge() {
   fail "nginx did not start for the $1 policies"
 }
 # Reloads a running edge into another pair of policies and waits for it to
-# answer WANT to a Sandbox key.
+# answer WANT to a Sandbox key. Old and new workers overlap after that, so stop
+# this edge and start a fresh one before asserting anything else.
 reload_edge() {
   write_runtime_config "$1"
   nginx -s reload -p "$native_root/" -c "$native_root/nginx.conf" >/dev/null 2>&1 || fail "reload to the $1 policies"
@@ -284,6 +285,9 @@ assert_others_unaffected() {
 start_edge previous
 assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '200 production' 'not routed before the release'
 reload_edge routed '200 sandbox'
+stop_edge
+
+start_edge routed
 mapfile -t routes < <(sed -nE 's#^    location (=|\^~)? ?(/v[^ ]+) \{#\2#p' ops/nginx/aihub-api.conf)
 ((${#routes[@]} >= 12)) || fail 'the public locations were not read'
 for path in "${routes[@]}" /v1/sandbox/assertions /health; do
@@ -310,8 +314,11 @@ curl -s --max-time 20 -o /dev/null -w '%{http_code}\n' -H "Host: $api" "${sandbo
 assert_contains "$test_root/flood" 429 'a Sandbox flood is refused'
 assert_equals "$(ask "$api" /v1/auth/session)" '200 production' 'Production allowance of the same address'
 assert_lacks "$test_root/access.log" secretvalue 'no routed key reaches the access log'
-reload_edge switched '200 sandbox-b'
-assert_equals "$(ask "$api" "$grade" "${prod_key[@]}")" '200 production-b' 'both tiers follow their slot'
+stop_edge
+
+start_edge switched
+assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '200 sandbox-b' 'Sandbox keys follow the Sandbox slot'
+assert_equals "$(ask "$api" "$grade" "${prod_key[@]}")" '200 production-b' 'Production keys follow the Production slot'
 stop_edge
 
 start_edge disabled
