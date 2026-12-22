@@ -29,7 +29,7 @@ for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
   apply_slots retained_dir live_config_for set_rollback_nginx_override \
   snapshot_live_configs restore_active_after_rollback_failure rollback_current_tier \
   practice_sessions_honored block_practice_sessions render_practice_policy \
-  verify_practice_block; do
+  practice_block_answered verify_practice_block; do
   definition="$(extract "$function_name" scripts/ops/blue-green/blue-green-host.sh)"
   [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
   eval "$definition"
@@ -164,7 +164,10 @@ assert_contains "$SANDBOX_CONFIG" 'location = /v2/ielts/writing/micro-exercises 
 assert_equals "$(grep -c 'proxy_pass http://aihub_sandbox_app' "$SANDBOX_CONFIG")" \
   "$(($(grep -c 'proxy_pass http://aihub_sandbox_app' "$test_root/pre-assignment.conf") - 1))" \
   "only the practice-session upstream is removed"
-cmp -s "$API_CONFIG" "$test_root/production.before" || fail "Production keeps its live policy"
+assert_equals "$(sandbox_key_gate "$API_CONFIG")" practice "Sandbox keys on the Production host are blocked too"
+cp "$API_CONFIG" "$test_root/production.after"
+render_sandbox_key_gates "$test_root/production.after"
+cmp -s "$test_root/production.after" "$test_root/production.before" || fail "Production otherwise keeps its live policy"
 assert_open "$API_CONFIG" "Production practice-session route" 3021
 grep -q 'practice-sessions/[0-9a-f-]*/micro-exercises' "$probes" || fail "the block is proven on the public edge"
 for config in "$published"/*.conf; do

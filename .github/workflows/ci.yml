@@ -691,6 +691,11 @@ jobs:
           PRACTICE_BLOCK_REQUIRE_RUNTIME: "1"
         run: bash test/ops/blue-green/blue-green-practice-block.spec.sh
 
+      - name: Exercise the Sandbox gates for Sandbox keys on the Production hostname
+        env:
+          SANDBOX_KEY_GATE_REQUIRE_RUNTIME: "1"
+        run: bash test/ops/blue-green/route/blue-green-sandbox-key-gate.spec.sh
+
   dev-restart-budget:
     name: Dev restart budget
     runs-on: ubuntu-24.04

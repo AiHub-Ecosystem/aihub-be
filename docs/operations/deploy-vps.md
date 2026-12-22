@@ -3876,7 +3876,11 @@ The helper first installs and verifies an nginx gate for every business route of
 the affected tier, including Bearer routes. Responses carry retryable `503`,
 `Retry-After: 120`, and `X-AIHUB-Rate-Maintenance: true`. `/health` remains public;
 readiness remains on the private application port/socket (`/ready` stays hidden
-at the public edge). The other tier retains its live policy. Both affected-tier
+at the public edge). The other tier retains its live policy, with one addition:
+Sandbox maintenance also gates Sandbox keys on the Production hostname, and is
+verified there, while Production maintenance stops Sandbox-key traffic on that
+hostname too ([details](container-watchdog.md#sandbox-keys-on-the-production-hostname)).
+Both affected-tier
 slots stop with the existing 630-second graceful drain budget. A forced kill,
 nonzero exit, unknown state, or unexpected application container prevents
 reopening. The deployment inventory is the two Compose slots per tier; do not
