@@ -836,6 +836,12 @@ and one Writing task, owned by an **Organization** and **End-User ID** pair in
 one **Environment**. The learner can return to generated Micro-exercises in the
 session.
 
+**Standalone Long Writing exercise**:
+One independent Writing exercise generated from two to four selected Writing
+errors, owned by an **Organization** and **End-User ID** pair in one
+**Environment**. It has no practice session and retains its exercise snapshot,
+attempts, and grades.
+
 **Micro-exercise**:
 One generated Writing practice task in a **Writing practice session**. Its
 stable AIHUB identity is scoped by the caller's session and exercise index, and
