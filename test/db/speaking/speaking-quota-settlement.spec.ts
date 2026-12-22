@@ -205,7 +205,7 @@ async function finalizeSuccessfulUsage(
     modelCalled: true,
     quotaTracked: true,
     occurredAt: NOW,
-    onStatusWritten: (written) => {
+    onRecordResolved: (written) => {
       status = written;
     },
   } satisfies MeteringFinalizeInput);
