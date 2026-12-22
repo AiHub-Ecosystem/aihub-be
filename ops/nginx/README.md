@@ -94,7 +94,9 @@ registration, verification, and password-recovery routes, takes the stricter
 auth zone (30/min, burst 20, 10 connections). The values sit well above the
 in-application budgets (120/min for one Bearer user; at most 20 login attempts
 per 5 minutes per address) because a customer's whole backend may sit behind
-one address; `aihub-api.conf` records the reasoning next to the zones. A
+one address; `aihub-api.conf` records the reasoning next to the zones. The API
+zones also count per tier, because that hostname serves Sandbox keys from the
+Sandbox container (ADR-0277); its `map` blocks pick the upstream and `Host`. A
 refusal answers `429` with `Retry-After: 60` and `X-AIHUB-Edge-Block:
 rate-limited`, and a body in the application error envelope (`RATE_LIMITED`,
 retryable, `retry_after_ms` 60000). Its `request_id` is nginx's, because no

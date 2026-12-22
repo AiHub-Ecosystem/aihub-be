@@ -977,6 +977,7 @@ apply_slots() {
       }
     fi
     render_sandbox_key_gates "$api_tmp" "$sandbox_tmp" || return 1
+    render_sandbox_key_route "$api_tmp" "$sandbox_tmp" || return 1
     # A policy this reload leaves as it is was proven when it went live; a
     # Production deploy must not hinge on probing it again. The first apply that
     # adds the gate to the Production policy still has to prove it.
@@ -986,6 +987,7 @@ apply_slots() {
     fi
   else
     render_sandbox_key_gates "$api_tmp" || return 1
+    render_sandbox_key_route "$api_tmp" || return 1
   fi
   install -o "$(id -u)" -g "$(id -g)" -m 0644 "$api_tmp" "$NGINX_STAGING/aihub-api.conf"
   if [[ "$include_sandbox" == true ]]; then
