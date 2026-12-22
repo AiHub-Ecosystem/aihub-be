@@ -107,13 +107,11 @@ describe('baseline path safety', () => {
     const root = mkdtempSync(join(tmpdir(), 'restore-baseline-sync-'));
     const path = join(root, 'baseline.json');
     const synced: string[] = [];
-    const sync = fileSystem.fsyncSync;
     const fsync = jest
       .spyOn(fileSystem, 'fsyncSync')
       .mockImplementation((descriptor) => {
         const isDirectory = fileSystem.fstatSync(descriptor).isDirectory();
         synced.push(isDirectory ? 'directory' : 'file');
-        if (!isDirectory) sync(descriptor);
       });
     try {
       writeAtomicBaseline({ path, content: '{}\n' });

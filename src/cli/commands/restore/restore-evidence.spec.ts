@@ -54,15 +54,11 @@ function directory(): string {
 
 let directoryFsync: jest.SpyInstance | undefined;
 
-// The path-safety spec checks the directory fsync call; other command tests
-// keep exercising file durability without depending on the temp mount.
+// The temporary test mount rejects fsync; the path-safety spec checks the calls.
 beforeEach(() => {
-  const sync = fileSystem.fsyncSync;
   directoryFsync = jest
     .spyOn(fileSystem, 'fsyncSync')
-    .mockImplementation((descriptor) => {
-      if (!fileSystem.fstatSync(descriptor).isDirectory()) sync(descriptor);
-    });
+    .mockImplementation(() => undefined);
 });
 
 afterEach(() => {

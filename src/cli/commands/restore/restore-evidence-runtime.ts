@@ -1,6 +1,7 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
 import { internalError } from '@/common/errors/app-error';
+import { loadRuntimeConfiguration } from '@/config/runtime-configuration';
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import {
@@ -13,6 +14,35 @@ import type {
 } from './restore-evidence-store';
 import type { RestoreRedisClient } from './restore-redis-evidence';
 
+export function restoreSandboxBudgetSettings(
+  environment: Readonly<Record<string, string | undefined>>,
+): {
+  trial: {
+    organizationId: string | undefined;
+    approvedMonth: string | undefined;
+  };
+  budget: {
+    accountMonthlyLimit: number;
+    environmentMonthlyLimit: number;
+    standingMonthlyReserve: number;
+  };
+} {
+  const configuration = loadRuntimeConfiguration(environment);
+  return {
+    trial: {
+      organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
+      approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+    },
+    budget: {
+      accountMonthlyLimit: configuration.AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT,
+      environmentMonthlyLimit:
+        configuration.AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
+      standingMonthlyReserve:
+        configuration.AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE,
+    },
+  };
+}
+
 /**
  * Binds `restore:evidence` to the real stores, and closes them exactly once:
  * a command error stays primary and a close failure never replaces it (#2294).
@@ -21,6 +51,9 @@ export async function withRestoreEvidenceStore<T>(
   input: RestoreEvidenceCliInput,
   run: (store: RestoreEvidenceStore) => Promise<T>,
 ): Promise<T> {
+  const sandboxBudgetSettings = restoreSandboxBudgetSettings(
+    input.env ?? process.env,
+  );
   const prisma = await createOperatorMeteringClient(input.databaseUrl);
   // A dump source reads no live Redis at all, so it opens no connection.
   const dumpSourced = input.sourceKind === 'dump';
@@ -51,8 +84,9 @@ export async function withRestoreEvidenceStore<T>(
   const budget = new PostgresSandboxDispatchBudget(
     prisma,
     undefined,
-    undefined,
+    sandboxBudgetSettings.trial,
     {
+      ...sandboxBudgetSettings.budget,
       organizationPolicyReader: prisma,
     },
   );
