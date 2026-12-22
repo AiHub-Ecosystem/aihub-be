@@ -196,7 +196,15 @@ describe('runtime entrypoint failure reporting', () => {
       const result = spawnSync(
         process.execPath,
         [entrypoint, 'scripts/cli/cli.mjs', ...args],
-        { cwd: directory, encoding: 'utf8' },
+        {
+          cwd: directory,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: 'true',
+            AIHUB_DEPLOY_DIR_CONFIGURED: 'true',
+          },
+        },
       );
 
       expect(result.status).toBe(0);
@@ -205,6 +213,26 @@ describe('runtime entrypoint failure reporting', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  it('fails closed when an evidence service lacks its host mounts', () => {
+    const result = spawnSync(
+      process.execPath,
+      [ENTRYPOINT, 'scripts/cli/cli.mjs', 'quota:reconcile'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: '',
+          AIHUB_DEPLOY_DIR_CONFIGURED: '',
+        },
+      },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      'restore:evidence requires AIHUB_EVIDENCE_HOST_DIR and AIHUB_DEPLOY_DIR',
+    );
   });
 });
 

@@ -337,6 +337,33 @@ jobs:
           test -s "$APP_DIR/.aihub-host-jobs-candidate/restore-fence-guard.sh"
           REMOTE
 
+      - name: Preflight candidate Compose against host environment
+        if: ${{ steps.stale_guard.outputs.outcome == 'deploy' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=aihub-deploy
+          ssh_opts=(-F "$AIHUB_SSH_CONFIG")
+          scp_opts=(-F "$AIHUB_SSH_CONFIG")
+          app_dir_arg="$(printf '%q' "$VPS_APP_DIR")"
+          ssh "${ssh_opts[@]}" "$target" "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
+          set -euo pipefail
+          mkdir -p "$APP_DIR/.aihub-compose-preflight"
+          REMOTE
+          scp "${scp_opts[@]}" docker-compose.production.yml \
+            "$target:$VPS_APP_DIR/.aihub-compose-preflight/docker-compose.production.yml"
+          ssh "${ssh_opts[@]}" "$target" "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
+          set -euo pipefail
+          cd "$APP_DIR"
+          candidate=.aihub-compose-preflight/docker-compose.production.yml
+          trap 'rm -f -- "$candidate"; rmdir "$APP_DIR/.aihub-compose-preflight" 2>/dev/null || true' EXIT
+          compose=(sudo -n docker compose --env-file .env.production)
+          if [[ -f .aihub-deploy.env ]]; then
+            compose+=(--env-file .aihub-deploy.env)
+          fi
+          "${compose[@]}" --profile '*' -f "$candidate" config --quiet
+          REMOTE
+
       - name: Log in to GHCR on VPS
         if: ${{ steps.stale_guard.outputs.outcome == 'deploy' }}
         id: ghcr_login

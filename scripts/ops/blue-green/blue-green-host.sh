@@ -2140,7 +2140,10 @@ status_tier() {
     return 0
   fi
   service="$(service_for_slot "$tier" "$slot")"
-  id="$(container_id "$service" 2>/dev/null || true)"
+  if ! id="$(container_id "$service" 2>/dev/null)"; then
+    printf '%s active_slot=%s compose_error service=%s\n' "$tier" "$slot" "$service"
+    return 0
+  fi
   if [[ -z "$id" ]]; then
     printf '%s active_slot=%s sha=unavailable service=%s\n' "$tier" "$slot" "$service"
     return 0

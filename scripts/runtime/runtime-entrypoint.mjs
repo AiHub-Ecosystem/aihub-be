@@ -32,9 +32,23 @@ function isRuntimeTierVerifier(value) {
  * @param {readonly string[]} args
  */
 function isDumpEvidenceCapture(target, args) {
-  if (target !== 'scripts/cli/cli.mjs' || args[1] !== 'restore:evidence') {
+  const isEvidenceService =
+    Object.hasOwn(process.env, 'AIHUB_EVIDENCE_HOST_DIR_CONFIGURED') ||
+    Object.hasOwn(process.env, 'AIHUB_DEPLOY_DIR_CONFIGURED');
+  const isEvidenceCommand =
+    target === 'scripts/cli/cli.mjs' && args[1] === 'restore:evidence';
+  if (!isEvidenceService && !isEvidenceCommand) {
     return false;
   }
+  if (
+    process.env.AIHUB_EVIDENCE_HOST_DIR_CONFIGURED !== 'true' ||
+    process.env.AIHUB_DEPLOY_DIR_CONFIGURED !== 'true'
+  ) {
+    throw new Error(
+      'restore:evidence requires AIHUB_EVIDENCE_HOST_DIR and AIHUB_DEPLOY_DIR',
+    );
+  }
+  if (!isEvidenceCommand) return false;
   const option = (/** @type {string} */ name) => {
     const index = args.indexOf(`--${name}`);
     return index === -1 ? undefined : args[index + 1];

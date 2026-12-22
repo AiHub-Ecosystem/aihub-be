@@ -537,6 +537,8 @@ services:
     environment:
       <<: *app-environment
       AIHUB_RUNTIME_DATABASE_SCOPE: production
+      AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: ${AIHUB_EVIDENCE_HOST_DIR:+true}
+      AIHUB_DEPLOY_DIR_CONFIGURED: ${AIHUB_DEPLOY_DIR:+true}
       # The image has no HOME, so the fence path is configured explicitly:
       # the held marker is mounted read-only below.
       APP_DIR: /run/aihub-app
@@ -546,9 +548,9 @@ services:
       # merged list, and the CLI still reads its runtime secrets.
       - ${AIHUB_RUNTIME_SECRETS_HOST_DIR:?AIHUB_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
       - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
-      - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
+      - ${AIHUB_EVIDENCE_HOST_DIR:-./.aihub-evidence-unconfigured}:/evidence
       # Read-only: the one-off must see the fence, never change it.
-      - ${AIHUB_DEPLOY_DIR:?AIHUB_DEPLOY_DIR is required}:/run/aihub-app:ro
+      - ${AIHUB_DEPLOY_DIR:-./.aihub-deploy-unconfigured}:/run/aihub-app:ro
       # The scratch connection for a dump capture, when it is used. The file
       # holds credentials, so it is read-only, separate from the live runtime
       # secrets, and never printed.
@@ -568,13 +570,15 @@ services:
     environment:
       <<: *app-environment
       AIHUB_RUNTIME_DATABASE_SCOPE: sandbox
+      AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: ${AIHUB_EVIDENCE_HOST_DIR:+true}
+      AIHUB_DEPLOY_DIR_CONFIGURED: ${AIHUB_DEPLOY_DIR:+true}
       APP_DIR: /run/aihub-app
       AIHUB_RESTORE_FENCE_MARKER: /run/aihub-app/.aihub-restore-fence
     volumes:
       - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
       - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
-      - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
-      - ${AIHUB_DEPLOY_DIR:?AIHUB_DEPLOY_DIR is required}:/run/aihub-app:ro
+      - ${AIHUB_EVIDENCE_HOST_DIR:-./.aihub-evidence-unconfigured}:/evidence
+      - ${AIHUB_DEPLOY_DIR:-./.aihub-deploy-unconfigured}:/run/aihub-app:ro
       - ${AIHUB_SCRATCH_DATABASE_URL_FILE:-./.aihub-scratch-url}:/run/scratch-database-url:ro
       - ${AIHUB_RESTORE_SCRATCH_MARKER_FILE:-./.aihub-scratch-target}:/run/aihub-scratch/target:ro
     restart: "no"

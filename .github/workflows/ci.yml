@@ -1503,6 +1503,7 @@ jobs:
           # Existing production env files may predate the optional pooler role ID.
           AIHUB_PGBOUNCER_VAULT_ROLE_ID_FILE: ""
         run: |
+          node scripts/ci/compose/check-required-compose-vars.cjs
           set -o pipefail
           docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
             | node scripts/ci/compose/check-trusted-proxy-compose.cjs
