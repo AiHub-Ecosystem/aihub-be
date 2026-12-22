@@ -83,7 +83,11 @@ describe('operator end-user erasure composition', () => {
       SUBJECT,
       10,
     );
-    expect(outcome).toEqual({ erased: 0, pending: 1 });
+    expect(outcome).toEqual({
+      erased: 0,
+      pending: 1,
+      reason_code: 'chart_store_unavailable',
+    });
     // The workflow's own executor must not report the step completed.
     await expect(
       client.executors.writing_chart_uploads({
@@ -98,7 +102,11 @@ describe('operator end-user erasure composition', () => {
       }),
     ).resolves.toEqual({
       kind: 'progress',
-      evidence: { erased: 0, pending: 1 },
+      evidence: {
+        erased: 0,
+        pending: 1,
+        reason_code: 'chart_store_unavailable',
+      },
     });
 
     const kept = await pool.query(

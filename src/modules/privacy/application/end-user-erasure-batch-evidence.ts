@@ -52,6 +52,9 @@ export function mergeEvidence(
     !Array.isArray(previous)
       ? { ...(previous as Record<string, unknown>) }
       : {};
+  // `reason_code` explains the `pending` reported beside it, so a pass that
+  // reports a new `pending` without one retires the earlier reason.
+  if ('pending' in next) delete merged['reason_code'];
   const batch = batchCounts(next);
   for (const [key, value] of Object.entries(next)) {
     if (key === BATCHES_KEY) continue;

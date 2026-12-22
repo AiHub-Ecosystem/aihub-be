@@ -342,7 +342,11 @@ describeWithObjectStore('erasure steps against a real object store', () => {
         interrupted['writing_chart_uploads'](claim('writing_chart_uploads')),
       ).resolves.toEqual({
         kind: 'progress',
-        evidence: { erased: 0, pending: 1 },
+        evidence: {
+          erased: 0,
+          pending: 1,
+          reason_code: 'chart_store_unavailable',
+        },
       });
       expect(await chartObjects(upload)).toEqual([false, true]);
       const kept = await pool.query(
@@ -485,7 +489,11 @@ describeWithObjectStore('erasure steps against a real object store', () => {
       status: 'pending',
       attempts: 3,
       lastErrorCode: null,
-      evidence: { erased: 0, pending: 1 },
+      evidence: {
+        erased: 0,
+        pending: 1,
+        reason_code: 'chart_store_unavailable',
+      },
     });
     expect(stepRow(steps, 'speaking_audio')).toEqual({
       stepName: 'speaking_audio',
