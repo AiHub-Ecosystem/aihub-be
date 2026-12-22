@@ -1,3 +1,4 @@
+import { endUserErasureStepExecutors } from '@/modules/privacy/public/end-user-erasure';
 import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import type { WritingChartUploadStoragePort } from '@/modules/writing/public/chart-uploads';
 
@@ -64,7 +65,46 @@ describe('operatorErasureSteps', () => {
         }) as unknown as WritingChartUploadStoragePort,
     ).steps.writingChartUploads.eraseBatch(SUBJECT, 10);
 
-    expect(outcome).toEqual({ erased: 0, pending: 1 });
+    expect(outcome).toEqual({
+      erased: 0,
+      pending: 1,
+      reason_code: 'chart_store_unavailable',
+    });
+  });
+
+  it('records a stable reason without the storage error in step evidence', async () => {
+    const composed = steps(
+      () =>
+        ({
+          deleteStagingObject: async () => {
+            throw new Error('storage connection details');
+          },
+          deletePublishedObject: async () => undefined,
+        }) as unknown as WritingChartUploadStoragePort,
+    );
+    const executor = endUserErasureStepExecutors(composed.steps, {
+      batchSize: 10,
+    });
+
+    const outcome = await executor.writing_chart_uploads({
+      operationId: 'eue_test',
+      environment: 'production',
+      stepName: 'writing_chart_uploads',
+      claimToken: '1',
+      subject: SUBJECT,
+      fenceStartedAt: new Date('2026-12-15T12:00:00Z'),
+      cursor: undefined,
+      attempts: 1,
+    });
+
+    expect(outcome).toEqual({
+      kind: 'progress',
+      evidence: {
+        erased: 0,
+        pending: 1,
+        reason_code: 'chart_store_unavailable',
+      },
+    });
   });
 
   it('reuses chart storage across batches and closes it after a failed delete', async () => {
@@ -89,7 +129,11 @@ describe('operatorErasureSteps', () => {
       for (let batch = 0; batch < 3; batch += 1) {
         await expect(
           composed.steps.writingChartUploads.eraseBatch(SUBJECT, 10),
-        ).resolves.toEqual({ erased: 0, pending: 1 });
+        ).resolves.toEqual({
+          erased: 0,
+          pending: 1,
+          reason_code: 'chart_store_unavailable',
+        });
       }
       expect(created).toBe(1);
     } finally {
