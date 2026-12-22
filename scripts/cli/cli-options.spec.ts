@@ -93,6 +93,7 @@ describe('COMMAND_OPTIONS', () => {
       'token:invalidate-all',
       'identity:cache-purge',
       'restore:evidence',
+      'email:restore-recover',
     ];
     for (const command of routed) {
       expect(COMMAND_OPTIONS[command]).toBeDefined();
@@ -120,6 +121,17 @@ describe('COMMAND_OPTIONS', () => {
         'admission-policy',
         'waiver',
         'waiver-reason',
+      ]),
+    );
+  });
+
+  it('accepts every option the email:restore-recover command consumes', () => {
+    expect(COMMAND_OPTIONS['email:restore-recover']).toEqual(
+      expect.arrayContaining([
+        'actor',
+        'apply',
+        'discard-missing-key',
+        'restore-point',
       ]),
     );
   });
@@ -733,6 +745,7 @@ describe('operator CLI safety', () => {
         'avatar:sweep',
         'billing:adjust',
         'billing:statement',
+        'email:restore-recover',
         'email:undeliverable:remove',
         'email:undeliverable:rekey',
         'end-user:erase',
@@ -785,6 +798,14 @@ describe('operator CLI safety', () => {
     expect(isMutatingCommand('restore:evidence', new Map())).toBe(false);
     expect(
       isMutatingCommand('restore:evidence', new Map([['apply', 'true']])),
+    ).toBe(true);
+    // email:restore-recover is a dry run unless --apply true is given.
+    expect(isMutatingCommand('email:restore-recover', new Map())).toBe(false);
+    expect(
+      isMutatingCommand('email:restore-recover', new Map([['apply', 'false']])),
+    ).toBe(false);
+    expect(
+      isMutatingCommand('email:restore-recover', new Map([['apply', 'TRUE']])),
     ).toBe(true);
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');

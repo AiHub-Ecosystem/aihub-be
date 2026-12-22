@@ -213,8 +213,8 @@ with the fence held for the whole sequence.
 8. **Record `restore-evidence`** once every unknown has either been reconciled
    or been explicitly waived with a reason and the admission policy for it:
    `./scripts/ops/backups/restore-fence.sh record restore-evidence`.
-9. **Continue the reopen checklist** (`restore-reapply`, `session-token-reset`,
-   `closed-account-reerase`, `identity-cache-purge`, `email-restore-recover`),
+9. **Continue the reopen checklist** (`email-restore-recover`, `restore-reapply`,
+   `session-token-reset`, `closed-account-reerase`, `identity-cache-purge`),
    then `restore-fence.sh lift`.
 
 A waiver is an operational decision: it clears the gate step and never creates

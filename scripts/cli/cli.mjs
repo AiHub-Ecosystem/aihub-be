@@ -196,6 +196,12 @@ const restoreEvidenceDescriptor = cliRunnerDescriptor(
   'runRestoreEvidenceCommand',
   'restore evidence command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/email-restore-recover').runEmailRestoreRecoverCommand>} */
+const emailRestoreRecoverDescriptor = cliRunnerDescriptor(
+  'commands/restore/email-restore-recover',
+  'runEmailRestoreRecoverCommand',
+  'email restore recovery command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-fence').readSafeSecretFile>} */
 const readSafeSecretFileDescriptor = cliRunnerDescriptor(
   'commands/restore/restore-fence',
@@ -1060,7 +1066,7 @@ async function prepareOperatorMutation(command, options) {
   requireTargetConfirmation(
     target.deployment,
     requestedTarget,
-    command === 'restore:evidence',
+    command === 'restore:evidence' || command === 'email:restore-recover',
   );
   if (command === 'user:erase') {
     if (target.deployment !== 'test' && requestedTarget === undefined) {
@@ -1942,6 +1948,51 @@ async function restoreEvidenceCommand(options) {
   });
 }
 
+// Resolves the restored email outbox before dispatch resumes (ADR-0264,
+// #2439). The default is a dry run; `--apply true` writes every cancellation
+// in one transaction. Both modes require the held fence, the matching Restore
+// point, and an explicit target on either tier.
+/** @param {CliOptions} options */
+async function emailRestoreRecoverCommand(options) {
+  const actor = requiredOption(options, 'actor');
+  const restorePoint = requiredOption(options, 'restore-point');
+  const apply = booleanOption(options, 'apply');
+  const discardMissingKey = booleanOption(options, 'discard-missing-key');
+  /** @type {{ now: Date; source: 'process' | 'database' }} */
+  let maintenanceClock;
+  if (apply) {
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('email:restore-recover', options),
+    );
+    if (safety.previewed) return;
+    maintenanceClock = safety.maintenanceClock;
+  } else {
+    if (options.has('dry-run')) usageError();
+    const requestedTarget = requiredOption(options, 'target');
+    const target = await inspectOperatorDatabase(
+      process.env.DATABASE_URL ?? '',
+      'runtime',
+    );
+    requireTargetConfirmation(target.deployment, requestedTarget, true);
+    maintenanceClock = effectiveMaintenanceTime(new Date(), target.databaseNow);
+    console.error(formatOperatorTarget(target));
+    console.error(
+      `database source: selected=${selectedDatabaseConfigurationSource('email:restore-recover')}; DATABASE_URL=${databaseConfigurationSource('DATABASE_URL')}; CONTROL_PLANE_DATABASE_URL=${databaseConfigurationSource('CONTROL_PLANE_DATABASE_URL')}`,
+    );
+    if (options.has('actor')) {
+      console.error('actor identity source: self-declared via --actor');
+    }
+  }
+  await runCliCommand(emailRestoreRecoverDescriptor, {
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    actor,
+    restorePoint,
+    apply,
+    discardMissingKey,
+    now: () => maintenanceClock.now,
+  });
+}
+
 // Deletes Avatar objects that no record names once they are old enough
 // (ADR-0068). `--dry-run true` reports without deleting. The summary is one
 // JSON line, and any failed public or staging delete makes the exit status
@@ -2456,6 +2507,7 @@ async function main() {
   }
   if (
     !isMutatingCommand(command, options) &&
+    command !== 'email:restore-recover' &&
     command !== 'email:undeliverable:list' &&
     command !== 'writing:embed-origin-list' &&
     command !== 'user:erasure-status' &&
@@ -2609,6 +2661,10 @@ async function main() {
   }
   if (command === 'restore:evidence') {
     await restoreEvidenceCommand(options);
+    return;
+  }
+  if (command === 'email:restore-recover') {
+    await emailRestoreRecoverCommand(options);
     return;
   }
   if (command === 'avatar:sweep') {

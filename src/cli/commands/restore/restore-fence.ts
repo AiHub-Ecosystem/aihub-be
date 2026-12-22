@@ -340,6 +340,11 @@ export function readRestoreFence(
   };
 }
 
+export interface RequireHeldFenceOptions {
+  /** Replaces the mismatch message for commands that take no baseline file. */
+  readonly mismatchMessage?: string;
+}
+
 /**
  * Check and apply run after a restore, so they must see the fence, the
  * Restore point recorded on it, and a baseline captured for that same point.
@@ -347,6 +352,7 @@ export function readRestoreFence(
 export function requireHeldFence(
   env: NodeJS.ProcessEnv,
   baselineRestorePoint: string,
+  options: RequireHeldFenceOptions = {},
 ): RestoreFenceMarker {
   const marker = readRestoreFence(env);
   if (marker === undefined) {
@@ -364,10 +370,27 @@ export function requireHeldFence(
   if (Date.parse(marker.restorePoint) !== Date.parse(baselineRestorePoint)) {
     throw new RestoreBaselineError(
       'RESTORE_BASELINE_INVALID',
-      'the baseline Restore point does not match the restore fence',
+      options.mismatchMessage ??
+        'the baseline Restore point does not match the restore fence',
     );
   }
   return marker;
+}
+
+/**
+ * The fence's `fence_time`, which bounds which restored rows a recovery leaves
+ * alone (#2439). A held fence without a readable time fails closed.
+ */
+export function requireRestoreFenceTime(marker: RestoreFenceMarker): Date {
+  const parsed =
+    marker.fenceTime === undefined ? Number.NaN : Date.parse(marker.fenceTime);
+  if (!Number.isFinite(parsed)) {
+    throw new RestoreBaselineError(
+      'RESTORE_BASELINE_INVALID',
+      'the restore fence marker has no readable fence_time and is damaged; check it with restore-fence.sh status and do not remove or recreate the marker',
+    );
+  }
+  return new Date(parsed);
 }
 
 /**

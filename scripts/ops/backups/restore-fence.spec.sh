@@ -195,7 +195,8 @@ assert_contains "$test_root/last.out" 'services=app app-sandbox'
 assert_contains "$test_root/last.out" 'step session-token-reset: missing'
 assert_contains "$test_root/last.out" 'step restore-evidence: missing'
 
-# Steps whose command does not exist yet (#2438-#2440) can only be waived.
+# Steps whose command does not exist yet (#2438, #2440) can only be waived;
+# email:restore-recover (#2439) is already recordable without an opt-in.
 expect_failure 'record restore-evidence' run_fence record restore-evidence
 assert_contains "$test_root/last.err" 'waive'
 expect_failure 'record baseline-capture' run_fence record baseline-capture
@@ -224,10 +225,20 @@ run_fence record closed-account-reerase >/dev/null 2>&1 || exit 1
 run_fence record identity-cache-purge >/dev/null 2>&1 || exit 1
 run_fence record restore-validate-swap --restore-point 20261216T054700Z \
   >/dev/null 2>&1 || exit 1
+run_fence record email-restore-recover >/dev/null 2>&1 || exit 1
+assert_contains "$marker" 'step.email-restore-recover.status=recorded'
 assert_contains "$marker" 'restore_point=2026-12-16T05:47:00Z'
 run_fence status >"$test_root/last.out" 2>&1
 assert_contains "$test_root/last.out" 'step session-token-reset: recorded'
 assert_contains "$test_root/last.out" 'step restore-evidence: waived'
+# email-restore-recover sits directly after restore-validate-swap in the
+# mandatory checklist order (#2439).
+grep -A1 -F 'step restore-validate-swap: recorded' "$test_root/last.out" | \
+  grep -Fq 'step email-restore-recover: recorded' || {
+  echo 'email-restore-recover does not follow restore-validate-swap in status' >&2
+  cat "$test_root/last.out" >&2
+  exit 1
+}
 
 # Lift refuses inside the 960 s User Access JWT wait (900 s + 60 s skew):
 # the writers stopped less than 960 s before the pinned clock.
@@ -256,7 +267,6 @@ assert_not_contains "$test_root/docker.calls" ' start '
 
 run_fence waive baseline-capture --reason 'restore:evidence ships in #2440' >/dev/null 2>&1 || exit 1
 run_fence waive restore-reapply --reason 'restore:reapply ships in #2438' >/dev/null 2>&1 || exit 1
-run_fence waive email-restore-recover --reason 'email:restore-recover ships in #2439' >/dev/null 2>&1 || exit 1
 
 # Lift refuses while a live database lacks its replication slot.
 export FAKE_SLOTS_LIVE=0
@@ -313,7 +323,7 @@ assert_contains "$test_root/restore.log" 'loss_window_seconds=380'
 grep -Eq 'downtime_seconds=[0-9]+' "$test_root/restore.log" || {
   echo 'lift log has no downtime' >&2; cat "$test_root/restore.log" >&2; exit 1;
 }
-assert_contains "$test_root/restore.log" 'waived_steps=baseline-capture'
+assert_contains "$test_root/restore.log" 'waived_steps=baseline-capture restore-reapply restore-evidence'
 # Downtime is measured at lift-time, after the health wait, not when it began.
 downtime=$(grep -o 'downtime_seconds=[0-9]*' "$test_root/restore.log" | tail -n 1 | cut -d= -f2)
 [[ "$downtime" == "$((pin_epoch - writers_epoch))" ]] || {
@@ -338,10 +348,11 @@ sed -i -e "s/^writers_stopped_epoch=.*/writers_stopped_epoch=$writers_epoch/" \
 for step in session-token-reset closed-account-reerase identity-cache-purge; do
   run_fence record "$step" >/dev/null 2>&1 || exit 1
 done
-for step in baseline-capture restore-reapply email-restore-recover restore-evidence; do
+for step in baseline-capture restore-reapply restore-evidence; do
   run_fence waive "$step" --reason 'covered elsewhere' >/dev/null 2>&1 || exit 1
 done
 run_fence record restore-validate-swap --restore-point 20261216T054700Z >/dev/null 2>&1 || exit 1
+run_fence record email-restore-recover >/dev/null 2>&1 || exit 1
 export FAKE_BACKUP_BUSY=1 FAKE_SLOTS_LIVE=1 FAKE_SLOTS_PRE_RESTORE=0 FAKE_PRE_RESTORE_EXISTS=1
 expect_failure 'lift with a held backup lock' run_fence lift
 unset FAKE_BACKUP_BUSY FAKE_SLOTS_LIVE FAKE_SLOTS_PRE_RESTORE FAKE_PRE_RESTORE_EXISTS

@@ -1887,9 +1887,9 @@ The ordinary `app` and `app-sandbox` one-offs do not mount the restore-fence
 marker. Run `billing:statement --close`, `billing:adjust` and `usage:prune`
 through `restore-fence.sh evidence-run` with `ops-evidence` or
 `ops-evidence-sandbox` for the matching tier, passing
-`--baseline /evidence/restore-baseline.json`. This makes them see the held
-fence and require the captured baseline. Do not run these guarded commands
-through the ordinary app one-offs during a restore.
+`--baseline /evidence/restore-baseline.json`. Run `email:restore-recover` the
+same way; it reads the held fence marker instead of a baseline. Do not run
+these guarded commands through the ordinary app one-offs during a restore.
 
 1. **Fence.** Stop every writer before touching the database:
 
@@ -2063,6 +2063,19 @@ through the ordinary app one-offs during a restore.
    not exist yet can only be waived with a reason, which stays visible in
    the restore log and is repeated by `lift`:
 
+   - `email-restore-recover` — runs `email:restore-recover` through
+     `restore-fence.sh evidence-run` for every tier that was restored
+     (`ops-evidence` with `--target production`, `ops-evidence-sandbox` with
+     `--target sandbox`) before recording this step, so the restored outbox is
+     resolved before dispatch resumes
+     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md),
+     [email-outbox](email-outbox.md#after-a-database-restore)). Run it first
+     without `--apply` (with `--actor`, `--target` and `--restore-point`),
+     read the dry run, then add `--apply true` and run it again for each
+     restored tier. It runs first
+     because account erasure decrypts queued email, so a missing payload key
+     has to surface before `closed-account-reerase`. If the Restore point has
+     passed 20 hours when you are ready to lift, run it again.
    - `restore-reapply` — `restore:reapply --since <Restore point ISO>`
      re-applies restrictive security acts journaled after the Restore
      point ([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md)).
@@ -2086,11 +2099,6 @@ through the ordinary app one-offs during a restore.
    - `identity-cache-purge` — `identity:cache-purge --actor <you>` (#2437),
      after the baseline capture so surviving quota counters are captured
      first ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)).
-   - `email-restore-recover` — runs `email:restore-recover` with
-     `--restore-point <ISO>` and `--apply`, so the restored outbox is
-     resolved before dispatch resumes
-     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)).
-     Ships in #2439; waive with a reason until then.
    - `restore-evidence` — `restore:evidence --apply true --target production`
      (the tier being restored) plus
      `quota:reconcile --target <tier> --never-lower true`, so the restored

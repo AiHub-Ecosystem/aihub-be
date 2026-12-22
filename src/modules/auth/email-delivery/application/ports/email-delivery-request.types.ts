@@ -63,6 +63,10 @@ export const EMAIL_DELIVERY_CANCEL_REASONS = [
   'not_actionable',
   // Read before it is written (ADR-0128, ADR-0219).
   'recipient_undeliverable',
+  // Restore recovery of a restored outbox (ADR-0264, #2439).
+  'restore_token_invalidated',
+  'restore_idempotency_expired',
+  'restore_key_unavailable',
 ] as const;
 
 export type EmailDeliveryCancelReason =
