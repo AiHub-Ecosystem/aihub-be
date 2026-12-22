@@ -145,7 +145,7 @@ Before production rollout:
 
 1. Record fresh dated PostgreSQL settings and host CPU, RAM, swap, and available memory. The shared-cluster owner must set `capacity_evidence_valid_through` in the pooler bundle; provisioning rejects it after that date. Keep `max_connections = 100` and other server settings unchanged unless workload evidence and written shared-cluster-owner approval justify a change.
 2. Obtain written, dated budgets from the owners of all four AIHUB applications and every other client of the cluster, plus a newly agreed operational/monitoring reserve. Have the shared-cluster owner attest that the enumerated aliases and direct clients cover the complete client inventory; record approver, amount, evidence, and date. Unknown or unbounded direct clients block rollout.
-3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap.
+3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap. The backup holds two direct PostgreSQL sessions per database (#2451, ADR-0276): the read-only repeatable-read snapshot session and the `pg_dump` session importing it. It processes one database at a time and never overlaps itself (the backup lock), so at most two direct sessions are counted for `backup-postgres.sh`.
 4. Sum each PgBouncer alias `max_db_connections`, direct-client pool maxima across their own process overlaps, configured PostgreSQL reserved slots, and approved headroom against the fresh `max_connections` measurement. Separately verify the sum of app client caps against `max_client_conn` and set bounded `max_db_client_connections` queues.
 5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; after the ADR-0246 cutover PostgreSQL is the `aihub-postgres` service in the same Compose project, on the `backend` network. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation is ADR-0246's owner/runtime roles.
 6. Keep the single PgBouncer endpoint's single-point-of-failure behavior, health check, restart/rollback procedure, and HA trigger documented. Fail closed with retryable `DATABASE_UNAVAILABLE`; do not fall back to direct PostgreSQL.
@@ -1764,9 +1764,58 @@ Prometheus as task `postgres-backup`: a failed run alerts at once, and two
 hours and 20 minutes without a success alert as missed
 ([Scheduled jobs](aihub-observability.md#scheduled-jobs)).
 
+Since #2451 ([ADR-0276](../adr/0276-a-postgres-backup-carries-a-manifest-from-its-own-snapshot.md))
+each dump is published with an encrypted Backup manifest taken from the same
+PostgreSQL snapshot: one read-only repeatable-read session exports the
+snapshot, counts every application table and reads the newest applied
+`schema_migrations` row, and `pg_dump --snapshot` imports that same snapshot.
+The manifest (version 1 JSON) records the dump object name, Restore point,
+source database and host, encrypted dump size and SHA-256, recipient
+fingerprints, schema-qualified table row counts, and the newest migration
+filename with its applied time. It is encrypted with the same `AGE_RECIPIENT`
+as the dump. Each retention prefix receives the dump first and the manifest
+last, so a `.manifest.age` without its `.dump.age` is incomplete; restore
+selectors glob `*.dump.age` only, never the sidecar.
+
+The encrypted size of the last complete hourly pair is kept per database in
+`~/.aihub-backup-state/shrink/<db>`. A dump strictly below half that size fails
+before publication; exactly half is admissible. The first run bootstraps the
+baseline from the newest complete hourly pair in the bucket, or logs
+`shrink_baseline bootstrap reason=no_prior_evidence` when no reliable evidence
+exists, and a corrupt baseline fails the run. For a deliberate purge, add
+`AIHUB_BACKUP_SHRINK_OVERRIDE=<db>:<reason>` to `~/.aihub-backup.env` (mode
+0600): the next run that would fail consumes the line atomically after the
+lock and fence checks and logs the reason. A skipped or restore-fenced run
+does not consume it, and it is never logged with secret values.
+
+Hourly, daily and monthly outcomes are tracked separately (windows 8400 s,
+26 h and 32 days) in `~/.aihub-backup-state/cadence/`, with one record per
+unresolved missing period under `~/.aihub-backup-state/missing/`. A later
+success never rewrites a missing period. Repair one from its original
+retained hourly pair (never from a later dump), or accept it explicitly:
+
+```sh
+./scripts/ops/backups/backup-postgres.sh repair aihub daily 2026-12-02
+./scripts/ops/backups/backup-postgres.sh acknowledge aihub daily 2026-12-02 \
+  --reason 'accepted gap: <why>'
+```
+
+Repair records the actual operation time while keeping the pair's covered
+Restore point, so a late repair never makes an old snapshot look fresh.
+Acknowledgement clears only that gap and never creates success evidence. The
+alerts are `AIHUBPostgresBackupCadenceMissed` (freshness from the older covered
+Restore point across both databases, or from activation for a task that never
+succeeded) and `AIHUBPostgresBackupMissingPeriod`. After a deployment installs
+or restores the schedule, one catch-up backup runs only when hourly evidence is
+stale; it rechecks freshness under the backup lock and refuses while the
+restore fence holds. A failed catch-up is reported but does not undo the
+installed schedule. The Restore fence's post-lift backup stays the only
+mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
+so that restore takes no catch-up.
+
 | Bucket prefix   | Written by               | Kept (R2 lifecycle rule) |
 | --------------- | ------------------------ | ------------------------ |
-| `hourly/<db>/`  | every run                | 2 days (48 dumps)        |
+| `hourly/<db>/`  | every run                | 2 days (48 pairs)        |
 | `daily/<db>/`   | the 00 UTC run           | 30 days                  |
 | `monthly/<db>/` | the 00 UTC run on day 01 | 365 days                 |
 

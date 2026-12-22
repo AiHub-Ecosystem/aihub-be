@@ -64,7 +64,8 @@ chmod 700 "$tmp_dir"
 rclone() { sudo -n docker run --rm --env-file "$tmp_dir/rclone.env" -v "$tmp_dir:/data" "$RCLONE_IMAGE" "$@"; }
 
 started=$SECONDS
-object="$(rclone lsf "r2:$R2_BUCKET/hourly/$DB/" 2>/dev/null | sort | tail -n 1)"
+object="$(rclone lsf --files-only "r2:$R2_BUCKET/hourly/$DB/" 2>/dev/null |
+  grep -E '\.dump\.age$' | sort | tail -n 1)"
 [[ -n "$object" ]] || fail no_backup_found
 restore_point_epoch="$(aihub_restore_point_epoch "$object")" || fail restore_point_unparseable
 loss_window_seconds=$((started_epoch - restore_point_epoch))

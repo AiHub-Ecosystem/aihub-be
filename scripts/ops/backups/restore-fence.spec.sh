@@ -3,8 +3,10 @@
 # curl, and the host-job installer / backup job: fence writes the marker and
 # stops only the running app slots, waive-only steps refuse to record,
 # waive requires a reason, and lift refuses on a missing step, inside the
-# 960 s wait, and on wrong replication-slot state before it reopens
-# (#2436). The shared Restore point helper is exercised through the guard.
+# 960 s wait, and on wrong replication-slot state before it reopens; lift
+# takes exactly one post-lift backup while the restored schedule takes no
+# catch-up (#2436, #2451). The shared Restore point helper is exercised
+# through the guard.
 set -uo pipefail
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
@@ -74,11 +76,26 @@ printf 'ok\n'
 STUB
 cat >"$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$FAKE_INSTALLER_CALLS"
+printf '%s AIHUB_BACKUP_POST_RESTORE=%s\n' "$*" "${AIHUB_BACKUP_POST_RESTORE:-}" >>"$FAKE_INSTALLER_CALLS"
 STUB
 cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_BACKUP_CALLS"
+# Like the real script: a cron run that loses the lock is skipped (exit 0),
+# while an operator mode waits and then fails with 75. The stub is always
+# busy when FAKE_BACKUP_BUSY is set, so only the mode decides the outcome.
+if [[ -n "${FAKE_BACKUP_BUSY:-}" ]]; then
+  case "${1:-}" in
+    repair | acknowledge | catch-up | post-restore)
+      printf 'backup lock is held by another run after waiting; retry later\n' >&2
+      exit 75
+      ;;
+    *)
+      printf 'backup skipped reason=already_running\n'
+      exit 0
+      ;;
+  esac
+fi
 STUB
 chmod 755 "$bin_dir"/* "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
   "$app_dir/scripts/ops/backups/backup-postgres.sh"
@@ -274,8 +291,9 @@ assert_contains "$test_root/docker.calls" ' stop app app-sandbox'
 [[ -e "$marker" ]] || { echo 'unhealthy lift removed the marker' >&2; exit 1; }
 
 # A complete lift starts exactly the recorded services, waits for health,
-# removes the marker, restores the schedule, backs up, and logs the
-# measured loss window and downtime.
+# removes the marker, restores the schedule, backs up exactly once (the
+# restored schedule itself takes no catch-up), and logs the measured loss
+# window and downtime.
 : >"$test_root/docker.calls"; : >"$test_root/curl.calls"
 : >"$test_root/installer.calls"; : >"$test_root/backup.calls"
 export FAKE_SLOTS_LIVE=1 FAKE_SLOTS_PRE_RESTORE=0 FAKE_PRE_RESTORE_EXISTS=1
@@ -285,7 +303,11 @@ assert_contains "$test_root/docker.calls" ' start app app-sandbox'
 assert_contains "$test_root/curl.calls" '/health'
 [[ ! -e "$marker" ]] || { echo 'a successful lift kept the marker' >&2; exit 1; }
 assert_contains "$test_root/installer.calls" 'restore'
-[[ -s "$test_root/backup.calls" ]] || { echo 'lift ran no backup' >&2; exit 1; }
+[[ "$(wc -l <"$test_root/backup.calls")" == 1 ]] || {
+  echo 'lift must run exactly one backup' >&2; cat "$test_root/backup.calls" >&2; exit 1;
+}
+# The installer is told it restores after a restore, so it skips its catch-up.
+assert_contains "$test_root/installer.calls" 'restore AIHUB_BACKUP_POST_RESTORE=1'
 assert_contains "$test_root/restore.log" 'restore_point=2026-12-16T05:47:00Z'
 assert_contains "$test_root/restore.log" 'loss_window_seconds=380'
 grep -Eq 'downtime_seconds=[0-9]+' "$test_root/restore.log" || {
@@ -307,4 +329,22 @@ assert_contains "$test_root/installer.calls" 'suspend'
 assert_contains "$test_root/installer.calls" 'restore'
 [[ ! -e "$marker" ]] || { echo 'failed fence kept the marker' >&2; exit 1; }
 
-printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, restore point helper\n'
+# A held backup lock must not let lift claim "backup taken": the operator mode
+# fails instead of silently skipping (#2451 review S1).
+: >"$test_root/backup.calls"
+run_fence fence >/dev/null 2>&1 || exit 1
+sed -i -e "s/^writers_stopped_epoch=.*/writers_stopped_epoch=$writers_epoch/" \
+  -e "s/^writers_stopped_time=.*/writers_stopped_time=$writers_iso/" "$marker"
+for step in session-token-reset closed-account-reerase identity-cache-purge; do
+  run_fence record "$step" >/dev/null 2>&1 || exit 1
+done
+for step in baseline-capture restore-reapply email-restore-recover restore-evidence; do
+  run_fence waive "$step" --reason 'covered elsewhere' >/dev/null 2>&1 || exit 1
+done
+run_fence record restore-validate-swap --restore-point 20261216T054700Z >/dev/null 2>&1 || exit 1
+export FAKE_BACKUP_BUSY=1 FAKE_SLOTS_LIVE=1 FAKE_SLOTS_PRE_RESTORE=0 FAKE_PRE_RESTORE_EXISTS=1
+expect_failure 'lift with a held backup lock' run_fence lift
+unset FAKE_BACKUP_BUSY FAKE_SLOTS_LIVE FAKE_SLOTS_PRE_RESTORE FAKE_PRE_RESTORE_EXISTS
+assert_contains "$test_root/last.err" 'post-lift backup failed'
+
+printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, one post-lift backup, restore point helper\n'

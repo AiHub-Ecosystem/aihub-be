@@ -440,6 +440,8 @@ jobs:
             scripts/ops/backups/restore-fence.sh \
             scripts/ops/backups/restore-point.sh \
             scripts/ops/backups/restore-postgres-rehearsal.sh \
+            scripts/ops/backups/backup-cadence.sh \
+            scripts/ops/backups/backup-snapshot.sql \
             "$target:$VPS_APP_DIR/scripts/ops/backups/"
           scp "${scp_opts[@]}" \
             scripts/ops/host-jobs/container-watchdog.sh \
@@ -485,11 +487,15 @@ jobs:
             "$APP_DIR/scripts/ops/backups/restore-fence.sh" \
             "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
           chmod 644 "$APP_DIR/scripts/ops/backups/restore-point.sh" \
+            "$APP_DIR/scripts/ops/backups/backup-cadence.sh" \
+            "$APP_DIR/scripts/ops/backups/backup-snapshot.sql" \
             "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/docker-compose.production.yml"
           test -s "$APP_DIR/scripts/ops/backups/backup-postgres.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-fence.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-point.sh"
+          test -s "$APP_DIR/scripts/ops/backups/backup-cadence.sh"
+          test -s "$APP_DIR/scripts/ops/backups/backup-snapshot.sql"
           test -s "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/scripts/ops/logs/request-log-lookup.sh"
           test -s "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"

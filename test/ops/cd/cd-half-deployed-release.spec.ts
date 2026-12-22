@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 
 import { bashExecutable } from '../../support/runtime/bash';
 
@@ -63,6 +63,36 @@ describe('CD SSH connection setup', () => {
     expect(configureSsh).toContain('failure_class=non_retryable_ssh_error');
     expect(configureSsh).toContain('class=%s, status=%s');
     expect(configureSsh).not.toContain('cat "$error_file"');
+  });
+});
+
+describe('CD shipping the backup scripts', () => {
+  // The host is not a git checkout: every file the backup reads at runtime
+  // must arrive in the sync step, or the first hourly backup fails after a
+  // deploy (#2451).
+  const sync = step(
+    'Sync deployment files to VPS',
+    'Restore host files and schedule after sync failure',
+  );
+  // The last remote block only chmods and tests the files; every scp line
+  // ships one, and it comes before that block.
+  const copies = sync.slice(0, sync.lastIndexOf("<<'REMOTE'"));
+  const backupScript = readFileSync(
+    resolve(__dirname, '../../../scripts/ops/backups/backup-postgres.sh'),
+    'utf8',
+  );
+
+  it.each([
+    ['sourced helpers', /source "\$SCRIPT_DIR\/([^"]+)"/g],
+    ['SQL files', /SNAPSHOT_SQL="\$SCRIPT_DIR\/([^"]+)"/g],
+    ['cadence helpers', /CADENCE_LIB="\$SCRIPT_DIR\/([^"]+)"/g],
+  ])('ships every %s that backup-postgres.sh reads', (_kind, pattern) => {
+    const reads = [...backupScript.matchAll(pattern)].map((match) => match[1]);
+    expect(reads.length).toBeGreaterThan(0);
+    for (const file of reads) {
+      const shipped = posix.normalize(`scripts/ops/backups/${file}`);
+      expect(copies).toContain(shipped);
+    }
   });
 });
 

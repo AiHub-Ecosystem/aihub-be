@@ -306,7 +306,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "f69e66d725a29c27e21809415c142ce97844f257c11864e392da8536c2d7452e"
+          rules_sha256: "cd287628a7d688e2562ea4f5dd4b742af155ff131022eb3392f93423424d581b"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -731,6 +731,45 @@ groups:
           summary: "AIHUB host-job schedule remains suspended"
           description: "The host-job schedule suspension remains active (reason={{ $labels.reason }}); see the deployment runbook."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#scheduled-operator-jobs
+
+  # #2451: the backup job records hourly, daily and monthly outcomes
+  # separately, so an hourly success cannot clear a missing long-retention
+  # copy. Freshness uses the older covered Restore point across both
+  # databases; a task that never succeeded is covered by its activation time.
+  - name: aihub-postgres-backup-cadences
+    rules:
+      - alert: AIHUBPostgresBackupCadenceMissed
+        expr: |
+          (
+            max by (cadence) (
+              (time() - aihub_backup_cadence_covered_restore_point_seconds)
+              or
+              ((time() - aihub_backup_cadence_activated_timestamp_seconds)
+                unless on (cadence, database) aihub_backup_cadence_covered_restore_point_seconds)
+            )
+            or
+            max by (cadence) (time() - aihub_backup_cadence_activated_timestamp_seconds)
+              unless on (cadence) max by (cadence) (aihub_backup_cadence_covered_restore_point_seconds)
+          ) > on (cadence) group_left aihub_backup_cadence_max_age_seconds
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+          description: "The {{ $labels.cadence }} backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+      - alert: AIHUBPostgresBackupMissingPeriod
+        expr: aihub_backup_cadence_missing_periods > 0
+        for: 10m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB Postgres backup period is missing"
+          description: "{{ $value }} {{ $labels.cadence }} period(s) for {{ $labels.database }} have no complete dump/manifest pair. Repair each from its original hourly pair or acknowledge it with a reason; a later dump cannot relabel them."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
 
   # Written every minute by scripts/ops/host-jobs/container-watchdog.sh (#396).
   # Each event alert stays active for 15 minutes after the event.

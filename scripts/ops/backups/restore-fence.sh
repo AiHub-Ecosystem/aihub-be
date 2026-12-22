@@ -388,12 +388,19 @@ cmd_lift() {
   fi
 
   rm -f -- "$MARKER"
-  bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore || {
+  AIHUB_BACKUP_POST_RESTORE=1 \
+    bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore || {
     log_line "restore lift host_jobs_restore=failed"
     printf 'warning: host-job schedule restore failed after lift; restore it by hand (see deploy-vps.md)\n' >&2
     return 1
   }
-  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh"; then
+  # The schedule's restore runs no catch-up (AIHUB_BACKUP_POST_RESTORE), so
+  # this is the only mandatory post-lift backup: the restore is now older
+  # than the newest dump, and the catch-up's freshness check would otherwise
+  # run a second one. It runs in the operator mode that waits for the backup
+  # lock and fails with 75 instead of reporting a skipped run as success
+  # (#2451 round-2 finding 4).
+  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh" post-restore; then
     log_line "restore lift backup=failed"
     printf 'warning: the post-lift backup failed; run backup-postgres.sh by hand\n' >&2
     return 1
