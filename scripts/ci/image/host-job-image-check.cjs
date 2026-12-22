@@ -10,6 +10,21 @@ function requiredConstant(source, name) {
   return match[1];
 }
 
+/**
+ * The image ships dist/ but not src/, so a literal src import works in a
+ * checkout and fails in Production. Type-only JSDoc imports are ignored.
+ * @param {string} cliSource
+ */
+function assertNoSourceImports(cliSource) {
+  const code = cliSource.replace(/\/\*[\s\S]*?\*\//g, '');
+  const match = /(?:import\(|from)\s*['"]([^'"]*\/src\/[^'"]+)['"]/.exec(code);
+  if (match !== null) {
+    throw new Error(
+      `scripts/cli/cli.mjs loads ${match[1]}, which is not in the image; use cliRunnerDescriptor`,
+    );
+  }
+}
+
 /** @param {string} repositoryRoot @returns {string[]} */
 function collectHostJobImagePaths(repositoryRoot) {
   const wrapperPath = path.join(
@@ -25,6 +40,7 @@ function collectHostJobImagePaths(repositoryRoot) {
     path.join(repositoryRoot, 'scripts/cli/cli.mjs'),
     'utf8',
   );
+  assertNoSourceImports(cliSource);
   const wrapperPaths = [
     ...crontab.matchAll(/@AIHUB_APP_DIR@(\/[^'"\s]+)/g),
   ].map((match) => match[1]);
@@ -94,7 +110,7 @@ function checkImagePaths(image, repositoryRoot = process.cwd()) {
   );
 }
 
-module.exports = { collectHostJobImagePaths };
+module.exports = { assertNoSourceImports, collectHostJobImagePaths };
 
 if (require.main === module) {
   try {

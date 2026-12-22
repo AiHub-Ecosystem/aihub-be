@@ -377,7 +377,7 @@ if [[ -n "$REAL_FLOCK" ]]; then
   wait "$first_pid"
 fi
 
-for job_and_limits in 'quota 900 90000' 'prune 1800 90000' 'report 180 8400' 'ttl-audit 900 90000' 'avatar-sweep 1800 90000' 'chart-upload-sweep 1800 3000' 'speaking-upload-sweep 1800 90000' 'notification-sweep 900 90000' 'registration-sweep 900 90000' 'idempotency-cleanup 900 90000'; do
+for job_and_limits in 'quota 900 90000' 'prune 1800 90000' 'report 180 8400' 'ttl-audit 900 90000' 'avatar-sweep 1800 90000' 'chart-upload-sweep 1800 3000' 'speaking-upload-sweep 1800 90000' 'notification-sweep 900 90000' 'registration-sweep 900 90000' 'idempotency-cleanup 900 90000' 'end-user-erase-sweep 1800 3000'; do
   read -r job expected_timeout expected_max_age <<<"$job_and_limits"
   : >"$FAKE_DOCKER_CALLS"
   APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" "$job" \
@@ -387,6 +387,11 @@ for job_and_limits in 'quota 900 90000' 'prune 1800 90000' 'report 180 8400' 'tt
   fi
   assert_contains "$FAKE_DOCKER_CALLS" "app-slot-b timeout=$expected_timeout"
   assert_contains "$FAKE_DOCKER_CALLS" "app-sandbox timeout=$expected_timeout"
+  # The CLI refuses a Production write that does not name its target.
+  if [[ "$job" != report && "$job" != ttl-audit ]]; then
+    assert_contains "$FAKE_DOCKER_CALLS" ' --target production'
+    assert_contains "$FAKE_DOCKER_CALLS" ' --target sandbox'
+  fi
   success_file="$home_dir/.aihub-host-job-metrics/$job-success.prom"
   assert_contains "$success_file" "aihub_host_job_last_success_timestamp_seconds{task=\"$job\"} "
   assert_contains "$success_file" "aihub_host_job_max_age_seconds{task=\"$job\"} $expected_max_age"

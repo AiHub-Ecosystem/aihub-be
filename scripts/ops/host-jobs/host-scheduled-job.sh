@@ -263,7 +263,7 @@ for tier in production sandbox; do
   for command in "${commands[@]}"; do
     args=("$command")
     case "$command" in
-      quota:reconcile|usage:prune|avatar:sweep|speaking:audio-upload-sweep|registrations:sweep|notifications:sweep|writing:chart-upload-sweep|end-user:erase-sweep)
+      quota:reconcile|usage:prune|avatar:sweep|speaking:audio-upload-sweep|registrations:sweep|notifications:sweep|writing:chart-upload-sweep|end-user:erase-sweep|idempotency:cleanup)
         args+=(--target "$tier")
         ;;
     esac

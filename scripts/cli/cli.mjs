@@ -358,6 +358,12 @@ const writingEmbedOriginRemoveDescriptor = cliRunnerDescriptor(
   'runWritingEmbedOriginRemoveCommand',
   'Writing embed origin remove command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/clients/operator/operator-end-user-erasure-client').createOperatorEndUserErasureClient>} */
+const endUserErasureClientDescriptor = cliRunnerDescriptor(
+  'clients/operator/operator-end-user-erasure-client',
+  'createOperatorEndUserErasureClient',
+  'end-user erasure client is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/sweeps/end-user-erasure-sweep').runEndUserErasureSweepCommand>} */
 const endUserErasureSweepDescriptor = cliRunnerDescriptor(
   'sweeps/end-user-erasure-sweep',
@@ -2139,14 +2145,8 @@ async function endUserErasureCommand(command, options) {
         runtimeDatabaseScope()
       ),
     };
-    const module =
-      /** @type {typeof import('../../src/cli/clients/operator/operator-end-user-erasure-client')} */ (
-        await import(
-          '../../src/cli/clients/operator/operator-end-user-erasure-client.ts'
-        )
-      );
     return /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient} */ (
-      await module.createOperatorEndUserErasureClient(input)
+      await runCliCommand(endUserErasureClientDescriptor, input)
     );
   };
 
