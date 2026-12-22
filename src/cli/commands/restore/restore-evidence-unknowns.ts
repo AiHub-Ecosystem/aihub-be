@@ -23,13 +23,14 @@ export function settledBaseline(
     ...baseline,
     idempotency: {
       ...baseline.idempotency,
-      rows: baseline.idempotency.rows.filter(
-        (row) =>
-          !(
-            applied.has(idempotencyStepLabel(row)) &&
-            current.get(idempotencyIdentity(row))?.state === 'failed'
-          ),
-      ),
+      rows: baseline.idempotency.rows.filter((row) => {
+        const currentRow = current.get(idempotencyIdentity(row));
+        return !(
+          applied.has(idempotencyStepLabel(row)) &&
+          currentRow?.state === 'failed' &&
+          currentRow.expiresAt.getTime() === Date.parse(row.expiresAt)
+        );
+      }),
     },
   };
 }

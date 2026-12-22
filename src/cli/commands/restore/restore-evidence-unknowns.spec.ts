@@ -101,6 +101,24 @@ describe('settledBaseline', () => {
       ).idempotency.rows,
     ).toEqual([record]);
   });
+
+  it('keeps an applied idempotency row when the failed expiry changed', () => {
+    expect(
+      settledBaseline(
+        baseline,
+        new Set([appliedLabel(record)]),
+        new Map([
+          [
+            idempotencyIdentity(record),
+            {
+              state: 'failed',
+              expiresAt: new Date(Date.parse(record.expiresAt) + 1),
+            },
+          ],
+        ]),
+      ).idempotency.rows,
+    ).toEqual([record]);
+  });
 });
 
 describe('boundedUnknownLines', () => {
