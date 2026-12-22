@@ -32,6 +32,10 @@ changes by contract version.
 
 Use a Customer Sandbox API key with `writing.grade` to try Writing or
 `speaking.grade` to try Speaking. A key with both scopes can run both examples.
+Every call uses the base URL `https://api.aihubproduction.com`, and
+[the key selects the environment](#one-base-url-for-sandbox-and-production). Test
+with a Sandbox key only: **a Production key always runs in Production and uses
+your Production quota**, even when you meant to test.
 The examples supply `X-User-Identity: student_456` for Organizations with no
 active Identity Configuration. If your Organization has enabled verification,
 follow the [Signed User Assertion guide](#3-optional-verify-end-users-with-a-signed-user-assertion).
@@ -54,7 +58,7 @@ IDEMPOTENCY_KEY=$(uuidgen)
 Send the sample essay.
 
 ```bash
-curl -sS --max-time 160 -X POST 'https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade' \
+curl -sS --max-time 160 -X POST 'https://api.aihubproduction.com/v2/ielts/writing/task2/grade' \
   -H "X-API-Key: $SANDBOX_API_KEY" \
   -H 'X-User-Identity: student_456' \
   -H "Idempotency-Key: $IDEMPOTENCY_KEY" \
@@ -80,7 +84,7 @@ as `aihub-speaking-sample.webm` and submits it with the matching Part 1 prompt.
 ```bash
 curl -fsS --max-time 30 -o aihub-speaking-sample.webm \
   'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm' &&
-curl -sS --max-time 330 -X POST 'https://sandbox.aihubproduction.com/v2/ielts/speaking/questions/grade' \
+curl -sS --max-time 330 -X POST 'https://api.aihubproduction.com/v2/ielts/speaking/questions/grade' \
   -H "X-API-Key: $SANDBOX_API_KEY" \
   -H 'X-User-Identity: student_456' \
   -F 'audio=@aihub-speaking-sample.webm;type=audio/webm' \
@@ -591,7 +595,7 @@ AIHUB and your team complete these steps in order:
    `/v1/organizations/{organization_id}/api-keys`; the request body must name
    the environments the key may call in `allowed_environments`, and the key is
    shown only once, so save it in your server-side secret manager immediately.
-   Keep each environment's key and base URL paired. Inviting teammates and recovering
+   Keep each environment's key in its own secret entry. Inviting teammates and recovering
    access are self-serve too, so you only need an AIHUB administrator when
    you want commercial limits or an entitlement changed on an existing
    Organization.
@@ -625,7 +629,7 @@ is sent to AIHUB by email. These are the values you supply to those endpoints.
 | --------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Organization name           | Every integration    | Your display or legal name                                                                                      |
 | Capabilities                | Every integration    | Granted automatically to a new Organization; ask an operator to change them on an existing one                  |
-| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key and base URL                                        |
+| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key                                                     |
 | Issuer (`iss`)              | Signed mode only     | Exact string; it must match the assertion character for character                                               |
 | JWKS source                 | Signed mode only     | Configure exactly one: a publicly reachable HTTPS URL on port 443, or a public JWKS document of at most 16 keys |
 | Signing algorithm and `kid` | First signed request | Use a supported algorithm (`RS256` or `ES256`) and a `kid` identifying exactly one matching public key          |
@@ -701,8 +705,9 @@ breaking change. Send one `If-Match` with one quoted value, or
 ### What AIHUB gives you
 
 - an organization id (`org_...`)
-- an API key (`aihub_sk_...`), shown **once** at creation time
-- the base URL for your environment
+- an API key (`aihub_prod_...` or `aihub_sandbox_...`), shown **once** at creation
+  time
+- the base URL, `https://api.aihubproduction.com`
 - the enabled capabilities, scopes, and environment binding for the key
 
 **Declared mode:** your backend sends a stable user ID in `X-User-Identity`
@@ -716,22 +721,46 @@ Sandbox mint route creates assertions only for the dedicated demo Organization.
 A JWKS URL lets you rotate keys without updating the saved document; with an
 inline JWKS, update the saved configuration before signing with a new key.
 
+### One base URL for Sandbox and Production
+
+Send every request to `https://api.aihubproduction.com`. The start of the API key
+selects the environment:
+
+| API key             | Environment on `https://api.aihubproduction.com` |
+| ------------------- | ------------------------------------------------ |
+| `aihub_sandbox_...` | Sandbox                                          |
+| `aihub_prod_...`    | Production                                       |
+| `aihub_sk_...`      | Production                                       |
+| No API key          | Production                                       |
+
+- **A Production key always runs in Production**, uses Production quota, and can
+  be billed. The URL does not protect you from using the wrong key, so give your
+  test setup only a Sandbox key.
+- Do not edit the start of a key. AIHUB checks the whole key and refuses an
+  altered one.
+- `aihub_sk_...` is an older key format that names no environment. If you use
+  such a key for Sandbox, create an `aihub_sandbox_...` key and revoke the old
+  one, or keep sending its Sandbox calls to
+  `https://sandbox.aihubproduction.com`. On the shared base URL, an older key that
+  allows only Sandbox is refused with `403 ENVIRONMENT_NOT_ALLOWED`.
+- `https://sandbox.aihubproduction.com` still serves Sandbox, so existing
+  integrations keep working. AIHUB will announce any retirement in advance.
+
 ### Staging and production rules
 
 The API key determines the organization. A new key is restricted to one
 environment, `production` or `sandbox`, specified in the required
 `allowed_environments` array. There is no default environment. Legacy keys
-can be restricted to more than one environment. The hostname determines the
-environment; clients do not select it with a request header. Keep staging and
-production credentials in
-separate secret-manager entries and configure the base URL alongside the
-matching key.
+can be restricted to more than one environment. The key selects between Sandbox
+and Production as described above; no other request header does. Keep staging and
+production credentials in separate secret-manager entries. If AIHUB gave you a
+staging base URL, configure it alongside the staging key.
 
 Identity configuration is Organization-owned and applies to all of that
 Organization's environments. If using Signed User Assertions, use a compatible
 issuer and key set across environments. Set the audience to `aihub` for
 Production and `aihub:sandbox` for Sandbox; select it alongside the
-environment-specific API key and base URL. Sandbox already accepts
+environment-specific API key. Sandbox already accepts
 `aihub:sandbox`, so deploy this audience change to Sandbox callers before the
 server cutover. After the cutover, Sandbox rejects assertions with the old
 `aihub` audience, while Production continues to accept only `aihub`. If your
@@ -939,9 +968,9 @@ this route. This route is for the dedicated demo Organization and its
 server-held Sandbox API key. Customer Sandbox API keys use their own
 Organization Identity Configuration and cannot call this mint route.
 
-It runs only on the sandbox hostname when the application process also has
-Sandbox runtime scope. Requests to the production hostname and requests handled
-by a Production process return `404` before API-key authentication. The mint
+It runs only in Sandbox, so it needs an `aihub_sandbox_...` key on the shared base
+URL. A request that reaches Production, with any other key or none, returns `404`
+before API-key authentication. The mint
 route is limited to 5 requests per minute per key. Its assertions use the
 `aihub:sandbox` audience, which the identity verifier accepts only in Sandbox.
 Customer assertions use the same environment-specific audiences, so a Sandbox
@@ -950,7 +979,7 @@ assertion is rejected by Production.
 ### Minting
 
 ```bash
-curl -sS -X POST 'https://sandbox.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY"   -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}'
+curl -sS -X POST 'https://api.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY"   -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}'
 ```
 
 ```json
@@ -976,13 +1005,13 @@ refused, and a deployment with no sandbox configured answers `404`.
 
 ### Using it
 
-The assertion goes into `X-User-Identity` on a normal grading call, against the
-sandbox hostname:
+The assertion goes into `X-User-Identity` on a normal grading call with the same
+Sandbox key:
 
 ```bash
-ASSERTION=$(curl -sS -X POST 'https://sandbox.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY" -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}' | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["assertion"])')
+ASSERTION=$(curl -sS -X POST 'https://api.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY" -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}' | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["assertion"])')
 
-curl -sS -X POST 'https://sandbox.aihubproduction.com/v1/ielts/speaking/grading'   -H "X-API-Key: $SANDBOX_API_KEY"   -H "X-User-Identity: $ASSERTION"   -F 'audio=@/path/to/sample.wav'   -F 'part=1'   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown'   -F 'prompt_text=Do you enjoy living in your city or hometown?'   -F 'test_type=Practice'
+curl -sS -X POST 'https://api.aihubproduction.com/v1/ielts/speaking/grading'   -H "X-API-Key: $SANDBOX_API_KEY"   -H "X-User-Identity: $ASSERTION"   -F 'audio=@/path/to/sample.wav'   -F 'part=1'   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown'   -F 'prompt_text=Do you enjoy living in your city or hometown?'   -F 'test_type=Practice'
 ```
 
 Note the path. Grading operations live under `/v1/ielts/...`, not `/v1/...`;
@@ -1012,8 +1041,9 @@ Environment with the scopes needed for the routes being tested, such as
 `writing.grade`, `writing.exercise`, or `speaking.grade`. A Sandbox key works
 only in Sandbox.
 
-Use `https://sandbox.aihubproduction.com` as the base URL when Sandbox is
-enabled for your deployment. The request uses the same Organization Identity
+Use the same base URL as Production, `https://api.aihubproduction.com`; the
+`aihub_sandbox_...` key [selects Sandbox](#one-base-url-for-sandbox-and-production).
+The request uses the same Organization Identity
 Configuration as production: send a Declared User ID when no active
 configuration exists, or a Signed User Assertion when it does. Customer
 Organization keys cannot call `POST /v1/sandbox/assertions`; that route remains

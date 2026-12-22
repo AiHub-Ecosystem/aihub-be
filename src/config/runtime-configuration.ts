@@ -39,12 +39,12 @@ export const PUBLIC_API_SERVERS = [
   {
     environment: 'production',
     hostname: 'api.aihubproduction.com',
-    description: 'Production API',
+    description: 'AIHUB API; the API key selects Production or Sandbox',
   },
   {
     environment: 'sandbox',
     hostname: 'sandbox.aihubproduction.com',
-    description: 'Sandbox API for testing',
+    description: 'Sandbox only, for existing integrations',
   },
 ] as const;
 
