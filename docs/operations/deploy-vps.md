@@ -2063,6 +2063,16 @@ through the ordinary app one-offs during a restore.
    not exist yet can only be waived with a reason, which stays visible in
    the restore log and is repeated by `lift`:
 
+   - `email-restore-recover` — runs `email:restore-recover` with
+     `--restore-point <ISO>` and `--apply true` through
+     `restore-fence.sh evidence-run`, so the restored outbox is resolved
+     before dispatch resumes
+     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md),
+     [email-outbox](email-outbox.md#after-a-database-restore)). It runs first
+     because account erasure decrypts queued email, so a missing payload key
+     has to surface before `closed-account-reerase`. If the Restore point has
+     passed 20 hours when you are ready to lift, run it again.
+     Ships in #2439; waive with a reason until then.
    - `restore-reapply` — `restore:reapply --since <Restore point ISO>`
      re-applies restrictive security acts journaled after the Restore
      point ([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md)).
@@ -2086,11 +2096,6 @@ through the ordinary app one-offs during a restore.
    - `identity-cache-purge` — `identity:cache-purge --actor <you>` (#2437),
      after the baseline capture so surviving quota counters are captured
      first ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)).
-   - `email-restore-recover` — runs `email:restore-recover` with
-     `--restore-point <ISO>` and `--apply`, so the restored outbox is
-     resolved before dispatch resumes
-     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)).
-     Ships in #2439; waive with a reason until then.
    - `restore-evidence` — `restore:evidence --apply true --target production`
      (the tier being restored) plus
      `quota:reconcile --target <tier> --never-lower true`, so the restored

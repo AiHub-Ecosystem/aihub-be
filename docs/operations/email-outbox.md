@@ -1167,30 +1167,47 @@ the slot automatically.
 
 A restored dump can hold rows that Resend accepted after the dump, or that
 carry tokens the post-restore reset has invalidated. Before any poller starts,
-run the recovery from the restore checklist (#2436):
+run the recovery from the restore checklist (#2436). The command ships in
+#2439; until then, waive the `email-restore-recover` step with a reason.
 
+```sh
+./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
+  scripts/cli/cli.mjs email:restore-recover --actor <you> \
+  --target production --restore-point <Restore point ISO>
 ```
-bun run cli email:restore-recover --restore-point <ISO-8601> [--apply]
-```
 
-The command is a dry run without `--apply`. It applies the 24-hour rule
-(ADR-0264):
+Use `ops-evidence-sandbox` and `--target sandbox` for Sandbox. The command is
+a dry run; add `--apply true` to write. It refuses to run, dry run included,
+unless the restore fence holds and `--restore-point` matches its marker.
 
-- Within 24 hours of the restore point, a repeat send of a notification row is
-  suppressed by Resend's idempotency key, so it dispatches normally.
-- Beyond 24 hours it is never sent again.
-- Every token-bearing row (`verification_email`, `password_reset_email`,
-  `organization_invite_email`) is cancelled with `restore_token_invalidated`,
-  because #2437 invalidates its token. The user or an admin restarts the flow.
-- A row whose payload key version is missing is cancelled with
-  `restore_key_unavailable` and keeps its ciphertext. Restore the key from
-  Vault before handling it by hand.
+Each queued row takes the first rule that matches
+([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)):
 
-Each cancellation is counted in
-`aihub_email_outbox_restore_cancelled_total{reason,kind}` and listed in the
-command output. Suppression state is not reconciled (see ADR-0264). Keep every
-poller stopped until the recovery and the rest of the reopen checklist are
-complete.
+1. Created at or after the fence time: left alone, because a recovery step
+   created it.
+2. Holds a Provider Message ID: left alone. The provider accepted it, and the
+   poller records that without sending.
+3. Token-bearing (`verification_email`, `password_reset_email`,
+   `organization_invite_email`): cancelled with `restore_token_invalidated`,
+   because #2437 invalidates its token. The user or an admin restarts the flow.
+4. The Restore point is 20 hours old or older: cancelled with
+   `restore_idempotency_expired`.
+5. Its payload key version is missing: the apply writes nothing and names the
+   version. Restore the key to Vault and run the command again. If the key is
+   lost, add `--discard-missing-key true` to cancel those rows with
+   `restore_key_unavailable` and erase their ciphertext.
+6. Any other row stays `queued` and is sent after the lift. Resend's
+   idempotency key suppresses it if it was already accepted.
+
+The output prints `safe_until`, the end of Resend's 24-hour key retention. If
+the Restore point has passed 20 hours when you are ready to lift, run the
+command again first; repeating it is safe.
+
+The output lists every cancelled row id with its reason. The
+`aihub_email_delivery_cancelled_timestamp_seconds{kind,reason}` gauge shows the
+latest cancellation for each reason, not a count. Suppression state is not
+reconciled. Keep every poller stopped until the recovery and the rest of the
+reopen checklist are complete.
 
 ### Inactive, missing, or lost slot
 
