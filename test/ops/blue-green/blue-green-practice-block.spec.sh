@@ -136,7 +136,8 @@ assert_blocked() {
 assert_open() {
   practice_location "$1" >"$test_root/location"
   assert_lacks "$test_root/location" "$marker" "$2: practice-session route open"
-  assert_contains "$test_root/location" "proxy_pass http://aihub_" "$2: route proxies to its slot"
+  grep -Eq 'proxy_pass http://(aihub_sandbox_app|\$aihub_api_upstream);' "$test_root/location" ||
+    fail "$2: route proxies to its slot"
   grep -Fq "server 127.0.0.1:$3;" "$1" || fail "$2: upstream server line carries its slot port"
 }
 

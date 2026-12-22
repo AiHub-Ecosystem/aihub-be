@@ -16,7 +16,10 @@ cleanup() {
 trap cleanup EXIT
 
 for config in aihub-api.conf sandbox.conf; do
-  if ! grep -Fq 'proxy_set_header X-Forwarded-Host $host;' "$repo_root/ops/nginx/$config"; then
+  forwarded_host='$host'
+  # The API host also serves Sandbox keys, so it names the tier's host (ADR-0277).
+  [[ "$config" != aihub-api.conf ]] || forwarded_host='$aihub_api_host'
+  if ! grep -Fq "proxy_set_header X-Forwarded-Host $forwarded_host;" "$repo_root/ops/nginx/$config"; then
     printf '%s must overwrite X-Forwarded-Host from the routed Host.\n' "$config" >&2
     exit 1
   fi

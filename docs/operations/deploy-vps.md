@@ -2771,9 +2771,11 @@ application output.
 Do not enable this CD step until migration and bootstrap are complete. The API
 and Sandbox configs keep the 27 MiB request ceiling, 75-second proxy timeouts,
 forwarding headers, HSTS, hidden nginx version, and edge 404s for `/metrics`
-and `/ready`. Both `Host` and `X-Forwarded-Host` are set from nginx's routed
-`$host`; the latter must not pass through caller input because the app resolves
-its runtime environment from the hostname.
+and `/ready`. nginx sets both `Host` and `X-Forwarded-Host`; the latter must not
+pass through caller input because the app resolves its runtime environment from
+the hostname. They carry the routed `$host`, except for a Sandbox key on the API
+hostname, which gets the fixed Sandbox hostname
+([routing](sandbox-provisioning.md#sandbox-keys-on-the-production-hostname)).
 
 Speaking gzip is scoped to JSON responses from the two grading routes. The
 multipart audio request passes unchanged, and request buffering is disabled
@@ -2787,7 +2789,10 @@ stricter zone for the `/v1/auth/` prefix, 429 refusals in the application
 error envelope, and upstream keepalive to the app. The zones, values, and
 reasoning live in `ops/nginx/aihub-api.conf` (mirrored in `sandbox.conf`) and
 are summarized in `ops/nginx/README.md`; refusals are visible as 429s in
-`/var/log/aihub-access.log`. A deploy renders the named upstream's `server`
+`/var/log/aihub-access.log`. On the API hostname the limits are counted per tier
+as well as per address. nginx refuses to reload a zone whose key changed under
+the same name, and `nginx -t` accepts it, so rename a zone when changing its
+key. A deploy renders the named upstream's `server`
 line for the slot it routes to and reads the active slot back from that line,
 so a retained pre-#455 config (direct `proxy_pass` ports) still parses.
 

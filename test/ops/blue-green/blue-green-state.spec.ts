@@ -70,7 +70,7 @@ describe('blue-green nginx slot state', () => {
     expect(productionB).toContain('server 127.0.0.1:3023;');
     expect(productionB).not.toContain('server 127.0.0.1:3021;');
     expect(productionB).toContain(
-      'proxy_pass http://aihub_api_app/v1/%E0%A4%A;',
+      'proxy_pass http://$aihub_api_upstream/v1/%E0%A4%A;',
     );
     expect(activeSlot(productionB, 'production')).toBe('b');
   });

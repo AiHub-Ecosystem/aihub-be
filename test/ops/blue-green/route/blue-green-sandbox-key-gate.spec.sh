@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Pins #2507 (ADR-0277): whatever gates the Sandbox hostname also gates
-# Sandbox-key requests on the Production hostname, and nothing else there. The
-# static half drives apply_slots and route_change with a stand-in nginx helper;
-# the runtime half loads both rendered policies into a real nginx.
+# Pins ADR-0277 on the Production hostname: a Sandbox key is served by Sandbox
+# (#2508), and whatever gates the Sandbox hostname also gates that key there,
+# and nothing else (#2507). The static half drives apply_slots and route_change
+# with a stand-in nginx helper; the runtime half loads both rendered policies
+# into a real nginx.
 set -Eeuo pipefail
 cd "$(dirname "$0")/../../../.."
 source test/ops/blue-green/blue-green-spec-helpers.sh
@@ -82,6 +83,31 @@ cp ops/nginx/aihub-api.conf "$API_CONFIG"
 cp ops/nginx/sandbox.conf "$SANDBOX_CONFIG"
 apply_slots a a
 cmp -s "$API_CONFIG" ops/nginx/aihub-api.conf || fail 'an ungated Sandbox leaves the Production policy untouched'
+
+# --- routing ------------------------------------------------------------------
+route_line='~^aihub_sandbox_ sandbox;'
+cp "$API_CONFIG" "$test_root/api.routed"
+cp "$SANDBOX_CONFIG" "$test_root/sandbox.routed"
+assert_contains "$API_CONFIG" "$route_line" 'a live Sandbox is routed by key'
+sandbox_name="$(sed -nE 's/^[[:space:]]*server_name (sandbox[^;]+);/\1/p' ops/nginx/sandbox.conf | sort -u)"
+assert_contains "$API_CONFIG" "sandbox $sandbox_name;" 'Sandbox gets the hostname its own policy serves'
+apply_slots a b
+cmp -s "$API_CONFIG" ops/nginx/aihub-api.conf || fail 'a Sandbox slot switch leaves the Production policy untouched'
+assert_equals "$(active_slot sandbox "$SANDBOX_CONFIG")" b 'the Sandbox slot moved'
+apply_slots b b
+assert_contains "$API_CONFIG" "$route_line" 'a Production slot switch keeps the routing'
+cp "$API_CONFIG" "$test_root/api.switched"
+cp "$SANDBOX_CONFIG" "$test_root/sandbox.switched"
+apply_slots a a
+# A policy retained from before the routing has no map, and gets none.
+cp ops/nginx/sandbox.conf "$test_root/unmapped"
+render_sandbox_key_route "$test_root/unmapped" ops/nginx/sandbox.conf
+cmp -s "$test_root/unmapped" ops/nginx/sandbox.conf || fail 'a policy without the map is left alone'
+# The edge as the release before the routing left it: same zones, address-only keys.
+cp ops/nginx/aihub-api.conf "$test_root/api.previous"
+cp ops/nginx/sandbox.conf "$test_root/sandbox.previous"
+render_sandbox_key_route "$test_root/api.previous"
+sed -i -e 's/\$aihub_api_tier\$binary_remote_addr/$binary_remote_addr/' -e 's/_by_tier//' "$test_root/api.previous"
 
 # --- withdrawal ---------------------------------------------------------------
 route_change withdraw sandbox
@@ -165,8 +191,14 @@ apply_slots a a
 cmp -s "$API_CONFIG" ops/nginx/aihub-api.conf || fail 'a stale gate survives a rollback'
 nginx_override_production="$test_root/api.withdrawn"
 apply_slots a a false
-cmp -s "$API_CONFIG" ops/nginx/aihub-api.conf || fail 'a disabled Sandbox leaves a gate behind'
+assert_gate '' 'a disabled Sandbox leaves no gate behind' a
+assert_lacks "$API_CONFIG" "$route_line" 'a disabled Sandbox is not routed to'
 [[ ! -e "$SANDBOX_CONFIG" ]] || fail 'a disabled Sandbox keeps its policy'
+cp "$API_CONFIG" "$test_root/api.disabled"
+: >"$test_root/sandbox.disabled"
+cp ops/nginx/sandbox.conf "$SANDBOX_CONFIG"
+apply_slots a a true
+cmp -s "$API_CONFIG" ops/nginx/aihub-api.conf || fail 'an enabled Sandbox is routed to again'
 unset -f curl sleep sudo
 printf 'Sandbox key gate: static checks passed\n'
 
@@ -185,10 +217,12 @@ write_runtime_config() {
     cat "$test_root/api.$1" "$test_root/sandbox.$1" | sed -E \
       -e "s#listen 443 ssl;#listen 127.0.0.1:$edge;#" -e 's#listen 80;#listen 127.0.0.1:18491;#' \
       -e 's#127\.0\.0\.1:19103#127.0.0.1:18492#; s#127\.0\.0\.1:19104#127.0.0.1:18493#' \
-      -e 's#127\.0\.0\.1:302[13];#127.0.0.1:18494;#; s#127\.0\.0\.1:302[24];#127.0.0.1:18495;#' \
+      -e 's#127\.0\.0\.1:302([1-4]);#127.0.0.1:1850\1;#' \
       -e '/ssl_|letsencrypt/d' -e 's#access_log /[^ ]+#access_log access.log#'
-    printf 'server { listen 127.0.0.1:18494; access_log off; location / { return 200 "production"; } }\n'
-    printf 'server { listen 127.0.0.1:18495; access_log off; location / { return 200 "sandbox"; } }\n}\n'
+    local stub='server { listen 127.0.0.1:%s; access_log off; client_max_body_size 0; add_header X-Stub-Saw "$http_host $http_x_forwarded_host $request_uri"; location / { return 200 "%s"; } }\n'
+    # shellcheck disable=SC2059
+    printf "$stub" 18501 production 18502 sandbox 18503 production-b 18504 sandbox-b
+    printf '}\n'
   } >"$test_root/nginx.conf"
 }
 start_edge() {
@@ -198,16 +232,29 @@ start_edge() {
     { cat "$test_root/nginx-t.log" >&2; fail "the $1 policies do not load"; }
   nginx -p "$native_root/" -c "$native_root/nginx.conf" >/dev/null 2>&1 &
   for _ in {1..50}; do
-    curl -s -o /dev/null --max-time 1 "http://127.0.0.1:18494/" && return 0
+    curl -s -o /dev/null --max-time 1 "http://127.0.0.1:18501/" && return 0
     # real-timer-ok: wait for the real nginx to accept connections.
     sleep 0.1
   done
   fail "nginx did not start for the $1 policies"
 }
+# Reloads a running edge into another pair of policies and waits for it to
+# answer WANT to a Sandbox key.
+reload_edge() {
+  write_runtime_config "$1"
+  nginx -s reload -p "$native_root/" -c "$native_root/nginx.conf" >/dev/null 2>&1 || fail "reload to the $1 policies"
+  for _ in {1..50}; do
+    [[ "$(ask "$api" "$grade" "${sandbox_key[@]}")" == "$2" ]] && return 0
+    # real-timer-ok: wait for nginx reload to retire the old serving workers.
+    sleep 0.1
+  done
+  tail -3 "$test_root/error.log" >&2
+  fail "the edge did not reload into the $1 policies"
+}
 stop_edge() {
   nginx -s stop -p "$native_root/" -c "$native_root/nginx.conf" >/dev/null 2>&1 || true
   # real-timer-ok: wait for the real nginx to release its port.
-  for _ in {1..50}; do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:18494/" || return 0; sleep 0.1; done
+  for _ in {1..50}; do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:18501/" || return 0; sleep 0.1; done
   fail 'nginx did not stop'
 }
 # Prints "<status> <gate marker or upstream body>" for one request.
@@ -220,6 +267,7 @@ ask() {
 }
 api=api.aihubproduction.com sandbox=sandbox.aihubproduction.com
 sandbox_key=(-H 'X-API-Key: aihub_sandbox_secretvalue')
+prod_key=(-H 'X-API-Key: aihub_prod_secretvalue')
 grade=/v2/ielts/writing/task2/grade
 practice=/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises
 assert_others_unaffected() {
@@ -230,6 +278,45 @@ assert_others_unaffected() {
     assert_equals "$(ask "$api" "$practice" -H "X-API-Key: $key")" '200 production' "$1: practice with ${key%_*}"
   done
 }
+
+# From the previous release's running edge into the routing one: a zone that
+# kept its name while its key changed would pass `nginx -t` and refuse this.
+start_edge previous
+assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '200 production' 'not routed before the release'
+reload_edge routed '200 sandbox'
+mapfile -t routes < <(sed -nE 's#^    location (=|\^~)? ?(/v[^ ]+) \{#\2#p' ops/nginx/aihub-api.conf)
+((${#routes[@]} >= 12)) || fail 'the public locations were not read'
+for path in "${routes[@]}" /v1/sandbox/assertions /health; do
+  assert_equals "$(ask "$api" "$path" "${sandbox_key[@]}")" '200 sandbox' "routed $path"
+  assert_equals "$(ask "$api" "$path" "${prod_key[@]}")" '200 production' "Production $path"
+done
+assert_others_unaffected routed
+for path in /metrics /ready; do
+  assert_equals "$(ask "$api" "$path" "${sandbox_key[@]}" | head -1 | cut -c1-3)" 404 "$path stays private for a Sandbox key"
+  assert_equals "$(ask "$api" "$path" | head -1 | cut -c1-3)" 404 "$path stays private"
+done
+# Neither the tier nor the forwarded host is the client's to choose.
+forged=(-H 'X-Forwarded-Host: evil.test' -H 'X-Forwarded-Server: evil.test' -H 'Forwarded: host=evil.test')
+assert_equals "$(ask "$api" '/v2/a%2Fb?x=1%202' "${sandbox_key[@]}" "${forged[@]}")" '200 sandbox' 'forged forwarding headers with a Sandbox key'
+assert_contains "$test_root/headers" "X-Stub-Saw: $sandbox $sandbox /v2/a%2Fb?x=1%202" 'Sandbox sees its own host and the URI as sent'
+assert_equals "$(ask "$api" "$grade" "${prod_key[@]}" -H "X-Forwarded-Host: $sandbox")" '200 production' 'a forged Sandbox host'
+assert_contains "$test_root/headers" "X-Stub-Saw: $api $api $grade" 'Production sees its own host'
+ask evil.test "$grade" "${sandbox_key[@]}" >/dev/null
+assert_contains "$test_root/headers" "X-Stub-Saw: $sandbox $sandbox " 'an unknown Host is not passed to Sandbox'
+assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}" -H 'Content-Length: 29360128' -d x | head -1 | cut -c1-3)" 413 'body limit holds for Sandbox'
+assert_equals "$(ask "$sandbox" "$grade")" '200 sandbox' 'the Sandbox host still serves without a key'
+# Spending the Sandbox allowance of an address leaves its Production one.
+curl -s --max-time 20 -o /dev/null -w '%{http_code}\n' -H "Host: $api" "${sandbox_key[@]}" "http://127.0.0.1:$edge/v1/auth/session?[1-40]" >"$test_root/flood"
+assert_contains "$test_root/flood" 429 'a Sandbox flood is refused'
+assert_equals "$(ask "$api" /v1/auth/session)" '200 production' 'Production allowance of the same address'
+assert_lacks "$test_root/access.log" secretvalue 'no routed key reaches the access log'
+reload_edge switched '200 sandbox-b'
+assert_equals "$(ask "$api" "$grade" "${prod_key[@]}")" '200 production-b' 'both tiers follow their slot'
+stop_edge
+
+start_edge disabled
+assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '200 production' 'without Sandbox its keys reach Production'
+stop_edge
 
 start_edge withdrawn
 for path in "$grade" "$practice" /health /ready /metrics /v1/auth/login; do
@@ -247,7 +334,7 @@ stop_edge
 
 start_edge maintenance
 assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '503 Rate-Maintenance' 'maintenance'
-assert_equals "$(ask "$api" /health "${sandbox_key[@]}")" '200 production' 'maintenance keeps /health'
+assert_equals "$(ask "$api" /health "${sandbox_key[@]}")" '200 sandbox' 'maintenance keeps /health'
 assert_equals "$(ask "$api" /healthz "${sandbox_key[@]}")" '503 Rate-Maintenance' 'only the exact health path is exempt'
 assert_equals "$(ask "$sandbox" "$grade")" '503 Rate-Maintenance' 'Sandbox host in maintenance'
 assert_others_unaffected maintenance
@@ -257,7 +344,7 @@ start_edge practice
 assert_equals "$(ask "$api" "$practice" "${sandbox_key[@]}" -X POST -d '{}')" '503 Edge-Block' 'practice route'
 assert_contains "$test_root/headers" 'Retry-After: 300' 'practice retry hint'
 assert_equals "$(ask "$api" "/v2/ielts/writing/x/../practice-sessions/a" "${sandbox_key[@]}" --path-as-is)" '503 Edge-Block' 'normalized path'
-assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '200 production' 'other routes stay open'
+assert_equals "$(ask "$api" "$grade" "${sandbox_key[@]}")" '200 sandbox' 'other routes stay open'
 assert_equals "$(ask "$sandbox" "$practice")" '503 Edge-Block' 'Sandbox host practice route'
 assert_others_unaffected practice
 stop_edge

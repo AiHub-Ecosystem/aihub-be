@@ -1,6 +1,6 @@
 # ADR-0277: One public API hostname, with the Runtime tier selected by the API-key prefix
 
-- Status: Accepted; implementation pending in [#2507](https://github.com/AiHub-Ecosystem/aihub-be/issues/2507) and [#2508](https://github.com/AiHub-Ecosystem/aihub-be/issues/2508)
+- Status: Accepted; implemented by #2507 and #2508, production confirmation pending
 - Date: 2026-12-22
 - Approval: The AIHUB owner reviewed the draft and accepted it for #2506 on 2026-12-22.
 - Related issue: [#2506](https://github.com/AiHub-Ecosystem/aihub-be/issues/2506)

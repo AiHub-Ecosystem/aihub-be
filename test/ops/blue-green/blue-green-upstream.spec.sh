@@ -86,14 +86,14 @@ socket_dir=
 slot_is_socket=true
 assert_equals "$(active_slot production "$(render production b)")" b "socket off renders port B"
 grep -Fq 'server 127.0.0.1:3023;' "$test_root/rendered.conf" || fail "socket off keeps port 3023"
-grep -Fq 'proxy_pass http://aihub_api_app/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on port B"
+grep -Fq 'proxy_pass http://$aihub_api_upstream/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on port B"
 
 # Socket on, container started with it: nginx gets the socket path.
 socket_dir=/srv/aihub/socket
 slot_is_socket=true
 assert_equals "$(active_slot production "$(render production b)")" b "socket B round-trips"
 grep -Fq 'server unix:/srv/aihub/socket/app-slot-b.sock;' "$test_root/rendered.conf" || fail "socket path rendered"
-grep -Fq 'proxy_pass http://aihub_api_app/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on a socket"
+grep -Fq 'proxy_pass http://$aihub_api_upstream/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on a socket"
 if grep -Eq '^[[:space:]]*server[[:space:]]+127\.0\.0\.1:' "$test_root/rendered.conf"; then
   fail "no TCP upstream may remain in a socket config"
 fi
@@ -105,6 +105,6 @@ grep -Fq 'server unix:/srv/aihub/socket/app-sandbox.sock;' "$test_root/rendered.
 slot_is_socket=false
 assert_equals "$(active_slot production "$(render production a)")" a "old container renders port A"
 grep -Fq 'server 127.0.0.1:3021;' "$test_root/rendered.conf" || fail "old container keeps port 3021"
-grep -Fq 'proxy_pass http://aihub_api_app/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on port A"
+grep -Fq 'proxy_pass http://$aihub_api_upstream/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on port A"
 
 printf 'blue-green upstream spec: ok\n'

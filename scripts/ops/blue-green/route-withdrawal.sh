@@ -290,6 +290,18 @@ render_sandbox_key_gates() {
   render_public_server_block "$file" aihub-sandbox-key-gate "$block"
 }
 
+# Sends Sandbox keys on the Production hostname to Sandbox (ADR-0277), but only
+# while SANDBOX_POLICY defines the upstream they need. Otherwise the line goes
+# and those keys reach Production, which refuses them. A retained policy older
+# than the routing has no map to fill and stays as it was.
+render_sandbox_key_route() {
+  local file="$1" sandbox_policy="${2:-}" line="    ~^$SANDBOX_KEY_PREFIX sandbox;" routed=false
+  [[ -z "$sandbox_policy" ]] || ! grep -Eq '^upstream aihub_sandbox_app \{' "$sandbox_policy" || routed=true
+  sed -i -e "/^[[:space:]]*~^$SANDBOX_KEY_PREFIX sandbox;\$/d" "$file" || return 1
+  [[ "$routed" == true ]] || return 0
+  sed -i -e "/^map \$http_x_api_key \$aihub_api_tier {\$/a\\$line" "$file"
+}
+
 # Requests URL on the Production hostname as a Sandbox key would. The value is
 # not a key: it only carries the prefix the edge matches.
 curl_as_sandbox_key() {
