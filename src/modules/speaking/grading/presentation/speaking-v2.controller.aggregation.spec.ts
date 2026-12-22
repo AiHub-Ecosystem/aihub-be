@@ -111,6 +111,76 @@ describe('Speaking v2 HTTP flow', () => {
     expect(harness.outboundJson).toBeUndefined();
   });
 
+  describe.each([
+    {
+      operation: 'speaking.v2.part-grading',
+      url: '/v2/ielts/speaking/parts/grade',
+      kind: 'part' as const,
+      idField: 'part_result_id',
+      payload: { part_result_id: 'part-bound', response_ids: ['resp-1'] },
+      unowned: { part_result_id: 'part-bound', response_ids: ['unowned'] },
+    },
+    {
+      operation: 'speaking.v2.test-grading',
+      url: '/v2/ielts/speaking/tests/grade',
+      kind: 'test' as const,
+      idField: 'test_id',
+      payload: { test_id: 'test-bound', part_result_ids: ['part-1'] },
+      unowned: { test_id: 'test-bound', part_result_ids: ['unowned'] },
+    },
+  ])(
+    'binds a $operation result to the requested $idField',
+    ({ url, kind, idField, payload, unowned }) => {
+      const requestedId = `${kind}-bound`;
+      const send = (body: Record<string, unknown>) =>
+        harness.app.inject({
+          method: 'POST',
+          url,
+          headers: { 'content-type': 'application/json' },
+          payload: body,
+        });
+
+      it('returns, records and meters a matching result', async () => {
+        const response = await send(payload);
+
+        expect(response.statusCode).toBe(200);
+        expect(payloadJson(response)).toMatchObject({
+          data: { meta: { [idField]: requestedId } },
+        });
+        expect(harness.ownership.holds(kind, requestedId)).toBe(true);
+        expect(harness.meteringFinalized).toHaveLength(1);
+      });
+
+      it('refuses a result for another resource and records no ownership', async () => {
+        harness.aggregationIdOverride = 'other-organization-result';
+        const record = jest.spyOn(harness.ownership, 'record');
+
+        const response = await send(payload);
+
+        expect(response.statusCode).toBe(502);
+        expect(payloadJson(response)).toMatchObject({
+          error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+        });
+        expect(response.payload).not.toContain('other-organization-result');
+        expect(response.payload).not.toContain('overall_feedback');
+        expect(harness.providerCalls).toBe(1);
+        expect(record).not.toHaveBeenCalled();
+        record.mockRestore();
+      });
+
+      it('refuses an unowned input before asking the provider', async () => {
+        const response = await send(unowned);
+
+        expect(response.statusCode).toBe(404);
+        expect(payloadJson(response)).toMatchObject({
+          error: { code: 'NOT_FOUND' },
+        });
+        expect(harness.providerCalls).toBe(0);
+        expect(harness.ownership.holds(kind, requestedId)).toBe(false);
+      });
+    },
+  );
+
   it('aggregates a Test, and refuses one that names nothing to aggregate', async () => {
     const empty = await harness.app.inject({
       method: 'POST',

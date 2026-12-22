@@ -10,6 +10,7 @@ import {
 import { parseSpeakingV2ProviderError } from './speaking-v2-error.adapter';
 import { parseSpeakingV2PartResult } from './speaking-v2-part-response.adapter';
 import { parseSpeakingV2QuestionResult } from './speaking-v2-question-response.adapter';
+import { requireRequestedResult } from './speaking-v2-response.shared';
 import { parseSpeakingV2TestResult } from './speaking-v2-test-response.adapter';
 
 // v2.4 reads the Organization and End-User from the identity headers; its
@@ -93,7 +94,11 @@ export const speakingV2PartGradingAdapter: DownstreamAdapterFor<'speaking.v2.par
         context,
         withProviderTestType(input),
       ),
-    parseResponse: (response) => parseSpeakingV2PartResult(response.body),
+    parseResponse({ body }, input) {
+      const result = parseSpeakingV2PartResult(body);
+      requireRequestedResult(body, 'part_result_id', input?.part_result_id);
+      return result;
+    },
     parseError,
   };
 
@@ -107,7 +112,11 @@ export const speakingV2TestGradingAdapter: DownstreamAdapterFor<'speaking.v2.tes
         context,
         withProviderTestType(input),
       ),
-    parseResponse: (response) => parseSpeakingV2TestResult(response.body),
+    parseResponse({ body }, input) {
+      const result = parseSpeakingV2TestResult(body);
+      requireRequestedResult(body, 'test_id', input?.test_id);
+      return result;
+    },
     parseError,
   };
 

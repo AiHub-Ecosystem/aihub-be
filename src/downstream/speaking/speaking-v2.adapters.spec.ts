@@ -1,6 +1,8 @@
 import { Blob } from 'node:buffer';
 
+import { AppError } from '@/common/errors/app-error';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
+import { aggregationResultFor } from '../../../test/support/speaking/speaking-v2-fixtures';
 import {
   speakingV2PartGradingAdapter,
   speakingV2QuestionGradingAdapter,
@@ -88,5 +90,73 @@ describe('Speaking /v2 request test_type spelling', () => {
     );
 
     expect(request.body).toEqual({ part_result_id: 'part-1' });
+  });
+});
+
+describe('Speaking /v2 aggregation result identity', () => {
+  const parsePart = (requested: string, returned: unknown) =>
+    speakingV2PartGradingAdapter.parseResponse(
+      {
+        status: 200,
+        headers: {},
+        body: aggregationResultFor(
+          'grading-v2-part-post.200.json',
+          'part_result_id',
+          returned,
+        ),
+      },
+      { part_result_id: requested },
+    ).meta.part_result_id;
+  const parseTest = (requested: string, returned: unknown) =>
+    speakingV2TestGradingAdapter.parseResponse(
+      {
+        status: 200,
+        headers: {},
+        body: aggregationResultFor(
+          'grading-v2-test-post.200.json',
+          'test_id',
+          returned,
+        ),
+      },
+      { test_id: requested, part_result_ids: ['part-1'] },
+    ).meta.test_id;
+
+  describe.each([
+    ['part_result_id', parsePart],
+    ['test_id', parseTest],
+  ])('%s', (idField, parse) => {
+    it('accepts the requested ID', () => {
+      expect(parse('mine', 'mine')).toBe('mine');
+    });
+
+    // The parsed result drops invisible characters, so comparing it would
+    // refuse a correct echo of an ID the request schema accepts.
+    it('accepts an exact echo that holds an invisible character', () => {
+      expect(parse('mi\u200bne', 'mi\u200bne')).toBe('mine');
+    });
+
+    it.each([
+      ['another ID', 'theirs'],
+      ['another letter case', 'MINE'],
+      ['an ID equal only once cleaned', 'mi\u200bne'],
+    ])('refuses %s without naming either ID', (_label, returned) => {
+      let thrown: unknown;
+      try {
+        parse('mine', returned);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(AppError);
+      expect(thrown).toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+        diagnostic: `response ${idField} does not match the requested ${idField}`,
+      });
+    });
+  });
+
+  it('refuses a Test result that names no Test', () => {
+    expect(() => parseTest('mine', null)).toThrow(AppError);
   });
 });

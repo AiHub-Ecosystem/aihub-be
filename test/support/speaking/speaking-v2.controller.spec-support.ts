@@ -36,22 +36,16 @@ import {
 import { aiSpeakingFixture } from '../fixtures/json-fixtures';
 import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
+import {
+  aggregationResultFor,
+  currentSpeakingV2Fixture,
+} from './speaking-v2-fixtures';
 
 export const PROVIDER = 'https://ai-speaking.test';
 export const PROVIDER_AUTH = {
   'x-client-id': 'speaking-client',
   'x-secret-key': 'speaking-secret',
 };
-
-export function currentSpeakingV2Fixture(
-  name: string,
-): Record<string, unknown> {
-  const body = aiSpeakingFixture(name);
-  const data = body['data'];
-  if (!isRecord(data)) throw new Error(`Fixture ${name} has no data object`);
-  data['error_priority'] = [];
-  return body;
-}
 
 export const LOCAL_OWNER: SpeakingV2ResultOwner = {
   organizationId: LOCAL_DEVELOPMENT_ORGANIZATION_ID,
@@ -162,6 +156,8 @@ export class SpeakingV2Harness {
   outboundJson: Record<string, unknown> | undefined;
   outboundHeaders: unknown;
   providerCalls = 0;
+  /** Makes the provider answer an aggregation with another resource's ID. */
+  aggregationIdOverride: string | undefined;
   ownership!: FakeResultOwnership;
   monthlyRequestQuota: number | null = null;
   rateLimitRpm = 60;
@@ -175,7 +171,7 @@ export class SpeakingV2Harness {
     method: 'GET' | 'POST',
     path: string,
     statusCode: number,
-    body: Record<string, unknown>,
+    body: Record<string, unknown> | (() => Record<string, unknown>),
   ): void {
     this.mockAgent
       .get(PROVIDER)
@@ -188,10 +184,29 @@ export class SpeakingV2Harness {
         } else {
           this.outboundJson = jsonBody(options.body);
         }
-        return { statusCode, data: body };
+        return {
+          statusCode,
+          data: typeof body === 'function' ? body() : body,
+        };
       })
       .persist();
   }
+
+  /** Answers an aggregation for the ID it was asked for, as the provider does. */
+  private aggregationProvider(
+    path: string,
+    fixture: string,
+    idField: 'part_result_id' | 'test_id',
+  ): void {
+    this.provider('POST', path, 200, () =>
+      aggregationResultFor(
+        fixture,
+        idField,
+        this.aggregationIdOverride ?? this.outboundJson?.[idField],
+      ),
+    );
+  }
+
   async init(
     options:
       | { readonly admission?: 'stub' }
@@ -236,17 +251,15 @@ export class SpeakingV2Harness {
       200,
       currentSpeakingV2Fixture('grading-v2-question-post.200.json'),
     );
-    this.provider(
-      'POST',
+    this.aggregationProvider(
       '/api/v2/speaking/parts/grading',
-      200,
-      currentSpeakingV2Fixture('grading-v2-part-post.200.json'),
+      'grading-v2-part-post.200.json',
+      'part_result_id',
     );
-    this.provider(
-      'POST',
+    this.aggregationProvider(
       '/api/v2/speaking/tests/grading',
-      200,
-      currentSpeakingV2Fixture('grading-v2-test-post.200.json'),
+      'grading-v2-test-post.200.json',
+      'test_id',
     );
     this.provider(
       'GET',
@@ -410,6 +423,7 @@ export class SpeakingV2Harness {
     this.outboundJson = undefined;
     this.outboundHeaders = undefined;
     this.providerCalls = 0;
+    this.aggregationIdOverride = undefined;
     this.monthlyRequestQuota = null;
     this.rateLimitRpm = 60;
     this.maxConcurrent = 2;
