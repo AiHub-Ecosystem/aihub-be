@@ -924,19 +924,26 @@ render_practice_policy() {
   printf 'false\n'
 }
 
-# Proves on the public edge that the reloaded policy answers the route itself.
+practice_block_answered() {
+  [[ "$1" =~ ^HTTP/[0-9.]+\ 503 ]] &&
+    grep -qi '^x-aihub-edge-block: writing-practice-session' <<<"$1"
+}
+
+# Proves on the public edge that the reloaded policy answers the route itself,
+# on the Sandbox hostname and for a Sandbox key on the Production one.
 # nginx returns before proxying, so the probe reaches neither AIHUB nor Writing.
 verify_practice_block() {
-  local headers=""
+  local headers="" shared_headers=""
+  local path=/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises
   if [[ -e "$STATE_DIR/rate-maintenance-sandbox" ]]; then verify_rate_maintenance sandbox; return $?; fi
   if route_withdrawn sandbox "$(active_slot sandbox "$SANDBOX_CONFIG")"; then verify_route_withdrawal sandbox; return $?; fi
   if grep -Fq "$PRACTICE_BLOCK_MARKER" "$SANDBOX_CONFIG"; then
     headers="$(curl --silent --max-time 4 --output /dev/null --dump-header - --request POST \
-      "https://${sandbox_host}/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises" \
-      2>/dev/null)" || headers=""
+      "https://${sandbox_host}${path}" 2>/dev/null)" || headers=""
+    shared_headers="$(curl_as_sandbox_key --output /dev/null --dump-header - --request POST \
+      "https://${production_host}${path}" 2>/dev/null)" || shared_headers=""
   fi
-  if [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] &&
-    grep -qi '^x-aihub-edge-block: writing-practice-session' <<<"$headers"; then
+  if practice_block_answered "$headers" && practice_block_answered "$shared_headers"; then
     return 0
   fi
   printf 'practice-session block not verified on sandbox: the practice-session route may reach a pre-assignment image. Block it per docs/operations/sandbox-provisioning.md#writing-practice-session-routing\n' >&2
@@ -969,11 +976,16 @@ apply_slots() {
       return 1
       }
     fi
+    render_sandbox_key_gates "$api_tmp" "$sandbox_tmp" || return 1
     # A policy this reload leaves as it is was proven when it went live; a
-    # Production deploy must not hinge on probing it again.
-    if [[ "$practice_block" == true ]] && cmp -s "$sandbox_tmp" "$SANDBOX_CONFIG"; then
+    # Production deploy must not hinge on probing it again. The first apply that
+    # adds the gate to the Production policy still has to prove it.
+    if [[ "$practice_block" == true ]] && cmp -s "$sandbox_tmp" "$SANDBOX_CONFIG" &&
+      [[ -n "$(sandbox_key_gate "$API_CONFIG")" ]]; then
       practice_block=false
     fi
+  else
+    render_sandbox_key_gates "$api_tmp" || return 1
   fi
   install -o "$(id -u)" -g "$(id -g)" -m 0644 "$api_tmp" "$NGINX_STAGING/aihub-api.conf"
   if [[ "$include_sandbox" == true ]]; then

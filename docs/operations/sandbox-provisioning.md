@@ -443,7 +443,9 @@ route then answers `503 AI_SERVICE_UNAVAILABLE` with
 to automatic recovery after a failed cutover or drain, and to manual rollback.
 The script changes only the nginx policy. Stored assignments and the Dev pause
 state stay in PostgreSQL across the rollback.
-After the reload the script probes the route on the public edge. If the block
+The same reload blocks the route for Sandbox keys on the Production hostname
+([details](container-watchdog.md#sandbox-keys-on-the-production-hostname)).
+After the reload the script probes the route on both hostnames. If the block
 is not proven, an automatic recovery fails with
 `practice-session block not verified on sandbox`, and a manual rollback returns
 to the release that was serving. Either way, block the route through the
@@ -453,7 +455,8 @@ traffic reaches the older image.
 The route reopens when an assignment-aware release serves Sandbox again from
 the synced template or from its own retained policy. If the script warns that
 a compatible slot's policy still keeps the block, restore the location from
-`ops/nginx/sandbox.conf` through the same procedure.
+`ops/nginx/sandbox.conf` through the same procedure. The next deploy or route
+change then removes the matching gate from the Production policy.
 
 ### Pause and resume Writing Dev
 

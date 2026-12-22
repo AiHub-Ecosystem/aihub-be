@@ -75,6 +75,11 @@ verify_rate_maintenance() {
       [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] || { ok=false; break; }
       grep -qi '^x-aihub-rate-maintenance: true' <<<"$headers" || { ok=false; break; }
     done
+    if [[ "$ok" == true && "$1" == sandbox ]]; then
+      headers="$(curl_as_sandbox_key -D - -o /dev/null "https://$production_host/v1/auth/session")" || ok=false
+      [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] &&
+        grep -qi '^x-aihub-rate-maintenance: true' <<<"$headers" || ok=false
+    fi
     [[ "$ok" == true ]] && return 0
     (( attempt >= 5 )) && break
     sleep 1
