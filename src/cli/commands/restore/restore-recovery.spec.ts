@@ -320,6 +320,22 @@ describe('compareIdempotency', () => {
         NOW,
       )[0]?.outcome,
     ).toBe('state_changed');
+    expect(
+      compareIdempotency(
+        completed,
+        new Map([
+          [
+            key,
+            {
+              state: 'completed',
+              expiresAt: new Date('2026-12-21T12:00:00.000Z'),
+              responseStatus: 200,
+            },
+          ],
+        ]),
+        NOW,
+      )[0]?.outcome,
+    ).toBe('expiry_changed');
   });
 });
 

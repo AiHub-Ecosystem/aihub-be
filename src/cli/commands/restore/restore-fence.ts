@@ -309,6 +309,12 @@ export function readRestoreFence(
   if (path === '') return undefined;
   let content: string;
   try {
+    parentChain(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw parentOpenError(error);
+  }
+  try {
     // A symlink or a directory at the marker path is not absent: it is a
     // marker that cannot be trusted, so it fails closed.
     content = readCheckedFile(path, (stats) =>
@@ -442,8 +448,8 @@ export interface AtomicBaselineWrite {
 
 /**
  * Writes the baseline atomically and privately: a mode-0600 temporary file in
- * the same directory, synced before close, then renamed over the target. On
- * Unix the parent directory is synced too, so a successful return is durable.
+ * the same directory, synced before close, then renamed over the target. Node
+ * on Unix also syncs the parent directory so a successful return is durable.
  */
 export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
   const target = resolve(input.path);
@@ -500,9 +506,9 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
     held.assertUnchanged();
     renameSync(held.pathFor(temporary), held.pathFor(name));
     held.assertUnchanged();
-    if (process.platform !== 'win32') {
-      // shortcut: Node cannot fsync Windows directories; add native support
-      // if capture moves there.
+    if (process.platform !== 'win32' && process.versions['bun'] === undefined) {
+      // shortcut: Bun and Windows cannot sync directory descriptors; add
+      // native support if production capture moves to either runtime.
       const directoryDescriptor = openHeldDirectory(held.pathFor('.'));
       try {
         fileSystem.fsyncSync(directoryDescriptor);

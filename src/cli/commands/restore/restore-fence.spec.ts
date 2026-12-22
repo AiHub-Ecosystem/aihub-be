@@ -33,6 +33,14 @@ describe('readRestoreFence', () => {
     expect(restoreGuardRequired(env)).toBe(false);
   });
 
+  it('reads an absent marker under a missing home directory as no fence', () => {
+    const env = {
+      HOME: join(mkdtempSync(join(tmpdir(), 'restore-fence-home-')), 'missing'),
+    };
+    expect(readRestoreFence(env)).toBeUndefined();
+    expect(restoreGuardRequired(env)).toBe(false);
+  });
+
   it('reads a held marker with its Restore point', () => {
     const path = markerPath();
     writeFileSync(path, 'restore_point=2026-12-20T09:00:00.000Z\n');
@@ -95,7 +103,7 @@ describe('readRestoreFence', () => {
 });
 
 describe('baseline path safety', () => {
-  it('syncs baseline contents and the renamed directory entry before returning', () => {
+  it('syncs baseline contents and the directory where supported', () => {
     const root = mkdtempSync(join(tmpdir(), 'restore-baseline-sync-'));
     const path = join(root, 'baseline.json');
     const synced: string[] = [];
@@ -114,7 +122,9 @@ describe('baseline path safety', () => {
       fsync.mockRestore();
     }
     expect(synced).toEqual(
-      process.platform === 'win32' ? ['file'] : ['file', 'directory'],
+      process.platform !== 'win32' && process.versions['bun'] === undefined
+        ? ['file', 'directory']
+        : ['file'],
     );
     expect(readSafeBaselineFile(path)).toBe('{}\n');
   });

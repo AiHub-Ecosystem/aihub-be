@@ -359,6 +359,13 @@ export function compareIdempotency(
     if (row === undefined) {
       return { record, currentState: null, outcome: 'missing' };
     }
+    if (row.expiresAt.getTime() !== Date.parse(record.expiresAt)) {
+      return {
+        record,
+        currentState: row.state,
+        outcome: 'expiry_changed',
+      };
+    }
     if (record.state === 'pending' && row.state === 'completed') {
       return {
         record,
@@ -372,13 +379,6 @@ export function compareIdempotency(
         currentState: row.state,
         // Equal surviving states are quiet: nothing was lost or changed.
         outcome: row.state === record.state ? 'unchanged' : 'state_changed',
-      };
-    }
-    if (row.expiresAt.getTime() !== Date.parse(record.expiresAt)) {
-      return {
-        record,
-        currentState: row.state,
-        outcome: 'expiry_changed',
       };
     }
     return {
