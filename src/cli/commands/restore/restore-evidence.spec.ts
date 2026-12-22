@@ -1,4 +1,4 @@
-import {
+import fileSystem, {
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -51,6 +51,24 @@ function fakeStore(
 function directory(): string {
   return mkdtempSync(join(tmpdir(), 'restore-evidence-'));
 }
+
+let directoryFsync: jest.SpyInstance | undefined;
+
+// The path-safety spec checks the directory fsync call; other command tests
+// keep exercising file durability without depending on the temp mount.
+beforeEach(() => {
+  const sync = fileSystem.fsyncSync;
+  directoryFsync = jest
+    .spyOn(fileSystem, 'fsyncSync')
+    .mockImplementation((descriptor) => {
+      if (!fileSystem.fstatSync(descriptor).isDirectory()) sync(descriptor);
+    });
+});
+
+afterEach(() => {
+  directoryFsync?.mockRestore();
+  directoryFsync = undefined;
+});
 
 function fence(path: string): NodeJS.ProcessEnv {
   return { AIHUB_RESTORE_FENCE_MARKER: path };

@@ -197,6 +197,7 @@ async function seedIdempotency(): Promise<void> {
   for (const [key, expiresAt] of [
     ['idem-expired', '2026-12-20T10:00:00.000Z'],
     ['idem-unexpired', '2026-12-20T12:00:00.000Z'],
+    ['idem\\retry', '2026-12-20T10:00:00.000Z'],
   ] as const) {
     await controlPlane.query(
       `INSERT INTO idempotency_records (
@@ -494,10 +495,14 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
        WHERE organization_id = $1 ORDER BY idempotency_key`,
       [ORG],
     );
-    expect(rows.rows).toEqual([
-      { idempotency_key: 'idem-expired', state: 'failed' },
-      { idempotency_key: 'idem-unexpired', state: 'pending' },
-    ]);
+    expect(rows.rows).toEqual(
+      expect.arrayContaining([
+        { idempotency_key: 'idem-expired', state: 'failed' },
+        { idempotency_key: 'idem-unexpired', state: 'pending' },
+        { idempotency_key: 'idem\\retry', state: 'failed' },
+      ]),
+    );
+    expect(rows.rows).toHaveLength(3);
     const checked = (
       await store.check(
         {

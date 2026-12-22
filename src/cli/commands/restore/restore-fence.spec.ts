@@ -103,7 +103,7 @@ describe('readRestoreFence', () => {
 });
 
 describe('baseline path safety', () => {
-  it('syncs baseline contents and the directory where supported', () => {
+  it('fsyncs the baseline file and requests a containing-directory sync', () => {
     const root = mkdtempSync(join(tmpdir(), 'restore-baseline-sync-'));
     const path = join(root, 'baseline.json');
     const synced: string[] = [];
@@ -111,10 +111,9 @@ describe('baseline path safety', () => {
     const fsync = jest
       .spyOn(fileSystem, 'fsyncSync')
       .mockImplementation((descriptor) => {
-        synced.push(
-          fileSystem.fstatSync(descriptor).isDirectory() ? 'directory' : 'file',
-        );
-        sync(descriptor);
+        const isDirectory = fileSystem.fstatSync(descriptor).isDirectory();
+        synced.push(isDirectory ? 'directory' : 'file');
+        if (!isDirectory) sync(descriptor);
       });
     try {
       writeAtomicBaseline({ path, content: '{}\n' });

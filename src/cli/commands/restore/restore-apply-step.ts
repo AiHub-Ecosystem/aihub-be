@@ -202,7 +202,7 @@ export async function performRestoreApplyStep(
            metering_evidence = NULL, completed_at = NULL
        WHERE COALESCE(organization_id, '') = $1 AND operation = $2
          AND actor_scope = $3
-         AND encode(sha256(idempotency_key::bytea), 'hex') = $4
+         AND encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex') = $4
          AND state = 'pending' AND expires_at = $5
        RETURNING request_id`,
       step.record.organizationId,

@@ -193,7 +193,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const idempotencyRows = await client.$queryRawUnsafe<readonly unknown[]>(
       `SELECT operation, COALESCE(organization_id, '') AS organization_id,
               actor_scope,
-              encode(sha256(idempotency_key::bytea), 'hex') AS key_sha256,
+              encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex') AS key_sha256,
               state, expires_at, response_status
        FROM idempotency_records
        WHERE created_at >= $1 OR expires_at >= $1`,
