@@ -22,6 +22,18 @@ import {
 } from './restore-fence';
 import { restoreGuardRequired } from './restore-guard';
 
+let fsync: jest.SpyInstance;
+
+beforeEach(() => {
+  fsync = jest
+    .spyOn(fileSystem, 'fsyncSync')
+    .mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  fsync.mockRestore();
+});
+
 function markerPath(): string {
   return join(mkdtempSync(join(tmpdir(), 'restore-fence-')), 'fence');
 }
@@ -107,17 +119,11 @@ describe('baseline path safety', () => {
     const root = mkdtempSync(join(tmpdir(), 'restore-baseline-sync-'));
     const path = join(root, 'baseline.json');
     const synced: string[] = [];
-    const fsync = jest
-      .spyOn(fileSystem, 'fsyncSync')
-      .mockImplementation((descriptor) => {
-        const isDirectory = fileSystem.fstatSync(descriptor).isDirectory();
-        synced.push(isDirectory ? 'directory' : 'file');
-      });
-    try {
-      writeAtomicBaseline({ path, content: '{}\n' });
-    } finally {
-      fsync.mockRestore();
-    }
+    fsync.mockImplementation((descriptor: number) => {
+      const isDirectory = fileSystem.fstatSync(descriptor).isDirectory();
+      synced.push(isDirectory ? 'directory' : 'file');
+    });
+    writeAtomicBaseline({ path, content: '{}\n' });
     expect(synced).toEqual(
       process.platform !== 'win32' && process.versions['bun'] === undefined
         ? ['file', 'directory']

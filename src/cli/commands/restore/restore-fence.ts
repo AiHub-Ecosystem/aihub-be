@@ -509,7 +509,10 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
     if (process.platform !== 'win32' && process.versions['bun'] === undefined) {
       // shortcut: Bun and Windows cannot sync directory descriptors; add
       // native support if production capture moves to either runtime.
-      const directoryDescriptor = openHeldDirectory(held.pathFor('.'));
+      // `/proc/self/fd/<fd>` is itself a symlink to the held directory.
+      const directoryDescriptor = PROC_SELF_FD
+        ? openSync(held.pathFor('.'), constants.O_RDONLY | O_DIRECTORY)
+        : openHeldDirectory(held.pathFor('.'));
       try {
         fileSystem.fsyncSync(directoryDescriptor);
       } finally {
