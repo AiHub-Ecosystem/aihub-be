@@ -345,6 +345,7 @@ describe('Self-serve Organization creation against PostgreSQL', () => {
         expiresAt: null,
         requiredEntitlements: ['writing'],
         activeKeyLimit: 50,
+        now: () => new Date(),
       }),
     ).resolves.toMatchObject({ kind: 'created' });
   });

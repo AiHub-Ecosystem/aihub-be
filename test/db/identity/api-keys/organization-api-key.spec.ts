@@ -154,6 +154,7 @@ function create(
     readonly activeKeyLimit?: number;
     readonly requiredEntitlements?: readonly string[];
     readonly expiresAt?: Date | null;
+    readonly now?: () => Date;
   } = {},
 ): Promise<CreateOrganizationApiKeyRecordResult> {
   const generated = generateOrganizationApiKey();
@@ -170,6 +171,7 @@ function create(
     expiresAt: options.expiresAt ?? null,
     requiredEntitlements: options.requiredEntitlements ?? ['writing'],
     activeKeyLimit: options.activeKeyLimit ?? 50,
+    now: options.now ?? (() => new Date()),
   });
 }
 
@@ -210,7 +212,74 @@ async function keyCount(): Promise<number> {
   return Number(result.rows[0]?.count ?? '0');
 }
 
+async function auditActions(): Promise<readonly string[]> {
+  const result = await pool.query<{ action: string }>(
+    'SELECT action FROM organization_audit_events WHERE organization_id = $1',
+    [ORGANIZATION_ID],
+  );
+  return result.rows.map(({ action }) => action);
+}
+
+/** Queues `mutation` behind a held row lock and runs `whileBlocked` before releasing it. */
+async function raceBehindRowLock<Result>(
+  table: 'organizations' | 'api_keys',
+  id: string,
+  mutation: () => Promise<Result>,
+  whileBlocked: () => void,
+): Promise<Result> {
+  const holder = await pool.connect();
+  try {
+    await holder.query('BEGIN');
+    const holderPid = await holder
+      .query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+      .then(({ rows }) => rows[0]?.pid);
+    await holder.query(`SELECT id FROM ${table} WHERE id = $1 FOR UPDATE`, [
+      id,
+    ]);
+    const pending = mutation();
+    try {
+      await waitForBlockedBy(pool, holderPid);
+      whileBlocked();
+    } finally {
+      await holder.query('COMMIT');
+    }
+    return await pending;
+  } finally {
+    holder.release();
+  }
+}
+
+const REQUESTED_AT = new Date('2026-09-21T00:00:00.000Z');
+const EXPIRES_AT = new Date('2026-09-21T00:00:01.000Z');
+/** Where the clock stands once the lock is granted, relative to the expiry. */
+const EXPIRY_BOUNDARY = [
+  { moment: 'before', offsetMs: -1, applied: true },
+  { moment: 'equal to', offsetMs: 0, applied: false },
+  { moment: 'after', offsetMs: 1, applied: false },
+] as const;
+
 describe('organization API key creation against PostgreSQL', () => {
+  it.each(EXPIRY_BOUNDARY)(
+    'decides a supplied expiry at the locked moment: $moment expiry',
+    async ({ offsetMs, applied }) => {
+      await seedOrganization();
+      let clock = REQUESTED_AT;
+
+      const result = await raceBehindRowLock(
+        'organizations',
+        ORGANIZATION_ID,
+        () => create({ expiresAt: EXPIRES_AT, now: () => clock }),
+        () => {
+          clock = new Date(EXPIRES_AT.getTime() + offsetMs);
+        },
+      );
+
+      expect(result.kind).toBe(applied ? 'created' : 'expiry_elapsed');
+      expect(await keyCount()).toBe(applied ? 1 : 0);
+      expect(await auditActions()).toEqual(applied ? ['api_key.created'] : []);
+    },
+  );
+
   it('persists the key and returns the durable creation timestamp', async () => {
     await seedOrganization();
 
@@ -237,6 +306,7 @@ describe('organization API key creation against PostgreSQL', () => {
       expiresAt: null,
       requiredEntitlements: ['writing'],
       activeKeyLimit: 50,
+      now: () => new Date(),
     });
 
     // The two sides encode the same hash differently (hex in, bytea out), so
@@ -798,13 +868,16 @@ describe('organization API key rotation against PostgreSQL', () => {
   async function rotate(options: {
     readonly apiKeyId: string;
     readonly organizationId?: string;
-    readonly now?: Date;
+    readonly now?: () => Date;
     readonly replacementEnvironment?: 'sandbox' | 'production' | 'staging';
   }) {
     const replacementEnvironment =
       options.replacementEnvironment ?? 'production';
-    const now = options.now ?? new Date();
-    const replacement = generateOrganizationApiKey(now, replacementEnvironment);
+    const now = options.now ?? (() => new Date());
+    const replacement = generateOrganizationApiKey(
+      now(),
+      replacementEnvironment,
+    );
     const organizationId = options.organizationId ?? ORGANIZATION_ID;
     // The allowlist the application would have read before choosing the
     // replacement's environment.
@@ -851,7 +924,7 @@ describe('organization API key rotation against PostgreSQL', () => {
       retiredAllowedEnvironments: options.retiredEnvironments,
       replacementAllowedEnvironments: options.replacementEnvironments,
       rotatedByUsername: 'rotator',
-      now: new Date(),
+      now: () => new Date(),
     });
     return { result, replacement: generated };
   }
@@ -1062,12 +1135,59 @@ describe('organization API key rotation against PostgreSQL', () => {
 
     const result = await rotate({
       apiKeyId: retired.id,
-      now: new Date('2026-09-21T00:00:00.000Z'),
+      now: () => new Date('2026-09-21T00:00:00.000Z'),
     });
 
     expect(result.kind).toBe('key_not_rotatable');
     expect(await keyCount()).toBe(1);
   });
+
+  // Held separately, because each lock is a wait of its own: a clock read
+  // between the two would still miss an expiry that passes behind the key row.
+  describe.each(['organizations', 'api_keys'] as const)(
+    'queued behind the %s row',
+    (table) => {
+      it.each(EXPIRY_BOUNDARY)(
+        'decides the inherited expiry at the locked moment: $moment expiry',
+        async ({ offsetMs, applied }) => {
+          await seedOrganization();
+          const retired = await seedKeyWith({
+            name: 'expiring',
+            expiresAt: EXPIRES_AT,
+          });
+          let clock = REQUESTED_AT;
+
+          const result = await raceBehindRowLock(
+            table,
+            table === 'organizations' ? ORGANIZATION_ID : retired.id,
+            () => rotate({ apiKeyId: retired.id, now: () => clock }),
+            () => {
+              clock = new Date(EXPIRES_AT.getTime() + offsetMs);
+            },
+          );
+
+          expect(result).toMatchObject(
+            applied
+              ? { kind: 'rotated', expiresAt: EXPIRES_AT }
+              : { kind: 'key_not_rotatable' },
+          );
+          const original = await pool.query(
+            'SELECT status, revoked_at FROM api_keys WHERE id = $1',
+            [retired.id],
+          );
+          expect(original.rows).toEqual([
+            applied
+              ? { status: 'revoked', revoked_at: clock }
+              : { status: 'active', revoked_at: null },
+          ]);
+          expect(await keyCount()).toBe(applied ? 2 : 1);
+          expect(await auditActions()).toEqual(
+            applied ? ['api_key.rotated'] : [],
+          );
+        },
+      );
+    },
+  );
 
   it('refuses rotation for a suspended organization', async () => {
     await seedOrganization({ status: 'suspended' });
@@ -1098,7 +1218,7 @@ describe('organization API key rotation against PostgreSQL', () => {
         retiredAllowedEnvironments: ['production'],
         replacementAllowedEnvironments: ['production'],
         rotatedByUsername: 'rotator',
-        now: new Date(),
+        now: () => new Date(),
       }),
     ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
 
@@ -1417,7 +1537,7 @@ describe('organization API key audit trail against PostgreSQL', () => {
       retiredAllowedEnvironments: ['production'],
       replacementAllowedEnvironments: ['production'],
       rotatedByUsername: 'rotator',
-      now: new Date(),
+      now: () => new Date(),
     });
 
     const [event] = await auditEvents();

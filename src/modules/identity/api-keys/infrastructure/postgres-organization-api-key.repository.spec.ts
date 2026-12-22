@@ -36,6 +36,7 @@ const methods = [
         expiresAt: null,
         requiredEntitlements: ['writing'],
         activeKeyLimit: 5,
+        now: () => new Date(),
       }),
   },
   {
@@ -69,7 +70,7 @@ const methods = [
         retiredAllowedEnvironments: ['production'],
         replacementAllowedEnvironments: ['production'],
         rotatedByUsername: 'rotator',
-        now,
+        now: () => now,
       }),
   },
   {

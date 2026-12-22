@@ -79,6 +79,26 @@ function create(
 }
 
 describe('CreateOrganizationApiKey', () => {
+  it('answers an expiry that elapsed before the locked write as an invalid expiry', async () => {
+    const apiKeys = new FakeApiKeys();
+    jest
+      .spyOn(apiKeys, 'createApiKey')
+      .mockResolvedValue({ kind: 'expiry_elapsed' });
+    const { useCase } = createUseCase(apiKeys);
+
+    await expect(
+      useCase.create({
+        context: CONTEXT,
+        userId: 'usr_owner',
+        organizationId: 'org_acme',
+        name: 'Demo key',
+        scopes: ['writing.grade'],
+        allowedEnvironments: ['production'],
+        expiresAt: new Date(CREATED_AT.getTime() + 1).toISOString(),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+  });
+
   it.each([
     '   ',
     'Demo\nkey',

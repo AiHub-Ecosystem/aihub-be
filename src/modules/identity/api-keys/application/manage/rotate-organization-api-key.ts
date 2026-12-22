@@ -107,7 +107,7 @@ export class RotateOrganizationApiKey {
       retiredAllowedEnvironments,
       replacementAllowedEnvironments,
       rotatedByUsername,
-      now,
+      now: this.now,
     });
 
     if (result.kind === 'key_not_found') {
