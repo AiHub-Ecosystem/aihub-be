@@ -1,6 +1,6 @@
 # ADR-0215: Keep Sandbox Writing practice sessions on their assigned upstream
 
-- Status: Accepted. Sandbox cutover pending.
+- Status: Accepted. Sandbox cutover pending; edge block coverage amended by [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
 - Date: 2026-12-01
 - Related issue: [#2137](https://github.com/AiHub-Ecosystem/aihub-be/issues/2137)
 - Amends: [ADR-0202](0202-writing-practice-sessions.md), Sandbox pilot routing and shutdown
