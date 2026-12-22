@@ -169,6 +169,7 @@ export type MeteringEvidenceAttribution = Pick<
   | 'operation'
   | 'environment'
   | 'quotaTracked'
+  | 'quotaUnverified'
 >;
 
 /**
@@ -188,5 +189,8 @@ export function attributionFromEvidence(
     ...(evidence.quotaTracked === undefined
       ? {}
       : { quotaTracked: evidence.quotaTracked }),
+    ...(evidence.quotaUnverified === undefined
+      ? {}
+      : { quotaUnverified: evidence.quotaUnverified }),
   };
 }

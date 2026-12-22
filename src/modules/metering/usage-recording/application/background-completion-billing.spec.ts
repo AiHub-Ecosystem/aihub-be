@@ -47,7 +47,20 @@ function setup(
 
 describe('billBackgroundCompletion', () => {
   it('writes one billable record for the completed grading under its own id', async () => {
-    const { finalized, lifecycle } = setup();
+    const ev = evidence({ quotaUnverified: true });
+    const finalized: MeteringFinalizeInput[] = [];
+    const lifecycle = billBackgroundCompletion({
+      requestId: 'req_late',
+      receivedAt: new Date(1_000),
+      evidence: ev,
+      finalizer: {
+        finalize: async (input) => {
+          finalized.push(input);
+        },
+        recordUndeliveredResponse: async () => undefined,
+      },
+      now: () => 66_000,
+    });
 
     await lifecycle?.completed?.();
 
@@ -63,6 +76,7 @@ describe('billBackgroundCompletion', () => {
         httpStatus: 200,
         totalMs: 65_000,
         quotaTracked: true,
+        quotaUnverified: true,
         billingBasis: 'background_completion',
       }),
     ]);
