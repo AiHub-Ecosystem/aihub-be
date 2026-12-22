@@ -364,10 +364,11 @@ export class PostgresSandboxDispatchBudget
     atMonthStart?: Date,
   ): Promise<SandboxAllowanceSnapshot | null> {
     const now = this.now();
-    const { start: currentMonthStart, key: month } = quotaPeriod(now);
+    const currentMonthStart = quotaPeriod(now).start;
     // An explicit month serves a captured baseline (a dump may predate the
     // current one); admission itself always asks for the current month.
     const monthStart = atMonthStart ?? currentMonthStart;
+    const month = quotaPeriod(monthStart).key;
     try {
       return await organizationTransaction(
         this.client,

@@ -363,6 +363,26 @@ describe('PostgresSandboxDispatchBudget allowance policy', () => {
     expect(client.created).toEqual([]);
   });
 
+  it('checks trial approval against the requested historical month', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+    });
+    const instance = createBudget(
+      asBudgetClient(client),
+      () => NOVEMBER_START,
+      {
+        organizationId: 'org_trial',
+        approvedMonth: '2026-10',
+      },
+    );
+
+    await expect(
+      instance.allowanceFor('org_trial', OCTOBER_START),
+    ).resolves.toMatchObject({ monthlyLimit: 5 });
+    await expect(instance.allowanceFor('org_trial')).resolves.toBeNull();
+    expect(client.created).toEqual([]);
+  });
+
   it('reports an exhausted shared Sandbox cap when the Organization still has allowance', async () => {
     const client = new FakeClient({
       defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
