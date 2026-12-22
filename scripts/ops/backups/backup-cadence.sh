@@ -80,7 +80,7 @@ period_of_epoch() { # cadence epoch
 # coverage. The current period is excluded when this run will publish its pair.
 # Settled records are never rewritten after newer successes.
 detect_missing_periods() {
-  local db cadence file window ref ref_slot slot_epoch key now current_period
+  local db cadence file ref ref_slot slot_epoch key now current_period
   local current_slot attempted cursor through scan_until current_through limit count last_scanned next_period
   now=$RUN_EPOCH
   for db in "${DATABASES[@]}"; do
@@ -105,11 +105,9 @@ detect_missing_periods() {
       for key in "${prefixes[@]}"; do
         [[ "$key" == "$cadence" ]] && attempted=true
       done
-      window=$(cadence_window "$cadence")
-      if [[ "$cadence" == hourly ]]; then
-        next_period=$(period_of_epoch "$cadence" "$(( now - window ))") || continue
-        current_through=$(period_slot "$cadence" "$next_period") || continue
-      elif [[ "$attempted" == true ]]; then
+      # Every elapsed slot counts, however recent: this run's success moves
+      # coverage past it. The alert window applies to freshness, not to gaps.
+      if [[ "$attempted" == true ]]; then
         next_period=$(period_of_epoch "$cadence" "$(( current_slot - 1 ))") || continue
         current_through=$(period_slot "$cadence" "$next_period") || continue
       else

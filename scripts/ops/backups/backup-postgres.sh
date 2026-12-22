@@ -619,8 +619,11 @@ capture_one_database() { # db
     fi
   done
   if [[ "$db_ok" == true ]]; then
-    persist_shrink_baseline "$db" "$name" ||
+    # A stale baseline weakens the shrink guard, so the operator must hear it.
+    if ! persist_shrink_baseline "$db" "$name"; then
       log_line "backup $db failed step=shrink_baseline reason=persist"
+      return 1
+    fi
     rm -f -- "$file" "$manifest_file" "$manifest_plain"
     log_line "backup $db exit=0 bytes=$ENCRYPTED_BYTES seconds=$((SECONDS - started)) prefixes=$(IFS=,; printf '%s' "${prefixes[*]}") object=$name tables=${#table_lines[@]}"
     return 0

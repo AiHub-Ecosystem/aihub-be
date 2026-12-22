@@ -234,6 +234,7 @@ if [[ "$target" == "$HOME/.aihub-backup-state/cadence/aihub-daily.state" &&
   printf '%s\n' "$count" >"$count_file"
   [[ "$count" != "$FAKE_CADENCE_MV_FAIL_AT" ]] || exit 1
 fi
+[[ "${FAKE_SHRINK_MV_FAIL:-}" != true || "$target" != "$HOME/.aihub-backup-state/shrink/aihub" ]] || exit 1
 exec "$REAL_MV" "$@"
 STUB
 chmod 755 "$bin_dir"/*
@@ -1081,5 +1082,27 @@ code=$?
 set -e
 assert_eq "$code" 0 'a cron run under a held lock is skipped, not failed'
 assert_contains "$test_root/backup.log" 'backup skipped reason=already_running'
+
+# An hour missed just before the recovery run is recorded by that run: the
+# success that follows moves coverage past it, so no later scan can see it.
+rm -f -- "$missing_dir"/aihub-hourly-*.state
+covered_before=$(date -u -d '2027-02-10T00:47:00Z' +%s)
+printf 'activated_at=%s\nlast_success_at=%s\ncovered_restore_point=%s\n' \
+  "$covered_before" "$covered_before" "$covered_before" \
+  >"$state_dir/cadence/aihub-hourly.state"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2027-02-10T05:47:00Z bash "$script"
+assert_contains "$missing_dir/aihub-hourly-20270210T04.state" 'status=missing'
+[[ ! -e "$missing_dir/aihub-hourly-20270210T05.state" ]] ||
+  fail_test 'the hour being published was recorded as missing'
+
+# A published pair whose shrink baseline cannot be stored fails the run.
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2027-02-10T06:47:00Z FAKE_SHRINK_MV_FAIL=true bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'an unsaved shrink baseline must fail the run'
+assert_contains "$test_root/backup.log" 'backup aihub failed step=shrink_baseline reason=persist'
 
 printf 'postgres backup test passed: pair publication, manifest contents, snapshot import, shrink guard, override, cadences, missing periods, repair, acknowledgement, catch-up, prefixes, partial publication, config, metrics, container selection, restore fence\n'
