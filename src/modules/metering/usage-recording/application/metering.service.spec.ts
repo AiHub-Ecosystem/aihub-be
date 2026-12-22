@@ -320,13 +320,17 @@ describe('MeteringService', () => {
         telemetry,
       );
       const statuses: string[] = [];
+      const resolved: string[] = [];
 
       await service.finalize({
         ...input,
+        onRecordResolved: (status) => resolved.push(status),
         onStatusWritten: (status) => statuses.push(status),
       });
 
       expect(statuses).toEqual([]);
+      // Quota is settled whether or not the row lands (ADR-0159).
+      expect(resolved).toEqual(['complete']);
       expect(telemetry.failures).toEqual([reason]);
       expect(logger.reasons).toEqual([reason]);
     },

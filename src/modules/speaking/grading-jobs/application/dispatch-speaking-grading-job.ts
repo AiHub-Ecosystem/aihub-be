@@ -431,7 +431,7 @@ export async function finalizeSpeakingGradingJob(
       ...(input.aiProcessingMs === undefined
         ? {}
         : { aiProcessingMs: input.aiProcessingMs }),
-      onStatusWritten: (status) => {
+      onRecordResolved: (status) => {
         meteringStatus = status;
       },
     })

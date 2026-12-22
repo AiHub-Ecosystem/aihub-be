@@ -64,6 +64,12 @@ export interface MeteringFinalizeInput {
   /** Defaults to `response`. */
   readonly billingBasis?: BillingBasis;
   /**
+   * Called once the quota mutation is done and the record's status is decided,
+   * before the write and whatever its outcome. For a caller settling a quota
+   * reservation, which a lost row must not leave in place (ADR-0159).
+   */
+  readonly onRecordResolved?: (status: MeteringStatus) => void;
+  /**
    * Called with the status the record was finally written with, after every
    * mutation the finalizer applies. Not called when the usage write fails or
    * times out, because no row is confirmed (#646).
