@@ -41,9 +41,14 @@ export interface SandboxDispatchBudgetPort {
    */
   reserve(input: SandboxDispatchReservation): Promise<boolean>;
   release(organizationId: string, requestId: string): Promise<void>;
-  /** null when policy state cannot be read; callers must not assume a default. */
+  /**
+   * The allowance for one Organization in the UTC month of `monthStart`, or
+   * for the current month when it is omitted. null when policy state cannot
+   * be read; callers must not assume a default.
+   */
   allowanceFor(
     organizationId: string,
+    monthStart?: Date,
   ): Promise<SandboxAllowanceSnapshot | null>;
 }
 

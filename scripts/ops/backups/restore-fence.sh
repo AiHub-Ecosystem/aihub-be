@@ -86,6 +86,45 @@ marker_get() {
   printf '%s' "${line#*=}"
 }
 
+run_evidence_command() (
+  local service=$1
+  shift
+  require_marker || exit 1
+  chmod o+r -- "$MARKER" || {
+    printf 'cannot grant the evidence one-off read access to the fence marker\n' >&2
+    exit 1
+  }
+  trap 'chmod o-r -- "$MARKER" || printf "warning: could not remove temporary fence-marker read access\\n" >&2' EXIT
+  "${compose[@]}" --profile ops run --rm --no-deps -T "$service" "$@"
+)
+
+cmd_evidence_run() {
+  local service=${1:-}
+  shift || true
+  case "$service" in
+    ops-evidence|ops-evidence-sandbox) ;;
+    *)
+      printf 'usage: %s evidence-run <ops-evidence|ops-evidence-sandbox> <command...>\n' "$0" >&2
+      return 2
+      ;;
+  esac
+  if (( $# == 0 )); then
+    printf 'evidence-run requires a command\n' >&2
+    return 2
+  fi
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -w 30 7 || {
+        printf 'cannot acquire the restore fence lock for evidence run\n' >&2
+        exit 1
+      }
+      run_evidence_command "$service" "$@"
+    ) 7>"$APP_DIR/.aihub-restore-fence.lock"
+  else
+    run_evidence_command "$service" "$@"
+  fi
+}
+
 apply_marker_edit() {
   awk -v k="$key" -v v="$value" '
     BEGIN { FS = "=" }
@@ -376,9 +415,10 @@ case "${1:-}" in
   status) cmd_status ;;
   record) shift; cmd_record "$@" ;;
   waive) shift; cmd_waive "$@" ;;
+  evidence-run) shift; cmd_evidence_run "$@" ;;
   lift) cmd_lift ;;
   *)
-    printf 'usage: %s fence|status|record <step> [--restore-point <dump stamp>]|waive <step> --reason <text>|lift\n' "$0" >&2
+    printf 'usage: %s fence|status|record <step> [--restore-point <dump stamp>]|waive <step> --reason <text>|evidence-run <ops-evidence|ops-evidence-sandbox> <command...>|lift\n' "$0" >&2
     exit 2
     ;;
 esac

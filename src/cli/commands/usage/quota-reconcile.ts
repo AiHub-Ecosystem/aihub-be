@@ -8,8 +8,8 @@ import {
 } from '@/modules/metering/public/quota-reconciliation';
 import { PostgresQuotaReconciliationRepository } from '@/modules/metering/quota/infrastructure/postgres-quota-reconciliation.repository';
 import {
-  type RedisQuotaReconciliationClient,
   RedisQuotaReconciliationCounter,
+  type RedisQuotaReconciliationEvalClient,
 } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 
 export { parseTargetMonth } from '@/modules/metering/public/quota-reconciliation';
@@ -20,6 +20,8 @@ interface QuotaReconciliationCliInput {
   readonly requestedMonth?: string;
   readonly now?: Date;
   readonly dryRun?: boolean;
+  /** The restore path: raise a counter, never lower a surviving one. */
+  readonly neverLower?: boolean;
   readonly emit?: (line: string) => void;
 }
 
@@ -53,6 +55,17 @@ export function formatQuotaReconciliationEvent(
       redis_count: event.redisCount,
       drift_requests: event.driftRequests,
       threshold_requests: event.thresholdRequests,
+    });
+  }
+
+  if (event.type === 'never_lower') {
+    return JSON.stringify({
+      event: 'quota_reconcile_never_lower',
+      organization_id: event.organizationId,
+      month: event.month,
+      postgres_count: event.postgresCount,
+      redis_count: event.redisCount,
+      outcome: event.outcome,
     });
   }
 
@@ -96,12 +109,14 @@ export function formatQuotaReconciliationEvent(
  */
 async function connectRedis(
   url: string,
-): Promise<RedisQuotaReconciliationClient> {
+): Promise<RedisQuotaReconciliationEvalClient> {
   const redis = await connectCliRedis(url);
   return {
     get: async (key) => redis.get(key),
     set: async (key, value, mode, seconds) =>
       redis.set(key, value, mode, seconds),
+    eval: async (script, numberOfKeys, ...args) =>
+      Number(await redis.eval(script, numberOfKeys, ...args)),
     quit: async () => {
       await redis.quit().catch(() => undefined);
       redis.disconnect();
@@ -122,7 +137,7 @@ export async function runQuotaReconciliationCommand(
   const repository = new PostgresQuotaReconciliationRepository(
     await createOperatorMeteringClient(input.databaseUrl),
   );
-  let redisClient: RedisQuotaReconciliationClient;
+  let redisClient: RedisQuotaReconciliationEvalClient;
   try {
     redisClient = await connectRedis(input.redisUrl);
   } catch (error) {
@@ -144,7 +159,10 @@ export async function runQuotaReconciliationCommand(
     summary = await service.reconcile(
       input.requestedMonth,
       (event) => emit(formatQuotaReconciliationEvent(event)),
-      { dryRun: input.dryRun === true },
+      {
+        dryRun: input.dryRun === true,
+        ...(input.neverLower === true ? { restoreCounter: counter } : {}),
+      },
     );
   } catch (error) {
     // Preserve the reconciliation error; cleanup failures must not replace

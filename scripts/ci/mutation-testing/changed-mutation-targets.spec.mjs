@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { changedMutationTargets, main } from './changed-mutation-targets.mjs';
@@ -24,4 +26,12 @@ await test('changed targets are the declared targets that changed and still exis
 
 await test('a base and head are required', () => {
   assert.equal(main([]), 2);
+});
+
+await test('the PR mutation workflow passes all targets as one Stryker option', () => {
+  const workflow = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8');
+  assert.match(
+    workflow,
+    /run: bun run stryker run --mutate "\$\(paste -sd, temp\/mutation-targets\.txt\)"/,
+  );
 });

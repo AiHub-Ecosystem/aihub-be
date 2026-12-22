@@ -1830,9 +1830,17 @@ names only the CLI target and its arguments.
 
 Use `app-sandbox` instead of `app` for the Sandbox tier. Only the HTTP
 bootstrap starts the email poller and schedulers, and the CLI dispatcher
-never loads it, so a one-off container cannot send email or mutate state
-behind the fence. The database container below is `AIHUB_POSTGRES_CONTAINER`
-from `~/.aihub-backup.env` (default `aihub-db`).
+never loads it, so a one-off container cannot run those background writers.
+The database container below is `AIHUB_POSTGRES_CONTAINER` from
+`~/.aihub-backup.env` (default `aihub-db`).
+
+The ordinary `app` and `app-sandbox` one-offs do not mount the restore-fence
+marker. Run `billing:statement --close`, `billing:adjust` and `usage:prune`
+through `restore-fence.sh evidence-run` with `ops-evidence` or
+`ops-evidence-sandbox` for the matching tier, passing
+`--baseline /evidence/restore-baseline.json`. This makes them see the held
+fence and require the captured baseline. Do not run these guarded commands
+through the ordinary app one-offs during a restore.
 
 1. **Fence.** Stop every writer before touching the database:
 
@@ -1859,16 +1867,44 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 2. **Baseline capture.** Before the restore, capture the usage, quota,
    Sandbox, idempotency and billing evidence the restore will lose
    ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)),
-   with the one-off container from the preamble:
+   after recording the Restore point on the fence: the capture requires a
+   held fence with `restore_point`, and binds its window to it.
+   `baseline-capture` is recordable once the operator declares its command
+   available:
 
    ```sh
-   # restore:evidence ships in #2440; until it exists, waive this step.
-   ./scripts/ops/backups/restore-fence.sh waive baseline-capture --reason '<why>'
+   export AIHUB_RESTORE_COMMANDS_AVAILABLE=baseline-capture
+   ./scripts/ops/backups/restore-fence.sh record baseline-capture \
+     --restore-point <Restore point ISO>
    ```
 
-   When #2440 ships, run its `--capture` mode instead and record the step.
+   Then capture with a one-off container that has the evidence directory
+   mounted. The plain `app` one-off is read-only with no evidence mount, so
+   use the `ops-evidence` service and point `AIHUB_EVIDENCE_HOST_DIR` at a
+   persistent host directory (it is mounted writable at `/evidence` and holds
+   no secrets):
+
+   ```sh
+   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
+   # The deployment directory holding the held fence marker, mounted
+   # read-only; the one-off sets APP_DIR and AIHUB_RESTORE_FENCE_MARKER to it.
+   export AIHUB_DEPLOY_DIR=$PWD
+   # Compose creates a missing bind source as root, but the one-off runs as
+   # 10001, so the directory must exist and belong to it first.
+   sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
+   ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
+     --target production \
+     --restore-point <Restore point ISO> \
+     --out /evidence/restore-baseline.json
+   ```
+
    The capture reads the live database and Redis while they are still
-   readable; when they are not, #2440 falls back to the latest dump.
+   readable; when they are not, restore the latest dump into a scratch
+   database and capture with `--source dump --dump <object name>
+--scratch-database <scratch db>`.
+   See [`restore-evidence.md`](restore-evidence.md) for the baseline contents
+   and the full gate checklist.
 
 3. **Build the restored database beside the live one.** Check free disk
    first — the cluster temporarily holds a second copy of the database:
@@ -2006,10 +2042,12 @@ from `~/.aihub-backup.env` (default `aihub-db`).
      resolved before dispatch resumes
      ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)).
      Ships in #2439; waive with a reason until then.
-   - `restore-evidence` — `restore:evidence --apply` plus
+   - `restore-evidence` — `restore:evidence --apply true --target production`
+     (the tier being restored) plus
      `quota:reconcile --target <tier> --never-lower true`, so the restored
-     database never lowers a surviving quota counter (#2440). Waive with
-     a reason until #2440 ships.
+     database never lowers a surviving quota counter (#2440). Record it only
+     once every remaining unknown is reconciled, or waived with a reason and
+     the admission policy for it ([`restore-evidence.md`](restore-evidence.md)).
 
    Record each step as it completes, for example
    `./scripts/ops/backups/restore-fence.sh record session-token-reset`.

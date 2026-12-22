@@ -49,4 +49,5 @@ export function requireStorageDeployment(
 export function requireTargetConfirmation(
   deployment: OperatorDeployment,
   requestedTarget: string | undefined,
+  explicitTargetEverywhere?: boolean,
 ): void;

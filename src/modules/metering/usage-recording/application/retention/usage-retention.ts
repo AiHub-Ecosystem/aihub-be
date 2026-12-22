@@ -1,6 +1,7 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { calculateMonthAnchoredCutoff } from '@/common/time/month-anchored-cutoff';
+import type { BillingIdentities } from '@/modules/metering/public/billing-statement';
 
 export const USAGE_PRUNE_BATCH_SIZE = 1000;
 const USAGE_RETENTION_MONTHS = 13;
@@ -35,6 +36,14 @@ export interface UsageRetentionPort {
     readonly dispatchAttempts: number;
     readonly undeliveredResponses: number;
   }>;
+  /**
+   * Current closure and adjustment identities, read through this same
+   * repository connection, for the restore baseline guard (#2440). Optional
+   * like `previewPrune`; the command fails closed when a baseline is supplied
+   * and it is absent. The shape is billing's own typed identity, so the guard
+   * compares exact values instead of a narrow copy.
+   */
+  readBillingIdentities?(): Promise<BillingIdentities>;
   close?(): Promise<void>;
 }
 

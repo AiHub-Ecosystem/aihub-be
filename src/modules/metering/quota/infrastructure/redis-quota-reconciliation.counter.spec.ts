@@ -1,11 +1,11 @@
 import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
 import { QUOTA_TTL_SECONDS } from './redis-quota-counter';
 import {
-  type RedisQuotaReconciliationClient,
   RedisQuotaReconciliationCounter,
+  type RedisQuotaReconciliationEvalClient,
 } from './redis-quota-reconciliation.counter';
 
-class FakeRedis implements RedisQuotaReconciliationClient {
+class FakeRedis implements RedisQuotaReconciliationEvalClient {
   readonly values = new Map<string, string>();
   readonly calls: Array<{
     readonly key: string;
@@ -14,6 +14,8 @@ class FakeRedis implements RedisQuotaReconciliationClient {
     readonly seconds: number;
   }> = [];
   result: string | null = 'OK';
+  /** Runs before the next eval, to model a concurrent increment. */
+  beforeEval: (() => void) | undefined;
 
   async get(key: string): Promise<string | null> {
     return this.values.get(key) ?? null;
@@ -34,6 +36,28 @@ class FakeRedis implements RedisQuotaReconciliationClient {
 
   async quit(): Promise<'OK'> {
     return 'OK';
+  }
+
+  async eval(
+    _script: string,
+    _numberOfKeys: number,
+    ...args: readonly (string | number)[]
+  ): Promise<number> {
+    this.beforeEval?.();
+    const [key, value, ttl] = args;
+    if (typeof key !== 'string' || typeof value !== 'string') {
+      throw new Error('unexpected eval arguments');
+    }
+    const current = this.values.get(key);
+    if (current !== undefined && Number(current) > Number(value)) return 0;
+    this.values.set(key, value);
+    this.calls.push({
+      key,
+      value,
+      mode: 'EX',
+      seconds: Number(ttl),
+    });
+    return 1;
   }
 }
 
@@ -133,5 +157,42 @@ describe('RedisQuotaReconciliationCounter', () => {
       }),
     ).rejects.toThrow('Redis quota counter overwrite failed');
     expect(redis.values.size).toBe(0);
+  });
+
+  describe('raiseOnly (the restore path)', () => {
+    it('raises a missing counter instead of reading it as zero', async () => {
+      const redis = new FakeRedis();
+      const counter = new RedisQuotaReconciliationCounter(redis);
+
+      await expect(
+        counter.raiseOnly({
+          organizationId: 'org_a',
+          month: '2026-09',
+          count: 3,
+        }),
+      ).resolves.toBe('raised');
+      expect(redis.values.get(quotaKeyForMonth('org_a', '2026-09'))).toBe('3');
+    });
+
+    it('never lowers a counter incremented between the read and the write', async () => {
+      const redis = new FakeRedis();
+      const counter = new RedisQuotaReconciliationCounter(redis);
+      const key = quotaKeyForMonth('org_a', '2026-09');
+      redis.values.set(key, '2');
+      // A request increments after the operator read 2, before the write.
+      redis.beforeEval = () => {
+        redis.values.set(key, '9');
+        redis.beforeEval = undefined;
+      };
+
+      await expect(
+        counter.raiseOnly({
+          organizationId: 'org_a',
+          month: '2026-09',
+          count: 2,
+        }),
+      ).resolves.toBe('preserved');
+      expect(redis.values.get(key)).toBe('9');
+    });
   });
 });
