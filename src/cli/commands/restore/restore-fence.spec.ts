@@ -1,4 +1,4 @@
-import {
+import fileSystem, {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -95,6 +95,30 @@ describe('readRestoreFence', () => {
 });
 
 describe('baseline path safety', () => {
+  it('syncs baseline contents and the renamed directory entry before returning', () => {
+    const root = mkdtempSync(join(tmpdir(), 'restore-baseline-sync-'));
+    const path = join(root, 'baseline.json');
+    const synced: string[] = [];
+    const sync = fileSystem.fsyncSync;
+    const fsync = jest
+      .spyOn(fileSystem, 'fsyncSync')
+      .mockImplementation((descriptor) => {
+        synced.push(
+          fileSystem.fstatSync(descriptor).isDirectory() ? 'directory' : 'file',
+        );
+        sync(descriptor);
+      });
+    try {
+      writeAtomicBaseline({ path, content: '{}\n' });
+    } finally {
+      fsync.mockRestore();
+    }
+    expect(synced).toEqual(
+      process.platform === 'win32' ? ['file'] : ['file', 'directory'],
+    );
+    expect(readSafeBaselineFile(path)).toBe('{}\n');
+  });
+
   it('refuses to read or write a baseline through a symlinked directory', () => {
     const real = mkdtempSync(join(tmpdir(), 'restore-baseline-real-'));
     writeFileSync(join(real, 'baseline.json'), '{}\n');

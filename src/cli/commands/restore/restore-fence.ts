@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
+import fileSystem, {
   constants,
   closeSync,
   existsSync,
@@ -442,8 +442,8 @@ export interface AtomicBaselineWrite {
 
 /**
  * Writes the baseline atomically and privately: a mode-0600 temporary file in
- * the same directory, flushed, then renamed over the target. A reader never
- * sees a partial file, and a crash leaves either the old file or the new one.
+ * the same directory, synced before close, then renamed over the target. On
+ * Unix the parent directory is synced too, so a successful return is durable.
  */
 export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
   const target = resolve(input.path);
@@ -494,11 +494,23 @@ export function writeAtomicBaseline(input: AtomicBaselineWrite): string {
       0o600,
     );
     writeFileSync(descriptor, input.content, 'utf8');
+    fileSystem.fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
     held.assertUnchanged();
     renameSync(held.pathFor(temporary), held.pathFor(name));
     held.assertUnchanged();
+    if (process.platform !== 'win32') {
+      // shortcut: Node cannot fsync Windows directories; add native support
+      // if capture moves there.
+      const directoryDescriptor = openHeldDirectory(held.pathFor('.'));
+      try {
+        fileSystem.fsyncSync(directoryDescriptor);
+      } finally {
+        closeSync(directoryDescriptor);
+      }
+      held.assertUnchanged();
+    }
   } catch (error) {
     if (descriptor !== undefined) {
       try {
