@@ -43,8 +43,12 @@ cat >"$bin_dir/flock" <<'STUB'
 [[ "${FAKE_FLOCK_BUSY:-false}" == true ]] && exit 1
 # Waiting for the lock gives a concurrent cron run time to succeed.
 if [[ "${FAKE_FLOCK_AFTER_WAIT:-}" == recheck && " $* " == *" -w "* ]]; then
+  fresh_epoch=$(date -u -d "${AIHUB_BACKUP_NOW:-now}" +%s)
   for state in "$HOME/.aihub-backup-state/cadence"/*-hourly.state; do
-    sed -i "s/^last_success_at=.*/last_success_at=$(date -u +%s)/" "$state"
+    sed -i \
+      -e "s/^last_success_at=.*/last_success_at=$fresh_epoch/" \
+      -e "s/^covered_restore_point=.*/covered_restore_point=$fresh_epoch/" \
+      "$state"
   done
 fi
 exit 0
@@ -505,6 +509,35 @@ assert_not_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20261020T01470
 rm -f -- "$prior_object" "${prior_object%.dump.age}.manifest.age"
 unset FAKE_BUCKET
 
+# A failed daily copy must retain the baseline from the previously accepted
+# pair. The next run cannot silently bootstrap from the newer hourly-only pair.
+rm -rf -- "$state_dir/shrink"
+prior_object="$fake_bucket/hourly/aihub/aihub-20261214T004700Z.dump.age"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" "$prior_object"
+cp "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" \
+  "${prior_object%.dump.age}.manifest.age"
+truncate -s 2000 "$prior_object"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-12-15T00:47:00Z FAKE_DUMP_SIZE=1000 \
+  FAKE_UPLOAD_FAIL=daily/aihub bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1
+assert_contains "$state_dir/shrink/aihub" 'baseline=2000'
+assert_contains "$state_dir/shrink/aihub" 'object=aihub-20261214T004700Z.dump.age'
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-12-16T00:47:00Z FAKE_DUMP_SIZE=985 bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'a failed daily copy advanced the first-run baseline'
+assert_contains "$test_root/backup.log" 'step=shrink_guard reason=below_half previous_bytes=2000 current_bytes='
+assert_not_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20261216T004700Z.dump.age'
+rm -f -- "$prior_object" "${prior_object%.dump.age}.manifest.age"
+rm -f -- "$fake_bucket/hourly/aihub/aihub-20261215T004700Z".*
+rm -rf -- "$state_dir/shrink"
+
 # Independent hourly/daily/monthly outcomes: a failed monthly copy for one
 # database fails the run while that database's hourly copy still succeeds.
 reset_fakes
@@ -524,7 +557,10 @@ missing_dir="$state_dir/missing"
 rm -f -- "$missing_dir"/aihub-monthly-*.state
 monthly_state="$state_dir/cadence/aihub-monthly.state"
 covered_before=$(date -u -d '2026-10-01T00:00:00Z' +%s)
-sed -i "s/^covered_restore_point=.*/covered_restore_point=$covered_before/" "$monthly_state"
+sed -i \
+  -e "s/^covered_restore_point=.*/covered_restore_point=$covered_before/" \
+  -e "s/^missing_scan_after=.*/missing_scan_after=$covered_before/" \
+  -e 's/^missing_scan_through=.*/missing_scan_through=0/' "$monthly_state"
 reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-03T05:00:00Z bash "$script"
 assert_contains "$missing_dir/aihub-monthly-2026-11.state" 'status=missing'
@@ -558,7 +594,10 @@ missing_dir="$state_dir/missing"
 daily_state="$state_dir/cadence/aihub-daily.state"
 skipped_slot=$(date -u -d '2026-12-09T00:00:00Z' +%s)
 covered_before=$(date -u -d '2026-12-08T00:00:00Z' +%s)
-sed -i "s/^covered_restore_point=.*/covered_restore_point=$covered_before/" "$daily_state"
+sed -i \
+  -e "s/^covered_restore_point=.*/covered_restore_point=$covered_before/" \
+  -e "s/^missing_scan_after=.*/missing_scan_after=$covered_before/" \
+  -e 's/^missing_scan_through=.*/missing_scan_through=0/' "$daily_state"
 reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-09T01:47:00Z bash "$script"
 skipped_record="$missing_dir/aihub-daily-2026-12-09.state"
@@ -733,23 +772,45 @@ for missing_record in "$missing_dir/$db-$cadence-"*.state; do
   assert_contains "$record" 'status=acknowledged'
   break
 done
-# Catch-up runs only while hourly evidence is stale.
-printf 'activated_at=1\nlast_success_at=%s\n' "$(date -u -d 2026-12-03T06:05:00Z +%s)" \
+# Catch-up uses the covered Restore point, not the later operation time.
+# Fresh completion with stale evidence must still run a catch-up.
+covered_before=$(date -u -d 2026-12-03T05:50:00Z +%s)
+printf 'activated_at=%s\nlast_success_at=%s\ncovered_restore_point=%s\n' \
+  "$covered_before" "$(date -u -d 2026-12-03T06:05:00Z +%s)" "$covered_before" \
   >"$state_dir/cadence/aihub-hourly.state"
-printf 'activated_at=1\nlast_success_at=%s\n' "$(date -u -d 2026-12-03T06:05:00Z +%s)" \
+printf 'activated_at=%s\nlast_success_at=%s\ncovered_restore_point=%s\n' \
+  "$covered_before" "$(date -u -d 2026-12-03T06:05:00Z +%s)" "$covered_before" \
   >"$state_dir/cadence/aihub_sandbox-hourly.state"
 reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-03T06:10:00Z bash "$script" catch-up
 assert_contains "$test_root/backup.log" 'backup catch_up skipped reason=fresh'
 [[ ! -s "$test_root/dump.calls" ]] || fail_test 'catch-up dumped while fresh'
 reset_fakes
-printf 'activated_at=1\nlast_success_at=%s\n' "$(date -u -d 2026-12-05T05:00:00Z +%s)" \
+covered_before=$(date -u -d 2026-12-05T04:30:00Z +%s)
+printf 'activated_at=%s\nlast_success_at=%s\ncovered_restore_point=%s\n' \
+  "$covered_before" "$(date -u -d 2026-12-05T06:05:00Z +%s)" "$covered_before" \
   >"$state_dir/cadence/aihub-hourly.state"
-printf 'activated_at=1\nlast_success_at=%s\n' "$(date -u -d 2026-12-05T05:00:00Z +%s)" \
+printf 'activated_at=%s\nlast_success_at=%s\ncovered_restore_point=%s\n' \
+  "$covered_before" "$(date -u -d 2026-12-05T06:05:00Z +%s)" "$covered_before" \
   >"$state_dir/cadence/aihub_sandbox-hourly.state"
 run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script" catch-up
 assert_contains "$test_root/backup.log" 'backup catch_up starting'
 [[ -s "$test_root/dump.calls" ]] || fail_test 'catch-up did not dump while stale'
+# A cadence state write failure stops the run before any dump or publication;
+# otherwise a later success could advance past gaps that were never recorded.
+cp "$state_dir/cadence/aihub-daily.state" "$test_root/daily-state.saved"
+rm -f -- "$home_dir/.aihub-backup-state/cadence-mv-count"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:11:00Z FAKE_CADENCE_MV_FAIL_AT=1 bash "$script"
+code=$?
+set -e
+cp "$test_root/daily-state.saved" "$state_dir/cadence/aihub-daily.state"
+assert_eq "$code" 1 'a failed missing-period state write must fail the run'
+assert_contains "$test_root/backup.log" 'backup failed reason=missing_period_detection_failed'
+[[ ! -s "$test_root/dump.calls" && ! -s "$test_root/rclone.calls" ]] ||
+  fail_test 'backup continued after a missing-period state write failed'
+
 # Catch-up rechecks freshness under the lock, after the pre-lock check said
 # stale: a concurrent cron run that just succeeded leaves no second dump.
 for state in aihub aihub_sandbox; do
@@ -766,6 +827,31 @@ reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script" catch-up
 assert_contains "$test_root/backup.log" 'backup catch_up starting reason=stale database=aihub aihub_sandbox'
 [[ -s "$test_root/dump.calls" ]] || fail_test 'catch-up did not dump without hourly state'
+# A successful run must not discard hourly gaps beyond the per-run scan limit.
+rm -f -- "$missing_dir"/aihub-hourly-*.state
+covered_before=$(date -u -d '2026-12-03T00:00:00Z' +%s)
+printf 'activated_at=%s\nlast_success_at=%s\ncovered_restore_point=%s\n' \
+  "$covered_before" "$covered_before" "$covered_before" \
+  >"$state_dir/cadence/aihub-hourly.state"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script"
+assert_contains "$missing_dir/aihub-hourly-20261203T01.state" 'status=missing'
+assert_eq "$(missing_count aihub hourly)" 48 'the first scan should stop at its per-run limit'
+assert_contains "$state_dir/cadence/aihub-hourly.state" 'missing_scan_through='
+# A clock rollback must preserve the pending range without recording future slots.
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-12-04T00:10:00Z FAKE_DUMP_FAIL=aihub bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1
+assert_eq "$(missing_count aihub hourly)" 48 'a clock rollback scanned future slots'
+[[ ! -e "$missing_dir/aihub-hourly-2026-12-05T01.state" ]] ||
+  fail_test 'a clock rollback recorded a future hourly slot'
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:20:00Z bash "$script"
+(( $(missing_count aihub hourly) > 48 )) || fail_test 'a successful backup discarded the remaining gap scan'
+assert_contains "$state_dir/cadence/aihub-hourly.state" 'missing_scan_through=0'
 # A later run never rewrites history: the settled records keep their status
 # even though their periods are long past the newest covered Restore point.
 acked_record=$(grep -l 'status=acknowledged' "$missing_dir/$db-$cadence-"*.state)

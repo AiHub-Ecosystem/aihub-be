@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import type { Client } from 'pg';
 
+import { isRecord } from '@/common/is-record';
+
 import { createTestPool } from '../shared/database';
 
 /**
@@ -23,7 +25,25 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
     '999999_manifest_probe_newer.sql',
   ];
 
-  type Row = Record<string, unknown> & { rows: number; table: string };
+  type Row = { rows: number; table: string };
+
+  function isTableRow(value: Record<string, unknown>): value is Row {
+    return (
+      typeof value['schema'] === 'string' &&
+      typeof value['table'] === 'string' &&
+      typeof value['rows'] === 'number'
+    );
+  }
+
+  function isMigration(value: Record<string, unknown>): value is {
+    filename: string;
+    applied_at: string;
+  } {
+    return (
+      typeof value['filename'] === 'string' &&
+      typeof value['applied_at'] === 'string'
+    );
+  }
 
   /** Reads the SQL file the way the backup does and returns its evidence rows. */
   async function readEvidence(client: Client): Promise<{
@@ -35,15 +55,13 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
     const result = await client.query(sql);
     // A multi-statement simple query yields one result per statement. With
     // -A -t style text output each row is a one-element array.
-    const results = (Array.isArray(result) ? result : [result]) as Array<{
-      rows: unknown[];
-    }>;
     const rows: unknown[] = [];
+    const results: unknown[] = Array.isArray(result) ? result : [result];
     for (const entry of results) {
-      for (const row of entry.rows) {
-        rows.push(
-          Array.isArray(row) ? row[0] : Object.values(row as object)[0],
-        );
+      if (!isRecord(entry) || !Array.isArray(entry['rows'])) continue;
+      for (const row of entry['rows']) {
+        if (Array.isArray(row)) rows.push(row[0]);
+        else if (isRecord(row)) rows.push(Object.values(row)[0]);
       }
     }
     const snapshotId = String(rows[0]);
@@ -54,9 +72,10 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
       if (row === '__COUNTS_DONE__') continue;
       if (row === '__READY__') continue;
       if (!row.startsWith('{')) continue; // the exported snapshot id
-      const parsed = JSON.parse(row) as Record<string, unknown>;
-      if ('schema' in parsed) tables.push(parsed as Row);
-      else migration = parsed as { filename: string; applied_at: string };
+      const parsed: unknown = JSON.parse(row);
+      if (!isRecord(parsed)) continue;
+      if (isTableRow(parsed)) tables.push(parsed);
+      else if (isMigration(parsed)) migration = parsed;
     }
     if (migration === undefined) throw new Error('no migration evidence row');
     return { snapshotId, tables, migration };

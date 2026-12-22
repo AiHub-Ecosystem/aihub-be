@@ -15,7 +15,7 @@
 
 declare -A CADENCE=(
   [hourly_window]=8400 [daily_window]=93600 [monthly_window]=2764800
-  [hourly_retention]=48 [daily_retention]=30 [monthly_retention]=12
+  [hourly_scan_limit]=48 [daily_scan_limit]=30 [monthly_scan_limit]=12
   [hourly_step]=3600 [daily_step]=86400 [monthly_step]=calendar
   [hourly_format]=%Y%m%dT%H [daily_format]=%Y-%m-%d [monthly_format]=%Y-%m
   [hourly_pattern]=^[0-9]{8}T[0-9]{2}$ [daily_pattern]=^[0-9]{4}-[0-9]{2}-[0-9]{2}$
@@ -32,7 +32,7 @@ declare -A CADENCE_METRIC=(
 cadence_state_file() { printf '%s/cadence/%s-%s.state' "$STATE_DIR" "$1" "$2"; }
 missing_record_file() { printf '%s/missing/%s-%s-%s.state' "$STATE_DIR" "$1" "$2" "$3"; }
 cadence_window() { printf '%s' "${CADENCE[${1}_window]}"; }
-cadence_retention() { printf '%s' "${CADENCE[${1}_retention]}"; }
+cadence_scan_limit() { printf '%s' "${CADENCE[${1}_scan_limit]}"; }
 period_format() { printf '%s' "${CADENCE[${1}_format]}"; }
 parse_period() { [[ "${2:-}" =~ ${CADENCE[${1}_pattern]:-^$} ]]; }
 
@@ -76,12 +76,12 @@ period_of_epoch() { # cadence epoch
   date -u -d "@$2" +"$(period_format "$1")"
 }
 
-# Record elapsed daily and monthly periods before a newer success advances
+# Record elapsed periods before a newer success advances
 # coverage. The current period is excluded when this run will publish its pair.
 # Settled records are never rewritten after newer successes.
 detect_missing_periods() {
-  local db cadence file window ref slot_epoch cap count key now current_period
-  local current_slot attempted
+  local db cadence file window ref ref_slot slot_epoch key now current_period
+  local current_slot attempted cursor through scan_until current_through limit count last_scanned next_period
   now=$RUN_EPOCH
   for db in "${DATABASES[@]}"; do
     for cadence in "$@"; do
@@ -91,7 +91,14 @@ detect_missing_periods() {
         ref=$(state_get "$file" activated_at) || continue
       [[ "$ref" =~ ^[0-9]+$ ]] || continue
       key=$(period_of_epoch "$cadence" "$ref") || continue
-      slot_epoch=$(next_slot_epoch "$cadence" "$(period_slot "$cadence" "$key")") || continue
+      ref_slot=$(period_slot "$cadence" "$key") || continue
+      cursor=$(state_get "$file" missing_scan_after 2>/dev/null) || cursor=$ref_slot
+      [[ "$cursor" =~ ^[0-9]+$ ]] || cursor=$ref_slot
+      through=$(state_get "$file" missing_scan_through 2>/dev/null) || through=0
+      [[ "$through" =~ ^[0-9]+$ ]] || through=0
+      if (( through == 0 && cursor < ref_slot )); then
+        cursor=$ref_slot
+      fi
       current_period=$(period_of_epoch "$cadence" "$now") || continue
       current_slot=$(period_slot "$cadence" "$current_period") || continue
       attempted=false
@@ -99,21 +106,39 @@ detect_missing_periods() {
         [[ "$key" == "$cadence" ]] && attempted=true
       done
       window=$(cadence_window "$cadence")
-      cap=$(cadence_retention "$cadence")
+      if [[ "$cadence" == hourly ]]; then
+        next_period=$(period_of_epoch "$cadence" "$(( now - window ))") || continue
+        current_through=$(period_slot "$cadence" "$next_period") || continue
+      elif [[ "$attempted" == true ]]; then
+        next_period=$(period_of_epoch "$cadence" "$(( current_slot - 1 ))") || continue
+        current_through=$(period_slot "$cadence" "$next_period") || continue
+      else
+        current_through=$current_slot
+      fi
+      if (( through == 0 )); then
+        through=$current_through
+      fi
+      # Keep the original pending boundary across successful uploads, while
+      # postponing slots beyond the current time if the host clock moves back.
+      scan_until=$through
+      (( scan_until <= current_through )) || scan_until=$current_through
+      slot_epoch=$(next_slot_epoch "$cadence" "$cursor") || continue
       count=0
-      while (( count < cap )); do
-        (( slot_epoch <= now )) || break
-        if [[ "$cadence" == hourly ]]; then
-          (( slot_epoch + window <= now )) || break
-        else
-          [[ "$attempted" == false || "$slot_epoch" -lt "$current_slot" ]] || break
-        fi
+      last_scanned=$cursor
+      limit=$(cadence_scan_limit "$cadence")
+      while (( slot_epoch <= scan_until && count < limit )); do
         key=$(period_of_epoch "$cadence" "$slot_epoch") || break
         record_missing_period "$db" "$cadence" "$key" "$slot_epoch" ||
           return 1
+        last_scanned=$slot_epoch
         slot_epoch=$(next_slot_epoch "$cadence" "$slot_epoch") || break
         count=$((count + 1))
       done
+      if (( slot_epoch > scan_until && scan_until >= through )); then
+        through=0
+      fi
+      state_set "$file" "missing_scan_after=$last_scanned" "missing_scan_through=$through" ||
+        return 1
     done
   done
 }
@@ -145,9 +170,7 @@ record_cadence_outcome() { # db cadence success|failure [restore_point_epoch]
 # Bounded labels only (two databases, three cadences); the per-period detail
 # stays in STATE_DIR for the operator.
 write_cadence_metrics() {
-  local db cadence file key value record count tmp
-  tmp="$METRICS_DIR/postgres-backup-cadence.prom.tmp"
-  mkdir -p -- "$METRICS_DIR" && chmod 755 "$METRICS_DIR" || return 1
+  local db cadence file key value record count
   {
     for cadence in hourly daily monthly; do
       printf 'aihub_backup_cadence_max_age_seconds{cadence="%s"} %s\n' \
@@ -173,9 +196,18 @@ write_cadence_metrics() {
           "$cadence" "$db" "$count"
       done
     done
-  } >"$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$METRICS_DIR/postgres-backup-cadence.prom" || {
-    rm -f -- "$tmp"
+  } | write_metrics_file "$METRICS_DIR/postgres-backup-cadence.prom" || {
     log_line 'backup metrics_write_failed outcome=cadence'
+    return 1
+  }
+}
+
+# Both backup metrics files need the same atomic textfile publication.
+write_metrics_file() { # destination, content on stdin
+  local file=$1 dir=${1%/*} tmp="$1.tmp"
+  mkdir -p -- "$dir" && chmod 755 "$dir" &&
+    cat >"$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$file" || {
+    rm -f -- "$tmp"
     return 1
   }
 }

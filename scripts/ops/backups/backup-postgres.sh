@@ -124,17 +124,15 @@ now_epoch() { date -u -d "$NOW" +%s; }
 # name postgres-backup; the hourly window is the shortest cadence, while the
 # per-cadence series below carry the long-retention evidence.
 record_job_result() {
-  local outcome=$1 file="$METRICS_DIR/postgres-backup-$1.prom" tmp
-  tmp="$file.tmp"
-  if mkdir -p -- "$METRICS_DIR" && chmod 755 "$METRICS_DIR" && {
+  local outcome=$1 file="$METRICS_DIR/postgres-backup-$1.prom"
+  if {
     printf 'aihub_host_job_last_%s_timestamp_seconds{task="postgres-backup"} %s\n' "$outcome" "$(date +%s)"
     if [[ "$outcome" == success ]]; then
       printf 'aihub_host_job_max_age_seconds{task="postgres-backup"} %s\n' "$(cadence_window hourly)"
     fi
-  } >"$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$file"; then
+  } | write_metrics_file "$file"; then
     return 0
   fi
-  rm -f -- "$tmp"
   log_line "backup metrics_write_failed outcome=$outcome"
 }
 
@@ -390,6 +388,13 @@ check_shrink_guard() { # db encrypted_bytes
     if prior=$(newest_remote_pair "$db") &&
       baseline=$(remote_bytes "$(remote_prefix hourly "$db")/${prior%% *}"); then
       log_line "backup $db shrink_baseline initialized bytes=$baseline source=prior_hourly"
+      # Keep a later long-retention failure from making this run's newer hourly
+      # pair the implicit baseline on the next invocation.
+      SHRINK_BASELINE=$baseline
+      persist_shrink_baseline "$db" "${prior%% *}" || {
+        log_line "backup $db failed step=shrink_baseline reason=initialize"
+        return 1
+      }
     else
       log_line "backup $db shrink_baseline bootstrap bytes=$bytes reason=no_prior_evidence"
       SHRINK_BASELINE=$bytes
@@ -719,12 +724,12 @@ if [[ "$hour" == 00 ]]; then
 fi
 
 if [[ "$MODE" == catch-up ]]; then
-  stale= db= file= success=
+  stale= db= file= covered=
   for db in "${DATABASES[@]}"; do
     file=$(cadence_state_file "$db" hourly)
-    success=$(state_get "$file" last_success_at 2>/dev/null) || success=
-    if [[ ! "$success" =~ ^[0-9]+$ ]] ||
-      (( $(now_epoch) - success >= CATCH_UP_MAX_AGE_SECONDS )); then
+    covered=$(state_get "$file" covered_restore_point 2>/dev/null) || covered=
+    if [[ ! "$covered" =~ ^[0-9]+$ ]] || (( covered > RUN_EPOCH )) ||
+      (( RUN_EPOCH - covered >= CATCH_UP_MAX_AGE_SECONDS )); then
       stale+="$db "
     fi
   done
@@ -735,14 +740,11 @@ if [[ "$MODE" == catch-up ]]; then
   log_line "backup catch_up starting reason=stale database=${stale% }"
 fi
 
-detect_missing_periods daily monthly || log_line 'backup missing_period_detection_failed'
+detect_missing_periods hourly daily monthly || fail missing_period_detection_failed
 status=0
 for db in "${DATABASES[@]}"; do
   backup_one_database "$db" || status=1
 done
-if (( status != 0 )); then
-  detect_missing_periods hourly || log_line 'backup missing_period_detection_failed'
-fi
 if [[ "$status" == 0 ]]; then
   record_job_result success
 else
