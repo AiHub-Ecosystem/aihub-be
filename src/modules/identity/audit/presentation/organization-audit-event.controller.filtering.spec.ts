@@ -92,6 +92,14 @@ describe('Organization audit trail HTTP flow', () => {
       ]);
     });
 
+    it('sends one canonical action once when a request repeats it', async () => {
+      await harness.read(
+        `${AUDIT_URL}?action=api_key.revoked&action=api_key.revoked`,
+      );
+
+      expect(harness.readCall().filter.actions).toEqual(['api_key.revoked']);
+    });
+
     it('filters by outcome', async () => {
       await harness.read(`${AUDIT_URL}?outcome=denied`);
 

@@ -302,7 +302,6 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
     METERING_TELEMETRY,
     DISPATCH_ATTEMPT_RECORD,
     QUOTA_COUNTER,
-    QUOTA_COUNTER_SEED,
     HttpExceptionFilter,
   ],
 })

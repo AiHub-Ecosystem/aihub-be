@@ -100,6 +100,12 @@ repeats its own purpose.
 | Uploads       | Flat layers   | One upload-session lifecycle.                                                                                                       |
 | Secrets       | Flat layers   | One runtime dependency provisioning capability.                                                                                     |
 
+### Auth
+
+`local-credentials` owns the shared password sign-in sequence, and `verification`
+owns Verification Sign-in. `web-sessions` consumes both through their `public/`
+facades while keeping Web Session issuance in its own feature.
+
 ### Speaking
 
 - `grading` owns synchronous v1/v2 grading, question/Part/Test grading and

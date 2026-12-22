@@ -29,9 +29,16 @@ class FakeQuotaCounter {
     return this.increments.length;
   }
 
-  async increment(request: { organizationId: string }): Promise<void> {
+  async increment(request: {
+    organizationId: string;
+  }): Promise<'counted' | 'already'> {
     if (this.unavailable) throw new Error('redis unavailable');
     this.increments.push(request.organizationId);
+    return 'counted';
+  }
+
+  async release(): Promise<void> {
+    // Not used by the graded-request hook; the finalizer owns compensation.
   }
 }
 

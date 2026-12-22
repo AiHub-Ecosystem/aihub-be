@@ -4,6 +4,7 @@ import {
   parseQuotaMonth,
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
+import type { QuotaCounterRestorePort } from './quota-counter.port';
 import type {
   QuotaCounterOverwritePort,
   QuotaOrganizationSnapshot,
@@ -31,6 +32,15 @@ export interface QuotaReconciliationSummary {
 export type QuotaReconciliationEvent =
   | { readonly type: 'reconciled'; readonly result: QuotaReconciledResult }
   | { readonly type: 'preview'; readonly result: QuotaReconciledResult }
+  | {
+      readonly type: 'never_lower';
+      readonly organizationId: string;
+      readonly month: string;
+      readonly postgresCount: number;
+      readonly redisCount: number | null;
+      /** `preserved` kept a higher surviving counter; `raised` wrote the durable count. */
+      readonly outcome: 'preserved' | 'raised';
+    }
   | {
       readonly type: 'drift_corrected';
       readonly organizationId: string;
@@ -217,6 +227,73 @@ export class QuotaReconciliationService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  /**
+   * An Organization that already failed stays failed: the pass counts a
+   * healthy peer instead of letting one unreadable counter abort all repair.
+   */
+  async reconcileResilient(
+    requestedMonth?: string,
+    emit: (event: QuotaReconciliationEvent) => void = () => undefined,
+    options: {
+      readonly driftThresholdAbs?: number;
+      readonly driftThresholdFraction?: number;
+    } = {},
+  ): Promise<QuotaReconciliationSummary> {
+    const target = parseTargetMonth(requestedMonth, this.now());
+    const snapshots = orderedSnapshots(await this.snapshotPort.list(target));
+    let reconciled = 0;
+    let overQuota = 0;
+    let driftedCount = 0;
+    let driftRequests = 0;
+    let failed = 0;
+
+    for (const snapshot of snapshots) {
+      try {
+        const currentCount = await this.counterPort.read({
+          organizationId: snapshot.organizationId,
+          month: target.month,
+        });
+        const drift = Math.abs(currentCount - snapshot.billableCount);
+        const threshold = Math.max(
+          options.driftThresholdAbs ?? 0,
+          (options.driftThresholdFraction ?? 0) * snapshot.billableCount,
+        );
+        if (drift > threshold) {
+          await this.counterPort.overwrite({
+            organizationId: snapshot.organizationId,
+            month: target.month,
+            count: snapshot.billableCount,
+          });
+          driftedCount += 1;
+          driftRequests += drift;
+          emit({
+            type: 'drift_corrected',
+            organizationId: snapshot.organizationId,
+            month: target.month,
+            postgresCount: snapshot.billableCount,
+            redisCount: currentCount,
+            driftRequests: drift,
+            thresholdRequests: threshold,
+          });
+        }
+        if (snapshot.overQuota) overQuota += 1;
+        reconciled += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    const summary = {
+      reconciled,
+      overQuota,
+      driftedOrganizations: driftedCount,
+      driftRequests,
+      failed,
+    } as const;
+    emit({ type: 'summary', month: target.month, summary });
+    return summary;
+  }
+
   async reconcile(
     requestedMonth?: string,
     emit: (event: QuotaReconciliationEvent) => void = () => undefined,
@@ -224,6 +301,8 @@ export class QuotaReconciliationService {
       readonly dryRun?: boolean;
       readonly driftThresholdAbs?: number;
       readonly driftThresholdFraction?: number;
+      /** The restore path's compare-and-set counter; required with neverLower. */
+      readonly restoreCounter?: QuotaCounterRestorePort;
     } = {},
   ): Promise<QuotaReconciliationSummary> {
     const target = parseTargetMonth(requestedMonth, this.now());
@@ -253,6 +332,53 @@ export class QuotaReconciliationService {
     }
 
     for (const snapshot of snapshots) {
+      if (options.restoreCounter !== undefined) {
+        // A restore leaves the database older than Redis: only raise a
+        // counter, never lower a surviving one, and never read a missing key
+        // as zero usage (ADR-0265, ADR-0275).
+        const restore = options.restoreCounter;
+        let redisCount: number | null;
+        try {
+          redisCount = await restore.readNullable({
+            organizationId: snapshot.organizationId,
+            month: target.month,
+          });
+        } catch {
+          failRun(snapshot.organizationId);
+        }
+        let outcome: 'preserved' | 'raised' =
+          redisCount !== null && redisCount > snapshot.billableCount
+            ? 'preserved'
+            : 'raised';
+        if (
+          outcome === 'raised' &&
+          (redisCount === null || redisCount < snapshot.billableCount) &&
+          options.dryRun !== true
+        ) {
+          try {
+            outcome = await restore.raiseOnly({
+              organizationId: snapshot.organizationId,
+              month: target.month,
+              count: snapshot.billableCount,
+            });
+          } catch {
+            failRun(snapshot.organizationId);
+          }
+        }
+        emit({
+          type: 'never_lower',
+          organizationId: snapshot.organizationId,
+          month: target.month,
+          postgresCount: snapshot.billableCount,
+          redisCount,
+          outcome,
+        });
+        if (snapshot.overQuota) {
+          overQuota += 1;
+        }
+        reconciled += 1;
+        continue;
+      }
       let currentCount: number;
       try {
         currentCount = await this.counterPort.read({

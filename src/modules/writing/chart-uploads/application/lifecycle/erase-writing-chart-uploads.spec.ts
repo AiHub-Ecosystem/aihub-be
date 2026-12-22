@@ -123,7 +123,11 @@ describe('EraseWritingChartUploads', () => {
 
     await expect(
       erase([stuck], { failingKey: stuck.publishedKey }).result,
-    ).resolves.toEqual({ erased: 0, pending: 1 });
+    ).resolves.toEqual({
+      erased: 0,
+      pending: 1,
+      reason_code: 'chart_store_unavailable',
+    });
     await expect(
       erase([stuck], { removed: 'pending' }).result,
     ).resolves.toEqual({ erased: 0, pending: 1 });

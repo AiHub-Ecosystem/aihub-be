@@ -10,6 +10,7 @@ export interface WritingChartErasureResult {
   readonly erased: number;
   /** Uploads left in place; a later call retries them. */
   readonly pending: number;
+  readonly reason_code?: 'chart_store_unavailable';
 }
 
 /**
@@ -35,22 +36,31 @@ export class EraseWritingChartUploads {
     const now = await this.clock();
     let erased = 0;
     let pending = 0;
+    let chartStoreUnavailable = false;
     for (const upload of await this.repository.erasureCandidates(
       subject,
       limit,
     )) {
-      if (
-        isWritingChartErasurePending(upload, now) ||
-        !(await this.deleteObjects(upload))
-      ) {
+      if (isWritingChartErasurePending(upload, now)) {
         pending += 1;
+        continue;
+      }
+      if (!(await this.deleteObjects(upload))) {
+        pending += 1;
+        chartStoreUnavailable = true;
         continue;
       }
       const outcome = await this.repository.removeErasedUpload(upload, now);
       if (outcome === 'deleted') erased += 1;
       else if (outcome === 'pending') pending += 1;
     }
-    return { erased, pending };
+    return {
+      erased,
+      pending,
+      ...(chartStoreUnavailable
+        ? { reason_code: 'chart_store_unavailable' as const }
+        : {}),
+    };
   }
 
   private async deleteObjects(

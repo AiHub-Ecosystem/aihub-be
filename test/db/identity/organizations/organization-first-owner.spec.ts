@@ -333,6 +333,7 @@ describe('First Owner Attachment against PostgreSQL', () => {
         expiresAt: null,
         requiredEntitlements: ['writing'],
         activeKeyLimit: 50,
+        now: () => new Date(),
       }),
     ).resolves.toMatchObject({ kind: 'created' });
 

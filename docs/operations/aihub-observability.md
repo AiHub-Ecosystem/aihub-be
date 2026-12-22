@@ -447,6 +447,16 @@ Use the cAdvisor `name` label to identify the affected `aihub...` container, the
 
 `AIHUBProcessCpuNearLimit` fires per Production or Sandbox target when the rate of `aihub_process_cpu_seconds_total` is at least 1.2 cores for five minutes. Check the `job` and `instance` labels, compare with event-loop lag and request load, and inspect recent workload or deployment changes. The signal measures Node process CPU; use `docker stats` to inspect the whole container.
 
+### Metering write failures
+
+`AIHUBMeteringWriteFailed` fires on any increase of `aihub_metering_write_failed_total`, per `job` and `reason`. The caller got their response, but the `usage_records` row was not confirmed: `error` means the insert was rejected, `timeout` means it exceeded 100 ms and may still land. `usage:report` reads only rows that exist, so a green report does not show that every graded request has a row.
+
+1. Check PostgreSQL health.
+2. Find the `metering_write_failed` log events. Each carries `record` with the request ID, Organization, API key, operation, environment, outcome, billable count, usage, models and timings.
+3. Look up each `record.requestId` in `usage_records`. If the row exists, nothing is lost.
+4. A missing row whose result AIHUB stored (an idempotency record or a Speaking grading job) is rewritten by the recovery sweep. What it cannot write appears under [Unmetered results](#unmetered-results).
+5. For any other missing row with `billableRequests: 1`, rebuild the charge from the log line with `billing:adjust` (command under [Unmetered results](#unmetered-results)), using the line's Organization, operation and request ID, for the month the request ran or, if that month is closed, the next open one. Never insert into `usage_records` by hand.
+
 ### Unmetered results
 
 `AIHUBUnmeteredResultsPresent` fires when `aihub_unmetered_results` stays above zero for fifteen minutes. The gauge is computed at scrape time from results AIHUB stored and can serve whose original Metering record is missing and which the recovery sweep (ADR-0257, #510) cannot write. It carries one series per reason:

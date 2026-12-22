@@ -13,16 +13,16 @@ export const QUOTA_RECONCILIATION_SQL = `
   SELECT
     o.id AS organization_id,
     o.monthly_request_quota AS quota,
-    COUNT(*) FILTER (
-      WHERE ${billableRequestSql('u')}
-    )::bigint AS billable_count
+    COALESCE((
+      SELECT COUNT(*)::bigint
+      FROM usage_records AS u
+      WHERE u.organization_id = o.id
+        AND u.created_at >= $1
+        AND u.created_at < $2
+        AND ${billableRequestSql('u')}
+    ), 0) AS billable_count
   FROM organizations AS o
-  LEFT JOIN usage_records AS u
-    ON u.organization_id = o.id
-   AND u.created_at >= $1
-   AND u.created_at < $2
   WHERE o.monthly_request_quota IS NOT NULL
-  GROUP BY o.id, o.monthly_request_quota
   ORDER BY o.id
 `;
 

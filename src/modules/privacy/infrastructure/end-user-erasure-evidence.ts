@@ -38,28 +38,3 @@ export function outcomeMapping(outcome: StepOutcome): OutcomeMapping {
       return { status: 'held', errorCode: null, evidence: {} };
   }
 }
-
-/** Per-batch counters sum; snapshot fields keep the latest value (D6). */
-const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
-
-export function mergeEvidence(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> =
-    typeof previous === 'object' &&
-    previous !== null &&
-    !Array.isArray(previous)
-      ? { ...(previous as Record<string, unknown>) }
-      : {};
-  for (const [key, value] of Object.entries(next)) {
-    const prior = merged[key];
-    merged[key] =
-      COUNTER_KEYS.has(key) &&
-      typeof value === 'number' &&
-      typeof prior === 'number'
-        ? prior + value
-        : value;
-  }
-  return merged;
-}

@@ -22,10 +22,14 @@ export interface CreateOrganizationApiKeyRecordInput {
    */
   readonly requiredEntitlements: readonly string[];
   readonly activeKeyLimit: number;
+  /** The application's clock, read by the store once it holds its lock. */
+  readonly now: () => Date;
 }
 
 export type CreateOrganizationApiKeyRecordResult =
   | { readonly kind: 'created'; readonly createdAt: Date }
+  /** The supplied expiry passed before the store held its lock. */
+  | { readonly kind: 'expiry_elapsed' }
   | { readonly kind: 'entitlements_missing' }
   | { readonly kind: 'limit_reached' }
   | { readonly kind: 'organization_unavailable' }
@@ -117,11 +121,12 @@ export interface RotateOrganizationApiKeyRecordInput {
    */
   readonly rotatedByUsername: string | null;
   /**
-   * The application's clock. The store decides rotatability under its lock but
-   * against this moment, so the expiry rule is never settled by the database's
-   * clock; its canonical form is `apiKeyStatus` in the domain.
+   * The application's clock, not a moment: the store reads it once it holds the
+   * key lock, so an expiry that passed while the request waited is seen. The
+   * database's clock never settles the rule; its canonical form is
+   * `apiKeyStatus` in the domain.
    */
-  readonly now: Date;
+  readonly now: () => Date;
 }
 
 export type RotateOrganizationApiKeyRecordResult =

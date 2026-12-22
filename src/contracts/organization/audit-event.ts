@@ -49,6 +49,9 @@ export const ORGANIZATION_AUDIT_ACTOR_SOURCES = [
  */
 export const DEFAULT_ORGANIZATION_AUDIT_PAGE_SIZE = 50;
 export const MAX_ORGANIZATION_AUDIT_PAGE_SIZE = 200;
+/** Every distinct action the vocabulary can hold; repeats add no meaning. */
+export const MAX_ORGANIZATION_AUDIT_ACTION_FILTERS =
+  ORGANIZATION_AUDIT_ACTIONS.length;
 
 const OrganizationAuditActionQuerySchema = Type.Union(
   ORGANIZATION_AUDIT_ACTIONS.map((action) => Type.Literal(action)),

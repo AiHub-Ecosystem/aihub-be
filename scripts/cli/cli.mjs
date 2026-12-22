@@ -184,6 +184,24 @@ const quotaReconciliationDescriptor = cliRunnerDescriptor(
   'runQuotaReconciliationCommand',
   'quota reconciliation command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-guard').readSuppliedBaseline>} */
+const restoreGuardDescriptor = cliRunnerDescriptor(
+  'commands/restore/restore-guard',
+  'readSuppliedBaseline',
+  'restore baseline guard is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-evidence').runRestoreEvidenceCommand>} */
+const restoreEvidenceDescriptor = cliRunnerDescriptor(
+  'commands/restore/restore-evidence',
+  'runRestoreEvidenceCommand',
+  'restore evidence command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-fence').readSafeSecretFile>} */
+const readSafeSecretFileDescriptor = cliRunnerDescriptor(
+  'commands/restore/restore-fence',
+  'readSafeSecretFile',
+  'restore secret file reader is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/redis-ttl-audit').runRedisTtlAuditCommand>} */
 const redisTtlAuditDescriptor = cliRunnerDescriptor(
   'commands/redis-ttl-audit',
@@ -565,6 +583,20 @@ async function runQuotaReconciliation(input) {
     }
     throw error;
   }
+}
+
+/**
+ * The `--baseline` a guarded command was given, read through the runner
+ * descriptor so a built CLI uses `dist/` and a source run uses tsx.
+ * @param {string} path
+ * @param {OperatorDatabaseTarget | undefined} target
+ */
+async function readSuppliedBaseline(path, target) {
+  const current =
+    target ??
+    (await inspectOperatorDatabase(process.env.DATABASE_URL ?? '', 'runtime'));
+  const read = await loadCliRunner(restoreGuardDescriptor);
+  return read(path, process.env, { database: current.database });
 }
 
 /** @type {Record<DatabaseUrlKey, string | undefined>} */
@@ -1019,7 +1051,11 @@ async function prepareOperatorMutation(command, options) {
     databaseUrl,
     CONTROL_PLANE_COMMANDS.has(command) ? 'control-plane' : 'runtime',
   );
-  requireTargetConfirmation(target.deployment, requestedTarget);
+  requireTargetConfirmation(
+    target.deployment,
+    requestedTarget,
+    command === 'restore:evidence',
+  );
   if (command === 'user:erase') {
     if (target.deployment !== 'test' && requestedTarget === undefined) {
       throw new Error('user:erase requires an explicit --target');
@@ -1085,6 +1121,94 @@ async function prepareOperatorMutation(command, options) {
 function requireAvatarDeployment(deployment) {
   if (deployment !== 'production' && deployment !== 'sandbox') usageError();
   return deployment;
+}
+
+/**
+ * The narrow preflight for a dump capture (#2440): it reads a restored scratch
+ * copy by design, so the scratch database is expected to be unclassified, but
+ * it is still a mutating command that writes a baseline file. The command
+ * itself re-checks that the connection is the named scratch database, that the
+ * fence holds, and the dump acknowledgement rules; nothing else is relaxed.
+ * @param {CliOptions} options
+ * @param {CliOptions} options
+ * @param {string} databaseUrl the scratch connection, already read once
+ * @returns {Promise<OperatorMutationSafety | undefined>}
+ */
+async function prepareScratchCapture(options, databaseUrl) {
+  if (options.has('target') || options.has('dry-run')) usageError();
+  const scratch = requiredOption(options, 'scratch-database');
+  // A name that merely contains "scratch" is not proof: the operator must
+  // declare this exact database as the dump target in a mounted marker.
+  const declared = (await readRestoreScratchMarker()).trim();
+  if (declared !== scratch) {
+    throw new Error(
+      'the scratch marker does not name --scratch-database; declare the restored dump database first',
+    );
+  }
+  const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
+  if (target.database !== scratch) {
+    throw new Error(
+      'DATABASE_URL does not point at --scratch-database; restore the dump there and point the container at it',
+    );
+  }
+  if (!/restore|scratch/i.test(target.database)) {
+    throw new Error(
+      '--scratch-database must be a restore or scratch database, not a live one',
+    );
+  }
+  console.error(formatOperatorTarget(target));
+  console.error(
+    'database source: selected=restore:evidence scratch connection file',
+  );
+  if (options.has('actor')) {
+    console.error('actor identity source: self-declared via --actor');
+  }
+  return {
+    target,
+    maintenanceClock: effectiveMaintenanceTime(new Date(), target.databaseNow),
+    previewed: false,
+  };
+}
+
+/**
+ * The scratch connection for a dump capture: the file named by
+ * --scratch-database-url-file, or the container's DATABASE_URL when the
+ * operator points the whole one-off at the scratch database.
+ * @param {CliOptions} options
+ * @returns {Promise<string>}
+ */
+async function scratchDatabaseUrl(options) {
+  const file = options.get('scratch-database-url-file');
+  if (file === undefined) return process.env.DATABASE_URL ?? '';
+  const value = (
+    await readSafeScratchUrlFile(
+      requiredOption(options, 'scratch-database-url-file'),
+    )
+  ).trim();
+  if (value === '') throw new Error('the scratch database URL file is empty');
+  return value;
+}
+
+/**
+ * The scratch URL file is secret-bearing: it must be a regular file reached
+ * without symlinks and not group/world-readable. The value is never printed.
+ * @param {string} path
+ * @returns {Promise<string>}
+ */
+async function readSafeScratchUrlFile(path) {
+  const content = await runCliCommand(readSafeSecretFileDescriptor, path);
+  return typeof content === 'string' ? content : String(content);
+}
+
+/**
+ * The operator-declared dump target, mounted read-only.
+ * @returns {Promise<string>}
+ */
+async function readRestoreScratchMarker() {
+  const path =
+    process.env.AIHUB_RESTORE_SCRATCH_MARKER?.trim() ??
+    '/run/aihub-scratch/target';
+  return readSafeScratchUrlFile(path);
 }
 
 /** @param {OperatorMutationSafety | undefined} safety @returns {OperatorMutationSafety} */
@@ -1201,6 +1325,7 @@ async function reconcileQuotaCommand(options) {
     databaseUrl,
     redisUrl,
     dryRun: booleanOption(options, 'dry-run'),
+    neverLower: booleanOption(options, 'never-lower'),
   });
 }
 
@@ -1739,6 +1864,78 @@ async function purgeIdentityCacheCommand(options) {
   });
 }
 
+// Records, checks or conservatively recovers the usage, quota, Sandbox,
+// idempotency and billing evidence a restore loses (#2440, ADR-0265,
+// ADR-0275). `--capture` runs before the restore, while the stores are still
+// readable; `--check` and `--apply` run after it, with the fence still held.
+/** @param {CliOptions} options */
+async function restoreEvidenceCommand(options) {
+  const actor = requiredOption(options, 'actor');
+  const capture = booleanOption(options, 'capture');
+  const apply = booleanOption(options, 'apply');
+  const check = booleanOption(options, 'check');
+  // At most one mode; none given is check, the read-only default.
+  if ([capture, apply, check].filter(Boolean).length > 1) usageError();
+  const mode = capture ? 'capture' : apply ? 'apply' : 'check';
+  const source = options.get('source');
+  if (source !== undefined && source !== 'live' && source !== 'dump') {
+    usageError();
+  }
+  const dumpSourced = source === 'dump';
+  // A dump capture may name its scratch connection in a file; every other
+  // mode uses the container's live tier URL.
+  const databaseUrl =
+    dumpSourced && capture
+      ? await scratchDatabaseUrl(options)
+      : (process.env.DATABASE_URL ?? '');
+  const redisUrl = process.env.REDIS_URL ?? '';
+  // A dump capture reads a restored scratch copy, not a live deployment, so
+  // it may name a scratch database the deployment map cannot classify. The
+  // command itself still requires the named scratch identity, the held fence
+  // and the dump acknowledgement rules. A dump check or apply runs against the
+  // restored deployment and takes the ordinary preflight.
+  const safety =
+    dumpSourced && capture
+      ? // The URL read above is the one proven and the one dispatched: the
+        // secret file is never read a second time.
+        await prepareScratchCapture(options, databaseUrl)
+      : await prepareOperatorMutation('restore:evidence', options);
+  if (safety?.previewed === true) return;
+  await runCliCommand(restoreEvidenceDescriptor, {
+    databaseUrl,
+    redisUrl,
+    actor,
+    mode,
+    ...(options.has('out') ? { out: requiredOption(options, 'out') } : {}),
+    ...(options.has('baseline')
+      ? { baseline: requiredOption(options, 'baseline') }
+      : {}),
+    ...(options.has('restore-point')
+      ? { restorePoint: requiredOption(options, 'restore-point') }
+      : {}),
+    ...(source === undefined
+      ? {}
+      : { sourceKind: dumpSourced ? 'dump' : 'live' }),
+    ...(options.has('dump') ? { dump: requiredOption(options, 'dump') } : {}),
+    ...(options.has('scratch-database')
+      ? { scratchDatabase: requiredOption(options, 'scratch-database') }
+      : {}),
+    acknowledgeDumpSource: booleanOption(options, 'acknowledge-dump-source'),
+    ...(options.has('dump-source-reason')
+      ? { dumpSourceReason: requiredOption(options, 'dump-source-reason') }
+      : {}),
+    ...(options.has('admission-policy')
+      ? { admissionPolicy: requiredOption(options, 'admission-policy') }
+      : {}),
+    ...(options.has('waiver')
+      ? { waiver: requiredOption(options, 'waiver') }
+      : {}),
+    ...(options.has('waiver-reason')
+      ? { waiverReason: requiredOption(options, 'waiver-reason') }
+      : {}),
+  });
+}
+
 // Deletes Avatar objects that no record names once they are old enough
 // (ADR-0068). `--dry-run true` reports without deleting. The summary is one
 // JSON line, and any failed public or staging delete makes the exit status
@@ -2089,6 +2286,14 @@ async function pruneUsageCommand(options) {
   await runUsagePrune({
     databaseUrl,
     dryRun,
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+            safety.target,
+          ),
+        }
+      : {}),
     clock: () => safety.maintenanceClock.now,
     cutoffSource: safety.maintenanceClock.source,
   });
@@ -2166,11 +2371,24 @@ async function billingStatementCommand(options) {
       : {}),
     ...(close ? { closeAs: requiredOption(options, 'actor') } : {}),
   };
+  /** @type {OperatorDatabaseTarget | undefined} */
+  let target;
   if (close) {
     const safety = await prepareOperatorMutation('billing:statement', options);
     if (safety?.previewed === true) return;
+    target = safety?.target;
   }
-  await runBilling(billingStatementDescriptor, input);
+  await runBilling(billingStatementDescriptor, {
+    ...input,
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+            target,
+          ),
+        }
+      : {}),
+  });
 }
 
 // billing:adjust --id <badj_ULID> --org <id> --month YYYY-MM --operation <id>
@@ -2208,7 +2426,17 @@ async function billingAdjustCommand(options) {
   };
   const safety = await prepareOperatorMutation('billing:adjust', options);
   if (safety?.previewed === true) return;
-  await runBilling(billingAdjustDescriptor, input);
+  await runBilling(billingAdjustDescriptor, {
+    ...input,
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+            safety?.target,
+          ),
+        }
+      : {}),
+  });
 }
 
 async function main() {
@@ -2377,6 +2605,10 @@ async function main() {
   }
   if (command === 'identity:cache-purge') {
     await purgeIdentityCacheCommand(options);
+    return;
+  }
+  if (command === 'restore:evidence') {
+    await restoreEvidenceCommand(options);
     return;
   }
   if (command === 'avatar:sweep') {

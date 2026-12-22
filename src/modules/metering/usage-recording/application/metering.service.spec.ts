@@ -4,6 +4,7 @@ import {
   FakeTelemetry,
   FakeUndeliveredResponseRepository,
   FakeUsageRepository,
+  INERT_QUOTA_COUNTER,
   input,
 } from '../../../../../test/support/metering/metering.service.spec-support';
 import {
@@ -26,7 +27,11 @@ describe('MeteringService', () => {
 
   it('records an unstored result as model-called, unbilled, with its usage (#498)', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize({
       ...input,
@@ -73,7 +78,11 @@ describe('MeteringService', () => {
 
   it('writes a complete billable record without changing provider totals', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize(input);
 
@@ -121,14 +130,22 @@ describe('MeteringService', () => {
   it('records an ordinary request as billing its response', async () => {
     const repository = new FakeUsageRepository();
 
-    await new MeteringService(repository).finalize(input);
+    await new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    ).finalize(input);
 
     expect(repository.records[0]?.billingBasis).toBe('response');
   });
 
   it('keeps incomplete usage unremarkable for non-reporting AI Writing', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     for (const operation of [
       'writing.task1.grade',
@@ -149,7 +166,11 @@ describe('MeteringService', () => {
 
   it('flags incomplete usage for reporting AI Speaking operations', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     for (const operation of [
       'speaking.grading',
@@ -178,7 +199,11 @@ describe('MeteringService', () => {
   // that admits something is missing.
   it('refuses a token count that cannot be represented exactly', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize({
       ...input,
@@ -197,7 +222,11 @@ describe('MeteringService', () => {
 
   it('preserves valid partial usage without marking a non-reporting service anomalous', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize({
       ...input,
@@ -227,7 +256,11 @@ describe('MeteringService', () => {
 
   it('does not bill an idempotency replay even though it completed successfully', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize({ ...input, idempotentReplay: true });
 
@@ -244,6 +277,70 @@ describe('MeteringService', () => {
 
     expect(counter.increments).toEqual(['org_acme']);
     expect(repository.records).toHaveLength(1);
+  });
+
+  it('counts a repeated finalization of one request only once (#918)', async () => {
+    const repository = new FakeUsageRepository();
+    const counter = new FakeQuotaCounter();
+    const service = new MeteringService(repository, undefined, counter);
+
+    await service.finalize({ ...input, quotaTracked: true });
+    await service.finalize({ ...input, quotaTracked: true });
+
+    expect(counter.requestIds).toEqual([input.requestId]);
+    expect(counter.releases).toEqual([]);
+    expect(repository.records).toHaveLength(2);
+  });
+
+  it('releases the counted unit when the durable usage write fails', async () => {
+    const repository = new FakeUsageRepository();
+    repository.shouldFail = true;
+    const counter = new FakeQuotaCounter();
+    const service = new MeteringService(repository, undefined, counter);
+
+    await service.finalize({ ...input, quotaTracked: true });
+
+    expect(counter.releases).toEqual([input.requestId]);
+  });
+
+  it.each([
+    ['fails', { shouldFail: true }, 'error'],
+    ['times out', { delayMs: 150 }, 'timeout'],
+  ] as const)(
+    'announces no status when the usage write %s (#646)',
+    async (_name, fault, reason) => {
+      const repository = Object.assign(new FakeUsageRepository(), fault);
+      const logger = new FakeFailureLogger();
+      const telemetry = new FakeTelemetry();
+      const service = new MeteringService(
+        repository,
+        logger,
+        INERT_QUOTA_COUNTER,
+        undefined,
+        telemetry,
+      );
+      const statuses: string[] = [];
+
+      await service.finalize({
+        ...input,
+        onStatusWritten: (status) => statuses.push(status),
+      });
+
+      expect(statuses).toEqual([]);
+      expect(telemetry.failures).toEqual([reason]);
+      expect(logger.reasons).toEqual([reason]);
+    },
+  );
+
+  it('keeps the counted unit when the usage write only times out', async () => {
+    const repository = new FakeUsageRepository();
+    repository.delayMs = 150;
+    const counter = new FakeQuotaCounter();
+    const service = new MeteringService(repository, undefined, counter);
+
+    await service.finalize({ ...input, quotaTracked: true });
+
+    expect(counter.releases).toEqual([]);
   });
 
   it('uses asynchronous event time for usage record and quota month', async () => {
@@ -356,7 +453,11 @@ describe('MeteringService', () => {
 
   it('marks an authenticated failure before dispatch as not applicable', async () => {
     const repository = new FakeUsageRepository();
-    const service = new MeteringService(repository);
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
 
     await service.finalize({
       ...input,
@@ -376,7 +477,7 @@ describe('MeteringService', () => {
       const service = new MeteringService(
         repository,
         undefined,
-        undefined,
+        INERT_QUOTA_COUNTER,
         undefined,
         telemetry,
         undelivered,

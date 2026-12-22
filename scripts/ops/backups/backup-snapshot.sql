@@ -1,5 +1,5 @@
 -- Manifest evidence read from the backup's exported snapshot (#2451,
--- ADR-0275). The backup script feeds this to the psql session that holds the
+-- ADR-0276). The backup script feeds this to the psql session that holds the
 -- repeatable-read transaction open while pg_dump imports the same snapshot.
 --
 -- Every marker is a query row, never \echo: psql flushes a query's results, so

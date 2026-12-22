@@ -2,10 +2,9 @@ import type { LoginRequest } from '@/contracts/auth/local-auth';
 import {
   type AuthenticatedCredentials,
   type CredentialCheckPorts,
-  authenticateCredentials,
   rejectCredentials,
-  upgradePasswordHashIfNeeded,
 } from '@/modules/auth/local-credentials/application/local-credentials';
+import { signInWithPassword } from '@/modules/auth/local-credentials/application/password-sign-in';
 import {
   type IssuedSession,
   type SessionTokenIssuers,
@@ -25,7 +24,6 @@ import {
   invalidRefreshToken,
   invalidUserAccessToken,
 } from '@/modules/auth/shared/application/local-auth-errors';
-import { withCredentialLoginFailureRecording } from '@/modules/auth/shared/application/record-credential-login-failure';
 import type { RefreshSessionRepositoryPort } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 import {
   type LocalSessionPort,
@@ -64,51 +62,19 @@ export class LocalSessionService implements LocalSessionPort {
   }
 
   async login(input: LoginRequest, ip: string): Promise<LoginOutcome> {
-    return withCredentialLoginFailureRecording(
-      async (rememberUserAccountId) => {
-        const credentials = await authenticateCredentials(
-          this.credentials,
-          input,
-          ip,
-          rememberUserAccountId,
-        );
-        rememberUserAccountId(credentials.userId);
-        const mfa = await this.mfa.loginProof(
-          credentials.userId,
-          input.mfa_code,
-        );
-        if (mfa.kind === 'required') return { kind: 'mfa-required' };
-        if (mfa.kind === 'invalid') {
-          return rejectCredentials(
-            this.credentials.rateLimiter,
-            ip,
-            credentials.email,
-          );
-        }
-        const proof = mfa.kind === 'proved' ? mfa.proof : undefined;
-        const now = this.clock.now();
-        const currentCredentials = await upgradePasswordHashIfNeeded(
-          this.credentials,
-          credentials,
-          input.password,
-          now,
-          ip,
-        );
-        const session = await this.startLoginSession(
-          currentCredentials,
-          now,
-          ip,
-          proof,
-        );
-        this.securityEvents.record({
-          event: 'login_succeeded',
-          userAccountId: credentials.userId,
-          occurredAt: now,
-        });
-        return { kind: 'session', session };
+    return signInWithPassword(
+      {
+        credentials: this.credentials,
+        mfa: this.mfa,
+        clock: this.clock,
+        securityEvents: this.securityEvents,
       },
-      this.clock,
-      this.securityEvents,
+      input,
+      ip,
+      {
+        issue: async (credentials, now, callerIp, mfaProof) =>
+          this.startLoginSession(credentials, now, callerIp, mfaProof),
+      },
     );
   }
 

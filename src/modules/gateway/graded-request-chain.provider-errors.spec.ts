@@ -313,6 +313,14 @@ describe('graded request chain', () => {
     };
   }
 
+  interface PublicDownstreamErrorBody {
+    readonly error: {
+      readonly code: string;
+      readonly retryable: boolean;
+      readonly retry_after_ms?: number;
+    };
+  }
+
   const practiceCreate = (sessionId: string, idempotencyKey: string) => ({
     method: 'POST' as const,
     url: `/v2/ielts/writing/practice-sessions/${sessionId}/micro-exercises`,
@@ -1317,6 +1325,199 @@ describe('graded request chain', () => {
       }
     }
   });
+
+  it.each([
+    {
+      fixture: 'longwriting-timeout-504.capture.json',
+      providerPath: '/v2/create-longwriting-exercise',
+      publicPath: '/v2/ielts/writing/long-writing-exercises',
+      payload: longWritingExerciseRequest,
+      key: 'live-longwriting-timeout',
+      status: 504,
+      code: 'AI_SERVICE_TIMEOUT',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'micro-grade-timeout-504.capture.json',
+      providerPath: '/v2/grading-micro-exercise',
+      publicPath: '/v2/ielts/writing/micro-exercises/grade',
+      payload: microGradeRequest,
+      key: 'live-micro-grade-timeout',
+      status: 504,
+      code: 'AI_SERVICE_TIMEOUT',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'micro-v3-bad-gateway-502.capture.json',
+      providerPath: '/v3/create-micro-exercise',
+      publicPath:
+        '/v2/ielts/writing/practice-sessions/66666666-6666-4666-8666-666666666666/micro-exercises',
+      payload: {
+        exercise_index: 1,
+        topic: 'Environment',
+        writing_task: 2,
+        criterion: 'coherence_cohesion',
+        error_code: 'CC03',
+      },
+      key: 'live-practice-bad-gateway',
+      status: 502,
+      code: 'AI_SERVICE_ERROR',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'longwriting-internal-error-500.capture.json',
+      providerPath: '/v2/create-longwriting-exercise',
+      publicPath: '/v2/ielts/writing/long-writing-exercises',
+      payload: longWritingExerciseRequest,
+      key: 'live-longwriting-internal-error',
+      status: 502,
+      code: 'AI_SERVICE_ERROR',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'micro-grade-rate-limited-429.capture.json',
+      providerPath: '/v2/grading-micro-exercise',
+      publicPath: '/v2/ielts/writing/micro-exercises/grade',
+      payload: microGradeRequest,
+      key: 'live-micro-grade-rate-limited',
+      status: 503,
+      code: 'AI_SERVICE_THROTTLED',
+      retryAfter: '30',
+    },
+    {
+      fixture: 'micro-v3-timeout-504.capture.json',
+      providerPath: '/v3/create-micro-exercise',
+      publicPath:
+        '/v2/ielts/writing/practice-sessions/77777777-7777-4777-8777-777777777777/micro-exercises',
+      payload: {
+        exercise_index: 1,
+        topic: 'Environment',
+        writing_task: 2,
+        criterion: 'coherence_cohesion',
+        error_code: 'CC03',
+      },
+      key: 'live-practice-v3-timeout',
+      status: 504,
+      code: 'AI_SERVICE_TIMEOUT',
+      retryAfter: undefined,
+    },
+  ])(
+    'maps live provider capture $fixture to a sanitized public error',
+    async ({
+      fixture: name,
+      providerPath,
+      publicPath,
+      payload,
+      key,
+      status,
+      code,
+      retryAfter,
+    }) => {
+      const capture = providerFailureSample(name);
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: providerPath })
+        .reply(capture.status, capture.body, {
+          headers: capture.headers,
+        });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: publicPath,
+        headers: { 'idempotency-key': key },
+        payload,
+      });
+
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toMatchObject({
+        error: { code, retryable: true },
+      });
+      expect(response.body).not.toContain(String(capture.body['message']));
+      expect(response.headers['retry-after']).toBe(retryAfter);
+    },
+  );
+
+  it.each([
+    {
+      fixture: 'practice-session-conflict-409.capture.json',
+      code: 'WRITING_SESSION_CONFLICT',
+      retryable: false,
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'practice-exercise-index-out-of-range-409.capture.json',
+      code: 'WRITING_SESSION_CONFLICT',
+      retryable: false,
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'practice-generation-in-progress-409.capture.json',
+      code: 'WRITING_GENERATION_IN_PROGRESS',
+      retryable: true,
+      retryAfter: '5',
+    },
+  ])(
+    'maps live practice-session capture $fixture to a sanitized public error',
+    async ({ fixture: name, code, retryable, retryAfter }) => {
+      const capture = providerFailureSample(name);
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(capture.status, capture.body, {
+          headers: capture.headers,
+        });
+
+      const response = await harness.app.inject(
+        practiceCreate('88888888-8888-4888-8888-888888888888', 'live-' + name),
+      );
+
+      expect(response.statusCode).toBe(409);
+      const body = response.json<PublicDownstreamErrorBody>();
+      expect(body).toMatchObject({
+        error: { code, retryable },
+      });
+      expect(response.body).not.toContain(String(capture.body['message']));
+      expect(response.headers['retry-after']).toBe(retryAfter);
+      expect(body.error.retry_after_ms).toBe(
+        retryAfter === undefined ? undefined : 5_000,
+      );
+    },
+  );
+
+  it.each([undefined, 'invalid', '1.5'])(
+    'keeps generation-in-progress retryable when provider Retry-After is %s',
+    async (retryAfter) => {
+      const capture = providerFailureSample(
+        'practice-generation-in-progress-409.capture.json',
+      );
+      const headers = { ...capture.headers };
+      if (retryAfter === undefined) delete headers['retry-after'];
+      else headers['retry-after'] = retryAfter;
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(capture.status, capture.body, { headers });
+
+      const response = await harness.app.inject(
+        practiceCreate(
+          '99999999-9999-4999-8999-999999999999',
+          'missing-provider-retry-after-' + (retryAfter ?? 'missing'),
+        ),
+      );
+
+      expect(response.statusCode).toBe(409);
+      const body = response.json<PublicDownstreamErrorBody>();
+      expect(body).toMatchObject({
+        error: {
+          code: 'WRITING_GENERATION_IN_PROGRESS',
+          retryable: true,
+        },
+      });
+      expect(body.error.retry_after_ms).toBeUndefined();
+      expect(response.headers['retry-after']).toBeUndefined();
+      expect(response.body).not.toContain(String(capture.body['message']));
+    },
+  );
 
   it('returns the public timeout error when exercise creation exceeds its deadline', async () => {
     const operation = OPERATION_CATALOG['writing.v2.micro-exercises.create'];

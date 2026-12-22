@@ -22,6 +22,7 @@ import {
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 
+import { INERT_QUOTA_COUNTER } from '../../support/metering/metering.service.spec-support';
 import { SPEAKING_QUESTION_RESULT as RESULT } from '../../support/speaking/speaking-grading-jobs.fixtures';
 import {
   createTestPool,
@@ -209,11 +210,15 @@ describe('Unmetered result recovery (#510)', () => {
     expect(calls.count).toBe(1);
 
     // The normal finalization write is lost (transient insert failure).
-    const failingFinalizer = new MeteringService({
-      insert: async () => {
-        throw new Error('transient database failure');
+    const failingFinalizer = new MeteringService(
+      {
+        insert: async () => {
+          throw new Error('transient database failure');
+        },
       },
-    });
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
     await failingFinalizer.finalize({
       requestId,
       organizationId,
@@ -263,7 +268,11 @@ describe('Unmetered result recovery (#510)', () => {
     });
     expect(replay.data).toEqual({ score: 7 });
     expect(calls.count).toBe(1);
-    await new MeteringService(usageRepository).finalize({
+    await new MeteringService(
+      usageRepository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    ).finalize({
       requestId: `req_replay_${ulid()}`,
       organizationId,
       apiKeyId: KEY,
@@ -482,7 +491,9 @@ function speakingWorker(input: {
         };
       },
     },
-    finalizer: input.finalizer ?? new MeteringService(usageRepository),
+    finalizer:
+      input.finalizer ??
+      new MeteringService(usageRepository, undefined, INERT_QUOTA_COUNTER),
     meteringTelemetry: { recordWorkerDispatch: () => undefined },
     recordOutcome: () => undefined,
     sandboxBudget: { release: async () => undefined },

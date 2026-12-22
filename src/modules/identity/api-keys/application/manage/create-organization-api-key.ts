@@ -201,8 +201,12 @@ export class CreateOrganizationApiKey {
       expiresAt,
       requiredEntitlements,
       activeKeyLimit: ACTIVE_API_KEY_LIMIT,
+      now: this.now,
     });
 
+    if (result.kind === 'expiry_elapsed') {
+      throw invalidRequest();
+    }
     if (result.kind === 'entitlements_missing') {
       throw forbidden('Organization is not entitled to the requested scopes');
     }

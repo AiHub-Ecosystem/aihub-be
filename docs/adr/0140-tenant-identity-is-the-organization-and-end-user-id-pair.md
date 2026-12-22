@@ -33,3 +33,14 @@ AIHUB authenticates the Organization from the API key and resolves the End-User 
 - The headers are as trusted as the provider credential that accompanies them. Replacing that with a signed internal token is [#73](https://github.com/AiHub-Ecosystem/aihub-be/issues/73), a hardening of this decision rather than a change to it.
 - Records a provider stored before it partitioned by Organization carry no Organization. How they are treated is the provider's to state and AIHUB does not migrate them.
 - A new AI service that stores or caches anything per user is not integrated until its contract names how it scopes by the pair and the evidence is recorded.
+
+## Writing v3 evidence update (2026-12-21)
+
+Writing's response on [#1456](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456)
+states that grading data is keyed by `(organization_id, user_id)` and deleted
+by that pair. It also says cross-Organization session lookups currently return
+`403 forbidden`, which conflicts with Decision 3; the provider must change this
+to not-found and supply a scrubbed live capture. Its `llm_usage_logs` table has
+no `organization_id` and the described `user_id` plus service-key scope does
+not yet prove pair isolation or deletion. These gaps keep provider isolation
+unverified; the accepted decision above is unchanged.

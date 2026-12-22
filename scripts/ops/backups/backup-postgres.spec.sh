@@ -6,7 +6,7 @@
 # bootstrap and corruption, override consumption, independent cadences,
 # missing-period detection, repair and acknowledgement, catch-up, prefixes,
 # per-database failure isolation, configuration, job metrics, container
-# selection and the restore fence (#2451, ADR-0275).
+# selection and the restore fence (#2451, ADR-0276).
 set -euo pipefail
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"

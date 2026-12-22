@@ -9,11 +9,11 @@ import type {
   QuotaReconciliationTarget,
 } from '@/modules/metering/quota/application/quota-reconciliation.port';
 import {
-  type RedisQuotaReconciliationClient,
   RedisQuotaReconciliationCounter,
+  type RedisQuotaReconciliationEvalClient,
 } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 
-class InMemoryRedis implements RedisQuotaReconciliationClient {
+class InMemoryRedis implements RedisQuotaReconciliationEvalClient {
   readonly values = new Map<string, string>();
 
   async get(key: string): Promise<string | null> {
@@ -31,6 +31,21 @@ class InMemoryRedis implements RedisQuotaReconciliationClient {
   }
 
   async quit(): Promise<void> {}
+
+  async eval(
+    _script: string,
+    _numberOfKeys: number,
+    ...args: readonly (string | number)[]
+  ): Promise<number> {
+    const [key, value] = args;
+    if (typeof key !== 'string' || typeof value !== 'string') {
+      throw new Error('unexpected eval arguments');
+    }
+    const current = this.values.get(key);
+    if (current !== undefined && Number(current) > Number(value)) return 0;
+    this.values.set(key, value);
+    return 1;
+  }
 }
 
 describe('quota reconciliation after Redis state reset', () => {

@@ -261,7 +261,7 @@ cmd_acknowledge() { # db cadence period --reason text
 # The hourly pair from the missing period's own original slot. A record from a
 # missed slot stores the slot boundary and accepts a pair within that hour; a
 # failed run stores its actual Restore point and only that exact pair qualifies.
-# A later hour or next period is never relabeled (ADR-0275).
+# A later hour or next period is never relabeled (ADR-0276).
 find_pair_for_period() { # db cadence period
   local db=$1 cadence=$2 period=$3 dump epoch slot slot_end record expected
   local expected_period expected_slot pairs pair

@@ -6,20 +6,52 @@ import {
 
 class FakeRedis implements RedisQuotaCounterClient {
   readonly values = new Map<string, string>();
+  readonly sets = new Map<string, Set<string>>();
+  readonly expiries = new Map<string, number>();
   readonly reads: string[] = [];
   failAfterIncrement = false;
+  afterGet: (() => void) | undefined;
 
-  // The counter's only script increments a counter that already exists.
   async eval(
-    _script: string,
+    script: string,
     numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
-    if (numberOfKeys !== 1) throw new Error('unexpected quota script');
+    if (numberOfKeys === 1) {
+      const key = String(args[0]);
+      if (!this.values.has(key)) return -1;
+      const next = Number(this.values.get(key)) + 1;
+      this.values.set(key, String(next));
+      return next;
+    }
+    if (numberOfKeys !== 2) throw new Error('unexpected quota script');
     const key = String(args[0]);
-    const current = this.values.get(key);
-    if (current === undefined) return 0;
-    const next = Number(current) + 1;
+    const spend = String(args[1]);
+    const digest = String(args[2]);
+    const ttl = String(args[3]);
+    const members = this.sets.get(spend) ?? new Set<string>();
+    if (script.includes('SADD')) {
+      if (members.has(digest)) return 0;
+      members.add(digest);
+      this.sets.set(spend, members);
+      this.expiries.set(spend, Number(ttl));
+      if (!this.values.has(key)) return -1;
+      const next = Number(this.values.get(key)) + 1;
+      this.values.set(key, String(next));
+      if (this.failAfterIncrement)
+        throw new Error('redis result was ambiguous');
+      return next;
+    }
+    if (script.includes('SREM')) {
+      if (!members.delete(digest)) return 0;
+      const value = Number(this.values.get(key) ?? '0');
+      if (value <= 0) return 0;
+      const next = value - 1;
+      this.values.set(key, String(next));
+      return next;
+    }
+    if (!this.values.has(key)) return -1;
+    const next = Number(this.values.get(key)) + 1;
     this.values.set(key, String(next));
     if (this.failAfterIncrement) throw new Error('redis result was ambiguous');
     return next;
@@ -27,7 +59,9 @@ class FakeRedis implements RedisQuotaCounterClient {
 
   async get(key: string): Promise<string | null> {
     this.reads.push(key);
-    return this.values.get(key) ?? null;
+    const value = this.values.get(key) ?? null;
+    this.afterGet?.();
+    return value;
   }
 
   async quit(): Promise<'OK'> {
@@ -98,6 +132,26 @@ describe('RedisQuotaCounter', () => {
     expect(seeder.seed).toHaveBeenCalledWith('org_lost', now());
   });
 
+  it('uses the captured quota month when Redis crosses a month before seeding', async () => {
+    const redis = new FakeRedis();
+    const admittedAt = new Date('2026-10-31T23:59:59.999Z');
+    const seeder = seederFor(redis, 37);
+    redis.afterGet = () => {
+      current = new Date('2026-11-01T00:00:00.000Z');
+    };
+    const counter = new RedisQuotaCounter(redis, now, undefined, seeder);
+
+    await expect(
+      counter.read({ organizationId: 'org_lost', occurredAt: admittedAt }),
+    ).resolves.toBe(37);
+
+    expect(seeder.seed).toHaveBeenCalledWith('org_lost', admittedAt);
+    expect(redis.reads).toEqual([
+      'aihub:v1:quota:org_lost:2026-10',
+      'aihub:v1:quota:org_lost:2026-10',
+    ]);
+  });
+
   it('treats the quota as unverified when the rebuild fails', async () => {
     const counter = new RedisQuotaCounter(new FakeRedis(), now, undefined, {
       seed: async () => Promise.reject(new Error('db down')),
@@ -126,7 +180,10 @@ describe('RedisQuotaCounter', () => {
     redis.values.set('aihub:v1:quota:org_acme:2026-09', '9');
     const counter = new RedisQuotaCounter(redis, now);
 
-    await counter.increment({ organizationId: 'org_acme' });
+    await counter.increment({
+      organizationId: 'org_acme',
+      requestId: 'req_existing',
+    });
 
     expect(redis.values.get('aihub:v1:quota:org_acme:2026-09')).toBe('10');
   });
@@ -139,6 +196,7 @@ describe('RedisQuotaCounter', () => {
 
     await counter.increment({
       organizationId: 'org_acme',
+      requestId: 'req_cross_month',
       occurredAt: new Date('2026-10-31T23:59:59.000Z'),
     });
 
@@ -155,7 +213,7 @@ describe('RedisQuotaCounter', () => {
     const counter = new RedisQuotaCounter(redis, now);
 
     await expect(
-      counter.increment({ organizationId: 'org_lost' }),
+      counter.increment({ organizationId: 'org_lost', requestId: 'req_lost' }),
     ).rejects.toThrow('Redis quota counter is missing');
     expect(redis.values.size).toBe(0);
   });
@@ -166,7 +224,10 @@ describe('RedisQuotaCounter', () => {
     const first = new RedisQuotaCounter(redis, now, undefined, seeder);
 
     await expect(first.read({ organizationId: 'org_acme' })).resolves.toBe(0);
-    await first.increment({ organizationId: 'org_acme' });
+    await first.increment({
+      organizationId: 'org_acme',
+      requestId: 'req_first',
+    });
 
     const restarted = new RedisQuotaCounter(redis, now, undefined, seeder);
     await expect(restarted.read({ organizationId: 'org_acme' })).resolves.toBe(
@@ -193,7 +254,10 @@ describe('RedisQuotaCounter', () => {
 
     current = new Date('2026-12-31T23:59:59.000Z');
     await counter.read({ organizationId: 'org_acme' });
-    await counter.increment({ organizationId: 'org_acme' });
+    await counter.increment({
+      organizationId: 'org_acme',
+      requestId: 'req_existing',
+    });
 
     current = new Date('2027-01-01T00:00:01.000Z');
     await expect(counter.read({ organizationId: 'org_acme' })).resolves.toBe(0);
@@ -211,11 +275,69 @@ describe('RedisQuotaCounter', () => {
     const counter = new RedisQuotaCounter(redis, now, logger);
 
     await expect(
-      counter.increment({ organizationId: 'org_acme' }),
+      counter.increment({ organizationId: 'org_acme', requestId: 'req_fail' }),
     ).rejects.toThrow('redis result was ambiguous');
 
     expect(redis.values.get('aihub:v1:quota:org_acme:2026-09')).toBe('1');
     expect(logger.warnings).toHaveLength(1);
+  });
+
+  it('counts one request once and reports repeats as already counted', async () => {
+    const redis = new FakeRedis();
+    redis.values.set('aihub:v1:quota:org_acme:2026-09', '4');
+    const counter = new RedisQuotaCounter(redis, now);
+    const spend = { organizationId: 'org_acme', requestId: 'req_1' };
+
+    await expect(counter.increment(spend)).resolves.toBe('counted');
+    await expect(counter.increment(spend)).resolves.toBe('already');
+    await expect(
+      counter.increment({ ...spend, requestId: 'req_2' }),
+    ).resolves.toBe('counted');
+    expect(redis.values.get('aihub:v1:quota:org_acme:2026-09')).toBe('6');
+    expect(redis.sets.get('aihub:v1:quota-spent:org_acme:2026-09')?.size).toBe(
+      2,
+    );
+  });
+
+  it('seeds a missing counter after claiming and still counts the request', async () => {
+    const redis = new FakeRedis();
+    const seeder = seederFor(redis, 7);
+    const counter = new RedisQuotaCounter(redis, now, undefined, seeder);
+
+    await expect(
+      counter.increment({ organizationId: 'org_lost', requestId: 'req_1' }),
+    ).resolves.toBe('counted');
+    expect(seeder.seed).toHaveBeenCalledWith('org_lost', now());
+    expect(redis.values.get('aihub:v1:quota:org_lost:2026-09')).toBe('8');
+  });
+
+  it('keeps a claim when the seed fails so a retry cannot double count', async () => {
+    const redis = new FakeRedis();
+    const counter = new RedisQuotaCounter(redis, now, undefined, {
+      seed: async () => Promise.reject(new Error('db down')),
+    });
+    const spend = { organizationId: 'org_lost', requestId: 'req_1' };
+
+    await expect(counter.increment(spend)).rejects.toThrow('db down');
+    expect(redis.sets.get('aihub:v1:quota-spent:org_lost:2026-09')?.size).toBe(
+      1,
+    );
+  });
+
+  it('releases only a claimed request and never drops below zero', async () => {
+    const redis = new FakeRedis();
+    redis.values.set('aihub:v1:quota:org_acme:2026-09', '1');
+    const counter = new RedisQuotaCounter(redis, now);
+    const spend = { organizationId: 'org_acme', requestId: 'req_1' };
+
+    await counter.increment(spend);
+    await counter.release(spend);
+    await counter.release(spend);
+
+    expect(redis.values.get('aihub:v1:quota:org_acme:2026-09')).toBe('1');
+    expect(redis.sets.get('aihub:v1:quota-spent:org_acme:2026-09')?.size).toBe(
+      0,
+    );
   });
 
   it('logs one outage and one recovery, then can report a later outage', async () => {
@@ -248,7 +370,7 @@ describe('RedisQuotaCounter', () => {
 
     current = failing;
     await expect(
-      counter.increment({ organizationId: 'org_acme' }),
+      counter.increment({ organizationId: 'org_acme', requestId: 'req_fail' }),
     ).rejects.toThrow('redis down');
     expect(logger.warnings).toHaveLength(2);
   });
@@ -260,7 +382,7 @@ describe('RedisQuotaCounter', () => {
       'Redis quota counter is unavailable',
     );
     await expect(
-      counter.increment({ organizationId: 'org_acme' }),
+      counter.increment({ organizationId: 'org_acme', requestId: 'req_fail' }),
     ).rejects.toThrow('Redis quota counter is unavailable');
   });
 });

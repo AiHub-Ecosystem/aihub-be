@@ -1,0 +1,29 @@
+{
+  "source": "Scrubbed live wire capture from Writing Dev, issue #2486",
+  "captured_at": "2026-12-21T10:19:48Z",
+  "deployment": "1ae0df307f97fd0130114a77333699c5357e0a38",
+  "endpoint": "POST /v3/create-micro-exercise",
+  "elapsed_ms": 369,
+  "status": 409,
+  "headers": {
+    "server": "nginx/1.28.3 (Ubuntu)",
+    "date": "Mon, 21 Dec 2026 10:19:48 GMT",
+    "content-type": "application/json",
+    "content-length": "289",
+    "connection": "keep-alive",
+    "retry-after": "5",
+    "vary": "Origin"
+  },
+  "body": {
+    "success": false,
+    "status_code": 409,
+    "error_code": "generation_in_progress",
+    "message": "Generation lease was reclaimed by another worker.",
+    "detail": "Generation lease was reclaimed by another worker.",
+    "details": {
+      "session_id": "issue2486_gip_24d4cdcb",
+      "exercise_index": 1,
+      "retry_after_seconds": 5
+    }
+  }
+}

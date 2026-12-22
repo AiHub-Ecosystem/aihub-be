@@ -1391,7 +1391,10 @@ After completing an Audio upload, submit its `audio_asset_id` with the same
 question fields used by v2 question grading. `POST /v2/ielts/speaking/grading-jobs`
 answers `202` with `{ "job_id", "status": "queued" }` without calling the AI
 Service. You may send an `Idempotency-Key` to replay that acceptance after a
-lost response; reusing it with a different body answers `409`.
+lost response. For 24 hours from the first accepted request, the same key and
+body replay the original acceptance; a different body answers `409
+IDEMPOTENCY_CONFLICT`. After that window, the key may be reused for a new job,
+including with a different body.
 
 A `202` confirms durable acceptance; it does not guarantee success or completion
 within 15 minutes. A job expires with `JOB_EXPIRED` while still queued for 15
@@ -1764,6 +1767,11 @@ start with any of indices 1–3. To extend an existing plan, request the next
 index after the end of the plan. Skipping past that index or changing the task
 or error code returns `409 WRITING_SESSION_CONFLICT`.
 
+If Writing is already generating the requested index, AIHUB returns
+`409 WRITING_GENERATION_IN_PROGRESS` with `retryable: true`. Honor
+`Retry-After` when present, then retry the same session, idempotency key and
+body.
+
 Use a new `Idempotency-Key` for each new request. Retry with the same session
 UUID, key, and body, and honor `Retry-After`. A replay returns the plan snapshot
 from the original response and consumes no additional quota. A new successful
@@ -2054,14 +2062,14 @@ call to the AI Service and bills nothing. The AI Speaking service, however,
 has no idempotency key, so AIHUB cannot tell whether it had already finished
 the work. Never assume a retry leaves the AI Service untouched.
 
-| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                               |
-| ----------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body with the same key answers `409 IDEMPOTENCY_CONFLICT` |
-| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`       |
-| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                            |
-| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                           |
-| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                |
-| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                              |
+| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                                                                            |
+| ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Within 24 hours, resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body answers `409 IDEMPOTENCY_CONFLICT`. After 24 hours, the key can create a new job |
+| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`                                                    |
+| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                                                                         |
+| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                                                                        |
+| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                                                             |
+| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                                                                           |
 
 Look a Part or Test result up only after your first request has ended: your
 client timed out or closed the connection. A `GET` is never billed.
@@ -2199,6 +2207,7 @@ come back at the same instant:
 | `CONCURRENCY_LIMIT`                                                                      | 500–999 ms                                                                                                                                                     |
 | `CONCURRENCY_LIMIT` (Speaking upload ceiling)                                            | 1000–1999 ms                                                                                                                                                   |
 | `IDEMPOTENCY_CONFLICT` (request in flight)                                               | 2000–2999 ms                                                                                                                                                   |
+| `WRITING_GENERATION_IN_PROGRESS`                                                         | Writing's `Retry-After` when valid; absent when missing or malformed                                                                                           |
 | `QUOTA_EXCEEDED`                                                                         | Until the next UTC month starts (can be weeks), plus a fixed 0–10 minute offset                                                                                |
 | `REDIS_UNAVAILABLE`                                                                      | 1000–1999 ms                                                                                                                                                   |
 | `DATABASE_UNAVAILABLE`                                                                   | 1000–1999 ms                                                                                                                                                   |
@@ -2255,6 +2264,7 @@ separate table below.
 |  404 | `NOT_FOUND`                        | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                                                                                        | Check path and method; for v2 reads, verify the ID and User Identity                                               |
 |  409 | `IDEMPOTENCY_CONFLICT`             | Writing reused a key with a different body, or an identical Writing request is still running                                                                                                                 | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
 |  409 | `WRITING_SESSION_CONFLICT`         | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                                                                                           | Use the session's original task and error code and request an index within the plan or the next index              |
+|  409 | `WRITING_GENERATION_IN_PROGRESS`   | Writing is generating the requested practice-session exercise (`retryable: true`)                                                                                                                            | Honor `Retry-After` when present, then retry the same session, key and body                                        |
 |  409 | `WRITING_SESSION_RESTART_REQUIRED` | A Sandbox practice session is assigned to Writing Dev while Dev dispatch is paused                                                                                                                           | Start a new session with a new UUID and idempotency key                                                            |
 |  410 | `API_VERSION_RETIRED`              | The URI names a retired Public API major (`retryable: false`); a known route names `details.successor` or a null successor with `client_impact`, and an unknown method or path names the major documentation | Follow the published successor or client impact                                                                    |
 |  413 | `PAYLOAD_TOO_LARGE`                | Request body exceeded the operation's limit                                                                                                                                                                  | Reduce the essay or audio size to fit the route limit                                                              |

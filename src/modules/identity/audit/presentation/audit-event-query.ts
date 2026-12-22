@@ -2,6 +2,7 @@ import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseUtcTimestamp } from '@/common/time/parse-utc-timestamp';
 import {
   DEFAULT_ORGANIZATION_AUDIT_PAGE_SIZE,
+  MAX_ORGANIZATION_AUDIT_ACTION_FILTERS,
   MAX_ORGANIZATION_AUDIT_PAGE_SIZE,
   ORGANIZATION_AUDIT_ACTIONS,
   ORGANIZATION_AUDIT_OUTCOMES,
@@ -36,18 +37,22 @@ function parseActions(
   if (raw.length === 0) {
     return undefined;
   }
+  if (raw.length > MAX_ORGANIZATION_AUDIT_ACTION_FILTERS) {
+    throw invalidRequest();
+  }
 
-  const actions = raw.map((entry) => {
+  const actions = new Set<(typeof ORGANIZATION_AUDIT_ACTIONS)[number]>();
+  for (const entry of raw) {
     const found = ORGANIZATION_AUDIT_ACTIONS.find((action) => action === entry);
     if (found === undefined) {
       // An unknown action is a typo, not an empty filter: answering with an
       // empty page would read as "nothing happened".
       throw invalidRequest();
     }
-    return found;
-  });
+    actions.add(found);
+  }
 
-  return actions;
+  return [...actions].sort();
 }
 
 function parseOutcome(

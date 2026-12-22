@@ -522,6 +522,63 @@ services:
     ports:
       - "127.0.0.1:${AIHUB_APP_PORT:-3021}:3000"
 
+  # The restore evidence and guarded billing/prune one-off (#2440): the app
+  # image's read-only root has no evidence mount, so this service adds one
+  # writable host directory for the baseline file. Use restore-fence.sh
+  # evidence-run so the held marker gets temporary read access for UID 10001;
+  # app/app-sandbox do not mount the marker. It holds no secrets, listens on
+  # nothing and is only started as a one-off.
+  ops-evidence:
+    <<: *app-service
+    profiles:
+      - ops
+    # A one-off, not an app server: bounded local logs, not the app syslog.
+    logging: *container-logging
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: production
+      # The image has no HOME, so the fence path is configured explicitly:
+      # the held marker is mounted read-only below.
+      APP_DIR: /run/aihub-app
+      AIHUB_RESTORE_FENCE_MARKER: /run/aihub-app/.aihub-restore-fence
+    volumes:
+      # Repeats the inherited mounts: a service-level `volumes` replaces the
+      # merged list, and the CLI still reads its runtime secrets.
+      - ${AIHUB_RUNTIME_SECRETS_HOST_DIR:?AIHUB_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
+      - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
+      - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
+      # Read-only: the one-off must see the fence, never change it.
+      - ${AIHUB_DEPLOY_DIR:?AIHUB_DEPLOY_DIR is required}:/run/aihub-app:ro
+      # The scratch connection for a dump capture, when it is used. The file
+      # holds credentials, so it is read-only, separate from the live runtime
+      # secrets, and never printed.
+      - ${AIHUB_SCRATCH_DATABASE_URL_FILE:-./.aihub-scratch-url}:/run/scratch-database-url:ro
+      - ${AIHUB_RESTORE_SCRATCH_MARKER_FILE:-./.aihub-scratch-target}:/run/aihub-scratch/target:ro
+    restart: "no"
+
+  # The Sandbox tier's restore:evidence one-off: the Sandbox realm's own
+  # secrets and Redis, never the production ones, plus the same evidence
+  # directory. Selected explicitly with --profile ops --profile sandbox.
+  ops-evidence-sandbox:
+    <<: [*sandbox-realm, *app-service]
+    profiles:
+      - ops
+      - sandbox
+    logging: *container-logging
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: sandbox
+      APP_DIR: /run/aihub-app
+      AIHUB_RESTORE_FENCE_MARKER: /run/aihub-app/.aihub-restore-fence
+    volumes:
+      - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
+      - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
+      - ${AIHUB_EVIDENCE_HOST_DIR:?AIHUB_EVIDENCE_HOST_DIR is required}:/evidence
+      - ${AIHUB_DEPLOY_DIR:?AIHUB_DEPLOY_DIR is required}:/run/aihub-app:ro
+      - ${AIHUB_SCRATCH_DATABASE_URL_FILE:-./.aihub-scratch-url}:/run/scratch-database-url:ro
+      - ${AIHUB_RESTORE_SCRATCH_MARKER_FILE:-./.aihub-scratch-target}:/run/aihub-scratch/target:ro
+    restart: "no"
+
   app-slot-b:
     <<: *app-service
     profiles:

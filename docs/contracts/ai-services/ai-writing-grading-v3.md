@@ -3,11 +3,11 @@
 Status: Request, headers, errors and business response verified against the AI
 Writing team's integration document v3.1 (2026-10-30), two real captures
 (2026-11-01) and probes of the provider's Test and Production environments
-(2026-11-01). The AI Writing team answered the contract questions in writing on
-2026-11-01 (#1457, comment of that date); the answers are recorded below as the
-provider's statements. Still open: a probe confirming that v3 now accepts
-`org_...` Organization IDs, and #1456 (stored data scoped by Organization and
-End-User, confirmed against evidence rather than a statement).
+(2026-11-01). On 2026-12-21 Writing supplied a Dev deletion capture and updated
+storage and header statements in [issue #1456](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456).
+Those statements and the captured responses are recorded below. Provider
+cross-Organization behavior and telemetry scoping still conflict with or fail
+to prove the accepted pair-isolation contract.
 
 Owner: AI Writing service. Consumer: the AIHUB gateway, for Public API `/v2`
 (ADR-0143). `/v1` Writing keeps using the v1 contract
@@ -39,9 +39,17 @@ tracked in #1454.
 
 - AIHUB sends three headers on every v3 call: `X-AIHUB-Organization-Id`,
   `X-AIHUB-User-Id` and `X-AIHUB-User-Identity-Mode`
-  (`signed_assertion` or `declared_id`). If any `X-AIHUB-*` header is sent, all
-  three are required; a missing or malformed one answers `400 invalid_request`
-  naming the header.
+  (`signed_assertion` or `declared_id`). Writing's 2026-12-21 clarification
+  says that `AUTH_MODE=header_only` or any `X-AIHUB-*` header selects header
+  authentication. In that mode the Organization header is required; a missing,
+  blank or malformed required header answers `400 invalid_request` naming the
+  header. Stateful routes also require the User ID. A stateless route may omit
+  User ID only when identity mode is omitted too. With Organization and User ID
+  present but mode omitted, Writing defaults the mode to `declared_id`.
+- When all three `X-AIHUB-*` headers are absent, Writing uses its separate
+  legacy authenticated direct-JWT flow and substitutes the all-zero UUID for
+  Organization. That flow is not the AIHUB header-authenticated path; AIHUB
+  continues to send all three headers.
 - **`X-AIHUB-Organization-Id`.** A probe on 2026-11-01 (09:19 UTC) showed that
   both the Test and the Production environment rejected an `org_...` ID and
   accepted only a 36-character UUID. AIHUB therefore sends a UUIDv5 of its
@@ -56,7 +64,7 @@ tracked in #1454.
 - **`X-AIHUB-User-Id`** is 1 to 256 visible ASCII characters (no spaces, control
   characters or non-ASCII). **`X-AIHUB-User-Identity-Mode`** is
   `signed_assertion` or `declared_id`.
-- A missing, blank, over-long or malformed identity header answers `400
+- A present identity header that is blank, over-long or malformed answers `400
 invalid_request` naming the header. The provider states that it never falls
   back to another user, a default account or a shared bucket (#1457 question 3).
 - The provider identifies the caller by the three headers. It states that with
@@ -152,41 +160,43 @@ default status mapping for the rest.
 
 ## 6. Stored data, retention and v1
 
-Provider statements of 2026-11-01 (#1457 questions 7 to 9, and 6). They are not
-independent evidence; the isolation evidence is tracked in #1456.
+Writing's 2026-12-21 statements and the scrubbed Dev run in #1456 replace the
+earlier provider description below. The capture is
+`test/fixtures/ai-writing/v3-privacy-erasure-dev.capture.json`; it contains
+synthetic identities and a redacted Authorization value.
 
-- **What v3 stores per graded essay:** the student's identity record keyed by
-  Organization and End-User ID, the submission (the essay text, its counts and
-  the time spent), the grading session (band scores, summary, model versions,
-  latency and the full evaluation payload, which holds `Progress`), the
-  individual error findings, and the longitudinal weakness history. A separate
-  usage log keeps per-call model, token counts, cost and latency. A Task 1 chart
-  cache is keyed by image URL and holds no personal data.
-- **Scoping:** the provider states that submissions and user records are
-  partitioned by the pair `(Organization ID, End-User ID)`, that no endpoint reads
-  across Organizations, and that a lookup of another Organization's record answers
-  `404` or an empty set. Confirmation that the weakness history uses the same
-  pair is still requested (#1456).
-- **Retention:** submissions, grading sessions, error findings and weakness
-  history are kept without a limit (or for the partner contract); the usage log
-  for at least one year; the chart cache without a limit.
-- **Deletion:** there is no deletion API. The provider deletes one End-User's data
-  on a formal request to its operations team, within 24 business hours, and
-  confirms it. Identifiers for such a request go to the provider through a
-  private channel, never in a public issue.
+| Store                          | Provider-stated data and scope                                                                                                                                                                                                                                                 | Retention and deletion                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writing micro-session database | Session ID, writing task, criterion, error code and timestamps; exercise items, references and generated JSON child rows. Scoped by Organization and User headers.                                                                                                             | No TTL. Hard-delete by Organization/User pair; deletion returns `503` while a generation lease is active.                                         |
+| `ielts_writing_db`             | Essays, grading results, errors, weakness history and user profile, keyed by `(organization_id, user_id)`.                                                                                                                                                                     | No TTL. Hard-delete dependency-safe by the pair.                                                                                                  |
+| `llm_system_db.llm_usage_logs` | Endpoint, model, user ID, call ID, counts, cost, latency and status; provider says it contains no essay, exercise or reference content. The table has no `organization_id`; the provider says it is scoped by `user_id` plus Writing service-key `api_key_id`/`owner_user_id`. | The deletion flow anonymizes `user_id` as `erased` and retains aggregates. Retention and proof of Organization-level isolation were not supplied. |
+| Task 1 chart cache             | Image URL keyed cache; provider states it holds no personal data.                                                                                                                                                                                                              | No TTL was stated.                                                                                                                                |
+
+The provider says other-Organization session lookups currently return `403
+forbidden`. This contradicts [ADR-0140 decision 3](../../adr/0140-tenant-identity-is-the-organization-and-end-user-id-pair.md),
+which requires a not-found result so the response does not confirm record
+existence. No raw cross-Organization `404` capture was supplied. The telemetry
+description also does not establish scoping by `(Organization, End-User ID)`;
+the provider must prove the service-key boundary is Organization-unique or
+change/prove the telemetry query and erasure scope. Do not treat either gap as
+verified tenant isolation.
+
+Writing reports `DELETE /v1/privacy/user-data` is deployed on Production in
+commit `b96d6d70ffd64223dec2a0f3746968d67e43ecee` (2026-12-20), and its separate
+`PRIVACY_ERASURE_TOKEN` is configured in its environments. The request uses
+`Authorization: Bearer <dedicated erasure credential>` and the three identity
+headers. The Dev capture returned `200 deleted` for one session, three
+exercises and one telemetry record, followed by `200 already_absent` with zero
+counts on repeat. The captured exchange has no private token. Writing states
+that a missing bearer answers `401 unauthorized`; a raw credential-failure
+fixture was not supplied. AIHUB has not recorded an end-to-end call from its
+own Dev runtime here.
+
 - **Provider `/v1`:** stays available until AIHUB has moved all traffic to v3,
   and for one more month after that. It is removed only after that month ends
   without blocking issues.
 
-### Follow-ups the provider agreed (relayed 2026-11-01)
-
-The AIHUB owner reports on 2026-11-01 that the AI Writing team has made the
-changes it agreed after #1457: it deleted the test records AIHUB created while
-verifying the release, it changed the key of the weakness history to the pair
-`(Organization ID, End-User ID)`, and it changed how v3 authenticates AIHUB's
-calls. The provider has not posted this in writing and AIHUB has not verified it.
-AIHUB has not changed what it sends: the three `X-AIHUB-*` headers and the
-existing bearer token, with the UUIDv5 Organization ID. The authentication
-scheme the provider now expects is not recorded here; replace this paragraph
-with the scheme and a dated smoke call to each `/v2` Writing route when AIHUB
-has them (#1456).
+The 2026-11-01 provider statements about Organization UUIDs and the change to
+the accepted `org_...` format remain unprobed; AIHUB continues to send its
+UUIDv5 Organization ID until that compatibility change is verified and the
+owner decides to switch.

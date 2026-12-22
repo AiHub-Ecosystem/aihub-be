@@ -22,6 +22,7 @@ export function jobColumns(): string {
   test_code AS "testCode",
   part_result_id AS "partResultId",
   idempotency_key AS "idempotencyKey",
+  encode(idempotency_fingerprint, 'hex') AS "idempotencyFingerprint",
   status,
   lease_expires_at AS "leaseExpiresAt",
   dispatch_started_at AS "dispatchStartedAt",

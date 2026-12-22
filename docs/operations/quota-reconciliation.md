@@ -84,10 +84,24 @@ compare-and-set against the earlier read. A request increment between the read
 and overwrite can be lost temporarily; the next pass repairs it from durable
 usage.
 
+The finalizer also keeps a per-organization spend set beside the counter. Its
+members are digests of request IDs and it expires with the counter's 40-day
+TTL. It is protection state, never billing evidence, and does not replace this
+reconciliation: a crash between the increment and the usage insert is still
+repaired from `usage_records` on the next pass.
+
 The background scrubber uses the configured drift threshold before writing.
 The manual `quota:reconcile` command has no threshold: it rewrites every key,
 including zero counters and the 40-day TTL, making it the operator path for
 exact reconciliation and retained-month backfills.
+
+`--never-lower true` is the restore path ([#2440](https://github.com/AiHub-Ecosystem/aihub-be/issues/2440),
+[ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)):
+a restore leaves the database older than Redis, so this mode raises a missing
+or lower counter to the durable count and keeps a higher surviving one,
+emitting `quota_reconcile_never_lower` with `outcome: preserved` or `raised`.
+A missing key reports `redis_count: null`, never zero. The default without the
+flag is unchanged for the daily job.
 
 ## Rerun and backfill
 

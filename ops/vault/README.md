@@ -76,14 +76,17 @@ $env:AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE = 'C:\secure\aihub-vault\staging\secre
 bun run vault:provision
 ```
 
-The helper validates every bundle before its first KV write. A `sandbox` run
-also reads `secret/aihub/production/<name>` for each bundle it writes, so the
-operator token needs read access to the Production realm. It refuses the run
-when a Sandbox value appears anywhere in the Production bundle of the same
-name, whatever the field is called and including single keys inside an encoded
-key set; key identifiers (`key_id`, `current_key_id`) may match. The error names
-the bundle and field, never the value, and an unreadable Production bundle
-fails the run too. `sandbox-assertion` has no Production counterpart. The
+The helper preflights every selected credential bundle, required Secret ID
+destination setting, and policy file before its first Vault write or Secret ID
+replacement.
+
+A `sandbox` run also reads `secret/aihub/production/<name>` for each bundle it
+writes, so the operator token needs read access to the Production realm. It
+refuses the run when a Sandbox value appears anywhere in the Production bundle
+of the same name, whatever the field is called and including single keys inside
+an encoded key set; key identifiers (`key_id`, `current_key_id`) may match. The
+error names the bundle and field, never the value, and an unreadable Production
+bundle fails the run too. `sandbox-assertion` has no Production counterpart. The
 copies [ADR-0244](../../docs/adr/0244-sandbox-is-its-own-deployment-secret-realm.md)
 decision 6 still names are exempt: `ai-speaking`, `ai-writing`,
 `legacy-content-backend` and `web-session`. Each leaves the exemption list in

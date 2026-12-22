@@ -42,9 +42,6 @@ export const METERING_WRITE_TIMEOUT_MS = 100;
 const NOOP_LOGGER: MeteringFailureLoggerPort = {
   writeFailed: () => undefined,
 };
-const NOOP_QUOTA_COUNTER: Pick<QuotaCounterPort, 'increment'> = {
-  increment: async () => undefined,
-};
 const NOOP_TELEMETRY: MeteringTelemetryPort = {
   recordWorkerDispatch: () => undefined,
   writeDurationSeconds: () => undefined,
@@ -176,8 +173,8 @@ export class MeteringService implements MeteringFinalizerPort {
     private readonly logger: MeteringFailureLoggerPort = NOOP_LOGGER,
     private readonly quotaCounter: Pick<
       QuotaCounterPort,
-      'increment'
-    > = NOOP_QUOTA_COUNTER,
+      'increment' | 'release'
+    >,
     private readonly catalog: Readonly<
       Record<string, Pick<OperationDef, 'meteringMode' | 'downstream'>>
     > = OPERATION_CATALOG,
@@ -187,24 +184,34 @@ export class MeteringService implements MeteringFinalizerPort {
 
   async finalize(input: MeteringFinalizeInput): Promise<void> {
     let record = buildUsageRecord(input, this.catalog);
+    const spend = {
+      organizationId: input.organizationId,
+      requestId: input.requestId,
+      ...(input.occurredAt === undefined
+        ? {}
+        : { occurredAt: input.occurredAt }),
+    };
+    let counted = false;
     if (input.quotaTracked === true && record.billableRequests === 1) {
       try {
-        await this.quotaCounter.increment({
-          organizationId: input.organizationId,
-          ...(input.occurredAt === undefined
-            ? {}
-            : { occurredAt: input.occurredAt }),
-        });
+        counted = (await this.quotaCounter.increment(spend)) === 'counted';
       } catch {
         record = { ...record, meteringStatus: 'quota_unverified' };
       }
     }
-    // Announced only once the record is final, after the quota mutation that
-    // can still change the status. A reader that learns the status earlier
-    // would report `missing_usage` for a record persisted as
-    // `quota_unverified`.
-    input.onStatusWritten?.(record.meteringStatus);
     const outcome = await this.writeBounded(record);
+    // Announced only for a row the insert confirmed (#646), and so also after
+    // the quota mutation that can still change the status.
+    if (outcome === 'landed') {
+      input.onStatusWritten?.(record.meteringStatus);
+    }
+    if (outcome === 'failed' && counted) {
+      try {
+        await this.quotaCounter.release(spend);
+      } catch {
+        // Compensation failure is visible as quota drift; the scrubber heals it.
+      }
+    }
     // Stamped only once the write outcome is known: an abort landing during
     // the write must not record an Undelivered response beside a record that
     // definitively failed to land (ADR-0258). A timed-out write may still

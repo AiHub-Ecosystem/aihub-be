@@ -9,6 +9,16 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.32.0] - Unreleased
+
+### Added
+
+- A Writing practice-session generation lease conflict returns
+  `409 WRITING_GENERATION_IN_PROGRESS` with `retryable: true`; AIHUB forwards
+  a valid provider `Retry-After` value.
+
+- `WRITING_GENERATION_IN_PROGRESS`
+
 ## [2.31.0] - 2026-12-19
 
 ### Added

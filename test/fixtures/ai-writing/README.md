@@ -4,6 +4,12 @@
 the first generation of exercise 2 in the provider's November 28 follow-up
 for ADR-0202. It includes the full set of ten questions and the session plan.
 
+Scrubbed live Writing Dev failure captures supplied on 2026-12-21 are named
+`*-*.capture.json`: six responses for #1489 and three distinct practice-session
+409s for #2486. `v3-privacy-erasure-dev.capture.json` records the #1456 Dev
+deletion and repeated-deletion responses; its Authorization value is redacted
+and its identities are synthetic. No private erasure credential is stored here.
+
 ## Response limits (#377)
 
 AIHUB reads an AI Service response as untrusted input. It bounds the body it

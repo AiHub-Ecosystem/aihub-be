@@ -20,9 +20,7 @@ import {
 } from '@/modules/gateway/admission/application/rate-limit-window';
 import type { RedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import {
-  type QuotaCounterSeedPort,
-  quotaKeyForMonth,
-  quotaPeriod,
+  type QuotaCounterPort,
   quotaUnverifiableError,
 } from '@/modules/metering/public/quota-counter';
 import {
@@ -31,8 +29,6 @@ import {
   sandboxApiKeyRateLimitKey,
   verifiedRateReply,
 } from './redis-rate-limiter';
-
-const QUOTA_COUNTER_MISSING = 5;
 
 // The count and authoritative reset feed the RateLimit header fields.
 export const GRADED_ADMISSION_SCRIPT = `
@@ -43,13 +39,12 @@ local sandbox_count = 0
 local sandbox_reset = 0
 local retry_reset = 0
 local function admit()
-local first_key, repeats_key, seen_key, quota_key = KEYS[2], KEYS[3], KEYS[4], KEYS[5]
-if ARGV[11] ~= '' and redis.call('EXISTS', quota_key) == 0 then return 5 end
+local first_key, repeats_key, seen_key = KEYS[2], KEYS[3], KEYS[4]
 
 rate_count, rate_reset = consume_rate(KEYS[1], tonumber(ARGV[12]))
 local sandbox_limit = tonumber(ARGV[13])
 if sandbox_limit then
-  sandbox_count, sandbox_reset = consume_rate(KEYS[6], tonumber(ARGV[14]))
+  sandbox_count, sandbox_reset = consume_rate(KEYS[5], tonumber(ARGV[14]))
 end
 local organization_over = rate_count > tonumber(ARGV[1])
 local sandbox_over = sandbox_limit and sandbox_count > sandbox_limit
@@ -99,7 +94,7 @@ if ARGV[2] == '1' then
 end
 
 if ARGV[11] ~= '' then
-  local count = tonumber(redis.call('GET', quota_key))
+  local count = tonumber(ARGV[15])
   local quota = tonumber(ARGV[11])
   if not count or count < 0 or count ~= math.floor(count) or not quota then return 4 end
   if count >= quota then return 3 end
@@ -148,7 +143,7 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
     private readonly now: () => number = () => Date.now(),
     private readonly random: () => number = Math.random,
     logger: LoggerLike = new Logger(RedisGradedAdmission.name),
-    private readonly seeder?: QuotaCounterSeedPort,
+    private readonly quotaCounter?: Pick<QuotaCounterPort, 'read'>,
   ) {
     this.health = new RedisHealthReporter(
       'graded_admission',
@@ -169,34 +164,31 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
 
     const now = this.now();
     const quota = request.monthlyRequestQuota;
-    const evaluate = async (checkedQuota: number | null) =>
-      this.evaluate(client, request, now, checkedQuota);
-    let [result, rateCount, resetInMs, , , retryResetInMs] =
-      await evaluate(quota);
     let quotaUnverified = false;
-    // The script stops before any write when the quota counter is missing,
-    // so it can run again once the counter is rebuilt (#371).
-    if (result === QUOTA_COUNTER_MISSING) {
-      if (this.seeder !== undefined) {
-        try {
-          await this.seeder.seed(request.organizationId, new Date(now));
-          [result, rateCount, resetInMs, , , retryResetInMs] =
-            await evaluate(quota);
-        } catch (cause) {
-          if (cause instanceof AppError) throw cause;
-          if (request.hardStopOnQuota) throw quotaUnverifiableError();
-          [result, rateCount, resetInMs, , , retryResetInMs] =
-            await evaluate(null);
-          quotaUnverified = true;
-        }
-      }
-      if (result === QUOTA_COUNTER_MISSING) {
+    let quotaCount: number | undefined;
+    if (quota !== null) {
+      try {
+        quotaCount = await this.quotaCounter?.read({
+          organizationId: request.organizationId,
+          occurredAt: new Date(now),
+        });
+      } catch {
         if (request.hardStopOnQuota) throw quotaUnverifiableError();
-        [result, rateCount, resetInMs, , , retryResetInMs] =
-          await evaluate(null);
+        quotaUnverified = true;
+      }
+      if (quotaCount === undefined) {
+        if (request.hardStopOnQuota) throw quotaUnverifiableError();
         quotaUnverified = true;
       }
     }
+
+    const [result, rateCount, resetInMs, , , retryResetInMs] =
+      await this.evaluate(
+        client,
+        request,
+        quotaUnverified ? null : quota,
+        quotaCount,
+      );
 
     this.health.reportRecovered();
     const rate = rateLimitStanding(request.rateLimitRpm, rateCount, {
@@ -238,8 +230,8 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
   private async evaluate(
     client: RedisGradedAdmissionClient,
     request: GradedAdmissionRequest,
-    now: number,
     quota: number | null,
+    quotaCount: number | undefined,
   ): Promise<readonly [number, number, number, number, number, number]> {
     const retryPrefix = `aihub:v1:org-retry:{${digest(request.organizationId)}}`;
     const applyRetryBudget = request.idempotencyKey !== undefined;
@@ -248,15 +240,11 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
     try {
       reply = await client.evalNumbers(
         GRADED_ADMISSION_SCRIPT,
-        6,
+        5,
         organizationRateLimitKey(request.organizationId),
         `${retryPrefix}:first`,
         `${retryPrefix}:repeats`,
         `${retryPrefix}:seen`,
-        quotaKeyForMonth(
-          request.organizationId,
-          quotaPeriod(new Date(now)).key,
-        ),
         sandboxApiKeyRateLimitKey(request.apiKeyId),
         String(request.rateLimitRpm),
         applyRetryBudget ? '1' : '0',
@@ -276,6 +264,7 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
           ? ''
           : String(request.sandboxRateLimitRpm),
         String(stableOffsetMs(request.apiKeyId, RATE_WINDOW_MS)),
+        quotaCount === undefined ? '' : String(quotaCount),
       );
     } catch (cause) {
       this.health.reportDegraded();
@@ -295,7 +284,7 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
         result === undefined ||
         !Number.isInteger(result) ||
         result < 0 ||
-        result > 6 ||
+        ![0, 1, 2, 3, 4, 6].includes(result) ||
         rateCount === undefined ||
         resetInMs === undefined ||
         sandboxCount === undefined ||
@@ -304,42 +293,30 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
       ) {
         throw internalError('Redis graded admission result is invalid');
       }
-      if (result === QUOTA_COUNTER_MISSING) {
-        if (
-          rateCount !== 0 ||
-          resetInMs !== 0 ||
-          sandboxCount !== 0 ||
-          sandboxResetInMs !== 0 ||
-          retryResetInMs !== 0
-        ) {
-          throw internalError('Missing quota result wrote rate state');
+      const organization = verifiedRateReply([rateCount, resetInMs]);
+      let sandbox = { count: 0, resetInMs: 0 };
+      if (request.sandboxRateLimitRpm === undefined) {
+        if (sandboxCount !== 0 || sandboxResetInMs !== 0) {
+          throw internalError('Unexpected Sandbox rate-window result');
         }
       } else {
-        const organization = verifiedRateReply([rateCount, resetInMs]);
-        let sandbox = { count: 0, resetInMs: 0 };
-        if (request.sandboxRateLimitRpm === undefined) {
-          if (sandboxCount !== 0 || sandboxResetInMs !== 0) {
-            throw internalError('Unexpected Sandbox rate-window result');
-          }
-        } else {
-          sandbox = verifiedRateReply([sandboxCount, sandboxResetInMs]);
-        }
-        const organizationExceeded = organization.count > request.rateLimitRpm;
-        const sandboxExceeded =
-          request.sandboxRateLimitRpm !== undefined &&
-          sandbox.count > request.sandboxRateLimitRpm;
-        const rateResult = organizationExceeded ? 1 : sandboxExceeded ? 6 : 0;
-        const expectedRetryReset = Math.max(
-          organizationExceeded ? organization.resetInMs : 0,
-          sandboxExceeded ? sandbox.resetInMs : 0,
-        );
-        if (
-          ([0, 1, 6].includes(result) && result !== rateResult) ||
-          (![0, 1, 6].includes(result) && rateResult !== 0) ||
-          retryResetInMs !== expectedRetryReset
-        ) {
-          throw internalError('Redis rate result contradicts admission');
-        }
+        sandbox = verifiedRateReply([sandboxCount, sandboxResetInMs]);
+      }
+      const organizationExceeded = organization.count > request.rateLimitRpm;
+      const sandboxExceeded =
+        request.sandboxRateLimitRpm !== undefined &&
+        sandbox.count > request.sandboxRateLimitRpm;
+      const rateResult = organizationExceeded ? 1 : sandboxExceeded ? 6 : 0;
+      const expectedRetryReset = Math.max(
+        organizationExceeded ? organization.resetInMs : 0,
+        sandboxExceeded ? sandbox.resetInMs : 0,
+      );
+      if (
+        ([0, 1, 6].includes(result) && result !== rateResult) ||
+        (![0, 1, 6].includes(result) && rateResult !== 0) ||
+        retryResetInMs !== expectedRetryReset
+      ) {
+        throw internalError('Redis rate result contradicts admission');
       }
     } catch (cause) {
       this.health.reportDegraded();

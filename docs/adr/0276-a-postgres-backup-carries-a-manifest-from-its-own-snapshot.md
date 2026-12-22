@@ -1,4 +1,4 @@
-# ADR-0275: A Postgres backup carries a manifest from its own snapshot
+# ADR-0276: A Postgres backup carries a manifest from its own snapshot
 
 - Status: Accepted; #2451 implemented; Restore rehearsal pending #2454
 - Date: 2026-12-19

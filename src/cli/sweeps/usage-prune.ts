@@ -1,5 +1,11 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
+import {
+  compareBillingAgainstBaseline,
+  refuseOnMissingBaselineRows,
+  restoreGuardRequired,
+} from '@/cli/commands/restore/restore-guard';
 import { internalError } from '@/common/errors/app-error';
+import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import {
   UsagePruneError,
   type UsageRetentionPort,
@@ -134,11 +140,13 @@ async function openUsageRetentionRepository(
   emit: (line: string) => void,
 ): Promise<UsageRetentionPort> {
   try {
-    return (
-      input.repository ??
-      new PostgresUsageRetentionRepository(
-        await createOperatorMeteringClient(databaseUrl),
-      )
+    if (input.repository !== undefined) return input.repository;
+    const client = await createOperatorMeteringClient(databaseUrl);
+    // Composition root: the billing identity adapter is built here and
+    // handed over as the typed port, so retention never imports it.
+    return new PostgresUsageRetentionRepository(
+      client,
+      new PostgresBillingIdentityReader(client),
     );
   } catch {
     const error = new UsagePruneError(
@@ -181,6 +189,44 @@ async function runUsagePrunePreview(
     );
     throw error;
   }
+}
+
+/**
+ * A prune deletes usage and dispatch evidence, which a restore baseline may
+ * still need to reconcile a lost window (#2440): with a baseline supplied, it
+ * refuses while a closure or adjustment of that baseline is missing.
+ */
+async function requireBaselineRows(
+  input: UsagePruneCliInput,
+  repository: UsageRetentionPort,
+  emit: (line: string) => void,
+): Promise<void> {
+  if (input.baseline === undefined) {
+    // Under a held fence a prune without a baseline could delete the only
+    // evidence of the restore's lost window, so it is refused. Outside a
+    // restore the scheduled prune keeps running unguarded.
+    if (restoreGuardRequired()) {
+      throw new UsagePruneError(
+        'DATABASE_FAILURE',
+        'a restore fence holds; pass --baseline before pruning usage evidence',
+      );
+    }
+    return;
+  }
+  if (repository.readBillingIdentities === undefined) {
+    throw new UsagePruneError(
+      'DATABASE_FAILURE',
+      'usage retention cannot read billing identities for the restore guard',
+    );
+  }
+  refuseOnMissingBaselineRows(
+    'usage:prune',
+    compareBillingAgainstBaseline(
+      input.baseline,
+      await repository.readBillingIdentities(),
+    ),
+    emit,
+  );
 }
 
 async function runUsageRetention(
@@ -326,6 +372,7 @@ export async function runUsagePruneCommand(
     clock,
     emit,
   );
+  await requireBaselineRows(input, repository, emit);
 
   if (dryRun) {
     return runUsagePrunePreview(input, repository, clock, emit);

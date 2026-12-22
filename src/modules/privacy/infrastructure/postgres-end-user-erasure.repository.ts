@@ -9,6 +9,7 @@ import {
   runGuardedTransaction,
 } from '@/modules/persistence/persistence.module';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
+import { mergeEvidence } from '@/modules/privacy/application/end-user-erasure-batch-evidence';
 import type {
   EndUserErasureStatus,
   EndUserErasureStore,
@@ -26,7 +27,7 @@ import {
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-import { mergeEvidence, outcomeMapping } from './end-user-erasure-evidence';
+import { outcomeMapping } from './end-user-erasure-evidence';
 import { markHeldSteps } from './end-user-erasure-held-steps';
 import type {
   ClaimRow,

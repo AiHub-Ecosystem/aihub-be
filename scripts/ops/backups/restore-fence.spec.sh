@@ -46,6 +46,10 @@ STUB
 cat >"$bin_dir/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_DOCKER_CALLS"
+if [[ " $* " == *" run "* ]]; then
+  stat -c '%a' "$FAKE_MARKER" >"$FAKE_MARKER_MODE_DURING_RUN"
+  [[ "${FAKE_DOCKER_RUN_FAIL:-}" != 1 ]] || exit 7
+fi
 if [[ "$1" == exec ]]; then
   sql="${*: -1}"
   if [[ "$sql" == *pg_database* ]]; then
@@ -115,10 +119,21 @@ run_fence() {
     FAKE_CURL_CALLS="$test_root/curl.calls" \
     FAKE_INSTALLER_CALLS="$test_root/installer.calls" \
     FAKE_BACKUP_CALLS="$test_root/backup.calls" \
+    FAKE_MARKER="$marker" \
+    FAKE_MARKER_MODE_DURING_RUN="$test_root/marker.mode" \
+    FAKE_DOCKER_RUN_FAIL="${FAKE_DOCKER_RUN_FAIL:-}" \
     FAKE_RUNNING_SERVICES="$test_root/running-services" \
     bash "$script" "$@"
 }
 marker="$app_dir/.aihub-restore-fence"
+assert_marker_mode() {
+  local expected=$1 actual
+  actual="$(stat -c '%a' "$marker")"
+  [[ "$actual" == "$expected" ]] || {
+    printf 'expected fence marker mode %s, got %s\n' "$expected" "$actual" >&2
+    exit 1
+  }
+}
 : >"$test_root/docker.calls"; : >"$test_root/curl.calls"
 : >"$test_root/installer.calls"; : >"$test_root/backup.calls"
 : >"$test_root/restore.log"
@@ -147,6 +162,7 @@ expect_failure 'lift without a fence' run_fence lift
 # Fence: marker written, schedule suspended, only running app slots stopped.
 run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
 [[ -s "$marker" ]] || { echo 'fence wrote no marker' >&2; exit 1; }
+assert_marker_mode 600
 assert_contains "$marker" 'services=app app-sandbox'
 assert_contains "$marker" 'writers_stopped_epoch='
 assert_contains "$test_root/installer.calls" 'suspend'
@@ -155,6 +171,23 @@ assert_not_contains "$test_root/docker.calls" 'vault-agent'
 assert_not_contains "$test_root/docker.calls" 'aihub-postgres'
 expect_failure 'fence twice' run_fence fence
 assert_contains "$test_root/last.err" 'already'
+
+# The evidence one-off gets read access only while it runs; the held marker
+# returns to its private mode even when the command succeeds.
+run_fence evidence-run ops-evidence scripts/cli/cli.mjs restore:evidence \
+  --check true --actor ops-alice >"$test_root/last.out" 2>&1 || {
+  cat "$test_root/last.out" >&2
+  exit 1
+}
+assert_contains "$test_root/marker.mode" '604'
+assert_marker_mode 600
+expect_failure 'guarded recovery run rejects an app service' \
+  run_fence evidence-run app scripts/cli/cli.mjs billing:statement --close
+assert_contains "$test_root/last.err" 'ops-evidence|ops-evidence-sandbox'
+FAKE_DOCKER_RUN_FAIL=1 expect_failure 'evidence run command failure' \
+  run_fence evidence-run ops-evidence scripts/cli/cli.mjs restore:evidence --check true
+assert_contains "$test_root/marker.mode" '604'
+assert_marker_mode 600
 
 # Status names the recorded services and every missing step.
 run_fence status >"$test_root/last.out" 2>&1
@@ -177,6 +210,14 @@ assert_contains "$marker" 'step.restore-evidence.status=waived'
 assert_contains "$marker" 'step.restore-evidence.reason=restore:evidence ships in #2440'
 assert_contains "$test_root/restore.log" 'waived step=restore-evidence'
 assert_contains "$test_root/restore.log" 'restore:evidence ships in #2440'
+assert_marker_mode 600
+run_fence evidence-run ops-evidence-sandbox scripts/cli/cli.mjs restore:evidence \
+  --check true --actor ops-alice >"$test_root/last.out" 2>&1 || {
+  cat "$test_root/last.out" >&2
+  exit 1
+}
+assert_contains "$test_root/marker.mode" '604'
+assert_marker_mode 600
 
 run_fence record session-token-reset >/dev/null 2>&1 || exit 1
 run_fence record closed-account-reerase >/dev/null 2>&1 || exit 1

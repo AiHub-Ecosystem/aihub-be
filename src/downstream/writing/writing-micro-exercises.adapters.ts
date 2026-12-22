@@ -335,6 +335,27 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
           retryable: false,
         };
       }
+      if (status === 409 && code === 'session_conflict') {
+        return {
+          code: 'WRITING_SESSION_CONFLICT',
+          message: 'Request conflicts with the Writing practice session',
+          retryable: false,
+        };
+      }
+      if (status === 409 && code === 'exercise_index_out_of_range') {
+        return {
+          code: 'WRITING_SESSION_CONFLICT',
+          message: 'Exercise index conflicts with the Writing practice session',
+          retryable: false,
+        };
+      }
+      if (status === 409 && code === 'generation_in_progress') {
+        return {
+          code: 'WRITING_GENERATION_IN_PROGRESS',
+          message: 'Writing exercise generation is in progress',
+          retryable: true,
+        };
+      }
       return parseWritingExerciseError(status, body);
     },
   };

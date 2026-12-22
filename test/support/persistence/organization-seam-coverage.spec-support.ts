@@ -530,6 +530,7 @@ export const groups: readonly Group[] = [
           expiresAt: null,
           requiredEntitlements: ['writing'],
           activeKeyLimit: 5,
+          now: () => new Date(),
         }),
       rotateApiKey: (client) =>
         new PostgresOrganizationApiKeyRepository(client).rotateApiKey({
@@ -543,7 +544,7 @@ export const groups: readonly Group[] = [
           retiredAllowedEnvironments: ['production'],
           replacementAllowedEnvironments: ['production'],
           rotatedByUsername: 'rotator',
-          now: NOW,
+          now: () => NOW,
         }),
       revokeApiKey: (client) =>
         new PostgresOrganizationApiKeyRepository(client).revokeApiKey({

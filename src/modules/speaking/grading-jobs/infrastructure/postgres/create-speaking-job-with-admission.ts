@@ -14,6 +14,7 @@ import {
   clearExpiredKeyedJobs,
   countInFlight,
   isKeyUniquenessViolation,
+  requireMatchingKeyedJob,
   selectKeyedJob,
 } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
 import { throwStoreUnavailable } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-store-errors';
@@ -69,7 +70,10 @@ export async function createSpeakingJobWithAdmission(
       client,
       keyed.organizationId,
       async (transaction) =>
-        selectKeyedJob(transaction, { ...keyed, unexpiredSince }),
+        requireMatchingKeyedJob(
+          await selectKeyedJob(transaction, { ...keyed, unexpiredSince }),
+          input.job,
+        ),
     );
     if (existing !== undefined) {
       return { created: false, existingJobId: existing.jobId };
@@ -136,11 +140,14 @@ export async function createSpeakingJobWithAdmission(
           `speaking-grading-quota:${input.job.organizationId}`,
         );
         if (input.job.idempotencyKey !== undefined) {
-          const existing = await selectKeyedJob(transaction, {
-            ...input.job,
-            idempotencyKey: input.job.idempotencyKey,
-            unexpiredSince,
-          });
+          const existing = requireMatchingKeyedJob(
+            await selectKeyedJob(transaction, {
+              ...input.job,
+              idempotencyKey: input.job.idempotencyKey,
+              unexpiredSince,
+            }),
+            input.job,
+          );
           if (existing !== undefined)
             return { created: false, existingJobId: existing.jobId };
         }
@@ -213,13 +220,16 @@ async function recoverKeyedJob(
           client,
           job.organizationId,
           async (transaction) =>
-            selectKeyedJob(transaction, {
-              organizationId: job.organizationId,
-              environment: job.environment,
-              endUserId: job.endUserId,
-              idempotencyKey,
-              unexpiredSince,
-            }),
+            requireMatchingKeyedJob(
+              await selectKeyedJob(transaction, {
+                organizationId: job.organizationId,
+                environment: job.environment,
+                endUserId: job.endUserId,
+                idempotencyKey,
+                unexpiredSince,
+              }),
+              job,
+            ),
         );
   if (existing !== undefined) {
     return { created: false, existingJobId: existing.jobId };

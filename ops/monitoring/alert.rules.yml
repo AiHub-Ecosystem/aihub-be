@@ -306,7 +306,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "4a702d25edd871ebdb0c4bb796a405f48608c91693815052312f44ec1468d41d"
+          rules_sha256: "cd287628a7d688e2562ea4f5dd4b742af155ff131022eb3392f93423424d581b"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -323,6 +323,19 @@ groups:
 
   - name: aihub-metering
     rules:
+      # #646: any increase means a usage row was not confirmed. No report built
+      # on usage_records can see a row that never reached the table.
+      - alert: AIHUBMeteringWriteFailed
+        expr: sum by (job, reason) (increase(aihub_metering_write_failed_total{job=~"aihub-(production|sandbox)-app"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "A usage record write was not confirmed"
+          description: "{{ $labels.job }} had Metering writes fail with reason={{ $labels.reason }} in the last five minutes. Find the metering_write_failed log lines and confirm each request has a usage row, per the runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#metering-write-failures
       # #510 (ADR-0257): the gauge is computed at scrape time from stored
       # results whose original usage row is missing and unrecoverable, so a
       # firing alert means real charges need an operator billing adjustment.

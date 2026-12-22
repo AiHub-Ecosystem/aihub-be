@@ -2,17 +2,12 @@
 
 Status: Successful responses were captured from synthetic Production requests
 on 2026-11-02. They cover all seven micro exercise types, long-writing
-creation, and short- and long-writing grading. The AI Writing team supplied
-scrubbed examples for non-400 failures and soft-fail responses in
-[issue #1489](https://github.com/AiHub-Ecosystem/aihub-be/issues/1489); those
-examples are not independently captured HTTP exchanges. The team also answered
-identity-header precedence and its stated storage, telemetry, and log policies
-in [issue #1454](https://github.com/AiHub-Ecosystem/aihub-be/issues/1454).
-The provider currently reports a 60-second timeout ceiling on all three
-operations and plans to enforce 30/20/10 seconds. AIHUB's current 45/35/20
-second operation budgets align with the planned limits, not the provider's
-current ceiling. Prompt/output logging and onward model-provider retention
-remain unspecified.
+creation, and short- and long-writing grading. Writing supplied six scrubbed
+live Dev failure responses on 2026-12-21 in [issue #1489](https://github.com/AiHub-Ecosystem/aihub-be/issues/1489),
+from deployment `20b6743f0d8e913535c9dd55bb50d3f9fe4e5290`; they are recorded
+below and in `test/fixtures/ai-writing/`. These failures are Dev evidence, not
+Production probes. The provider's prompt/output logging and onward model
+provider retention remain unspecified.
 
 Owner: AI Writing service. Consumer: AIHUB Public API `/v2` (ADR-0146).
 
@@ -21,7 +16,12 @@ Fixtures: `test/fixtures/ai-writing/micro-*.{request,response,capture}.json` and
 `micro-grade-{short,long}-writing.{request,response,capture}.json`. Provider
 examples are `provider-error-*.sample.json` and
 `provider-fallback-*.response.json`; their provenance is recorded in
-this contract and the sample metadata. These examples contain no credentials.
+this contract and the sample metadata. Live failure captures are
+`longwriting-timeout-504.capture.json`, `micro-grade-timeout-504.capture.json`,
+`micro-v3-bad-gateway-502.capture.json`,
+`longwriting-internal-error-500.capture.json`,
+`micro-grade-rate-limited-429.capture.json`, and
+`micro-v3-timeout-504.capture.json`. These examples contain no credentials.
 
 ## 1. Operations
 
@@ -115,16 +115,26 @@ contract violation.
 
 ## 5. Provider-confirmed errors and soft failures
 
-The provider confirms the same non-400 failure behavior on all three routes:
+The following scrubbed responses were captured live on Writing Dev on
+2026-12-21. Gateway tests use these captures to pin AIHUB's sanitized mappings.
 
-| Provider response     | AIHUB error            | Notes                                                               |
-| --------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `429 rate_limited`    | `AI_SERVICE_THROTTLED` | Provider sends `Retry-After: 30`; AIHUB preserves it.               |
-| `500 internal_error`  | `AI_SERVICE_ERROR`     | Uses the dispatcher's status mapping.                               |
-| `504 gateway_timeout` | `AI_SERVICE_TIMEOUT`   | The exercise adapter names the timeout; provider text is discarded. |
+| Provider response and capture                                                               | AIHUB response             | Mapping                                             |
+| ------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------- |
+| `504 gateway_timeout`, long-writing after 24.8 s (`longwriting-timeout-504.capture.json`)   | `504 AI_SERVICE_TIMEOUT`   | Provider text is discarded.                         |
+| `504 gateway_timeout`, micro grading after 15.0 s (`micro-grade-timeout-504.capture.json`)  | `504 AI_SERVICE_TIMEOUT`   | Provider text is discarded.                         |
+| `504 gateway_timeout`, v3 micro creation after 34.6 s (`micro-v3-timeout-504.capture.json`) | `504 AI_SERVICE_TIMEOUT`   | Practice-session route; provider text is discarded. |
+| `502 bad_gateway`, v3 micro creation (`micro-v3-bad-gateway-502.capture.json`)              | `502 AI_SERVICE_ERROR`     | Dispatcher status mapping.                          |
+| `500 internal_error`, long-writing (`longwriting-internal-error-500.capture.json`)          | `502 AI_SERVICE_ERROR`     | Dispatcher status mapping.                          |
+| `429 rate_limited`, micro grading (`micro-grade-rate-limited-429.capture.json`)             | `503 AI_SERVICE_THROTTLED` | Preserves `Retry-After: 30`.                        |
 
-The scrubbed response examples came from the provider's written answer rather
-than live error exchanges. Captured HTTP 400 error envelopes have `success`,
+The captures show Dev timeouts of approximately 25 seconds for long-writing,
+15 seconds for micro grading, and 35 seconds for v3 micro creation. AIHUB's
+operation budgets are 35, 20, and 45 seconds respectively; nginx budgets are
+45, 30, and 55 seconds. This confirms the observed Dev response ordering only;
+it does not establish Production timeout behavior. The v3 session-creation
+contract is also recorded in [ADR-0254](../../adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md).
+
+Captured HTTP 400 error envelopes have `success`,
 `status_code`, `error_code`, `message`, `detail`, and `details`. AIHUB reads
 only provider error codes needed for safe mapping and never forwards provider
 text. An invalid error code and a `GRA02` + `reorder` combination were captured
@@ -141,13 +151,6 @@ These failures become
 `AI_SERVICE_CONTRACT_VIOLATION`, are not customer-billable, and do not increment
 customer quota. The provider says it absorbs the upstream model cost for these
 fallbacks.
-
-The provider currently reports a 60-second timeout ceiling for each route. It
-plans to enforce 30 seconds for micro creation, 20 seconds for long-writing
-creation, and 10 seconds for grading. AIHUB's 45/35/20 second operation
-budgets and nginx's 55/45/30 second edge budgets align with those planned
-ceilings. Until the provider deploys them, AIHUB may time out first and cannot
-rely on receiving the provider's own 504.
 
 Provider telemetry contains `usage.input_tokens`, `usage.output_tokens`,
 `usage.total_tokens`, `usage.cost`, and `metrics.ai_processing_ms`. The adapter

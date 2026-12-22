@@ -6,7 +6,7 @@ export async function insertSpeakingGradingJob(
   job: NewSpeakingGradingJob,
 ): Promise<void> {
   await client.$executeRawUnsafe(
-    `INSERT INTO speaking_grading_jobs (job_id, organization_id, end_user_id, environment, api_key_id, quota_tracked, quota_unverified, max_concurrent, audio_asset_id, part, question_id, prompt_text, test_type, test_code, part_result_id, idempotency_key, status, created_at, identity_mode, quota_reservation_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19)`,
+    `INSERT INTO speaking_grading_jobs (job_id, organization_id, end_user_id, environment, api_key_id, quota_tracked, quota_unverified, max_concurrent, audio_asset_id, part, question_id, prompt_text, test_type, test_code, part_result_id, idempotency_key, idempotency_fingerprint, status, created_at, identity_mode, quota_reservation_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, decode($17, 'hex'), 'queued', $18, $19, $20)`,
     job.jobId,
     job.organizationId,
     job.endUserId,
@@ -23,6 +23,7 @@ export async function insertSpeakingGradingJob(
     job.request.testCode ?? null,
     job.request.partResultId ?? null,
     job.idempotencyKey ?? null,
+    job.idempotencyFingerprint ?? null,
     job.createdAt,
     job.identityMode,
     job.quotaTracked,

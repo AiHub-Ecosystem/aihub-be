@@ -1,3 +1,4 @@
+import type { RestoreBaseline } from '@/cli/commands/restore/restore-baseline';
 import {
   type BillingStatementRepositoryPort,
   parseBillingMonth,
@@ -128,6 +129,69 @@ describe('billing:statement --close failing partway (#1618)', () => {
         month: '2026-13',
         error_code: 'BILLING_INVALID_MONTH',
       },
+    ]);
+  });
+});
+
+describe('billing:statement --close restore guard scope (#2440)', () => {
+  it('guards only the requested month, never a historical baseline Organization', async () => {
+    const closeMonth = jest.fn(
+      async (
+        _month: unknown,
+        _organizationId: string,
+        _actor: string,
+        _decide: unknown,
+        _guard: unknown,
+      ) => undefined,
+    );
+    const repository = {
+      snapshot: jest.fn(async () => ({
+        usage: [],
+        adjustments: [],
+        closures: [],
+        organizations: [],
+      })),
+      closeMonth,
+      readBillingIdentities: jest.fn(async () => ({
+        closures: [],
+        adjustments: [],
+      })),
+    } as unknown as BillingStatementRepositoryPort;
+    const closure = (organizationId: string, month: string) => ({
+      organizationId,
+      month,
+      operation: 'writing.task2.grade',
+      billableRequests: 1,
+      adjustmentRequests: 0,
+      totalRequests: 1,
+      closedBy: 'ops-alice',
+      actorSource: 'self_declared_operator',
+      closedAt: '2026-10-01T00:00:00.000Z',
+    });
+    const baseline = {
+      billing: {
+        closures: [
+          closure('org_october', '2026-10'),
+          closure('org_september', '2026-09'),
+        ],
+        adjustments: [],
+      },
+    } as unknown as RestoreBaseline;
+
+    await runBillingStatementCommand({
+      databaseUrl: 'postgres://unused',
+      month: '2026-10',
+      closeAs: 'ops-alice',
+      baseline,
+      repository,
+      emit: () => undefined,
+      now: () => new Date('2026-11-02T00:00:00Z'),
+    });
+
+    // The September Organization is not part of this month's close: adding it
+    // would create an empty closure for an unrelated Organization.
+    expect(closeMonth.mock.calls.map((call) => call[1])).toEqual([
+      'org_october',
     ]);
   });
 });

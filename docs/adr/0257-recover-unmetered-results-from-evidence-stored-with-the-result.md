@@ -72,9 +72,10 @@ counted as a write failure.
   lost therefore leave exactly one row.
 - **The sweep does not touch Redis quota.** The quota reconciler (ADR-0019)
   corrects counters from `usage_records`, in the app every 5 minutes and
-  nightly. Drift is bounded and observable. The double `INCR` on repeated
-  finalization remains #918. No exactly-once guarantee across Postgres and
-  Redis is claimed.
+  nightly. Drift is bounded and observable. Since #918 a finalization claims a
+  per-request spend set before incrementing, so repeated finalization cannot
+  add a second unit; a failed usage insert releases the claim and the unit.
+  No exactly-once guarantee across Postgres and Redis is claimed.
 - **Recovered rows are marked** with a nullable `usage_records.recovered_at`.
   `billing_basis` keeps meaning why a row is billed.
 - **No backfill of history.** Only results committed after the evidence

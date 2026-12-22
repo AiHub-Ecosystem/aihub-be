@@ -1,6 +1,10 @@
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
-import { OrganizationAuditEventQuerySchema } from '@/contracts/organization/audit-event';
+import {
+  MAX_ORGANIZATION_AUDIT_ACTION_FILTERS,
+  ORGANIZATION_AUDIT_ACTIONS,
+  OrganizationAuditEventQuerySchema,
+} from '@/contracts/organization/audit-event';
 import { encodeAuditCursor } from './audit-cursor';
 import { parseOrganizationAuditQuery as parseValidatedOrganizationAuditQuery } from './audit-event-query';
 
@@ -48,7 +52,44 @@ describe('parseOrganizationAuditQuery', () => {
       action: VALID_ACTIONS,
     });
 
-    expect(result.filter).toEqual({ actions: VALID_ACTIONS });
+    expect(result.filter).toEqual({ actions: [...VALID_ACTIONS].sort() });
+  });
+
+  it('canonicalizes duplicates and reordering to one action set', () => {
+    const expected = {
+      filter: { actions: ['organization.created', 'organization.renamed'] },
+      limit: 50,
+    };
+    expect(
+      parseOrganizationAuditQuery({
+        action: [
+          'organization.renamed',
+          'organization.created',
+          'organization.renamed',
+        ],
+      }),
+    ).toEqual(expected);
+    expect(
+      parseOrganizationAuditQuery({
+        action: ['organization.created', 'organization.renamed'],
+      }),
+    ).toEqual(expected);
+  });
+
+  it('accepts the maximum action count and refuses one more', () => {
+    expect(() =>
+      parseOrganizationAuditQuery({
+        action: ORGANIZATION_AUDIT_ACTIONS.slice(
+          0,
+          MAX_ORGANIZATION_AUDIT_ACTION_FILTERS,
+        ),
+      }),
+    ).not.toThrow();
+    expect(() =>
+      parseOrganizationAuditQuery({
+        action: [...ORGANIZATION_AUDIT_ACTIONS, ORGANIZATION_AUDIT_ACTIONS[0]],
+      }),
+    ).toThrow(invalidRequest());
   });
 
   it('accepts a cursor that matches the filter', () => {

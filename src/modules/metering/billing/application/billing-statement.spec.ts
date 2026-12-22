@@ -4,6 +4,7 @@ import {
   type BillingStatementRepositoryPort,
   BillingStatementService,
   type BillingUsageRow,
+  MAX_BILLING_STATEMENT_ORGANIZATIONS,
   type NewBillingAdjustment,
   buildBillingStatement,
   parseBillingMonth,
@@ -105,6 +106,92 @@ describe('buildBillingStatement', () => {
         currentTotal: 0,
       },
     ]);
+  });
+
+  it('checks many closed Organizations without rescanning unrelated lines or closures', () => {
+    const organizations = Array.from(
+      { length: 2_000 },
+      (_, index) => `org_${String(index).padStart(4, '0')}`,
+    );
+    const operations = ['writing.task1.grade', 'writing.task2.grade'];
+    const usage = organizations.flatMap((organizationId) =>
+      operations.map((operation, index) => ({
+        organizationId,
+        operation,
+        billableResponses: index + 1,
+        billableBackgroundCompletions: 0,
+        billedUndeliveredRequests: 0,
+        quotaUnverified: 0,
+        excludedReplays: 0,
+        excludedFailures: 0,
+        excludedInternal: 0,
+        excludedNonProduction: 0,
+      })),
+    );
+    const closures = organizations.flatMap((organizationId) =>
+      operations.map((operation, index) => ({
+        organizationId,
+        operation,
+        billableRequests: index + 1,
+        adjustmentRequests: 0,
+        totalRequests: index + 1,
+        closedBy: 'operator',
+        actorSource: 'self_declared_operator' as const,
+        closedAt: new Date(0),
+      })),
+    );
+    // One deliberate drift and one closure-only line.
+    closures[0] = { ...closures[0]!, totalRequests: 99 };
+    closures.push({
+      ...closures[1]!,
+      operation: 'speaking.v2.question-grading',
+      billableRequests: 0,
+      adjustmentRequests: 0,
+      totalRequests: 3,
+    });
+
+    const started = performance.now();
+    const statement = buildBillingStatement(OCTOBER, usage, [], closures, []);
+    const elapsed = performance.now() - started;
+
+    expect(elapsed).toBeLessThan(2_000);
+    expect(statement.differences).toEqual([
+      {
+        organizationId: 'org_0000',
+        operation: 'speaking.v2.question-grading',
+        closedTotal: 3,
+        currentTotal: 0,
+      },
+      {
+        organizationId: 'org_0000',
+        operation: 'writing.task1.grade',
+        closedTotal: 99,
+        currentTotal: 1,
+      },
+    ]);
+    expect(statement.lines).toHaveLength(organizations.length * 2);
+  });
+
+  it('refuses a statement beyond its documented Organization bound', () => {
+    const usage = Array.from(
+      { length: MAX_BILLING_STATEMENT_ORGANIZATIONS + 1 },
+      (_, index) => ({
+        organizationId: `org_${index}`,
+        operation: 'writing.task1.grade',
+        billableResponses: 1,
+        billableBackgroundCompletions: 0,
+        billedUndeliveredRequests: 0,
+        quotaUnverified: 0,
+        excludedReplays: 0,
+        excludedFailures: 0,
+        excludedInternal: 0,
+        excludedNonProduction: 0,
+      }),
+    );
+
+    expect(
+      captureError(() => buildBillingStatement(OCTOBER, usage, [], [], [])),
+    ).toMatchObject({ code: 'BILLING_STATEMENT_TOO_LARGE' });
   });
 });
 
@@ -311,6 +398,41 @@ describe('BillingStatementService.statement close', () => {
     });
 
     expect(closeMonth.mock.calls.map((call) => call[1])).toEqual(['org_b']);
+  });
+
+  it('closes and guards an Organization whose usage lines are all gone', async () => {
+    const guard = jest.fn(async () => undefined);
+    const closeMonth = jest.fn(
+      async (
+        _month: unknown,
+        _organizationId: string,
+        _actor: string,
+        _decide: unknown,
+        _guard: unknown,
+      ) => undefined,
+    );
+    const repository = {
+      snapshot: jest.fn(async () => ({
+        usage: [],
+        adjustments: [],
+        closures: [],
+        organizations: [],
+      })),
+      closeMonth,
+    } as unknown as BillingStatementRepositoryPort;
+
+    await new BillingStatementService(repository).statement({
+      month: OCTOBER,
+      closeAs: 'op',
+      // No usage line survives for org_a, but the baseline covers it.
+      guardOrganizations: ['org_a'],
+      guard,
+      now,
+    });
+
+    expect(closeMonth.mock.calls.map((call) => call[1])).toEqual(['org_a']);
+    // The guard is what refuses a missing baseline row, so it must run.
+    expect(closeMonth.mock.calls[0]?.[4]).toBe(guard);
   });
 
   it('decides on the locked snapshot: lines to store unless a closure exists', async () => {

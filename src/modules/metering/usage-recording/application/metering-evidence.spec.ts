@@ -18,6 +18,7 @@ describe('attributionFromEvidence', () => {
         ...base,
         actorId: 'actor-1',
         quotaTracked: true,
+        quotaUnverified: true,
         modelCalled: true,
         totalMs: 5,
       }),
@@ -28,6 +29,7 @@ describe('attributionFromEvidence', () => {
       environment: 'production',
       actorId: 'actor-1',
       quotaTracked: true,
+      quotaUnverified: true,
     });
   });
 

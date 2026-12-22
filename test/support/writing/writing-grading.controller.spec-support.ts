@@ -222,7 +222,9 @@ export class WritingGradingHarness {
         read: async () => this.quotaCount,
         increment: async () => {
           this.quotaCount += 1;
+          return 'counted' as const;
         },
+        release: async () => undefined,
       } satisfies QuotaCounterPort)
       .overrideProvider(OPERATION_SUSPENSION)
       .useValue({ isSuspended: async () => false })

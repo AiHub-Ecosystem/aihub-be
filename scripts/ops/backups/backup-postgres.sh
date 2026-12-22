@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hourly encrypted dump of the AIHUB databases to off-host object storage
 # (#281), published as an inseparable dump/manifest pair taken from one
-# PostgreSQL snapshot (#2451, ADR-0275).
+# PostgreSQL snapshot (#2451, ADR-0276).
 #
 # For each database, sequentially:
 #   1. a read-only repeatable-read psql session exports a snapshot and, from

@@ -80,6 +80,17 @@ let client: RedisGatewayClient;
 let meteringClient: ReturnType<typeof createRedisMeteringClient>;
 let raw: Redis;
 
+function quotaCounter(): RedisQuotaCounter {
+  if (meteringClient === undefined)
+    throw new Error('Metering Redis client missing');
+  return new RedisQuotaCounter(
+    meteringClient,
+    undefined,
+    NOOP_LOGGER,
+    new RedisQuotaSeeder(meteringClient, { billableCount: async () => 0 }),
+  );
+}
+
 function organizationId(): string {
   return `org_redis_fault_${randomUUID().replaceAll('-', '')}`;
 }
@@ -198,7 +209,7 @@ async function runOrganizationGradedRequest(
         () => Date.now(),
         Math.random,
         NOOP_LOGGER,
-        new RedisQuotaSeeder(client, { billableCount: async () => 0 }),
+        quotaCounter(),
       ),
       concurrencyLimiter: limiter,
       operationSuspension: { isSuspended: async () => false },
@@ -224,6 +235,8 @@ beforeAll(async () => {
   if (proxied === undefined) throw new Error('Gateway Redis client missing');
   client = proxied;
   meteringClient = createRedisMeteringClient(target.url);
+  if (meteringClient === undefined)
+    throw new Error('Metering Redis client missing');
   raw = createTenantIsolationRedis();
   await Promise.all([redisAnswers(client), redisAnswers(raw)]);
 });
@@ -244,14 +257,16 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
   'gateway Redis seams while Redis is %s',
   (mode) => {
     it('refuses graded admission with a retryable 503 inside the bound, then admits again', async () => {
+      const organization = organizationId();
+      const counter = quotaCounter();
+      await counter.read({ organizationId: organization });
       const admission = new RedisGradedAdmission(
         client,
         () => Date.now(),
         Math.random,
         NOOP_LOGGER,
-        new RedisQuotaSeeder(client, { billableCount: async () => 0 }),
+        counter,
       );
-      const organization = organizationId();
       await redisAnswers(client);
       const before = await redisUnavailableCount('graded_admission');
 
@@ -503,7 +518,11 @@ it('does not replay a quota increment when reconnect follows a lost reply', asyn
 
   await proxy.setMode('slow');
   const pending = timed(() =>
-    counter.increment({ organizationId: organization, occurredAt: now }),
+    counter.increment({
+      organizationId: organization,
+      requestId: 'req_fault',
+      occurredAt: now,
+    }),
   );
   await eventually(async () => (await raw.get(key)) === '1');
   await proxy.setMode('refuse');
