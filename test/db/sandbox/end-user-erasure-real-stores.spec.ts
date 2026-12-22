@@ -89,7 +89,7 @@ describe('end-user erasure sweep with real stores', () => {
         audioStorage: () => audioStorage,
         releaseSandboxDispatchReservations,
         databaseNow: async () => new Date(),
-      }),
+      }).steps,
       writingProvider: completedWritingProvider,
     };
   }

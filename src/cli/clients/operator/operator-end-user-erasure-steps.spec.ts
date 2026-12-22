@@ -62,8 +62,40 @@ describe('operatorErasureSteps', () => {
           },
           deletePublishedObject: async () => undefined,
         }) as unknown as WritingChartUploadStoragePort,
-    ).writingChartUploads.eraseBatch(SUBJECT, 10);
+    ).steps.writingChartUploads.eraseBatch(SUBJECT, 10);
 
     expect(outcome).toEqual({ erased: 0, pending: 1 });
+  });
+
+  it('reuses chart storage across batches and closes it after a failed delete', async () => {
+    let created = 0;
+    let closed = 0;
+    const composed = steps(() => {
+      created += 1;
+      return {
+        deleteStagingObject: async () => {
+          throw new Error('store refused the delete');
+        },
+        deletePublishedObject: async () => undefined,
+        close: async () => {
+          closed += 1;
+        },
+      } as unknown as WritingChartUploadStoragePort & {
+        close(): Promise<void>;
+      };
+    });
+
+    try {
+      for (let batch = 0; batch < 3; batch += 1) {
+        await expect(
+          composed.steps.writingChartUploads.eraseBatch(SUBJECT, 10),
+        ).resolves.toEqual({ erased: 0, pending: 1 });
+      }
+      expect(created).toBe(1);
+    } finally {
+      await composed.close();
+    }
+
+    expect(closed).toBe(1);
   });
 });

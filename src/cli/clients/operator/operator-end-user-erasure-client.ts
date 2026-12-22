@@ -56,7 +56,7 @@ export async function createOperatorEndUserErasureClient(
   const { releaseSandboxDispatchReservations } = await import(
     '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget'
   );
-  const steps: EndUserErasureStoreSteps = operatorErasureSteps({
+  const erasureStepSet = operatorErasureSteps({
     runtime: runtime.prisma,
     chartStorage: () => createCliWritingChartStorage(input.runtimeScope),
     audioClient,
@@ -70,13 +70,14 @@ export async function createOperatorEndUserErasureClient(
       controlPlane.prisma,
       async () => await controlPlane.close(),
     ),
-    steps,
-    executors: endUserErasureStepExecutors(steps),
+    steps: erasureStepSet.steps,
+    executors: endUserErasureStepExecutors(erasureStepSet.steps),
     close: async () => {
       await Promise.all([
         controlPlane.close(),
         runtime.close(),
         audioClient.close(),
+        erasureStepSet.close(),
       ]);
     },
   };

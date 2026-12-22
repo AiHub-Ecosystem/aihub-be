@@ -101,7 +101,7 @@ describeWithObjectStore('erasure steps against a real object store', () => {
           // The real clock: drain compares the fence age with the route
           // deadline, and the fixture's fixed date predates this spec's fence.
           databaseNow: async () => new Date(),
-        }),
+        }).steps,
         // No provider contract in this lane, and the real call could call out.
         writingProvider: async () => ({ kind: 'completed', evidence: {} }),
       },
