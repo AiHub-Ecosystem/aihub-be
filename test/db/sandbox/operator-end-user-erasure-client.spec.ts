@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { ulid } from 'ulid';
 
 import { createOperatorEndUserErasureClient } from '@/cli/clients/operator/operator-end-user-erasure-client';
 
@@ -114,6 +115,44 @@ describe('operator end-user erasure composition', () => {
       [upload.assetId],
     );
     expect(kept.rowCount).toBe(1);
+  });
+
+  it('runs the Speaking audio step on the composed client', async () => {
+    // The composition once merged two repositories with Object.assign, which
+    // copies no class method: every subject failed here with a TypeError.
+    await expect(
+      client.steps.speakingAudio.eraseBatch(SUBJECT, 10),
+    ).resolves.toEqual({ erased: 0, pending: 0 });
+
+    // With a row to erase, the store refusal must surface and keep the row.
+    const assetId = `aud_${ulid()}`;
+    await pool.query(
+      `INSERT INTO speaking_audio_assets
+         (id, organization_id, end_user_id, environment, object_key,
+          content_type, byte_size, accepted_at, retention_expires_at)
+       VALUES ($1, $2, $3, 'production', $4, 'audio/wav', 1024,
+         now() - interval '1 hour', now() + interval '30 days')`,
+      [
+        assetId,
+        ORG,
+        SUBJECT.endUserId,
+        `orgs/${ORG}/speaking/${assetId}/original`,
+      ],
+    );
+    try {
+      await expect(
+        client.steps.speakingAudio.eraseBatch(SUBJECT, 10),
+      ).rejects.toMatchObject({ code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE' });
+      const kept = await pool.query(
+        'SELECT 1 FROM speaking_audio_assets WHERE id = $1',
+        [assetId],
+      );
+      expect(kept.rowCount).toBe(1);
+    } finally {
+      await pool.query('DELETE FROM speaking_audio_assets WHERE id = $1', [
+        assetId,
+      ]);
+    }
   });
 
   // #2496: anonymize_usage_actor claims rows with SKIP LOCKED, so a row a

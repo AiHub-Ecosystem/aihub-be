@@ -8,7 +8,6 @@ export { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/applic
 export { SPEAKING_AUDIO_ORPHAN_GRACE_MS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 export type {
   SpeakingAudioAssetStoragePort,
-  SpeakingAudioErasureRepositoryPort,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 export {
