@@ -77,13 +77,14 @@ describe('SubmitSpeakingGradingJob', () => {
       () => NOW,
     );
 
-    const accepted = await useCase.execute({
+    const { result: accepted, replay } = await useCase.execute({
       context: context(),
       authenticated,
       request: REQUEST_BODY,
     });
     expect(accepted.job_id.startsWith('sgj_')).toBe(true);
     expect(accepted.status).toBe('queued');
+    expect(replay).toBe(false);
     expect(createWithAdmission).toHaveBeenCalledTimes(1);
   });
 });

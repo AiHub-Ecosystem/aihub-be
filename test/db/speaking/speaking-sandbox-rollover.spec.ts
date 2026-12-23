@@ -187,7 +187,7 @@ async function submitJob(): Promise<string> {
     environment: OWNER.environment,
     scopes: ['speaking.grade'],
   });
-  const accepted = await submit.execute({
+  const { result: accepted } = await submit.execute({
     context,
     authenticated: {
       organizationId: OWNER.organizationId,

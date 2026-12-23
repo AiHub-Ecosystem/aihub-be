@@ -7,8 +7,10 @@ import {
   Param,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
@@ -51,6 +53,7 @@ export class SpeakingGradingJobsController {
   async submit(
     @Req() request: AuthenticatedRequest,
     @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<SpeakingGradingJobSubmitResponse> {
     const authenticated = getAuthenticatedApiKey(request);
     const identity = request.aihubIdentity;
@@ -74,14 +77,17 @@ export class SpeakingGradingJobsController {
       scopes: authenticated.scopes,
     });
     const idempotencyKey = request.headers['idempotency-key'];
-    const accepted = await this.submitJob.execute({
+    const execution = await this.submitJob.execute({
       context: requestContext,
       authenticated,
       request: parsed,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
+    if (execution.replay) {
+      reply.header('Idempotent-Replay', 'true');
+    }
     return {
-      data: accepted,
+      data: execution.result,
       meta: { request_id: requestContext.requestId },
     };
   }
