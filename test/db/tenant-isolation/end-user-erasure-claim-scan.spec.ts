@@ -125,10 +125,8 @@ describe('end-user erasure claim scan', () => {
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
         usageRecords: {
-          eraseBatch: async (subject, limit) => ({
-            erased: await usage.anonymizeActorBatch(subject, limit),
-            pending: 0,
-          }),
+          eraseBatch: async (subject, limit) =>
+            await usage.eraseActorBatch(subject, limit),
         },
         speakingGradingJobs: {
           eraseBatch: async (subject, limit) => ({
