@@ -676,6 +676,35 @@ tests:
         alertname: AIHUBUnmeteredResultsPresent
         exp_alerts: []
 
+  # #1962: three restarts in ten minutes fire for that container only; two do
+  # not. The alert clears once the restarts leave the window.
+  - interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{job="aihub-production-containers",host="production",name="aihub-app-blue"}'
+        values: "100x5 200 300 400x20"
+      - series: 'container_start_time_seconds{job="aihub-production-containers",host="production",name="aihub-app-green"}'
+        values: "100x5 200 300x21"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: AIHUBContainerRestartLoop
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: AIHUBContainerRestartLoop
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-containers
+              host: production
+              name: aihub-app-blue
+            exp_annotations:
+              summary: "An AIHUB container restarted more than twice in ten minutes"
+              description: "aihub-app-blue on the Production host restarted 3 times in ten minutes. Read its logs and exit code before restarting it by hand."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
+      - eval_time: 25m
+        alertname: AIHUBContainerRestartLoop
+        exp_alerts: []
+
   # #1971: unverified usage without hard stop fires once it lasts fifteen
   # minutes, once per operation for both instances reading one database.
   - interval: 1m

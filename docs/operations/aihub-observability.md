@@ -443,6 +443,10 @@ Use `node_timex_offset_seconds` and `node_timex_sync_status` for Production and 
 
 Use the cAdvisor `name` label to identify the affected `aihub...` container, then inspect `docker stats`, `docker ps -a`, and that container's restart history. cAdvisor has no stopped-container history, so its OOM/restart series are not a complete event log.
 
+`AIHUBContainerRestartLoop` reads the Production cAdvisor job, `aihub-production-containers`. An OOM kill of a Production container fires `AIHUBContainerOOMKilled` from the [container watchdog](container-watchdog.md#oom-kill), not a cAdvisor rule.
+
+**Known gap (#1962):** nothing alerts on an OOM kill or a restart loop of the monitoring host's own containers: Prometheus, Grafana, Tempo and Alertmanager. The monitoring host runs the `monitoring` profile only, so no cAdvisor there produces those series. `AIHUBHostMemoryPressure` still covers that host's memory. Before enabling cAdvisor on it, add its scrape job and rules together, and apply the Docker Engine API containment criterion of [#474](https://github.com/AiHub-Ecosystem/aihub-be/issues/474) to that instance.
+
 ### Process CPU
 
 `AIHUBProcessCpuNearLimit` fires per Production or Sandbox target when the rate of `aihub_process_cpu_seconds_total` is at least 1.2 cores for five minutes. Check the `job` and `instance` labels, compare with event-loop lag and request load, and inspect recent workload or deployment changes. The signal measures Node process CPU; use `docker stats` to inspect the whole container.
