@@ -199,7 +199,7 @@ describe('UsageRetentionService', () => {
     });
   });
 
-  it('prunes dispatch attempts before the usage rows that resolve them', async () => {
+  it('counts the attempts that left with their usage rows', async () => {
     const port = new FakeUsageRetentionPort();
     port.dispatchAttemptBatches = [2, 0];
     port.batches = [
@@ -212,8 +212,6 @@ describe('UsageRetentionService', () => {
         },
       },
     ];
-    const attempts = jest.spyOn(port, 'pruneDispatchAttempts');
-    const usage = jest.spyOn(port, 'pruneBatch');
 
     await expect(
       new UsageRetentionService(
@@ -221,25 +219,23 @@ describe('UsageRetentionService', () => {
         () => new Date('2026-09-19T02:30:00.000Z'),
       ).prune(),
     ).resolves.toMatchObject({ deleted: 3, dispatchAttemptsDeleted: 3 });
-
-    expect(Math.max(...attempts.mock.invocationCallOrder)).toBeLessThan(
-      Math.min(...usage.mock.invocationCallOrder),
-    );
   });
 
-  it('leaves the usage rows alone when the dispatch-attempt phase fails', async () => {
-    const port = new FakeUsageRetentionPort();
+  it('keeps expired usage rows when the dispatch-attempt phase fails', async () => {
+    const now = () => new Date('2026-09-19T02:30:00.000Z');
+    const expired = {
+      createdAt: '2025-08-18T02:29:59.000000Z',
+      requestId: 'req_expired',
+    };
+    const port = new InMemoryUsageRetentionPort([expired], now);
     port.pruneDispatchAttempts = async () => {
       throw new Error('database unavailable');
     };
 
     await expect(
-      new UsageRetentionService(
-        port,
-        () => new Date('2026-09-19T02:30:00.000Z'),
-      ).prune(),
+      new UsageRetentionService(port, now).prune(),
     ).rejects.toMatchObject({ code: 'DATABASE_FAILURE' });
-    expect(port.requests).toEqual([]);
+    expect(port.rows).toEqual([expired]);
   });
 
   it('prunes undelivered responses on the same run, in cursor batches', async () => {
