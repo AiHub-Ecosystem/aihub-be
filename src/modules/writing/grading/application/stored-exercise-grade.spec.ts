@@ -43,15 +43,29 @@ function snapshot(type = 'short_writing') {
               },
             },
           ]
-        : [
-            {
-              questions_no: 1,
-              question_text: 'It is ____.',
-              question_image: null,
-              explanation: 'One answer.',
-              correct: ['increasing'],
-            },
-          ],
+        : type === 'long_writing'
+          ? [
+              {
+                questions_no: 1,
+                question_text: 'Describe your view.',
+                question_image: null,
+                explanation: 'Use evidence.',
+                hint: ['Explain why.'],
+                correct: {
+                  sample_answer: 'A considered view.',
+                  ai_grading_rubric: 'Reward a clear argument.',
+                },
+              },
+            ]
+          : [
+              {
+                questions_no: 1,
+                question_text: 'It is ____.',
+                question_image: null,
+                explanation: 'One answer.',
+                correct: ['increasing'],
+              },
+            ],
     plannedTypes: ['short_writing'],
   };
 }
@@ -162,6 +176,37 @@ describe('resolveStoredExerciseGradeInput', () => {
         user_answer: 'x'.repeat(1_500),
       }),
     ).resolves.toMatchObject({ question_no: 1 });
+  });
+
+  it('resolves long-writing grading from its retained snapshot and allows 4,000 characters', async () => {
+    const repository = new InMemoryWritingPracticeExerciseRepository();
+    repository.insert(snapshot('long_writing'));
+    const snapshots = new WritingPracticeExerciseSnapshots(repository);
+    const answer = 'x'.repeat(4_000);
+
+    await expect(
+      resolveStoredExerciseGradeInput(snapshots, owner, EXERCISE_ID, {
+        question_no: 1,
+        user_answer: answer,
+      }),
+    ).resolves.toEqual({
+      exercise_type: 'long_writing',
+      instruction: 'Rewrite the sentence.',
+      question_no: 1,
+      question_text: 'Describe your view.',
+      question_image: null,
+      hint: ['Explain why.'],
+      sample_answer: 'A considered view.',
+      ai_grading_rubric: 'Reward a clear argument.',
+      note: null,
+      user_answer: answer,
+    });
+    await expect(
+      resolveStoredExerciseGradeInput(snapshots, owner, EXERCISE_ID, {
+        question_no: 1,
+        user_answer: `${answer}x`,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
   });
 
   it('rejects a retained snapshot with no instruction', async () => {

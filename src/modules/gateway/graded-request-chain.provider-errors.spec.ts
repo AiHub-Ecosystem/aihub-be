@@ -339,6 +339,176 @@ describe('graded request chain', () => {
     planned_types: ['gap_filling', 'short_writing', 'reorder'],
   });
 
+  it('reads, grades and attempts a stored standalone Long Writing exercise', async () => {
+    const exerciseId = '55555555-5555-4555-8555-555555555555';
+    const stored = fixture('longwriting.response.json')['data'] as {
+      meta: Record<string, unknown>;
+      exercise: unknown[];
+    };
+    // A session exercise supplies the owner the harness authenticates as.
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const session = await harness.app.inject(
+      practiceCreate(
+        '14141414-1414-4414-8414-141414141414',
+        'standalone-owner-create',
+      ),
+    );
+    const owned = harness.practiceExercises.snapshotById(
+      session.json<PracticeCreateBody>().data.meta.exercise_id,
+    );
+    if (owned === undefined) throw new Error('owner exercise was not stored');
+    harness.practiceExercises.insert({
+      environment: owned.environment,
+      organizationId: owned.organizationId,
+      endUserId: owned.endUserId,
+      exerciseId,
+      meta: { ...stored.meta, exercise_id: exerciseId },
+      exercise: stored.exercise,
+      plannedTypes: [],
+    });
+
+    const reopened = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}`,
+    });
+    expect(reopened.statusCode).toBe(200);
+    expect(reopened.json()).toMatchObject({
+      data: {
+        meta: { exercise_id: exerciseId },
+        exercise: stored.exercise,
+      },
+    });
+    expect(
+      reopened.json<{ data: Record<string, unknown> }>().data,
+    ).not.toHaveProperty('planned_types');
+
+    const answer = 'A considered Long Writing response.';
+    const submit = (key: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: { 'idempotency-key': key },
+        payload: { answers: { '1': answer } },
+      });
+    const beforeGrade = await submit('standalone-attempt-before-grade');
+    expect(beforeGrade.statusCode).toBe(200);
+    expect(beforeGrade.json()).toMatchObject({
+      data: { status: 'unverified', verified_score: null },
+    });
+
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/grading-micro-exercise' })
+      .reply(200, fixture('micro-grade-short-writing.response.json'));
+    const grade = await harness.app.inject({
+      method: 'POST',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}/grades`,
+      headers: { 'idempotency-key': 'standalone-long-writing-grade' },
+      payload: { question_no: 1, user_answer: answer },
+    });
+    expect(grade.statusCode).toBe(200);
+
+    const afterGrade = await submit('standalone-attempt-after-grade');
+    expect(afterGrade.statusCode).toBe(200);
+    expect(afterGrade.json()).toMatchObject({
+      data: {
+        status: 'verified',
+        verified_score: { aggregate: 10 },
+      },
+    });
+    const history = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+    });
+    expect(history.statusCode).toBe(200);
+    expect(
+      history.json<{ data: { attempts: { status: string }[] } }>().data
+        .attempts,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'unverified' }),
+        expect.objectContaining({ status: 'verified' }),
+      ]),
+    );
+  });
+
+  it('enforces objective and Short Writing limits on the public grade and attempt routes', async () => {
+    const gradeTooLong = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/writing/micro-exercises/grade',
+      headers: { 'idempotency-key': 'short-grade-answer-limit' },
+      payload: { ...microGradeRequest, user_answer: 'x'.repeat(1_501) },
+    });
+    expect(gradeTooLong.statusCode).toBe(400);
+    expect(gradeTooLong.json()).toMatchObject({
+      error: { code: 'INVALID_REQUEST' },
+    });
+
+    const objectiveSessionId = '12121212-1212-4212-8212-121212121212';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const objectiveCreate = await harness.app.inject(
+      practiceCreate(objectiveSessionId, 'objective-answer-limit-create'),
+    );
+    expect(objectiveCreate.statusCode).toBe(200);
+    const objectiveId =
+      objectiveCreate.json<PracticeCreateBody>().data.meta.exercise_id;
+    const objectiveAttempt = (answer: string, key: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${objectiveId}/attempts`,
+        headers: { 'idempotency-key': key },
+        payload: { answers: { '1': answer } },
+      });
+    const accepted = await objectiveAttempt(
+      'x'.repeat(2_000),
+      'objective-answer-2000',
+    );
+    expect(accepted.statusCode).toBe(200);
+    const refused = await objectiveAttempt(
+      'x'.repeat(2_001),
+      'objective-answer-2001',
+    );
+    expect(refused.statusCode).toBe(400);
+    const refusedBody = refused.json<{
+      error: { code: string; details: Record<string, string> };
+    }>();
+    expect(refusedBody.error.code).toBe('INVALID_REQUEST');
+    expect(typeof refusedBody.error.details['answers.1']).toBe('string');
+
+    const shortSessionId = '13131313-1313-4313-8313-131313131313';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, {
+        ...fixture('micro-short_writing.response.json'),
+        planned_types: ['short_writing', 'gap_filling', 'reorder'],
+      });
+    const shortCreate = await harness.app.inject(
+      practiceCreate(shortSessionId, 'short-attempt-answer-limit-create'),
+    );
+    expect(shortCreate.statusCode).toBe(200);
+    const shortId =
+      shortCreate.json<PracticeCreateBody>().data.meta.exercise_id;
+    const shortAttempt = await harness.app.inject({
+      method: 'POST',
+      url: `/v2/ielts/writing/practice-exercises/${shortId}/attempts`,
+      headers: { 'idempotency-key': 'short-attempt-answer-limit' },
+      payload: { answers: { '1': 'x'.repeat(1_501) } },
+    });
+    expect(shortAttempt.statusCode).toBe(400);
+    const shortAttemptBody = shortAttempt.json<{
+      error: { code: string; details: Record<string, string> };
+    }>();
+    expect(shortAttemptBody.error.code).toBe('INVALID_REQUEST');
+    expect(typeof shortAttemptBody.error.details['answers.1']).toBe('string');
+  });
+
   it('assigns a stable exercise_id, stores its snapshot descriptor, and reopens it under a new key', async () => {
     const sessionId = '44444444-4444-4444-8444-444444444444';
     const exerciseIds: string[] = [];
@@ -908,7 +1078,7 @@ describe('graded request chain', () => {
       expect(harness.practiceAttempts.attemptCount).toBe(0);
     });
 
-    it('refuses over-limit answers, keys and strings at the schema', async () => {
+    it('refuses over-limit answers, keys and strings at the request boundary', async () => {
       await createExercise();
       const tooManyKeys = Object.fromEntries(
         Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
@@ -916,10 +1086,10 @@ describe('graded request chain', () => {
       const tooManyItems = {
         '1': Array.from({ length: 201 }, () => 'A'),
       };
-      const tooLongString = { '1': 'x'.repeat(2_001) };
+      const tooLongString = { '1': 'x'.repeat(4_001) };
 
-      // The schema path, asserted so the case fails if a limit is removed
-      // rather than being rejected later by the domain.
+      // The key and item limits are schema-level; the string limit exceeds
+      // the request schema's 4,000-character ceiling.
       for (const [index, answers, keyPath] of [
         [0, tooManyKeys, 'answers'],
         [1, tooManyItems, '/answers/1'],

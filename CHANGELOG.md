@@ -9,6 +9,24 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.34.0] - Unreleased
+
+### Added
+
+- The `/v2/ielts/writing/practice-exercises/{exercise_id}` read, grade, attempt
+  and attempt-history routes support standalone Long Writing exercises, which
+  have no session ID or exercise index. `long_writing` is a new
+  `data.meta.type` value on the read, and that response has no `planned_types`.
+  Long Writing creation declares an optional `data.meta.exercise_id` but does
+  not return it yet; a later release starts retaining new exercises (#2503,
+  ADR-0254).
+
+### Changed
+
+- The retained grade and attempt routes accept Long Writing answers of up to
+  4,000 characters. Short Writing stays at 1,500 characters and objective text
+  answers stay at 2,000.
+
 ## [2.33.0] - Unreleased
 
 ### Changed

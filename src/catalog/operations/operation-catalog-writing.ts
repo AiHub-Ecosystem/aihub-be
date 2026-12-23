@@ -199,6 +199,7 @@ export const WRITING_OPERATIONS = {
     downstreamPath: '/v2/create-longwriting-exercise',
     requestSchema: CreateLongWritingExerciseRequestSchema,
     responseContract: LongWritingExerciseResponseSchema,
+    subjectScopedReplay: true,
     namedDownstreamErrors: ['INVALID_REQUEST'],
   },
   'writing.v2.micro-exercises.grade': {

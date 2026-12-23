@@ -846,8 +846,8 @@ Owner: `writing`
 | environment    | String                   |                                                       |
 | organizationId | String                   | @map("organization_id")                               |
 | endUserId      | String                   | @map("end_user_id")                                   |
-| sessionId      | String                   | @map("session_id")                                    |
-| exerciseIndex  | Int                      | @map("exercise_index")                                |
+| sessionId      | String?                  | @map("session_id")                                    |
+| exerciseIndex  | Int?                     | @map("exercise_index")                                |
 | meta           | Json                     |                                                       |
 | exercise       | Json                     |                                                       |
 | plannedTypes   | Json                     | @map("planned_types")                                 |

@@ -28,11 +28,20 @@ describe('StoredExerciseGradeRequestSchema', () => {
     ['empty answer', { question_no: 1, user_answer: '' }],
     [
       'answer over the limit',
-      { question_no: 1, user_answer: 'x'.repeat(1_501) },
+      { question_no: 1, user_answer: 'x'.repeat(4_001) },
     ],
     ['zero question', { question_no: 0, user_answer: 'x' }],
   ] as const)('rejects %s', (_name, body) => {
     expect(Value.Check(StoredExerciseGradeRequestSchema, body)).toBe(false);
+  });
+
+  it('accepts a long-writing answer at the 4,000-character limit', () => {
+    expect(
+      Value.Check(StoredExerciseGradeRequestSchema, {
+        question_no: 1,
+        user_answer: 'x'.repeat(4_000),
+      }),
+    ).toBe(true);
   });
 });
 

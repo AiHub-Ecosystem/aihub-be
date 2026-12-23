@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import type { PracticeSessionExerciseResponse } from '@/contracts/writing/v2/exercises';
+import { type RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
 import {
   type WritingPracticeExerciseOwner,
   isWritingPracticeExerciseId,
@@ -131,7 +131,7 @@ export class WritingPracticeExerciseSnapshots {
   async get(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-  ): Promise<PracticeSessionExerciseResponse> {
+  ): Promise<RetainedWritingExerciseResponse> {
     const snapshot = isWritingPracticeExerciseId(exerciseId)
       ? await this.repository.findByIdForOwner(owner, exerciseId)
       : undefined;
@@ -142,13 +142,21 @@ export class WritingPracticeExerciseSnapshots {
         retryable: false,
       });
     }
-    // The snapshot was validated by the creation adapter before it was
-    // stored; the JSONB columns only ever hold that validated shape.
-    return {
-      meta: snapshot.meta,
-      exercise: snapshot.exercise,
-      planned_types: snapshot.plannedTypes,
-    } as unknown as PracticeSessionExerciseResponse;
+    const storedExerciseId = snapshot.meta['exercise_id'];
+    if (storedExerciseId !== undefined && storedExerciseId !== exerciseId) {
+      throw internalError('stored Writing exercise identity is malformed');
+    }
+    const meta = { ...snapshot.meta, exercise_id: exerciseId };
+    const data =
+      snapshot.meta['type'] === 'long_writing'
+        ? { meta, exercise: snapshot.exercise }
+        : {
+            meta,
+            exercise: snapshot.exercise,
+            planned_types: snapshot.plannedTypes,
+          };
+    // Creation validates provider JSON before it reaches the durable snapshot.
+    return data as RetainedWritingExerciseResponse;
   }
 }
 
