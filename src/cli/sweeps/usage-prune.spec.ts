@@ -82,7 +82,10 @@ class ClockAwareUsageRetentionPort implements UsageRetentionPort {
       ? { deleted: 0 }
       : {
           deleted: eligible.length,
-          nextCursor: { createdAt: last.createdAt, requestId: last.requestId },
+          nextCursor: {
+            createdAt: last.createdAt.toISOString().replace('Z', '000Z'),
+            requestId: last.requestId,
+          },
         };
   }
 
