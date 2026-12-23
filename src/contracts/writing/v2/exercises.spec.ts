@@ -27,6 +27,44 @@ describe('CreateMicroExerciseRequestSchema', () => {
     ).toBe(true);
   });
 
+  it('accepts the v3-only fields and still rejects unknown fields', () => {
+    const withV3Fields = {
+      ...standaloneRequest,
+      exercise_index: 1,
+      reference: {
+        prompt: 'Write about education.',
+        question_type: 'essay',
+        comments: [{ quote: 'went', explanation: 'Use present tense.' }],
+      },
+    };
+    expect(Value.Check(CreateMicroExerciseRequestSchema, withV3Fields)).toBe(
+      true,
+    );
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, {
+        ...withV3Fields,
+        unexpected_field: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('still requires the v2 reference fields at the top level', () => {
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, {
+        topic: standaloneRequest.topic,
+        writing_task: standaloneRequest.writing_task,
+        criterion: standaloneRequest.criterion,
+        error_code: standaloneRequest.error_code,
+        exercise_index: 1,
+        reference: {
+          prompt: standaloneRequest.prompt,
+          question_type: standaloneRequest.question_type,
+          comments: standaloneRequest.comments,
+        },
+      }),
+    ).toBe(false);
+  });
+
   it('rejects a session_id on standalone creation', () => {
     expect(
       Value.Check(CreateMicroExerciseRequestSchema, {

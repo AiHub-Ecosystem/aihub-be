@@ -43,6 +43,22 @@ describe('createMicroExerciseAdapter', () => {
     });
   });
 
+  it('does not forward v3-only fields to the standalone provider route', () => {
+    const name = 'micro-short_writing.request.json';
+    const input = {
+      ...microInput(name),
+      exercise_index: 1,
+      reference: {
+        prompt: 'Write about education.',
+        question_type: 'essay',
+        comments: [{ quote: 'went', explanation: 'Use present tense.' }],
+      },
+    };
+    const request = createMicroExerciseAdapter.buildRequest(input, context);
+
+    expect(request.body).toEqual(fixtureRecord(name));
+  });
+
   it('maps grammatical_range_accuracy and omits a null exercise type', () => {
     const input = microInput('micro-short_writing.request.json');
     const request = createMicroExerciseAdapter.buildRequest(

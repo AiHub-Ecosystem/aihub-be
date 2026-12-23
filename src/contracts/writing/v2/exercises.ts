@@ -64,6 +64,12 @@ export const CreateMicroExerciseRequestSchema = Type.Object(
   {
     ...ExerciseSelection,
     ...WritingExerciseErrorSchema.properties,
+    exercise_index: Type.Optional(
+      Type.Unknown({ description: 'Ignored for v3 request compatibility.' }),
+    ),
+    reference: Type.Optional(
+      Type.Unknown({ description: 'Ignored for v3 request compatibility.' }),
+    ),
     exercise_type: Type.Optional(
       Type.Union([MicroExerciseTypeSchema, Type.Null()]),
     ),

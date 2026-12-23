@@ -2086,6 +2086,12 @@
                       }
                     }
                   },
+                  "exercise_index": {
+                    "description": "Ignored for v3 request compatibility."
+                  },
+                  "reference": {
+                    "description": "Ignored for v3 request compatibility."
+                  },
                   "exercise_type": {
                     "anyOf": [
                       {

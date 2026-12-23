@@ -1787,8 +1787,10 @@ choose, or set to one of `multiple_choice_single`,
 
 Use the standalone micro-exercise route when your application owns session
 grouping and exercise history. Each call creates one independent exercise and
-does not accept a `session_id`. Use the practice-session route below for a
-persisted exercise plan.
+has no practice-session path parameter. It accepts but ignores the v3-only
+`exercise_index` and `reference` fields; the v2 top-level `prompt`,
+`question_type`, and `comments` remain required, and other extra fields are
+rejected. Use the practice-session route below for a persisted exercise plan.
 
 For practice-session exercises, create and retain one UUID per session as
 `session_id`. Send `exercise_index` (a positive integer), `topic`,
