@@ -81,8 +81,19 @@ Successful output is stable JSONL:
 
 ```json
 {"event":"usage_prune_started","started_at":"2026-09-18T02:30:00.000Z","cutoff":"2025-08-18T02:30:00.000Z","cutoff_source":"database","batch_size":1000}
-{"event":"usage_prune_completed","completed_at":"2026-09-18T02:30:04.000Z","cutoff":"2025-08-18T02:30:00.000Z","cutoff_source":"database","batch_size":1000,"batches":2,"deleted":1234,"status":"completed"}
+{"event":"usage_prune_completed","completed_at":"2026-09-18T02:30:04.000Z","cutoff":"2025-08-18T02:30:00.000Z","cutoff_source":"database","batch_size":1000,"batches":2,"deleted":1234,"dispatch_attempts_deleted":1200,"undelivered_responses_deleted":0,"status":"completed"}
+{"event":"writing_chart_revocation_audit_prune_completed","started_at":"2026-09-18T02:30:04.000Z","completed_at":"2026-09-18T02:30:05.000Z","cutoff":"2024-09-18T02:30:04.000Z","cutoff_source":"database","batch_size":1000,"batches":1,"deleted":0,"status":"completed"}
 ```
+
+The usage completion line is printed as soon as the usage deletes are committed.
+The Writing chart revocation audit prune runs after it and reports its own
+`writing_chart_revocation_audit_prune_completed` or
+`writing_chart_revocation_audit_prune_failed` line, so the command can exit `1`
+after a completed usage prune.
+
+The scheduled wrapper copies each of these completion and failure lines to
+`~/aihub-ops-job.log`. On a non-zero exit they follow the stderr tail as
+`prune <tier> summary: {...}`; all other command output is left out of the log.
 
 An operational failure emits a `usage_prune_failed` event with the cutoff,
 batch count, deleted count, status, and a stable safe error code. It never

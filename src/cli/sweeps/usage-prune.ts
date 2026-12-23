@@ -234,10 +234,7 @@ async function runUsageRetention(
   repository: UsageRetentionPort,
   clock: () => Date,
   emit: (line: string) => void,
-): Promise<{
-  readonly summary: UsageRetentionSummary;
-  readonly completionLine: string;
-}> {
+): Promise<UsageRetentionSummary> {
   const service = new UsageRetentionService(repository, clock);
   let summary: UsageRetentionSummary | undefined;
   let completionLine: string | undefined;
@@ -289,7 +286,10 @@ async function runUsageRetention(
     });
     throw error;
   }
-  return { summary, completionLine };
+  // Emitted here, not after the audit prune: these deletes are already
+  // committed, and an audit failure must not hide them (#892).
+  emit(completionLine);
+  return summary;
 }
 
 async function pruneWritingChartAudits(
@@ -378,16 +378,9 @@ export async function runUsagePruneCommand(
     return runUsagePrunePreview(input, repository, clock, emit);
   }
 
-  const { summary, completionLine } = await runUsageRetention(
-    input,
-    repository,
-    clock,
-    emit,
-  );
+  const summary = await runUsageRetention(input, repository, clock, emit);
   if (shouldPruneWritingChartAudits(input)) {
     await pruneWritingChartAudits(input, databaseUrl, clock, emit);
   }
-
-  emit(completionLine);
   return summary;
 }

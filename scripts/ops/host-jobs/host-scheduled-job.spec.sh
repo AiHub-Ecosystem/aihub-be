@@ -200,6 +200,11 @@ if [[ "${FAKE_DOCKER_FAIL_ONCE_SERVICE:-}" == "$service" &&
   printf 'transient failure\n' >&2
   exit 7
 fi
+if [[ -n "${FAKE_DOCKER_STDOUT_FILE:-}" && "$service" == app-slot-b ]]; then
+  cat "$FAKE_DOCKER_STDOUT_FILE"
+  [[ "${FAKE_DOCKER_STDOUT_EXIT:-0}" == 0 ]] || printf 'usage prune stopped\n' >&2
+  exit "${FAKE_DOCKER_STDOUT_EXIT:-0}"
+fi
 if [[ "${FAKE_DOCKER_FAIL_SERVICE:-}" == "$service" ]] ||
   { [[ -n "${FAKE_DOCKER_FAIL_AFTER_CALLS:-}" ]] &&
     ((call_count > FAKE_DOCKER_FAIL_AFTER_CALLS)); }; then
@@ -318,6 +323,58 @@ APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" p
 assert_not_contains "$test_root/prune-dry-run.out" 'deploy_log_snapshots='
 assert_contains "$FAKE_DOCKER_CALLS" 'usage:prune --target production --dry-run true'
 assert_contains "$FAKE_DOCKER_CALLS" 'usage:prune --target sandbox --dry-run true'
+
+# A prune reports each phase on its own line (#892). The log keeps the summary
+# of every phase, whatever the exit code, and nothing else from stdout.
+usage_done='{"event":"usage_prune_completed","completed_at":"2026-12-24T02:30:04.000Z","cutoff":"2025-11-24T02:30:00.000Z","cutoff_source":"database","batch_size":1000,"batches":2,"deleted":1001,"dispatch_attempts_deleted":7,"undelivered_responses_deleted":3,"status":"completed"}'
+usage_failed='{"event":"usage_prune_failed","failed_at":"2026-12-24T02:30:04.000Z","cutoff":"2025-11-24T02:30:00.000Z","batch_size":1000,"batches":1,"deleted":1000,"dispatch_attempts_deleted":0,"undelivered_responses_deleted":0,"status":"failed","error_code":"DATABASE_FAILURE"}'
+audit_done='{"event":"writing_chart_revocation_audit_prune_completed","started_at":"2026-12-24T02:30:04.000Z","completed_at":"2026-12-24T02:30:05.000Z","cutoff":"2024-12-24T02:30:04.000Z","cutoff_source":"database","batch_size":1000,"batches":1,"deleted":2,"status":"completed"}'
+audit_failed='{"event":"writing_chart_revocation_audit_prune_failed","failed_at":"2026-12-24T02:30:05.000Z","status":"failed","error_code":"DATABASE_FAILURE"}'
+
+run_prune_with_stdout() {
+  local code=$1 expected_status=$2 run_status
+  shift 2
+  printf '%s\n' "$@" >"$test_root/prune-stdout"
+  : >"$AIHUB_HOST_JOB_LOG"
+  : >"$FAKE_DOCKER_CALLS"
+  rm -f "$home_dir/.aihub-host-job-metrics"/prune-*.prom
+  set +e
+  FAKE_DOCKER_STDOUT_FILE="$test_root/prune-stdout" FAKE_DOCKER_STDOUT_EXIT="$code" \
+    bash "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" prune \
+    >"$test_root/prune.out" 2>&1
+  run_status=$?
+  set -e
+  [[ "$run_status" == "$expected_status" ]]
+  # Sandbox runs whatever Production did.
+  assert_contains "$AIHUB_HOST_JOB_LOG" 'prune sandbox service=app-sandbox exit=0'
+}
+
+run_prune_with_stdout 0 0 '{"event":"usage_prune_started"}' "$usage_done" "$audit_done"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production service=app-slot-b exit=0 $usage_done"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production service=app-slot-b exit=0 $audit_done"
+assert_not_contains "$AIHUB_HOST_JOB_LOG" 'usage_prune_started'
+[[ -e "$home_dir/.aihub-host-job-metrics/prune-success.prom" ]]
+
+run_prune_with_stdout 1 1 "$usage_done" "$audit_failed"
+assert_contains "$AIHUB_HOST_JOB_LOG" 'prune production service=app-slot-b exit=1'
+assert_contains "$AIHUB_HOST_JOB_LOG" 'prune production stderr: usage prune stopped'
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production summary: $usage_done"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production summary: $audit_failed"
+[[ -e "$home_dir/.aihub-host-job-metrics/prune-failure.prom" ]]
+[[ ! -e "$home_dir/.aihub-host-job-metrics/prune-success.prom" ]]
+
+# A later batch failed: the committed progress is kept. Text that is not
+# exactly a summary is not, even when it starts or ends like one.
+run_prune_with_stdout 1 1 \
+  'postgres://private-marker@host failed' \
+  "$usage_failed" \
+  "private-marker $usage_failed" \
+  "${usage_failed%\}},\"detail\":\"private-marker\"}" \
+  "${usage_failed/DATABASE_FAILURE/private-marker}"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production summary: $usage_failed"
+assert_not_contains "$AIHUB_HOST_JOB_LOG" 'private-marker'
+[[ "$(grep -c 'prune production summary: ' "$AIHUB_HOST_JOB_LOG")" == 1 ]]
+rm -f "$home_dir/.aihub-host-job-metrics"/prune-*.prom
 
 : >"$FAKE_DOCKER_CALLS"
 : >"$AIHUB_HOST_JOB_LOG"
