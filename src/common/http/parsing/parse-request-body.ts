@@ -4,6 +4,7 @@ import { Value } from '@sinclair/typebox/value';
 import type { FastifyRequest } from 'fastify';
 
 import { containsUnstorableText } from './unstorable-text';
+import { describeValidationFailure } from './validation-failure-report';
 
 /**
  * Whether the caller proved an identity, which decides if a rejection may name
@@ -25,19 +26,11 @@ export function parseRequestBody<S extends TSchema>(
   const authenticated = callerIsAuthenticated(request);
 
   if (!Value.Check(schema, candidate) || containsUnstorableText(candidate)) {
-    const errors = [...Value.Errors(schema, candidate)];
-    const paths = errors.map((error) => ({
-      path: error.path === '' ? '/' : error.path,
-      reason: error.message,
-    }));
-    const details = Object.fromEntries(
-      paths.map((entry) => [entry.path, entry.reason]),
-    );
-    const diagnostic = JSON.stringify({ paths });
+    const failure = describeValidationFailure(schema, candidate);
     throw invalidRequest(
       undefined,
-      authenticated ? details : undefined,
-      diagnostic,
+      authenticated ? failure.details : undefined,
+      failure.diagnostic,
     );
   }
   try {
