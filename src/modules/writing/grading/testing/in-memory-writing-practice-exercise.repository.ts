@@ -5,6 +5,7 @@ import type {
   WritingPracticeExerciseRepositoryPort,
   WritingPracticeExerciseSnapshot,
 } from '@/modules/writing/grading/application/writing-practice-exercise.port';
+import { countRowsByEndUser } from './count-rows-by-end-user';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -163,5 +164,12 @@ export class InMemoryWritingPracticeExerciseRepository
       this.byId.delete(snapshot.exerciseId);
     }
     return Promise.resolve(selected.length);
+  }
+
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return Promise.resolve(countRowsByEndUser(this.byId.values(), subject));
   }
 }

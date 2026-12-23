@@ -75,7 +75,7 @@ describe('end-user erasure across Production and Sandbox databases', () => {
         idempotencyRecords: {
           eraseBatch: async (subject, limit) => ({
             erased: await idempotencyErasure.eraseBatch(subject, limit),
-            pending: 0,
+            pending: await idempotencyErasure.countErasable(subject),
           }),
         },
         pendingIdempotency:

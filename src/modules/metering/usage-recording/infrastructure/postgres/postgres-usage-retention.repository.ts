@@ -1,7 +1,5 @@
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { internalError } from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
-import { asDateOrIso } from '@/common/postgres/row-readers';
 import type {
   BillingIdentities,
   BillingIdentityReader,
@@ -9,26 +7,56 @@ import type {
 import {
   type UsageRetentionBatch,
   type UsageRetentionBatchRequest,
-  type UsageRetentionCursor,
   type UsageRetentionPort,
-  compareUsageRetentionCursor,
 } from '@/modules/metering/usage-recording/application/retention/usage-retention';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 
 // The prune runs inside a SECURITY DEFINER function that computes its own
 // 13-month cutoff: the runtime role holds no DELETE on usage_records (#298).
+//
+// The keyset stays `(created_at, request_id)` (ADR-0023). PostgreSQL picks the
+// next cursor and checks it moved forward, because only it holds both halves of
+// that order: microsecond instants, which a JavaScript Date rounds, and the
+// collation of request IDs (#1253). The cursor travels as UTC text so nothing
+// rounds it on the way back.
 export const USAGE_RETENTION_BATCH_SQL = `
-  SELECT created_at, request_id
-  FROM public.prune_expired_usage_records($1, $2, $3)
+  WITH pruned AS (
+    SELECT created_at, request_id
+    FROM public.prune_expired_usage_records($1, $2::text::timestamptz, $3)
+  )
+  SELECT
+    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      AS created_at,
+    request_id,
+    (count(*) OVER ())::int AS deleted,
+    ($2::text IS NULL
+      OR (pruned.created_at, request_id) > ($2::text::timestamptz, $3::text))
+      AS advanced
+  FROM pruned
+  ORDER BY pruned.created_at DESC, request_id DESC
+  LIMIT 1
 `;
 
 // Undelivered responses prune through their own SECURITY DEFINER function
 // (migration 0099): the runtime role holds no DELETE on the append-only
 // table, exactly as for usage_records.
 export const UNDELIVERED_RETENTION_BATCH_SQL = `
-  SELECT created_at, request_id
-  FROM public.prune_expired_undelivered_responses($1, $2, $3)
+  WITH pruned AS (
+    SELECT created_at, request_id
+    FROM public.prune_expired_undelivered_responses($1, $2::text::timestamptz, $3)
+  )
+  SELECT
+    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      AS created_at,
+    request_id,
+    (count(*) OVER ())::int AS deleted,
+    ($2::text IS NULL
+      OR (pruned.created_at, request_id) > ($2::text::timestamptz, $3::text))
+      AS advanced
+  FROM pruned
+  ORDER BY pruned.created_at DESC, request_id DESC
+  LIMIT 1
 `;
 
 export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
@@ -53,20 +81,11 @@ const USAGE_RETENTION_PREVIEW_SQL = `
     (SELECT count(*)::text FROM undelivered_responses WHERE created_at < $1) AS undelivered_responses
 `;
 
-function cursorFromRow(value: unknown): UsageRetentionCursor {
-  if (!isRecord(value) || typeof value['request_id'] !== 'string') {
-    throw internalError('usage retention row is invalid');
-  }
-  const createdAt = asDateOrIso(value['created_at']);
-  if (createdAt === undefined || value['request_id'].length === 0) {
-    throw internalError('usage retention row is invalid');
-  }
-  return { createdAt, requestId: value['request_id'] };
-}
-
 interface UsageRetentionRow {
-  readonly created_at: Date;
+  readonly created_at: string;
   readonly request_id: string;
+  readonly deleted: number;
+  readonly advanced: boolean;
 }
 
 interface DispatchAttemptRetentionRow {
@@ -120,11 +139,17 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
         request.after?.createdAt ?? null,
         request.after?.requestId ?? null,
       );
-      const cursors = rows.map(cursorFromRow).sort(compareUsageRetentionCursor);
-      const nextCursor = cursors[cursors.length - 1];
-      return nextCursor === undefined
-        ? { deleted: 0 }
-        : { deleted: cursors.length, nextCursor };
+      const last = rows[0];
+      if (last === undefined) return { deleted: 0 };
+      // Thrown inside the transaction, so a batch that did not move forward
+      // rolls back instead of committing deletes the run would not report.
+      if (!last.advanced) {
+        throw internalError('usage retention cursor did not advance');
+      }
+      return {
+        deleted: last.deleted,
+        nextCursor: { createdAt: last.created_at, requestId: last.request_id },
+      };
     }, CONTROL_PLANE_TRANSACTION_OPTIONS);
   }
 

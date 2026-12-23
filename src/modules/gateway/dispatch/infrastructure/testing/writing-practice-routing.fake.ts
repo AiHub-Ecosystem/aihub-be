@@ -33,5 +33,8 @@ export function fakeWritingPracticeRouting(): WritingPracticeRoutingPort & {
       }
       return Promise.resolve(erased);
     },
+    countSubjectAssignments() {
+      return Promise.resolve(assignments.size);
+    },
   };
 }

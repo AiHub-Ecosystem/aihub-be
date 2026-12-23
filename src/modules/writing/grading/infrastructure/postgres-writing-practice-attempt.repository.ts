@@ -204,6 +204,18 @@ export class PostgresWritingPracticeAttemptRepository
     });
     return result.count;
   }
+
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.client.writingPracticeAttempt.count({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+    });
+  }
 }
 
 function parseScore(value: unknown): StoredPracticeAttempt['reportedScore'] {

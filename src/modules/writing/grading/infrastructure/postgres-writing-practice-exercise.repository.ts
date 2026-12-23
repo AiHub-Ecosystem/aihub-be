@@ -180,4 +180,16 @@ export class PostgresWritingPracticeExerciseRepository
     });
     return result.count;
   }
+
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.client.writingPracticeExercise.count({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+    });
+  }
 }

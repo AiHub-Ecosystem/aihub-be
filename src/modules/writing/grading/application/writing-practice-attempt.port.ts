@@ -45,6 +45,11 @@ export interface WritingPracticeAttemptRepositoryPort {
     },
     limit: number,
   ): Promise<number>;
+  /** Retained attempts of one subject. */
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
   /**
    * The database clock, read inside the same transaction as the grade rows,
    * so the submission boundary and the grade commit times are comparable.

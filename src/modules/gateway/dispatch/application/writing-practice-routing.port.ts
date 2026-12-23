@@ -29,4 +29,6 @@ export interface WritingPracticeRoutingPort {
   }): Promise<WritingPracticeSubjectUpstreams>;
   /** Removes at most `limit` assignments of the subject. */
   eraseSubjectAssignments(key: ErasureSubject, limit: number): Promise<number>;
+  /** Assignments the subject still owns. */
+  countSubjectAssignments(key: ErasureSubject): Promise<number>;
 }

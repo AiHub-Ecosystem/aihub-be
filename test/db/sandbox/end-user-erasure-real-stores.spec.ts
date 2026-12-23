@@ -273,7 +273,7 @@ describe('end-user erasure sweep with real stores', () => {
           }
           return {
             erased: await idempotencyErasure.eraseBatch(subject, limit),
-            pending: 0,
+            pending: await idempotencyErasure.countErasable(subject),
           };
         },
       },
@@ -607,6 +607,55 @@ describe('end-user erasure sweep with real stores', () => {
     }
   });
 
+  // #2497: a step completes on `pending`, so every store must count the rows
+  // its batch left behind and must not count another owner's.
+  it('reports the exact rows each store still holds after a batch', async () => {
+    await seedEveryStore(sandboxClient, [
+      { label: 'subject_1', value: SUBJECT },
+      { label: 'subject_2', value: SUBJECT },
+      { label: 'subject_3', value: SUBJECT },
+      { label: 'other_user', value: OTHER_USER },
+      { label: 'other_org', value: SAME_ID_OTHER_ORG },
+    ]);
+    await sandboxClient.writingPracticeSessionAssignment.createMany({
+      data: [SUBJECT, SUBJECT, SUBJECT, OTHER_USER, SAME_ID_OTHER_ORG].map(
+        (owner, index) => ({
+          ...owner,
+          sessionKey: `session_exact_${index}`,
+          useDev: false,
+        }),
+      ),
+    });
+    const stores = storesFor('sandbox');
+
+    for (const name of [
+      'writingChartUploads',
+      'speakingAudio',
+      'speakingGradingJobs',
+      'speakingResultOwnership',
+      'idempotencyRecords',
+      // Children first: deleting an exercise cascades to its attempts.
+      'writingPracticeAttempts',
+      'writingPracticeGrades',
+      'writingPracticeExercises',
+      'usageRecords',
+      'writingPracticeAssignments',
+    ] as const) {
+      const passes = [
+        await stores[name].eraseBatch(SUBJECT, 2),
+        // Exactly the last row: nothing is left, so no empty pass follows.
+        await stores[name].eraseBatch(SUBJECT, 1),
+      ];
+      expect({ name, passes }).toEqual({
+        name,
+        passes: [
+          { erased: 2, pending: 1 },
+          { erased: 1, pending: 0 },
+        ],
+      });
+    }
+  });
+
   type Runtime = ReturnType<typeof createFixturePrismaClient>;
 
   /**
@@ -616,7 +665,10 @@ describe('end-user erasure sweep with real stores', () => {
    */
   async function seedEveryStore(
     runtime: Runtime,
-    subjects: typeof SUBJECTS,
+    subjects: readonly {
+      readonly label: string;
+      readonly value: typeof SUBJECT;
+    }[],
   ): Promise<void> {
     // Each row carries the environment of the database it lives in, so the
     // stores read exactly what a real tier would have written; the chart seed

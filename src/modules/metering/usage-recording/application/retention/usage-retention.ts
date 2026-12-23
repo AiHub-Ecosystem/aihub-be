@@ -6,8 +6,14 @@ import type { BillingIdentities } from '@/modules/metering/public/billing-statem
 export const USAGE_PRUNE_BATCH_SIZE = 1000;
 const USAGE_RETENTION_MONTHS = 13;
 
+/**
+ * The last row a batch deleted. `createdAt` is a string because the column
+ * holds microseconds and `Date` holds milliseconds: a rounded cursor makes a
+ * later row in the same millisecond look like a step backwards (#1253).
+ */
 export interface UsageRetentionCursor {
-  readonly createdAt: Date;
+  /** UTC with six fraction digits, so string order is time order. */
+  readonly createdAt: string;
   readonly requestId: string;
 }
 
@@ -22,6 +28,11 @@ export interface UsageRetentionBatch {
 }
 
 export interface UsageRetentionPort {
+  /**
+   * Deletes one batch after `request.after` in the database's
+   * `(created_at, request_id)` order. It rejects, and deletes nothing, when
+   * the batch would not move the cursor forward in that order.
+   */
   pruneBatch(request: UsageRetentionBatchRequest): Promise<UsageRetentionBatch>;
   /**
    * The same cursor-batched prune for Undelivered responses (ADR-0258),
@@ -114,29 +125,28 @@ function validDate(value: Date): boolean {
   return !Number.isNaN(value.getTime());
 }
 
-export function compareUsageRetentionCursor(
-  left: UsageRetentionCursor,
-  right: UsageRetentionCursor,
-): number {
-  const timeDifference = left.createdAt.getTime() - right.createdAt.getTime();
-  if (timeDifference !== 0) {
-    return timeDifference;
-  }
-  if (left.requestId < right.requestId) {
-    return -1;
-  }
-  if (left.requestId > right.requestId) {
-    return 1;
-  }
-  return 0;
+/**
+ * Whether the cursor moved on. The order of request IDs at one instant follows
+ * the database collation, so the port checks that order before it commits; here
+ * an equal instant only has to name another row.
+ */
+function cursorAdvanced(
+  next: UsageRetentionCursor,
+  after: UsageRetentionCursor,
+): boolean {
+  return next.createdAt === after.createdAt
+    ? next.requestId !== after.requestId
+    : next.createdAt > after.createdAt;
 }
+
+const CURSOR_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 function validCursor(value: unknown): value is UsageRetentionCursor {
   return (
     isRecord(value) &&
     'createdAt' in value &&
-    value['createdAt'] instanceof Date &&
-    validDate(value['createdAt']) &&
+    typeof value['createdAt'] === 'string' &&
+    CURSOR_INSTANT.test(value['createdAt']) &&
     'requestId' in value &&
     typeof value['requestId'] === 'string' &&
     value['requestId'].length > 0
@@ -202,15 +212,13 @@ export class UsageRetentionService {
         invalidBatch();
       }
       if (batch.deleted === 0) break;
+      // The batch has committed: count it before a check that may stop the run,
+      // so the failed event still reports every delete (#1253).
+      onBatch(batch.deleted);
       if (!validCursor(batch.nextCursor)) invalidBatch();
-      if (
-        after !== undefined &&
-        compareUsageRetentionCursor(batch.nextCursor, after) <= 0
-      ) {
+      if (after !== undefined && !cursorAdvanced(batch.nextCursor, after)) {
         invalidBatch();
       }
-
-      onBatch(batch.deleted);
       after = batch.nextCursor;
     }
   }

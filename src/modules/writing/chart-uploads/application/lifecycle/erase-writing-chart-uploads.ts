@@ -8,7 +8,10 @@ import type {
 
 export interface WritingChartErasureResult {
   readonly erased: number;
-  /** Uploads left in place; a later call retries them. */
+  /**
+   * Uploads the subject still has after this call: those it had to leave in
+   * place and those beyond its limit. A later call retries them.
+   */
   readonly pending: number;
   readonly reason_code?: 'chart_store_unavailable';
 }
@@ -35,28 +38,22 @@ export class EraseWritingChartUploads {
   ): Promise<WritingChartErasureResult> {
     const now = await this.clock();
     let erased = 0;
-    let pending = 0;
     let chartStoreUnavailable = false;
     for (const upload of await this.repository.erasureCandidates(
       subject,
       limit,
     )) {
-      if (isWritingChartErasurePending(upload, now)) {
-        pending += 1;
-        continue;
-      }
+      if (isWritingChartErasurePending(upload, now)) continue;
       if (!(await this.deleteObjects(upload))) {
-        pending += 1;
         chartStoreUnavailable = true;
         continue;
       }
       const outcome = await this.repository.removeErasedUpload(upload, now);
       if (outcome === 'deleted') erased += 1;
-      else if (outcome === 'pending') pending += 1;
     }
     return {
       erased,
-      pending,
+      pending: await this.repository.countByEndUser(subject),
       ...(chartStoreUnavailable
         ? { reason_code: 'chart_store_unavailable' as const }
         : {}),

@@ -243,6 +243,8 @@ export interface SpeakingAudioErasureRepositoryPort {
     subject: ErasureSubject,
     limit: number,
   ): Promise<readonly SpeakingAudioErasureCandidate[]>;
+  /** Intents and assets the subject still has in this database. */
+  countByEndUser(subject: ErasureSubject): Promise<number>;
   /** Removes the row only if it is still the candidate the caller erased. */
   removeErasedAudio(
     candidate: SpeakingAudioErasureCandidate,

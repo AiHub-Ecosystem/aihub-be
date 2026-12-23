@@ -14,6 +14,11 @@ export interface SpeakingV2ResultOwnershipPort {
     },
     limit: number,
   ): Promise<number>;
+  /** Ownership rows the subject still has in this database. */
+  countByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
   record(
     owner: SpeakingV2ResultOwner,
     kind: SpeakingV2ResultKind,

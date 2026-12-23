@@ -39,9 +39,15 @@ function erase(
     if (key === options.failingKey) throw new Error('storage timed out');
     deletedKeys.push(key);
   };
+  let remaining = uploads.length;
   const repository: WritingChartErasureRepositoryPort = {
-    erasureCandidates: async () => uploads,
-    removeErasedUpload: async () => options.removed ?? 'deleted',
+    erasureCandidates: async (_subject, limit) => uploads.slice(0, limit),
+    countByEndUser: async () => remaining,
+    removeErasedUpload: async () => {
+      const outcome = options.removed ?? 'deleted';
+      if (outcome !== 'pending') remaining -= 1;
+      return outcome;
+    },
   };
   const useCase = new EraseWritingChartUploads(
     repository,
@@ -84,6 +90,7 @@ describe('EraseWritingChartUploads', () => {
         seenLimits.push(limit);
         return [];
       },
+      countByEndUser: async () => 0,
       removeErasedUpload: async () => 'deleted',
     };
     const useCase = new EraseWritingChartUploads(
@@ -100,6 +107,16 @@ describe('EraseWritingChartUploads', () => {
       7,
     );
     expect(seenLimits).toEqual([7]);
+  });
+
+  it('counts the uploads beyond its limit as pending', async () => {
+    const { result } = erase([
+      upload('published', { expiresAt: URL_CLOSED }),
+      upload('published', { expiresAt: URL_CLOSED }),
+      upload('published', { expiresAt: URL_CLOSED }),
+    ]);
+
+    await expect(result).resolves.toEqual({ erased: 2, pending: 1 });
   });
 
   it('touches no object while a publisher or an upload URL may still write one', async () => {

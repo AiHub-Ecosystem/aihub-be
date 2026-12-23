@@ -89,10 +89,17 @@ export function operatorErasureSteps(
       new PostgresWritingPracticeAttemptRepository(runtime),
       new PostgresWritingPracticeGradeRepository(runtime),
     );
+  const exercises = (): EraseWritingPracticeExercises =>
+    new EraseWritingPracticeExercises(
+      new PostgresWritingPracticeExerciseRepository(runtime),
+    );
+  const practiceRouting = (): PostgresWritingPracticeRouting =>
+    new PostgresWritingPracticeRouting(runtime);
   const steps: EndUserErasureStoreSteps = {
     idempotencyRecords: countedErasureStep(
       async (subject, limit) =>
         await idempotencyErasure.eraseBatch(subject, limit),
+      async (subject) => await idempotencyErasure.countErasable(subject),
     ),
     pendingIdempotency: async (subject) =>
       await idempotencyErasure.countPending(subject),
@@ -117,10 +124,12 @@ export function operatorErasureSteps(
     ),
     speakingGradingJobs: countedErasureStep(
       async (subject, limit) => await speaking.jobs.execute(subject, limit),
+      async (subject) => await speaking.jobs.countRemaining(subject),
     ),
     speakingResultOwnership: countedErasureStep(
       async (subject, limit) =>
         await speaking.ownership.execute(subject, limit),
+      async (subject) => await speaking.ownership.countRemaining(subject),
     ),
     liveSpeakingJobs: async (subject) => await speaking.jobs.countLive(subject),
     // Locked rows are skipped, not erased; the step reports them pending so it
@@ -132,28 +141,25 @@ export function operatorErasureSteps(
         ).eraseActorBatch(subject, limit),
     ),
     practiceUpstreams: async (key) =>
-      await new PostgresWritingPracticeRouting(runtime).listSubjectUpstreams(
-        key,
-      ),
+      await practiceRouting().listSubjectUpstreams(key),
     writingPracticeAssignments: countedErasureStep(
       async (subject, limit) =>
-        await new PostgresWritingPracticeRouting(
-          runtime,
-        ).eraseSubjectAssignments(subject, limit),
+        await practiceRouting().eraseSubjectAssignments(subject, limit),
+      async (subject) =>
+        await practiceRouting().countSubjectAssignments(subject),
     ),
     writingPracticeExercises: countedErasureStep(
       async (subject, limit) =>
-        (
-          await new EraseWritingPracticeExercises(
-            new PostgresWritingPracticeExerciseRepository(runtime),
-          ).execute(subject, limit)
-        ).erased,
+        (await exercises().execute(subject, limit)).erased,
+      async (subject) => await exercises().countRemaining(subject),
     ),
     writingPracticeAttempts: countedErasureStep(
       async (subject, limit) => await attempts().eraseAttempts(subject, limit),
+      async (subject) => await attempts().countAttempts(subject),
     ),
     writingPracticeGrades: countedErasureStep(
       async (subject, limit) => await attempts().eraseGrades(subject, limit),
+      async (subject) => await attempts().countGrades(subject),
     ),
     writingProvider: realWritingProvider(databaseNow),
     databaseNow,
