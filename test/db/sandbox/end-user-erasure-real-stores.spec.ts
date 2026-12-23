@@ -376,10 +376,8 @@ describe('end-user erasure sweep with real stores', () => {
     const usage = new PostgresUsageActorAnonymizationRepository(client);
     const executors = stepsFor('production', {
       usageRecords: {
-        eraseBatch: async (subject, limit) => ({
-          erased: await usage.anonymizeActorBatch(subject, limit),
-          pending: 0,
-        }),
+        eraseBatch: async (subject, limit) =>
+          await usage.eraseActorBatch(subject, limit),
       },
     });
 

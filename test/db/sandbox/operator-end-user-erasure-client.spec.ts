@@ -155,6 +155,91 @@ describe('operator end-user erasure composition', () => {
     }
   });
 
+  // #2496: anonymize_usage_actor claims rows with SKIP LOCKED, so a row a
+  // concurrent transaction holds is skipped. The step must keep reporting it
+  // as pending instead of completing while it still carries the actor.
+  it('keeps the usage step non-completed while a locked row still holds the actor', async () => {
+    await pool.query('DELETE FROM usage_records WHERE organization_id = $1', [
+      ORG,
+    ]);
+    await pool.query(
+      `INSERT INTO api_keys (id, organization_id, key_hash, key_prefix, name)
+       VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x', $1)
+       ON CONFLICT DO NOTHING`,
+      [`ak_${ORG}`, ORG],
+    );
+    for (const [requestId, actorId] of [
+      ['req_usage_free', SUBJECT.endUserId],
+      ['req_usage_locked', SUBJECT.endUserId],
+      ['req_usage_other', 'learner-other'],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO usage_records (
+           request_id, organization_id, api_key_id, actor_id, service,
+           operation, environment, outcome, http_status, billable_requests,
+           metering_status, total_ms, created_at)
+         VALUES ($1, $2, $3, $4, 'writing', 'writing.task2.grade',
+           'production', 'success', 200, 1, 'complete', 10, $5)`,
+        [requestId, ORG, `ak_${ORG}`, actorId, NOW],
+      );
+    }
+    const billingTotals = async (): Promise<unknown> =>
+      (
+        await pool.query(
+          `SELECT count(*)::int AS rows, sum(billable_requests)::int AS billable
+           FROM usage_records WHERE organization_id = $1`,
+          [ORG],
+        )
+      ).rows[0];
+    const before = await billingTotals();
+    const claim = {
+      operationId: 'eue_composition_usage',
+      environment: 'production',
+      stepName: 'usage_records',
+      claimToken: '1',
+      subject: SUBJECT,
+      fenceStartedAt: NOW,
+      cursor: undefined,
+      attempts: 1,
+    } as const;
+    const actorOf = async (requestId: string): Promise<string | null> =>
+      (
+        await pool.query<{ actor_id: string | null }>(
+          'SELECT actor_id FROM usage_records WHERE request_id = $1',
+          [requestId],
+        )
+      ).rows[0]?.actor_id ?? null;
+
+    const locker = await pool.connect();
+    try {
+      await locker.query('BEGIN');
+      await locker.query(
+        'SELECT 1 FROM usage_records WHERE request_id = $1 FOR UPDATE',
+        ['req_usage_locked'],
+      );
+
+      await expect(client.executors.usage_records(claim)).resolves.toEqual({
+        kind: 'progress',
+        evidence: { erased: 1, pending: 1 },
+      });
+      expect(await actorOf('req_usage_free')).toBeNull();
+      expect(await actorOf('req_usage_locked')).toBe(SUBJECT.endUserId);
+
+      await locker.query('COMMIT');
+    } finally {
+      locker.release();
+    }
+
+    await expect(client.executors.usage_records(claim)).resolves.toEqual({
+      kind: 'completed',
+      evidence: { erased: 1, pending: 0 },
+    });
+    expect(await actorOf('req_usage_locked')).toBeNull();
+    expect(await actorOf('req_usage_other')).toBe('learner-other');
+    // ADR-0231 D7: anonymization keeps every billing row.
+    expect(await billingTotals()).toEqual(before);
+  });
+
   it('keeps the database-only steps working when object storage is misconfigured', async () => {
     // A credential plus an endpoint the factory rejects makes building the
     // chart storage throw. That fault must stay inside the chart step instead
