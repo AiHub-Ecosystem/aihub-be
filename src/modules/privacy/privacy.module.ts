@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import {
-  CONTROL_PLANE_PRISMA_CLIENT,
+  CONTROL_PLANE_READ_PRISMA_CLIENT,
   type PrismaClientHolder,
 } from '@/modules/persistence/persistence.module';
 import {
@@ -13,8 +13,11 @@ import { PostgresEndUserErasureRepository } from './infrastructure/postgres-end-
 @Module({
   providers: [
     {
+      // The workflow lives in the Production control plane for both tiers. The
+      // Sandbox control-plane client points at Sandbox's own database, where no
+      // workflow is ever written, so the fence reads through the shared login.
       provide: END_USER_ERASURE_FENCE,
-      inject: [CONTROL_PLANE_PRISMA_CLIENT],
+      inject: [CONTROL_PLANE_READ_PRISMA_CLIENT],
       useFactory: (controlPlane: PrismaClientHolder): EndUserErasureFencePort =>
         new PostgresEndUserErasureRepository(controlPlane.prisma),
     },

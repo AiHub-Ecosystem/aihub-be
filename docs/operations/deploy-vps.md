@@ -343,7 +343,8 @@ login, as required by [ADR-0056](../adr/0056-customer-sandbox-test-tier.md) and
 [ADR-0182](../adr/0182-security-reads-use-postgres-writer.md). Point its
 direct and PgBouncer URLs at that primary. The provisioning script creates
 the reader role on the production database with only the columns needed for
-Sandbox admission and authentication (`aihub_sandbox_reader`, Q14) — the
+Sandbox admission, authentication and End-User erasure
+(`aihub_sandbox_reader`, Q14) — the
 grant set it applies is:
 
 ```sql
@@ -362,6 +363,16 @@ GRANT SELECT (organization_id, issuer, jwks_url, public_keys_jwks,
               allowed_algorithms, max_assertion_ttl_seconds, status,
               jwks_cache_version)
   ON organization_identity_configs TO aihub_sandbox_reader;
+-- End-User erasure fence and Sandbox steps; row policies limit the updates
+-- to Sandbox steps (migration 0115, ADR-0231).
+GRANT SELECT (operation_id, organization_id, end_user_id, status,
+              fence_started_at, created_at, completed_at),
+      UPDATE (status, completed_at, updated_at)
+  ON end_user_erasure_workflows TO aihub_sandbox_reader;
+GRANT SELECT,
+      UPDATE (status, attempts, last_error_code, completion_evidence, cursor,
+              claim_token, claimed_by, lease_expires_at, not_before, updated_at)
+  ON end_user_erasure_steps TO aihub_sandbox_reader;
 ```
 
 Set the role password interactively with `\password aihub_sandbox_reader`;

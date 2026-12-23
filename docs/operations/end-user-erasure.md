@@ -7,7 +7,6 @@ This runbook covers erasure of one `(organization_id, end_user_id)` subject acro
 - Confirm the customer's support reference and the exact Organization and End-User ID. Both are required for every subject operation.
 - The workflow fences the subject in `UserIdentityGuard` as soon as it starts. New requests for that subject receive `409 END_USER_ERASURE_IN_PROGRESS` with `retryable: false`.
 - Run every command from the Production tier, with `--target production` on `erase`, `erase-resume` and `erase-abandon`. The workflow lives in the control-plane database and one operation covers both tiers, so there is no Sandbox-only erasure; `--target sandbox` is refused.
-- Known limit: the scheduled sweep cannot run the `sandbox` steps yet, so they stay `pending` and Sandbox data is not erased ([#2259](https://github.com/AiHub-Ecosystem/aihub-be/issues/2259)).
 
 ## Start
 
@@ -45,7 +44,7 @@ Abandon stops automatic retries and releases the admission fence, but keeps the 
 
 ## Scheduled sweep
 
-The host crontab runs `end-user-erase-sweep` every five minutes on each tier. The sweep claims leased steps for its own environment, executes them, and records the outcome. Leases use the Postgres clock, so a stale worker cannot overwrite a replacement claim.
+The host crontab runs `end-user-erase-sweep` every five minutes on each tier. The sweep claims leased steps for its own environment, executes them, and records the outcome. The Sandbox sweep records its progress in the Production control plane through the `aihub_sandbox_reader` login, which can change Sandbox steps only. Leases use the Postgres clock, so a stale worker cannot overwrite a replacement claim.
 
 ## Writing provider credentials
 

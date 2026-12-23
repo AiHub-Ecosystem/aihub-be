@@ -179,6 +179,11 @@ BEGIN
   IF to_regclass('public.operation_suspensions') IS NOT NULL THEN
     EXECUTE 'GRANT SELECT ON public.operation_suspensions TO aihub_sandbox_reader';
   END IF;
+  -- Row policies from migration 0115 limit these updates to Sandbox steps.
+  IF to_regclass('public.end_user_erasure_steps') IS NOT NULL THEN
+    EXECUTE 'GRANT SELECT (operation_id, organization_id, end_user_id, status, fence_started_at, created_at, completed_at), UPDATE (status, completed_at, updated_at) ON public.end_user_erasure_workflows TO aihub_sandbox_reader';
+    EXECUTE 'GRANT SELECT, UPDATE (status, attempts, last_error_code, completion_evidence, cursor, claim_token, claimed_by, lease_expires_at, not_before, updated_at) ON public.end_user_erasure_steps TO aihub_sandbox_reader';
+  END IF;
   IF to_regclass('public.email_daily_send_budgets') IS NOT NULL THEN
     EXECUTE 'GRANT SELECT, INSERT, UPDATE ON public.email_daily_send_budgets TO aihub_email_budget';
   END IF;

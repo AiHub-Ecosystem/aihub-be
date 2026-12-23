@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 
-import { createTestPool } from '../shared/database';
+import { createTestPool } from '../../shared/database';
 
 let pool: Pool;
 

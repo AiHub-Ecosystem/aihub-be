@@ -7,10 +7,10 @@ import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-u
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 
-import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
-import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
-import { createTestPool, testDatabaseUrl } from '../shared/database';
-import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+import { completedIdempotencyRecord } from '../../../support/privacy/completed-idempotency-record';
+import { erasureStepFixture } from '../../../support/privacy/end-user-erasure-step-fixture';
+import { createTestPool, testDatabaseUrl } from '../../shared/database';
+import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 
 const ORG = 'org_e2e_erasure';
 const OTHER_ORG = 'org_e2e_erasure_other';

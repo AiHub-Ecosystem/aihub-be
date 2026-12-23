@@ -4,8 +4,8 @@ import { END_USER_ERASURE_STEPS } from '@/modules/privacy/domain/end-user-erasur
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
-import { createTestPool, testDatabaseUrl } from '../shared/database';
-import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+import { createTestPool, testDatabaseUrl } from '../../shared/database';
+import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 
 const ORGANIZATION = 'org_erasure_a';
 const OTHER_ORGANIZATION = 'org_erasure_b';
