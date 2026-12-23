@@ -1785,6 +1785,11 @@ choose, or set to one of `multiple_choice_single`,
 `multiple_choice_multiple`, `choose_from_list`, `gap_filling`, `annotation`,
 `reorder`, or `short_writing`.
 
+Use the standalone micro-exercise route when your application owns session
+grouping and exercise history. Each call creates one independent exercise and
+does not accept a `session_id`. Use the practice-session route below for a
+persisted exercise plan.
+
 For practice-session exercises, create and retain one UUID per session as
 `session_id`. Send `exercise_index` (a positive integer), `topic`,
 `writing_task`, `criterion`, and `error_code`. Keep `writing_task` and

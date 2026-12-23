@@ -2,12 +2,40 @@ import { Value } from '@sinclair/typebox/value';
 
 import { fixtureRecord } from '../../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import {
+  CreateMicroExerciseRequestSchema,
   MicroExerciseResponseSchema,
   PracticeAttemptResponseEnvelopeSchema,
   PracticeSessionExerciseResponseSchema,
   SubmitPracticeAttemptRequestSchema,
   WritingPracticeExercisePathSchema,
 } from './exercises';
+
+describe('CreateMicroExerciseRequestSchema', () => {
+  const standaloneRequest = {
+    topic: 'Education',
+    writing_task: 2,
+    criterion: 'grammatical_range_accuracy',
+    error_code: 'verb_tense',
+    prompt: 'Write an essay about education.',
+    question_type: 'essay',
+    comments: [{ quote: 'went', explanation: 'Use present tense here.' }],
+  };
+
+  it('accepts standalone creation without a session_id', () => {
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, standaloneRequest),
+    ).toBe(true);
+  });
+
+  it('rejects a session_id on standalone creation', () => {
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, {
+        ...standaloneRequest,
+        session_id: '123e4567-e89b-42d3-a456-426614174000',
+      }),
+    ).toBe(false);
+  });
+});
 
 function practiceData(exerciseId?: string) {
   const response = fixtureRecord('micro-gap_filling.response.json');

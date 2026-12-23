@@ -843,9 +843,8 @@ errors, owned by an **Organization** and **End-User ID** pair in one
 attempts, and grades.
 
 **Micro-exercise**:
-One generated Writing practice task in a **Writing practice session**. Its
-stable AIHUB identity is scoped by the caller's session and exercise index, and
-its provider identity remains downstream evidence.
+One generated Writing practice task. A Micro-exercise may be used independently
+or as one item in a **Writing practice session**.
 
 **Practice attempt**:
 One learner submission for one **Micro-exercise**. It carries the submitted
