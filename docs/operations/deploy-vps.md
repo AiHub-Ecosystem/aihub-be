@@ -3974,6 +3974,25 @@ secrets:
   the main-only CI image publisher uses it, to push. The name is historical.
   CD and the host never receive it)
 
+#### When a runner cannot reach the host over SSH
+
+Two steps open an SSH connection from a GitHub runner: "Read active tier
+revisions" in CI and "Configure SSH" in CD. Some runners cannot reach the host
+while it is healthy (#2516). Both steps stop after three connection timeouts and
+log `class=connection_timeout`, the runner's public address, and whether the
+host answered on port 443. They never log the host's address, user, or port.
+
+1. Check that the host is up from another network: `ops/status.sh`, or the
+   public `/health` route.
+2. If it is up, use "Re-run failed jobs" on that run. GitHub assigns another
+   runner, and both steps come before any change on the host. If the failed run
+   is CI, CD starts by itself once CI passes.
+3. If two re-runs also fail, stop and record the `SSH setup diagnostics` line of
+   each attempt in #2533. Do not open another public port: the failure has also
+   been seen on port 443.
+
+If the host is down from every network, this section does not apply.
+
 #### Registry credentials
 
 | Credential        | Scope                             | Lives in                                                          |
