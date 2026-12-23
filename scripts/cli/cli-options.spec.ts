@@ -809,5 +809,9 @@ describe('operator CLI safety', () => {
     ).toBe(true);
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');
+    // Only the Production tier starts an erasure; each tier sweeps its own
+    // runtime database, so --target names that database (#2259).
+    expect([...CONTROL_PLANE_COMMANDS]).toContain('end-user:erase');
+    expect([...CONTROL_PLANE_COMMANDS]).not.toContain('end-user:erase-sweep');
   });
 });

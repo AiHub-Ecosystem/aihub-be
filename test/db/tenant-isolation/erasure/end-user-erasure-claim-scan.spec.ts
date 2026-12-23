@@ -3,10 +3,10 @@ import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-u
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import type { Pool } from 'pg';
-import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
+import { erasureStepFixture } from '../../../support/privacy/end-user-erasure-step-fixture';
 
-import { createTestPool, testDatabaseUrl } from '../shared/database';
-import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+import { createTestPool, testDatabaseUrl } from '../../shared/database';
+import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 
 // #2259 B-1: the claim scan must agree with the domain step graph per
 // environment and must not let a dead holder keep a workflow in the scan.

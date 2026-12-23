@@ -1,6 +1,6 @@
 # ADR-0231: Run Cross-Store Erasure Through Durable Forward Recovery
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-05 in [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407); Amended 2026-12-15 by #2259
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-05 in [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407); Amended 2026-12-15 and 2026-12-23 by #2259
 - Date: 2026-12-05
 - Related issues: [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288), [#287](https://github.com/AiHub-Ecosystem/aihub-be/issues/287), [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70), [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72), [#511](https://github.com/AiHub-Ecosystem/aihub-be/issues/511), [#876](https://github.com/AiHub-Ecosystem/aihub-be/issues/876), [#386](https://github.com/AiHub-Ecosystem/aihub-be/issues/386), [#875](https://github.com/AiHub-Ecosystem/aihub-be/issues/875), [#601](https://github.com/AiHub-Ecosystem/aihub-be/issues/601), [#1991](https://github.com/AiHub-Ecosystem/aihub-be/issues/1991)
 - Related ADRs: [ADR-0074](0074-transactional-email-outbox.md), [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md), [ADR-0208](0208-speaking-result-ownership-erasure-and-job-completion.md), [ADR-0209](0209-user-account-closure.md), [ADR-0213](0213-resumable-user-account-erasure.md), [ADR-0214](0214-erase-closed-account-avatars-at-origin.md), [ADR-0216](0216-redact-ownership-transfer-audit-detail.md)
@@ -259,3 +259,24 @@ accepted decisions D1–D8 and D4′ in the implementation session on 2026-12-15
 - **Logs retention:** the `logs` step completes 30 days after
   `fence_started_at` with the retention evidence from the personal data
   inventory, while the fence holds until then.
+
+## Amendment (2026-12-23, #2259): Sandbox reaches the workflow
+
+The workflow is stored only in the Production control-plane database, but the
+Sandbox tier read its own database: its sweep was refused on every run, and its
+admission fence never saw a workflow. The owner approved this change on
+2026-12-23.
+
+- **One shared login.** Sandbox reads the fence and records its steps through
+  `aihub_sandbox_reader`, the login it already holds for authentication
+  (ADR-0244 decision 2). A second login would sit in the same rendered secret
+  directory, so it would add a credential without separating anything.
+- **The database limits that login.** Row policies let it update only `sandbox`
+  steps. It can mark a workflow `completed` only when every step is complete,
+  and can never abandon or reopen one. It cannot read the support reference or
+  the operator's name, and cannot insert or delete rows.
+- **Residual risk.** A compromised Sandbox process can read which End-User IDs
+  are being erased, and can falsely complete Sandbox steps. It cannot change
+  Production or control-plane steps, or lift the fence while they are open.
+- **Rejected:** running Sandbox steps from the Production tier, which would give
+  a Production process Sandbox database and storage credentials (ADR-0244).

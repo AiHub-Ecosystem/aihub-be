@@ -214,7 +214,9 @@ field.
 Postgres login for the Sandbox process that can select the Organization,
 API-key, and identity-configuration columns used for request authentication,
 including `organizations.created_by_user_account_id` for the Sandbox account cap,
-and update only `api_keys.last_used_at`. It cannot change control-plane data.
+and update `api_keys.last_used_at`. It also reads the End-User erasure fence and
+records progress on Sandbox erasure steps, which row policies enforce
+(ADR-0231). It cannot change any other control-plane data.
 
 `email-limits.json` holds `email_send_budget_url`, a dedicated login on the
 Production database with access only to `email_daily_send_budgets`, and

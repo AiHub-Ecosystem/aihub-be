@@ -320,7 +320,6 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'end-user:erase',
   'end-user:erase-resume',
   'end-user:erase-abandon',
-  'end-user:erase-sweep',
 ]);
 const NATIVE_DRY_RUN_COMMANDS = new Set([
   'avatar:sweep',

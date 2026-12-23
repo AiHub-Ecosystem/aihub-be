@@ -994,6 +994,17 @@ function controlPlaneDatabaseUrl() {
   return process.env.DATABASE_URL ?? '';
 }
 
+/**
+ * The database holding the End-User erasure workflow: always the Production
+ * control plane. Sandbox reaches it through its restricted shared login, whose
+ * row policies allow changes to Sandbox steps only (ADR-0231).
+ * @returns {string}
+ */
+function erasureWorkflowDatabaseUrl() {
+  if (runtimeDatabaseScope() !== 'sandbox') return controlPlaneDatabaseUrl();
+  return process.env.CONTROL_PLANE_READ_DATABASE_URL?.trim() ?? '';
+}
+
 /** @param {string} databaseUrl @param {string} role @returns {Promise<OperatorDatabaseTarget>} */
 async function inspectOperatorDatabase(databaseUrl, role) {
   if (databaseUrl.trim().length === 0) {
@@ -2190,7 +2201,7 @@ async function endUserErasureCommand(command, options) {
   const openClient = async () => {
     /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClientInput} */
     const input = {
-      controlPlaneDatabaseUrl: controlPlaneDatabaseUrl(),
+      controlPlaneDatabaseUrl: erasureWorkflowDatabaseUrl(),
       runtimeDatabaseUrl: process.env.DATABASE_URL ?? '',
       runtimeScope: /** @type {'production' | 'sandbox'} */ (
         runtimeDatabaseScope()
@@ -2202,6 +2213,13 @@ async function endUserErasureCommand(command, options) {
   };
 
   if (command === 'end-user:erase-sweep') {
+    // The sweep erases in this tier's runtime database, which --target names,
+    // and keeps its progress in the control plane, which is checked here.
+    const workflow = await inspectOperatorDatabase(
+      erasureWorkflowDatabaseUrl(),
+      'control-plane',
+    );
+    requireControlPlaneDatabase(workflow.deployment);
     const safety = requireOperatorSafety(
       await prepareOperatorMutation('end-user:erase-sweep', options),
     );
