@@ -68,7 +68,7 @@ describe('CD SSH connection setup', () => {
   // Runs the step against a stand-in that, like ssh, prints a connection error
   // only when the log level lets it. LogLevel QUIET hid the timeout, so the step
   // could not classify it and never retried.
-  it('retries a connection timeout until the connection opens', () => {
+  function runWithTimeouts(timeouts: number) {
     const root = mkdtempSync(join(tmpdir(), 'cd-ssh-setup-'));
     try {
       const run = configureSsh
@@ -78,16 +78,18 @@ describe('CD SSH connection setup', () => {
 calls=0
 sleep() { :; }
 install() { mkdir -p "\${@: -1}"; }
+curl() { echo 192.0.2.10; }
+timeout() { return 124; }
 ssh() {
   calls=$((calls + 1))
-  if ((calls == 3)); then return 0; fi
+  if ((calls > ${timeouts})); then return 0; fi
   if [[ " $* " == *" LogLevel=ERROR "* ]] || ! grep -q 'LogLevel QUIET' "$2"; then
     echo 'ssh: connect to host vps.example port 22: Connection timed out' >&2
   fi
   return 255
 }
 `;
-      const result = spawnSync(bashExecutable(), ['-s'], {
+      return spawnSync(bashExecutable(), ['-s'], {
         input: standIns + run,
         encoding: 'utf8',
         env: {
@@ -101,14 +103,28 @@ ssh() {
           VPS_PORT: '22',
         },
       });
-
-      expect(result.stdout).toContain('attempt=2/3');
-      expect(result.stdout).toContain('Opened the authenticated shared SSH');
-      expect(result.status).toBe(0);
-      expect(result.stdout + result.stderr).not.toContain('vps.example');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+
+  it('retries a connection timeout until the connection opens', () => {
+    const result = runWithTimeouts(2);
+
+    expect(result.stdout).toContain('attempt=2/3');
+    expect(result.stdout).toContain('Opened the authenticated shared SSH');
+    expect(result.status).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain('vps.example');
+  });
+
+  it('reports the runner address, not the host, when every attempt times out', () => {
+    const result = runWithTimeouts(3);
+
+    expect(result.status).toBe(255);
+    expect(result.stderr).toContain(
+      'runner_address=192.0.2.10, host_https=unreachable',
+    );
+    expect(result.stdout + result.stderr).not.toContain('vps.example');
   });
 });
 

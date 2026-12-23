@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           binary="$RUNNER_TEMP/cosign"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$binary" \
             https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-amd64
           printf '%s  %s\n' \
@@ -266,6 +266,14 @@ jobs:
             if [[ "$attempt" -eq 3 ]]; then
               rm -f "$error_file"
               printf 'SSH setup failed after 3 attempts (class=%s, status=%s).\n' "$failure_class" "$status" >&2
+              # Shows whether failures follow the runner's address, and whether only SSH is cut off (#2516).
+              runner_address="$(curl --silent --max-time 10 https://checkip.amazonaws.com || true)"
+              [[ "$runner_address" =~ ^[0-9a-f.:]+$ ]] || runner_address=unknown
+              host_https=unreachable
+              if timeout 10 bash -c 'exec 3<>"/dev/tcp/$VPS_HOST/443"' 2>/dev/null; then
+                host_https=reachable
+              fi
+              printf 'SSH setup diagnostics: runner_address=%s, host_https=%s.\n' "$runner_address" "$host_https" >&2
               exit 255
             fi
             delay="$attempt"

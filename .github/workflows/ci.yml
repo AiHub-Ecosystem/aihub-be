@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           printf '%s  %s\n' \
@@ -1569,7 +1569,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \
@@ -1853,7 +1853,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/syft.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
           printf '%s  %s\n' \
@@ -1881,7 +1881,7 @@ jobs:
         run: |
           set -euo pipefail
           binary="$RUNNER_TEMP/cosign"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$binary" \
             https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-amd64
           printf '%s  %s\n' \
@@ -1944,7 +1944,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \
