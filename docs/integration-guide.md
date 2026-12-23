@@ -2340,6 +2340,14 @@ separate table below.
 |  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                  | Writing: same `Idempotency-Key`; Speaking: see [Retrying Speaking safely](#retrying-speaking-safely)               |
 |  500 | `INTERNAL_ERROR`                   | Fault on our side; always `retryable: false`                                                                                                                                                                 | Do not retry automatically. Report it with the `request_id`                                                        |
 
+When an authenticated request fails body validation, `error.details` maps the
+JSON Pointer of each invalid field to a reason, for example
+`{ "/essay": "Expected string" }`. It lists at most 50 fields and 8 KiB. When
+more fields failed, `details` also has the key `truncated`: fix the listed
+fields and send the request again. A pointer longer than 512 characters is
+returned with `*` in place of names the contract does not declare. Read these
+reasons while debugging; do not match on their text.
+
 ### Signed identity configuration errors
 
 These errors apply when an Organization owner calls
