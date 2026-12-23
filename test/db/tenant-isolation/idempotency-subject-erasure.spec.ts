@@ -156,8 +156,13 @@ describe('idempotency subject erasure', () => {
       endUserId: SUBJECT_A,
     };
 
+    // The three completed rows match by a different subject marker each; the
+    // pending row belongs to the drain step and is not counted (#2497).
+    await expect(erasure.countErasable(subject)).resolves.toBe(3);
     await expect(erasure.eraseBatch(subject, 2)).resolves.toBe(2);
+    await expect(erasure.countErasable(subject)).resolves.toBe(1);
     await expect(erasure.eraseBatch(subject, 2)).resolves.toBe(1);
+    await expect(erasure.countErasable(subject)).resolves.toBe(0);
     await expect(erasure.eraseBatch(subject, 2)).resolves.toBe(0);
 
     const remaining = await pool.query<{ idempotency_key: string }>(

@@ -480,6 +480,20 @@ export class PostgresWritingChartUploadRepository
     return rows.map(mapErasureCandidate);
   }
 
+  async countByEndUser(subject: ErasureSubject): Promise<number> {
+    return writingChartErasureTransaction(
+      this.client,
+      subject.organizationId,
+      async (client) =>
+        client.writingChartUpload.count({
+          where: {
+            organizationId: subject.organizationId,
+            endUserId: subject.endUserId,
+          },
+        }),
+    );
+  }
+
   async removeErasedUpload(
     candidate: WritingChartErasureCandidate,
     now: Date,

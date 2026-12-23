@@ -16,7 +16,7 @@ export class EraseWritingPracticeExercises {
   constructor(
     private readonly repository: Pick<
       WritingPracticeExerciseRepositoryPort,
-      'eraseByEndUser'
+      'countByEndUser' | 'eraseByEndUser'
     >,
   ) {}
 
@@ -28,5 +28,13 @@ export class EraseWritingPracticeExercises {
     limit: number,
   ): Promise<WritingPracticeErasureResult> {
     return { erased: await this.repository.eraseByEndUser(subject, limit) };
+  }
+
+  /** Exercises left for a later batch. */
+  async countRemaining(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.repository.countByEndUser(subject);
   }
 }

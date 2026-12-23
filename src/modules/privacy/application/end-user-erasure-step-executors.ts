@@ -19,32 +19,40 @@ export type EndUserErasureStepExecutors = Readonly<{
 /** What one bounded erasure pass over a store reports back to the workflow. */
 export interface ErasureBatch {
   readonly erased: number;
+  /**
+   * Subject rows the store still holds after the pass, whether the pass read
+   * them or not. Zero is the store's no-more-rows signal (#2497).
+   */
   readonly pending: number;
 }
 
 /**
  * The one capability the workflow needs from each owning store: erase at most
- * `limit` subject-owned rows and say how many it saw but must leave for a
- * later pass (a live lease, a pending upload). A store that cannot promise
- * this shape does not belong in the steps below.
+ * `limit` subject-owned rows and count the ones still there for a later pass
+ * (beyond the limit, a live lease, a pending upload). A store that cannot
+ * promise this shape does not belong in the steps below.
  */
 export interface ErasureStoreStep {
   eraseBatch(subject: ErasureSubject, limit: number): Promise<ErasureBatch>;
 }
 
-/** Adapts a store primitive that reports only the rows it erased. */
+/**
+ * Adapts a store primitive that reports only the rows it erased. The count
+ * runs after the erase, so a row that survived the pass is never missed.
+ */
 export function countedErasureStep(
   erase: (subject: ErasureSubject, limit: number) => Promise<number>,
+  countRemaining: (subject: ErasureSubject) => Promise<number>,
 ): ErasureStoreStep {
   return {
-    eraseBatch: async (subject, limit) => ({
-      erased: await erase(subject, limit),
-      pending: 0,
-    }),
+    eraseBatch: async (subject, limit) => {
+      const erased = await erase(subject, limit);
+      return { erased, pending: await countRemaining(subject) };
+    },
   };
 }
 
-/** Adapts a store primitive that already reports erased and pending rows. */
+/** Adapts a store primitive that already reports erased and remaining rows. */
 export function reportedErasureStep(
   erase: (subject: ErasureSubject, limit: number) => Promise<ErasureBatch>,
 ): ErasureStoreStep {
@@ -169,8 +177,8 @@ export async function stepGate(
 }
 
 /**
- * One pass over a store: complete once the store has nothing pending and the
- * pass was short; otherwise there is more to erase.
+ * One pass over a store: complete once the store holds no more subject rows.
+ * How many rows the pass erased decides nothing (#2497).
  */
 async function batchedStep(
   batchSize: number,
@@ -179,7 +187,7 @@ async function batchedStep(
 ): Promise<StepOutcome> {
   const result = await step.eraseBatch(subject, batchSize);
   const evidence: Record<string, unknown> = { ...result };
-  return result.pending === 0 && result.erased < batchSize
+  return result.pending === 0
     ? { kind: 'completed', evidence }
     : { kind: 'progress', evidence };
 }

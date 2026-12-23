@@ -43,6 +43,11 @@ export interface WritingPracticeExerciseRepositoryPort {
     },
     limit: number,
   ): Promise<number>;
+  /** Retained exercises of one subject. */
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
 }
 
 export const WRITING_PRACTICE_EXERCISE_REPOSITORY = Symbol(

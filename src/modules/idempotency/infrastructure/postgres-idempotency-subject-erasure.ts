@@ -24,6 +24,17 @@ const ERASE_BATCH_SQL = `
   )
 `;
 
+// The same rows ERASE_BATCH_SQL selects: the two predicates change together.
+const COUNT_ERASABLE_SQL = `
+  SELECT count(*)::int AS erasable
+  FROM idempotency_records
+  WHERE organization_id = $1
+    AND state <> 'pending'
+    AND (end_user_id = $2
+         OR metering_evidence ->> 'actorId' = $2
+         OR response_body ->> 'end_user_id' = $2)
+`;
+
 export class PostgresIdempotencySubjectErasure
   implements IdempotencySubjectErasurePort
 {
@@ -53,6 +64,19 @@ export class PostgresIdempotencySubjectErasure
           subject.endUserId,
           limit,
         ),
+    );
+  }
+
+  async countErasable(subject: ErasureSubject): Promise<number> {
+    return organizationTransaction(
+      this.client,
+      subject.organizationId,
+      async (transaction) => {
+        const rows = await transaction.$queryRawUnsafe<
+          readonly { erasable: number }[]
+        >(COUNT_ERASABLE_SQL, subject.organizationId, subject.endUserId);
+        return rows[0]?.erasable ?? 0;
+      },
     );
   }
 }

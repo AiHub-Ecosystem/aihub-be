@@ -140,6 +140,17 @@ export class PostgresSpeakingGradingJobRepository
     );
   }
 
+  async countByEndUser(input: ErasureSubject): Promise<number> {
+    return this.scoped(input.organizationId, async (transaction) =>
+      transaction.speakingGradingJob.count({
+        where: {
+          organizationId: input.organizationId,
+          endUserId: input.endUserId,
+        },
+      }),
+    );
+  }
+
   async countLiveByEndUser(input: ErasureSubject): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
       const [row] = await transaction.$queryRawUnsafe<

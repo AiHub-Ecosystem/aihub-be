@@ -6,6 +6,7 @@ import type {
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import { countRowsByEndUser } from './count-rows-by-end-user';
 
 /** Test double for the durable attempt store, shared by the HTTP specs. */
 export class InMemoryWritingPracticeAttemptRepository
@@ -113,5 +114,12 @@ export class InMemoryWritingPracticeAttemptRepository
       }
     }
     return Promise.resolve(erased);
+  }
+
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return Promise.resolve(countRowsByEndUser(this.byId.values(), subject));
   }
 }

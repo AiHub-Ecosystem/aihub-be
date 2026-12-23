@@ -28,7 +28,10 @@ function steps(
   const raw = {
     $queryRawUnsafe: async () => [],
     $executeRawUnsafe: async () => 0,
-    writingChartUpload: { findMany: async () => [CANDIDATE] },
+    writingChartUpload: {
+      findMany: async () => [CANDIDATE],
+      count: async () => 1,
+    },
   };
   const runtime = {
     ...raw,

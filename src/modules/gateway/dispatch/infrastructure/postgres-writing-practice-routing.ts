@@ -143,4 +143,21 @@ export class PostgresWritingPracticeRouting
       },
     );
   }
+
+  async countSubjectAssignments(key: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return organizationTransaction(
+      this.prisma,
+      key.organizationId,
+      async (transaction) =>
+        transaction.writingPracticeSessionAssignment.count({
+          where: {
+            organizationId: key.organizationId,
+            endUserId: key.endUserId,
+          },
+        }),
+    );
+  }
 }

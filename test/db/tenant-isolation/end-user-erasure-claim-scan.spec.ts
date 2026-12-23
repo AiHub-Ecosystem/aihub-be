@@ -131,7 +131,7 @@ describe('end-user erasure claim scan', () => {
         speakingGradingJobs: {
           eraseBatch: async (subject, limit) => ({
             erased: await speakingJobs.eraseByEndUser(subject, limit),
-            pending: 0,
+            pending: await speakingJobs.countByEndUser(subject),
           }),
         },
         liveSpeakingJobs: speakingJobs.countLiveByEndUser.bind(speakingJobs),

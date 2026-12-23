@@ -57,6 +57,7 @@ export class FakeResultOwnership implements SpeakingV2ResultOwnershipPort {
   readonly rows = new Set<string>();
   failWrites = false;
   eraseByEndUser = jest.fn(async (_input, _limit) => 0);
+  countByEndUser = jest.fn(async (_input) => 0);
 
   /** Seeds a row for the local-development caller unless another owner is named. */
   seed(

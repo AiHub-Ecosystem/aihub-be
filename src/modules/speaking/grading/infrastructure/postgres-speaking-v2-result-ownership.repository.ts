@@ -46,6 +46,30 @@ export class PostgresSpeakingV2ResultOwnershipRepository
     }
   }
 
+  async countByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    try {
+      return await organizationTransaction(
+        this.client,
+        input.organizationId,
+        async (transaction) =>
+          transaction.speakingV2ResultOwnership.count({
+            where: {
+              organizationId: input.organizationId,
+              endUserId: input.endUserId,
+            },
+          }),
+      );
+    } catch (error) {
+      throw databaseUnavailableError(
+        error,
+        'Speaking result ownership unavailable',
+      );
+    }
+  }
+
   async record(
     owner: SpeakingV2ResultOwner,
     kind: SpeakingV2ResultKind,

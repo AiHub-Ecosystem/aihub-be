@@ -32,7 +32,8 @@ function erase(
   const deleted: string[] = [];
   const removed: string[] = [];
   const repository: SpeakingAudioErasureRepositoryPort = {
-    erasureCandidates: async () => candidates,
+    erasureCandidates: async (_subject, limit) => candidates.slice(0, limit),
+    countByEndUser: async () => candidates.length - removed.length,
     removeErasedAudio: async (item) => {
       removed.push(item.assetId);
       return true;
@@ -75,6 +76,16 @@ describe('EraseSpeakingAudio', () => {
       'aud_01J00000000000000000000001',
       'aud_01J00000000000000000000002',
     ]);
+  });
+
+  it('counts the audio beyond its limit as pending', async () => {
+    const { result } = erase([
+      candidate(),
+      candidate({ assetId: 'aud_01J00000000000000000000002' }),
+      candidate({ assetId: 'aud_01J00000000000000000000003' }),
+    ]);
+
+    await expect(result).resolves.toEqual({ erased: 2, pending: 1 });
   });
 
   it('keeps an intent pending while its upload URL or publication lease is live', async () => {
