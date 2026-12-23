@@ -64,6 +64,52 @@ describe('CD SSH connection setup', () => {
     expect(configureSsh).toContain('class=%s, status=%s');
     expect(configureSsh).not.toContain('cat "$error_file"');
   });
+
+  // Runs the step against a stand-in that, like ssh, prints a connection error
+  // only when the log level lets it. LogLevel QUIET hid the timeout, so the step
+  // could not classify it and never retried.
+  it('retries a connection timeout until the connection opens', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cd-ssh-setup-'));
+    try {
+      const run = configureSsh
+        .slice(configureSsh.indexOf('run: |\n') + 'run: |\n'.length)
+        .replace(/^ {10}/gm, '');
+      const standIns = `
+calls=0
+sleep() { :; }
+install() { mkdir -p "\${@: -1}"; }
+ssh() {
+  calls=$((calls + 1))
+  if ((calls == 3)); then return 0; fi
+  if [[ " $* " == *" LogLevel=ERROR "* ]] || ! grep -q 'LogLevel QUIET' "$2"; then
+    echo 'ssh: connect to host vps.example port 22: Connection timed out' >&2
+  fi
+  return 255
+}
+`;
+      const result = spawnSync(bashExecutable(), ['-s'], {
+        input: standIns + run,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env['PATH'] ?? '',
+          RUNNER_TEMP: root.replaceAll('\\', '/'),
+          GITHUB_ENV: join(root, 'github-env').replaceAll('\\', '/'),
+          VPS_PRIVATE_KEY: 'stand-in',
+          VPS_KNOWN_HOSTS: 'stand-in',
+          VPS_HOST: 'vps.example',
+          VPS_USER: 'deploy',
+          VPS_PORT: '22',
+        },
+      });
+
+      expect(result.stdout).toContain('attempt=2/3');
+      expect(result.stdout).toContain('Opened the authenticated shared SSH');
+      expect(result.status).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain('vps.example');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('CD shipping the backup scripts', () => {

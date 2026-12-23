@@ -241,7 +241,8 @@ jobs:
           printf 'AIHUB_SSH_CONFIG=%s\n' "$ssh_config" >> "$GITHUB_ENV"
           error_file="$ssh_dir/open.stderr"
           for attempt in 1 2 3; do
-            if ssh -F "$ssh_config" -MNf aihub-deploy 2>"$error_file"; then
+            # QUIET would also hide the errors classified below; they go to a file.
+            if ssh -F "$ssh_config" -o LogLevel=ERROR -MNf aihub-deploy 2>"$error_file"; then
               rm -f "$error_file"
               printf 'Opened the authenticated shared SSH connection.\n'
               exit 0
