@@ -1354,6 +1354,7 @@ jobs:
       - name: Read active tier revisions
         shell: bash
         env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
         run: |
           set -euo pipefail
@@ -1361,10 +1362,15 @@ jobs:
           printf -v app_dir_arg '%q' "$VPS_APP_DIR"
           # A CD deploy holds the host's exclusive lock while this job reads
           # status. Retry a bounded window instead of failing a read-only lane.
+          # A connection timeout is not the lock: this runner cannot reach the
+          # host and only another runner helps, so stop after three (#2516).
           attempt=1
           max_attempts=20
+          timeouts=0
+          max_timeouts=3
+          error_file="$RUNNER_TEMP/host-state.stderr"
           while :; do
-            if state="$(ssh -F "$AIHUB_SSH_CONFIG" aihub-read-only "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
+            if state="$(ssh -F "$AIHUB_SSH_CONFIG" aihub-read-only "APP_DIR=$app_dir_arg bash -se" 2>"$error_file" <<'REMOTE'
           set -euo pipefail
           cd "$APP_DIR"
           helper=./scripts/ops/blue-green/blue-green-host.sh
@@ -1375,6 +1381,23 @@ jobs:
           REMOTE
             )"; then
               break
+            fi
+            if grep -Eiq 'connect to host .*: (connection timed out|operation timed out)' "$error_file"; then
+              timeouts=$((timeouts + 1))
+            else
+              timeouts=0
+              cat "$error_file" >&2
+            fi
+            if (( timeouts >= max_timeouts )); then
+              runner_address="$(curl --silent --max-time 10 https://checkip.amazonaws.com || true)"
+              [[ "$runner_address" =~ ^[0-9a-f.:]+$ ]] || runner_address=unknown
+              host_https=unreachable
+              if timeout 10 bash -c 'exec 3<>"/dev/tcp/$VPS_HOST/443"' 2>/dev/null; then
+                host_https=reachable
+              fi
+              printf 'This runner cannot reach the host (class=connection_timeout). Re-run failed jobs to get another runner.\n' >&2
+              printf 'SSH setup diagnostics: runner_address=%s, host_https=%s.\n' "$runner_address" "$host_https" >&2
+              exit 1
             fi
             if (( attempt >= max_attempts )); then
               printf 'Host state unavailable after %d attempts\n' "$attempt" >&2
