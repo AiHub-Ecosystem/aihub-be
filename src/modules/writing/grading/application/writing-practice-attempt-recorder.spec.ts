@@ -38,20 +38,45 @@ function setup(
             { questions_no: 1, correct: ['increases'] },
             { questions_no: 2, correct: ['organise', 'organize'] },
           ]
-        : [
-            {
-              questions_no: 1,
-              question_text: 'Write one sentence.',
-              question_image: null,
-              hint: [],
-              correct: {
-                sample_answer: 'x',
-                ai_grading_rubric: 'Reward clarity.',
-                note: null,
+        : exerciseType === 'long_writing'
+          ? [
+              {
+                questions_no: 1,
+                question_text: 'Explain your view.',
+                question_image: null,
+                explanation: 'Use a clear reason.',
+                hint: [],
+                correct: {
+                  sample_answer: 'A clear view.',
+                  ai_grading_rubric: 'Reward a supported argument.',
+                },
               },
-            },
-          ]),
-    plannedTypes: ['gap_filling'],
+              {
+                questions_no: 2,
+                question_text: 'Give an example.',
+                question_image: null,
+                explanation: 'Be specific.',
+                hint: [],
+                correct: {
+                  sample_answer: 'For example, ...',
+                  ai_grading_rubric: 'Reward a relevant example.',
+                },
+              },
+            ]
+          : [
+              {
+                questions_no: 1,
+                question_text: 'Write one sentence.',
+                question_image: null,
+                hint: [],
+                correct: {
+                  sample_answer: 'x',
+                  ai_grading_rubric: 'Reward clarity.',
+                  note: null,
+                },
+              },
+            ]),
+    plannedTypes: exerciseType === 'long_writing' ? [] : ['gap_filling'],
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
   const grades = new InMemoryWritingPracticeGradeRepository();
@@ -193,6 +218,68 @@ describe('WritingPracticeAttemptRecorder', () => {
     );
   });
 
+  it('verifies a long-writing attempt only after every exact answer has a successful grade', async () => {
+    const { exercises, grades, service } = setup('long_writing');
+    const recorder = new RecordWritingPracticeGrade(
+      grades,
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    const answers = { '1': 'x'.repeat(4_000), '2': 'A relevant example.' };
+    await expect(
+      service.execute(submission({ answers: { '1': 'x'.repeat(4_001) } })),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    const recordGrade = async (
+      questionNo: number,
+      userAnswer: string,
+      score: number,
+    ) =>
+      recorder.run(
+        {
+          owner,
+          exerciseId: EXERCISE_ID,
+          questionNo,
+          userAnswer,
+          idempotencyKey: `long-grade-${questionNo}`,
+        },
+        async (_prepared, completionWrite) =>
+          completionWrite({
+            operation: 'writing.practiceExercises.grades.create',
+            downstreamMs: 120,
+            data: {
+              outcome: 'succeeded',
+              score,
+              feedback: 'Clear answer.',
+            },
+          })(undefined, `long-grade-reservation-${questionNo}`),
+      );
+
+    await recordGrade(1, answers['1'], 8);
+    const partial = await service.execute(
+      submission({
+        answers,
+      }),
+    );
+    expect(partial).toMatchObject({
+      status: 'unverified',
+      grade_verification: { reasons: { '2': 'missing_grade' } },
+    });
+
+    await recordGrade(2, answers['2'], 7);
+    const complete = await service.execute({
+      ...submission({
+        answers,
+      }),
+      idempotencyKey: 'attempt-key-2',
+      requestId: 'req-attempt-2',
+    });
+    expect(complete).toMatchObject({
+      status: 'verified',
+      aggregate_tenths: 75,
+      verified_score: { aggregate: 7.5 },
+      grade_verification: { reasons: {} },
+    });
+  });
+
   it('replays the same attempt for the same key and body', async () => {
     const { attempts, service } = setup();
     const input = submission();
@@ -271,6 +358,15 @@ describe('WritingPracticeAttemptRecorder', () => {
 
     await expect(
       service.execute(submission({ answers: { '9': 'x' } })),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(attempts.attemptCount).toBe(0);
+  });
+
+  it('keeps objective text answers within the 2,000-character limit', async () => {
+    const { attempts, service } = setup();
+
+    await expect(
+      service.execute(submission({ answers: { '1': 'x'.repeat(2_001) } })),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     expect(attempts.attemptCount).toBe(0);
   });

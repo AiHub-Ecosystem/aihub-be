@@ -5,6 +5,12 @@ import {
   OBJECTIVE_EXERCISE_TYPES,
   WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH,
 } from '@/modules/writing/public/grading-policy';
+import { LongWritingExerciseResponseSchema } from './long-writing-exercise';
+
+export {
+  LongWritingExerciseResponseSchema,
+  type LongWritingExerciseResponse,
+} from './long-writing-exercise';
 
 export const MICRO_EXERCISE_TYPES = [
   ...OBJECTIVE_EXERCISE_TYPES,
@@ -376,22 +382,6 @@ export type PracticeSessionExerciseResponse = Static<
   typeof PracticeSessionExerciseResponseSchema
 >;
 
-/** The retained-snapshot read (#2411) in the standard success envelope. */
-export const PracticeExerciseResponseEnvelopeSchema = Type.Object(
-  {
-    data: PracticeSessionExerciseResponseSchema,
-    meta: Type.Object(
-      { request_id: Type.String({ minLength: 1 }) },
-      { additionalProperties: false },
-    ),
-  },
-  { additionalProperties: false },
-);
-
-export type PracticeExerciseResponseEnvelope = Static<
-  typeof PracticeExerciseResponseEnvelopeSchema
->;
-
 const PracticeAttemptScoreSchema = Type.Object(
   {
     correct_count: Type.Integer({ minimum: 0 }),
@@ -420,7 +410,7 @@ export const PracticeAnnotationSpanSchema = Type.Object(
 const PracticeAttemptAnswersSchema = Type.Record(
   Type.String({ pattern: '^[1-9][0-9]*$' }),
   Type.Union([
-    Type.String({ maxLength: 2_000 }),
+    Type.String({ maxLength: 4_000 }),
     Type.Array(Type.String({ minLength: 1, maxLength: 2 }), {
       maxItems: 200,
     }),
@@ -473,7 +463,7 @@ const GradeVerification = Type.Object(
 
 /**
  * The 2.26.0 shape plus #2414's verification additions (ADR-0254 decision
- * 17). Only a short_writing attempt can be `unverified`; before 2.27.0 the
+ * 17). Writing attempts can be `unverified`; before 2.27.0 the
  * attempt route accepted only gap_filling, so no client received one.
  */
 export const PracticeAttemptResponseDataSchema = Type.Object(
@@ -535,45 +525,29 @@ export const WritingEmbedEntryQuerySchema = Type.Object(
   { additionalProperties: true },
 );
 
-const LongWritingExerciseResponse = Type.Object(
+export const RetainedWritingExerciseResponseSchema = Type.Union([
+  ...PracticeSessionExerciseResponseSchema.anyOf,
+  LongWritingExerciseResponseSchema,
+]);
+
+export type RetainedWritingExerciseResponse = Static<
+  typeof RetainedWritingExerciseResponseSchema
+>;
+
+/** The retained-snapshot read (#2411) in the standard success envelope. */
+export const PracticeExerciseResponseEnvelopeSchema = Type.Object(
   {
+    data: RetainedWritingExerciseResponseSchema,
     meta: Type.Object(
-      {
-        id: Type.String({ minLength: 1 }),
-        type: Type.Literal('long_writing'),
-        ai_grading: Type.String(),
-        error_code: StringList,
-        difficulty: Type.String(),
-        topic: Type.String(),
-        instruction: Type.String(),
-        number_of_questions: Type.Integer({ minimum: 1 }),
-      },
+      { request_id: Type.String({ minLength: 1 }) },
       { additionalProperties: false },
-    ),
-    exercise: Type.Array(
-      Type.Object(
-        {
-          ...ExerciseItemFields,
-          hint: StringList,
-          correct: Type.Object(
-            {
-              sample_answer: Type.String(),
-              ai_grading_rubric: Type.String(),
-            },
-            { additionalProperties: false },
-          ),
-        },
-        { additionalProperties: false },
-      ),
-      { minItems: 1 },
     ),
   },
   { additionalProperties: false },
 );
 
-export const LongWritingExerciseResponseSchema = LongWritingExerciseResponse;
-export type LongWritingExerciseResponse = Static<
-  typeof LongWritingExerciseResponseSchema
+export type PracticeExerciseResponseEnvelope = Static<
+  typeof PracticeExerciseResponseEnvelopeSchema
 >;
 
 export const MicroExerciseGradeResponseSchema = Type.Object(

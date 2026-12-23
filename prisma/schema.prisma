@@ -1037,17 +1037,18 @@ model WritingChartRevocationAudit {
   @@map("writing_chart_revocation_audits")
 }
 
-/// Immutable Writing practice-session exercise snapshot, retained until
-/// authorized erasure (ADR-0254 #2411). Value-shape and index constraints are
-/// owned by migration 0099.
+/// Immutable Writing exercise snapshot, retained until authorized erasure
+/// (ADR-0254 #2411, standalone Long Writing #2503). Session identity is set
+/// only for practice-session exercises; scope constraints are owned by the
+/// migrations.
 /// @owner writing
 model WritingPracticeExercise {
   exerciseId     String   @id @map("exercise_id")
   environment    String
   organizationId String   @map("organization_id")
   endUserId      String   @map("end_user_id")
-  sessionId      String   @map("session_id")
-  exerciseIndex  Int      @map("exercise_index")
+  sessionId      String?  @map("session_id")
+  exerciseIndex  Int?     @map("exercise_index")
   meta           Json
   exercise       Json
   plannedTypes   Json     @map("planned_types")

@@ -14,11 +14,7 @@ const owner: WritingPracticeExerciseOwner = {
 function providerResult(): {
   data: {
     meta: Record<string, unknown>;
-    exercise: {
-      questions_no: number;
-      question_text: string;
-      correct: string[];
-    }[];
+    exercise: Record<string, unknown>[];
     planned_types: string[];
   };
 } {
@@ -27,16 +23,59 @@ function providerResult(): {
       meta: {
         id: 'provider-1',
         type: 'gap_filling',
+        ai_grading: 'AI feedback',
+        difficulty: 'intermediate',
+        topic: 'education',
         instruction: 'Fill the gaps.',
+        number_of_questions: 1,
+        rationale_for_exercise: null,
+        error_code: 'GRA01',
       },
       exercise: [
         {
           questions_no: 1,
           question_text: 'It is ____.',
+          question_image: null,
+          explanation: 'Complete the sentence.',
           correct: ['increasing'],
         },
       ],
       planned_types: ['gap_filling', 'short_writing', 'reorder'],
+    },
+  };
+}
+
+function longWritingProviderResult(): {
+  data: {
+    meta: Record<string, unknown>;
+    exercise: Record<string, unknown>[];
+  };
+} {
+  return {
+    data: {
+      meta: {
+        id: 'provider-long-1',
+        type: 'long_writing',
+        ai_grading: 'AI feedback',
+        error_code: ['GRA01', 'COH01'],
+        difficulty: 'intermediate',
+        topic: 'education',
+        instruction: 'Write an essay.',
+        number_of_questions: 1,
+      },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Discuss the topic.',
+          question_image: null,
+          explanation: 'Essay question.',
+          hint: [],
+          correct: {
+            sample_answer: 'A sample essay.',
+            ai_grading_rubric: 'Reward clarity.',
+          },
+        },
+      ],
     },
   };
 }
@@ -46,6 +85,24 @@ function exerciseIdOf(result: ReturnType<typeof providerResult>): string {
 }
 
 describe('WritingPracticeExerciseSnapshots', () => {
+  it('reopens a standalone long-writing snapshot without session fields', async () => {
+    const repository = new InMemoryWritingPracticeExerciseRepository();
+    const exerciseId = '55555555-5555-4555-8555-555555555555';
+    const { data } = longWritingProviderResult();
+    const meta = { ...data.meta, exercise_id: exerciseId };
+    repository.insert({
+      ...owner,
+      exerciseId,
+      meta,
+      exercise: data.exercise,
+      plannedTypes: [],
+    });
+
+    await expect(
+      new WritingPracticeExerciseSnapshots(repository).get(owner, exerciseId),
+    ).resolves.toEqual({ meta, exercise: data.exercise });
+  });
+
   it('assigns the deterministic exercise_id before storage', async () => {
     const repository = new InMemoryWritingPracticeExerciseRepository();
     const snapshots = new WritingPracticeExerciseSnapshots(repository);

@@ -41,6 +41,8 @@ const ORG = 'org_real_store_erasure';
 const OTHER_ORG = 'org_real_store_erasure_other';
 const SUBJECT = { organizationId: ORG, endUserId: 'learner-real' };
 const OTHER_USER = { organizationId: ORG, endUserId: 'learner-real-other' };
+const LONG_WRITING_CREATE_OPERATION =
+  'writing.v2.long-writing-exercises.create' as const;
 const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
@@ -228,7 +230,12 @@ describe('end-user erasure sweep with real stores', () => {
       reason: 'real-store-proof',
       requestedBy: 'operator',
     });
-    await completedIdempotencyRecord(idempotency, 'req_a', SUBJECT);
+    await completedIdempotencyRecord(
+      idempotency,
+      'req_a',
+      SUBJECT,
+      LONG_WRITING_CREATE_OPERATION,
+    );
     await completedIdempotencyRecord(idempotency, 'req_b', otherUser);
     await completedIdempotencyRecord(
       idempotency,

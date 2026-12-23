@@ -127,9 +127,9 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
         'Retained practice exercises contain answer keys and must not be cached.',
     },
     openApi: {
-      summary: 'Read a retained Writing practice-session exercise',
+      summary: 'Read a retained Writing exercise',
       description:
-        'Returns the immutable exercise snapshot stored when the exercise was created, in the practice-session create response shape. Only the same Organization, Environment and End-User ID that created the exercise can read it; any other owner receives 404. Reading spends no provider quota.',
+        'Returns the immutable Writing exercise snapshot stored when the exercise was created. Session exercises include their planned types; standalone Long Writing has no plan. Only the same Organization, Environment and End-User ID that created the exercise can read it; any other owner receives 404. Reading spends no provider quota.',
       parameters: [
         {
           name: 'exercise_id',
@@ -166,7 +166,7 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
         'Attempt submissions contain learner answers and must not be cached.',
     },
     openApi: {
-      summary: 'Submit a Writing practice-session attempt',
+      summary: 'Submit a retained Writing exercise attempt',
       description:
         'Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained exercise snapshot and answer key for every objective type and returns the verified score beside the separately stored reported score. `answers` is keyed by `questions_no`: a string for gap filling, choose-from-list and single choice; an array of option letters for multiple choice and reorder; an array of `{ start, end }` UTF-16 spans for annotation. A malformed answer, an unknown question number or an out-of-range value is `400 INVALID_REQUEST` with a field path. Unanswered questions stay in the denominator. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.',
       parameters: [
@@ -206,7 +206,7 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
         'Attempt history contains learner answers and must not be cached.',
     },
     openApi: {
-      summary: 'List a retained Writing practice-session attempt history',
+      summary: 'List a retained Writing exercise attempt history',
       description:
         'Returns the immutable attempts of one retained exercise for the same Organization, Environment and End-User ID that owns it; any other owner receives 404. Attempts are newest-first by the server receipt time that AIHUB stamped at submission, with the attempt ID as tie-breaker. `completed_at` is stored informational client data and never orders the page. Each attempt carries the reported score the client sent, the verified score AIHUB established at submission, the selected grade evidence and any grading failure state; later grading never changes an earlier attempt. Cursor pagination accepts `limit` 1-200 (default 20); a cursor is bound to its owner and exercise and cannot be replayed elsewhere. Reading spends no provider quota.',
       parameters: [

@@ -183,6 +183,11 @@ session identifier, Organization and resolved End-User ID, and upstream
 assignment in `writing_practice_session_assignments` for the life of the
 session. Physical erasure is handled separately.
 
+Since #2503, standalone Long Writing snapshots use the same retained table
+and owner scope; their `session_id` and `exercise_index` are null. AIHUB
+retains the generated prompt and answer key until subject erasure, and the
+customer owns any learner-facing session identifier.
+
 Subject erasure runs as the durable Operator workflow in
 [end-user-erasure.md](../operations/end-user-erasure.md). It fences the exact
 Organization and End-User ID, drains in-flight requests, erases subject-scoped

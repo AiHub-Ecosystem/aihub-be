@@ -1835,6 +1835,11 @@ no quota. A completed replay recorded before `exercise_id` existed carries
 none and cannot be read this way; repeat the create with a new key to obtain
 one. `data.meta.id` remains the provider identifier and grants no access.
 
+The retained exercise GET, grade, attempt and history routes also accept a
+standalone Long Writing exercise, which has no `session_id`, `exercise_index`
+or `planned_types`. Long Writing creation does not return an `exercise_id` yet;
+a later release adds it.
+
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
 required `Idempotency-Key`. The body carries `answers` keyed by
@@ -1855,6 +1860,11 @@ stay in the denominator. An answer for a question that is not in the
 exercise, a value of the wrong type, a letter or option text that is not
 offered, or an annotation span that is out of range, splits a surrogate
 pair or overlaps another is `400 INVALID_REQUEST` with a field path.
+Long Writing answers are strings up to 4,000 characters; short-writing
+answers are limited to 1,500. A Long Writing attempt is verified only after
+every question has a successful grade for the exact submitted answer. Its
+verified score is the mean of those question scores rounded half-up to one
+decimal.
 Repeating the same key and body replays the original attempt; reusing the
 key with a changed body is `409 IDEMPOTENCY_CONFLICT`, and an intentional
 resubmission uses a new key. Submission spends no provider quota. Attempts

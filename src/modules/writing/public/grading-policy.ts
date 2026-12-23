@@ -1,6 +1,6 @@
 export {
   OBJECTIVE_EXERCISE_TYPES,
-  SHORT_WRITING_ANSWER_MAX_LENGTH,
+  LONG_WRITING_ANSWER_MAX_LENGTH,
   finiteChoiceAnswerKeyError,
   isObjectiveExerciseType,
   objectiveExerciseKeyError,
