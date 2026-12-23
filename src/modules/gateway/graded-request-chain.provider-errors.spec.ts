@@ -339,36 +339,48 @@ describe('graded request chain', () => {
     planned_types: ['gap_filling', 'short_writing', 'reorder'],
   });
 
-  it('reads, grades and attempts a stored standalone Long Writing exercise', async () => {
-    const exerciseId = '55555555-5555-4555-8555-555555555555';
-    const stored = fixture('longwriting.response.json')['data'] as {
-      meta: Record<string, unknown>;
-      exercise: unknown[];
-    };
-    // A session exercise supplies the owner the harness authenticates as.
+  it('retains and replays standalone Long Writing through the public API', async () => {
+    const key = 'standalone-long-writing-create';
+    let providerCalls = 0;
     harness.mockAgent
       .get('https://ai-writing.test')
-      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
-      .reply(200, gapFillingReply());
-    const session = await harness.app.inject(
-      practiceCreate(
-        '14141414-1414-4414-8414-141414141414',
-        'standalone-owner-create',
-      ),
-    );
-    const owned = harness.practiceExercises.snapshotById(
-      session.json<PracticeCreateBody>().data.meta.exercise_id,
-    );
-    if (owned === undefined) throw new Error('owner exercise was not stored');
-    harness.practiceExercises.insert({
-      environment: owned.environment,
-      organizationId: owned.organizationId,
-      endUserId: owned.endUserId,
+      .intercept({
+        method: 'POST',
+        path: '/v2/create-longwriting-exercise',
+      })
+      .reply(() => {
+        providerCalls += 1;
+        return { statusCode: 200, data: fixture('longwriting.response.json') };
+      });
+
+    const create = (topic: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/long-writing-exercises',
+        headers: { 'idempotency-key': key },
+        payload: { ...longWritingExerciseRequest, topic },
+      });
+    const first = await create(longWritingExerciseRequest.topic);
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json<PracticeCreateBody>();
+    const exerciseId = firstBody.data.meta.exercise_id;
+
+    const replay = await create(longWritingExerciseRequest.topic);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<PracticeCreateBody>().data).toEqual(firstBody.data);
+    expect(providerCalls).toBe(1);
+    expect(harness.practiceExercises.snapshotById(exerciseId)).toMatchObject({
       exerciseId,
-      meta: { ...stored.meta, exercise_id: exerciseId },
-      exercise: stored.exercise,
       plannedTypes: [],
     });
+
+    harness.retryBudgetCounts.clear();
+    const conflict = await create('a different topic');
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT' },
+    });
+    expect(providerCalls).toBe(1);
 
     const reopened = await harness.app.inject({
       method: 'GET',
@@ -378,7 +390,7 @@ describe('graded request chain', () => {
     expect(reopened.json()).toMatchObject({
       data: {
         meta: { exercise_id: exerciseId },
-        exercise: stored.exercise,
+        exercise: firstBody.data.exercise,
       },
     });
     expect(
@@ -433,6 +445,62 @@ describe('graded request chain', () => {
         expect.objectContaining({ status: 'verified' }),
       ]),
     );
+  });
+
+  it('maps both Long Writing provider replay conflicts at the public API', async () => {
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+      .reply(409, {
+        error_code: 'idempotency_conflict',
+        message: 'This key was used with a different request.',
+      });
+
+    const conflict = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/writing/long-writing-exercises',
+      headers: { 'idempotency-key': 'long-writing-provider-conflict' },
+      payload: longWritingExerciseRequest,
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT', retryable: false },
+    });
+
+    harness.retryBudgetCounts.clear();
+    const key = 'long-writing-provider-in-progress';
+    const provider = harness.mockAgent.get('https://ai-writing.test');
+    provider
+      .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+      .reply(
+        409,
+        { error_code: 'generation_in_progress', message: 'In progress.' },
+        { headers: { 'retry-after': '5' } },
+      );
+    provider
+      .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+      .reply(200, fixture('longwriting.response.json'));
+    const create = () =>
+      harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/long-writing-exercises',
+        headers: { 'idempotency-key': key },
+        payload: longWritingExerciseRequest,
+      });
+    const inProgress = await create();
+    expect(inProgress.statusCode).toBe(409);
+    expect(inProgress.headers['retry-after']).toBe('5');
+    expect(inProgress.json()).toMatchObject({
+      error: {
+        code: 'WRITING_GENERATION_IN_PROGRESS',
+        retryable: true,
+        retry_after_ms: 5_000,
+      },
+    });
+
+    harness.retryBudgetCounts.clear();
+    const recovered = await create();
+    expect(recovered.statusCode).toBe(200);
   });
 
   it('enforces objective and Short Writing limits on the public grade and attempt routes', async () => {

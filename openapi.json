@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.34.0"
+    "version": "2.34.1"
   },
   "servers": [
     {
@@ -4500,7 +4500,7 @@
     "/v2/ielts/writing/long-writing-exercises": {
       "post": {
         "operationId": "writing.v2.long-writing-exercises.create",
-        "summary": "Create a long Writing exercise",
+        "summary": "Create and retain a standalone Long Writing exercise",
         "x-required-scope": "writing.exercise",
         "x-identity-scope": "user",
         "x-idempotency": "required",

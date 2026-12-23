@@ -278,22 +278,17 @@ describe('writing practice exercises (real Postgres)', () => {
         ],
       },
     };
-    const exerciseId = '55555555-5555-4555-8555-555555555555';
-    (result.data.meta as Record<string, unknown>)['exercise_id'] = exerciseId;
-    const write = async (transaction: unknown): Promise<unknown> => {
-      await exercises.insertSnapshot(transaction, {
-        ...owner,
-        exerciseId,
-        meta: result.data.meta,
-        exercise: result.data.exercise,
-        plannedTypes: [],
-      });
-      return result;
-    };
+    const hooks = new WritingPracticeExerciseSnapshots(
+      exercises,
+    ).hooksForStandalone(owner);
+    await hooks.beforeResultStored(result);
+    const exerciseId = String(
+      (result.data.meta as Record<string, unknown>)['exercise_id'],
+    );
     await completeWith(
       'standalone-long-write',
       'req-standalone-long-write',
-      { exerciseId, write },
+      { exerciseId, write: hooks.completionWrite(result) },
       LONG_WRITING_OPERATION,
       END_USER_ID,
     );

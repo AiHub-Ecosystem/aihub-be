@@ -1835,10 +1835,18 @@ no quota. A completed replay recorded before `exercise_id` existed carries
 none and cannot be read this way; repeat the create with a new key to obtain
 one. `data.meta.id` remains the provider identifier and grants no access.
 
-The retained exercise GET, grade, attempt and history routes also accept a
-standalone Long Writing exercise, which has no `session_id`, `exercise_index`
-or `planned_types`. Long Writing creation does not return an `exercise_id` yet;
-a later release adds it.
+Standalone Long Writing creation uses
+`POST /v2/ielts/writing/long-writing-exercises`; it has no `session_id` or
+`exercise_index`. New responses include `data.meta.exercise_id`, which can be
+read through the same owner-scoped exercise GET, graded through the retained
+grade route, and submitted to the attempt and history routes. The GET returns
+the stored Long Writing response without `planned_types`. Existing completed
+replays from before retained IDs were added remain unchanged and cannot be
+reopened; repeat creation with a new key to receive a retained ID. After AIHUB
+completes creation, repeating the same owner, key, and body replays the same
+exercise. If a failure is ambiguous before AIHUB records completion, a retry
+may generate a different exercise until provider replay is enabled and
+verified.
 
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a

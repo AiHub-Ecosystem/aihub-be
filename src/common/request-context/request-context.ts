@@ -10,6 +10,7 @@ export interface RequestContext {
   readonly environment?: string;
   readonly userId?: string;
   readonly identityMode?: UserIdentityMode;
+  readonly idempotencyKey?: string;
   readonly scopes: readonly string[];
   readonly signal: AbortSignal;
   readonly onBeforeDownstreamSend?: () => Promise<void>;

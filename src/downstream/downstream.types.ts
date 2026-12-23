@@ -25,7 +25,9 @@ export interface DownstreamIdentityHeaders {
 export interface DownstreamRequest {
   readonly method: 'GET' | 'POST';
   readonly path: string;
-  readonly headers?: DownstreamIdentityHeaders;
+  readonly headers?: DownstreamIdentityHeaders & {
+    readonly 'idempotency-key'?: string;
+  };
   readonly body?: unknown;
   readonly contentType?: string;
 }

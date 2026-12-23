@@ -27,12 +27,14 @@ describe('createRequestContext', () => {
       deadlineMs: 5_000,
       organizationId: 'org-123',
       identityMode: 'signed_assertion',
+      idempotencyKey: 'long-writing-key',
       scopes: ['writing:grade'],
     });
 
     expect(context.requestId).toBe('req-123');
     expect(context.organizationId).toBe('org-123');
     expect(context.identityMode).toBe('signed_assertion');
+    expect(context.idempotencyKey).toBe('long-writing-key');
     expect(context.operationTimeoutMs).toBe(5_000);
     expect(context.deadlineAt).toEqual(new Date('2026-09-07T00:00:05.000Z'));
     expect(context.scopes).toEqual(['writing:grade']);

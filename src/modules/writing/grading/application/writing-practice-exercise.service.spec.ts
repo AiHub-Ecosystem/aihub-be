@@ -85,22 +85,34 @@ function exerciseIdOf(result: ReturnType<typeof providerResult>): string {
 }
 
 describe('WritingPracticeExerciseSnapshots', () => {
-  it('reopens a standalone long-writing snapshot without session fields', async () => {
+  it('stores and reopens a standalone long-writing snapshot without session fields', async () => {
     const repository = new InMemoryWritingPracticeExerciseRepository();
-    const exerciseId = '55555555-5555-4555-8555-555555555555';
-    const { data } = longWritingProviderResult();
-    const meta = { ...data.meta, exercise_id: exerciseId };
-    repository.insert({
-      ...owner,
+    const snapshots = new WritingPracticeExerciseSnapshots(repository);
+    const hooks = snapshots.hooksForStandalone(owner);
+    const result = longWritingProviderResult();
+
+    await hooks.beforeResultStored(result);
+
+    const exerciseId = result.data.meta['exercise_id'];
+    expect(exerciseId).toMatch(/^[0-9a-f-]{36}$/);
+    await hooks.completionWrite(result)(undefined);
+    const saved = await repository.findByIdForOwner(
+      owner,
+      exerciseId as string,
+    );
+    expect(saved).toMatchObject({
+      environment: owner.environment,
+      organizationId: owner.organizationId,
+      endUserId: owner.endUserId,
       exerciseId,
-      meta,
-      exercise: data.exercise,
       plannedTypes: [],
     });
-
-    await expect(
-      new WritingPracticeExerciseSnapshots(repository).get(owner, exerciseId),
-    ).resolves.toEqual({ meta, exercise: data.exercise });
+    expect(saved).not.toHaveProperty('sessionId');
+    expect(saved).not.toHaveProperty('exerciseIndex');
+    await expect(snapshots.get(owner, exerciseId as string)).resolves.toEqual({
+      meta: result.data.meta,
+      exercise: result.data.exercise,
+    });
   });
 
   it('assigns the deterministic exercise_id before storage', async () => {

@@ -186,6 +186,9 @@ export class GradingOrchestrator<
       ...(command.identityMode === undefined
         ? {}
         : { identityMode: command.identityMode }),
+      ...(command.idempotencyKey === undefined
+        ? {}
+        : { idempotencyKey: command.idempotencyKey }),
       scopes: command.scopes,
       signal: command.signal,
       ...(command.onBeforeDownstreamSend === undefined
