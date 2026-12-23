@@ -8,6 +8,17 @@ const ANONYMIZE_ACTOR_BATCH_SQL = `
   SELECT public.anonymize_usage_actor($1, $2, $3) AS anonymized
 `;
 
+const REMAINING_ACTOR_ROWS_SQL = `
+  SELECT count(*)::int AS remaining
+  FROM usage_records
+  WHERE organization_id = $1 AND actor_id = $2
+`;
+
+export interface UsageActorErasureBatch {
+  readonly erased: number;
+  readonly pending: number;
+}
+
 export class PostgresUsageActorAnonymizationRepository {
   constructor(private readonly client: PrismaMeteringClient) {}
 
@@ -25,5 +36,21 @@ export class PostgresUsageActorAnonymizationRepository {
       limit,
     );
     return Number(rows[0]?.anonymized ?? 0);
+  }
+
+  /**
+   * One erasure pass. The function skips rows a concurrent transaction holds
+   * (SKIP LOCKED), so the count taken after it, not the pass size, decides
+   * whether any row still carries the actor (#2496).
+   */
+  async eraseActorBatch(
+    subject: ErasureSubject,
+    limit: number,
+  ): Promise<UsageActorErasureBatch> {
+    const erased = await this.anonymizeActorBatch(subject, limit);
+    const rows = await this.client.$queryRawUnsafe<
+      readonly { remaining: number }[]
+    >(REMAINING_ACTOR_ROWS_SQL, subject.organizationId, subject.endUserId);
+    return { erased, pending: Number(rows[0]?.remaining ?? 0) };
   }
 }

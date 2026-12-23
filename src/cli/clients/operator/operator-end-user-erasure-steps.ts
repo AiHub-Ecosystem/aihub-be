@@ -123,11 +123,13 @@ export function operatorErasureSteps(
         await speaking.ownership.execute(subject, limit),
     ),
     liveSpeakingJobs: async (subject) => await speaking.jobs.countLive(subject),
-    usageRecords: countedErasureStep(
+    // Locked rows are skipped, not erased; the step reports them pending so it
+    // cannot complete while one still carries the actor (#2496).
+    usageRecords: reportedErasureStep(
       async (subject, limit) =>
         await new PostgresUsageActorAnonymizationRepository(
           runtime,
-        ).anonymizeActorBatch(subject, limit),
+        ).eraseActorBatch(subject, limit),
     ),
     practiceUpstreams: async (key) =>
       await new PostgresWritingPracticeRouting(runtime).listSubjectUpstreams(
