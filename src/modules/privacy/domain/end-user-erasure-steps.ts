@@ -90,11 +90,10 @@ export const END_USER_ERASURE_STEPS = [
             'writing_practice_grades',
             'writing_chart_uploads',
             'speaking_audio',
+            // Not the assignments: they wait for the Writing provider, which
+            // needs no usage data (ADR-0231 D5).
             ...(environment === 'sandbox'
-              ? ([
-                  'writing_dev_provider',
-                  'writing_practice_assignments',
-                ] as const)
+              ? (['writing_dev_provider'] as const)
               : []),
           ],
         },
