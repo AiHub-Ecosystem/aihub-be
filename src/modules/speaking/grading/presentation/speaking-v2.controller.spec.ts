@@ -1,7 +1,7 @@
+import { currentSpeakingV2Fixture } from '../../../../../test/support/speaking/speaking-v2-fixtures';
 import {
   LOCAL_OWNER,
   SpeakingV2Harness,
-  currentSpeakingV2Fixture,
   headerOf,
   multipartPayload,
   payloadJson,
