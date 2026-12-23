@@ -1,4 +1,9 @@
 import {
+  TEST_RSA_1024_MODULUS,
+  TEST_RSA_2047_MODULUS,
+  TEST_RSA_2048_MODULUS,
+} from '@/modules/identity/testing/jwks-key-provider.spec-support';
+import {
   type PublicJsonWebKeySet,
   isSafeJwksUrl,
   parsePublicJsonWebKeySet,
@@ -6,7 +11,7 @@ import {
 
 const rsaKey = {
   kty: 'RSA',
-  n: 'base64url-modulus',
+  n: TEST_RSA_2048_MODULUS,
   e: 'AQAB',
   alg: 'RS256',
   kid: 'rsa-1',
@@ -44,6 +49,37 @@ describe('organization identity configuration invariants', () => {
   it('rejects the whole document when one candidate is unusable', () => {
     expect(
       parsePublicJsonWebKeySet({ keys: [rsaKey, { ...rsaKey, use: 'enc' }] }),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['1024-bit modulus', TEST_RSA_1024_MODULUS],
+    ['256-byte encoding with a 2047-bit modulus', TEST_RSA_2047_MODULUS],
+  ])('rejects an RSA key with a %s', (_name, modulus) => {
+    expect(
+      parsePublicJsonWebKeySet({
+        keys: [{ ...rsaKey, n: modulus }],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('accepts an RSA modulus with exactly 2048 bits', () => {
+    expect(
+      parsePublicJsonWebKeySet({
+        keys: [rsaKey],
+      }),
+    ).toEqual({ keys: [rsaKey] });
+  });
+
+  it.each([
+    ['numeric', -1],
+    ['invalid base64url length', 'A'],
+    ['non-canonical base64url padding bits', 'AB'],
+    ['zero', 'AA'],
+    ['oversized', `g${'A'.repeat(65_536)}`],
+  ])('rejects a %s RSA modulus safely', (_name, modulus) => {
+    expect(
+      parsePublicJsonWebKeySet({ keys: [{ ...rsaKey, n: modulus }] }),
     ).toBeUndefined();
   });
 

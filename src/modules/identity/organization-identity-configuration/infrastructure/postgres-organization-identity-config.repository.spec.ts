@@ -1,3 +1,4 @@
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import {
   identityConfigFromRow,
   storedIdentityConfigFromRow,
@@ -53,12 +54,16 @@ describe('identityConfigFromRow', () => {
       identityConfigFromRow({
         ...row,
         jwksUrl: null,
-        publicKeysJwks: { keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }] },
+        publicKeysJwks: {
+          keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+        },
         status: 'disabled',
       }),
     ).toMatchObject({
       jwksUrl: null,
-      publicKeysJwks: { keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }] },
+      publicKeysJwks: {
+        keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+      },
       status: 'disabled',
     });
   });
@@ -66,7 +71,7 @@ describe('identityConfigFromRow', () => {
   it('keeps an inline key set at the 16-key ceiling', () => {
     const keys = Array.from({ length: 16 }, (_unused, index) => ({
       kty: 'RSA',
-      n: 'AQAB',
+      n: TEST_RSA_2048_MODULUS,
       e: 'AQAB',
       kid: `key-${index}`,
     }));
@@ -96,7 +101,7 @@ describe('identityConfigFromRow', () => {
         publicKeysJwks: {
           keys: Array.from({ length: 17 }, (_, index) => ({
             kty: 'RSA',
-            n: 'AQAB',
+            n: TEST_RSA_2048_MODULUS,
             e: 'AQAB',
             kid: `key-${index}`,
           })),
@@ -119,7 +124,14 @@ describe('identityConfigFromRow', () => {
       identityConfigFromRow({
         ...row,
         publicKeysJwks: {
-          keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB', d: 'private-material' }],
+          keys: [
+            {
+              kty: 'RSA',
+              n: TEST_RSA_2048_MODULUS,
+              e: 'AQAB',
+              d: 'private-material',
+            },
+          ],
         },
       }),
     ).toBeUndefined();

@@ -1,5 +1,6 @@
 import { Agent, fetch as undiciFetch } from 'undici/index.js';
 
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import { defaultJwksFetcher, fetchRemoteJwks } from './jwks-remote-fetch';
 
 jest.mock('undici/index.js', () => ({
@@ -8,7 +9,15 @@ jest.mock('undici/index.js', () => ({
 }));
 
 const jwks = {
-  keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB', alg: 'RS256', kid: 'rsa-1' }],
+  keys: [
+    {
+      kty: 'RSA',
+      n: TEST_RSA_2048_MODULUS,
+      e: 'AQAB',
+      alg: 'RS256',
+      kid: 'rsa-1',
+    },
+  ],
 };
 
 type UndiciResponse = Awaited<ReturnType<typeof undiciFetch>>;
@@ -80,7 +89,7 @@ function rsaJwks(count: number) {
   return {
     keys: Array.from({ length: count }, (_unused, index) => ({
       kty: 'RSA',
-      n: 'AQAB',
+      n: TEST_RSA_2048_MODULUS,
       e: 'AQAB',
       alg: 'RS256',
       kid: `key-${index}`,

@@ -7,6 +7,7 @@ import type { StoredOrganizationIdentityConfig } from '@/modules/identity/organi
 import type { ReadOrganizationIdentityConfigResult } from '@/modules/identity/organization-identity-configuration/application/read-organization-identity-config';
 import type { ReadOrganizationIdentityConfigPort } from '@/modules/identity/organization-identity-configuration/application/read-organization-identity-config.port';
 import type { SetOrganizationIdentityConfigPort } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config.port';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import { OrganizationIdentityConfigController } from './organization-identity-config.controller';
 
 const USER_ID = 'usr_01J00000000000000000000000';
@@ -32,9 +33,7 @@ function storedConfig(
     organizationId: ORGANIZATION_ID,
     issuer: 'https://acme.edu',
     jwksUrl: 'https://acme.edu/.well-known/jwks.json',
-    publicKeysJwks: {
-      keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB', kid: 'rsa-1', alg: 'RS256' }],
-    },
+    publicKeysJwks: null,
     allowedAlgorithms: ['RS256', 'ES256'],
     maxAssertionTtlSeconds: 300,
     status: 'active',
@@ -139,7 +138,15 @@ describe('OrganizationIdentityConfigController (unit)', () => {
   it('coerces an absent JWKS URL to null when an inline key set is given', async () => {
     const { controller, setPort } = subject();
     const validJwks = {
-      keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB', kid: 'rsa-1', alg: 'RS256' }],
+      keys: [
+        {
+          kty: 'RSA',
+          n: TEST_RSA_2048_MODULUS,
+          e: 'AQAB',
+          kid: 'rsa-1',
+          alg: 'RS256',
+        },
+      ],
     };
 
     await controller.set(

@@ -5,6 +5,11 @@ export const IDENTITY_CONFIG_ALGORITHMS = ['RS256', 'ES256'] as const;
  * ceiling is separate; exceeding either one rejects the whole document.
  */
 export const JWKS_MAX_PUBLIC_KEYS = 16;
+const RSA_MODULUS_MIN_BITS = 2_048;
+// Keep one attacker-controlled integer within the existing 64 KiB JWKS ceiling.
+const RSA_MODULUS_MAX_BASE64URL_LENGTH = 64 * 1_024;
+const BASE64URL_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 export type IdentityConfigAlgorithm =
   (typeof IDENTITY_CONFIG_ALGORITHMS)[number];
@@ -43,9 +48,45 @@ function base64UrlString(value: unknown): value is string {
   return nonEmptyString(value) && /^[A-Za-z0-9_-]+$/.test(value);
 }
 
+function rsaModulusBitLength(value: unknown): number | undefined {
+  if (
+    !base64UrlString(value) ||
+    value.length > RSA_MODULUS_MAX_BASE64URL_LENGTH ||
+    value.length % 4 === 1
+  ) {
+    return undefined;
+  }
+
+  const lastSextet = BASE64URL_ALPHABET.indexOf(value.charAt(value.length - 1));
+  if (
+    (value.length % 4 === 2 && (lastSextet & 0b1111) !== 0) ||
+    (value.length % 4 === 3 && (lastSextet & 0b11) !== 0)
+  ) {
+    return undefined;
+  }
+
+  const bitLength = Math.floor((value.length * 6) / 8) * 8;
+  // Scan in place so a large value never expands into a BigInt or byte array.
+  for (let index = 0; index < value.length; index += 1) {
+    const bitsInSextet = Math.min(6, bitLength - index * 6);
+    const sextet = BASE64URL_ALPHABET.indexOf(value.charAt(index));
+    for (let bit = 5; bit >= 6 - bitsInSextet; bit -= 1) {
+      if ((sextet & (1 << bit)) !== 0) {
+        return bitLength - index * 6 - (5 - bit);
+      }
+    }
+  }
+  return undefined;
+}
+
 function hasPublicKeyMaterial(key: Record<string, unknown>): boolean {
   if (key['kty'] === 'RSA') {
-    return base64UrlString(key['n']) && base64UrlString(key['e']);
+    const modulusBits = rsaModulusBitLength(key['n']);
+    return (
+      modulusBits !== undefined &&
+      modulusBits >= RSA_MODULUS_MIN_BITS &&
+      base64UrlString(key['e'])
+    );
   }
 
   if (key['kty'] === 'EC') {

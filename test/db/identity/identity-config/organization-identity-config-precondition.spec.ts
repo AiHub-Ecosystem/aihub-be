@@ -9,6 +9,7 @@ import type {
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
 import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 
 import {
   createTestPool,
@@ -84,7 +85,14 @@ function save(
     issuer: 'https://acme.edu',
     jwksUrl: null,
     publicKeysJwks: {
-      keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB', kid: 'rsa-1' }],
+      keys: [
+        {
+          kty: 'RSA',
+          n: TEST_RSA_2048_MODULUS,
+          e: 'AQAB',
+          kid: 'rsa-1',
+        },
+      ],
     },
     allowedAlgorithms: ['RS256', 'ES256'],
     maxAssertionTtlSeconds: 300,

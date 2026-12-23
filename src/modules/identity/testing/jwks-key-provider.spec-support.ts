@@ -7,11 +7,22 @@ import type {
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 
+function testRsaModulus(bitLength: number, fill = 0): string {
+  const bytes = Buffer.alloc(Math.ceil(bitLength / 8), fill);
+  bytes[0] = 1 << ((bitLength - 1) % 8);
+  return bytes.toString('base64url');
+}
+
+export const TEST_RSA_1024_MODULUS = testRsaModulus(1_024);
+export const TEST_RSA_2047_MODULUS = testRsaModulus(2_047, 0xff);
+export const TEST_RSA_2048_MODULUS = testRsaModulus(2_048);
+export const TEST_RSA_2048_MODULUS_ALT = testRsaModulus(2_048, 1);
+
 export const jwks = {
   keys: [
     {
       kty: 'RSA',
-      n: 'modulus',
+      n: TEST_RSA_2048_MODULUS,
       e: 'AQAB',
       alg: 'RS256',
       kid: 'rsa-1',

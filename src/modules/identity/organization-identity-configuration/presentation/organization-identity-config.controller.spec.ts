@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import {
   OrganizationIdentityConfigHarness,
   REQUEST_ID,
@@ -141,7 +142,9 @@ describe('Organization identity configuration HTTP flow', () => {
       {
         issuer: 'https://acme.edu',
         jwks_url: 'https://acme.edu/keys',
-        public_keys_jwks: { keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }] },
+        public_keys_jwks: {
+          keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+        },
       },
     ],
     [
@@ -149,7 +152,14 @@ describe('Organization identity configuration HTTP flow', () => {
       {
         issuer: 'https://acme.edu',
         public_keys_jwks: {
-          keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB', d: 'private-material' }],
+          keys: [
+            {
+              kty: 'RSA',
+              n: TEST_RSA_2048_MODULUS,
+              e: 'AQAB',
+              d: 'private-material',
+            },
+          ],
         },
       },
     ],

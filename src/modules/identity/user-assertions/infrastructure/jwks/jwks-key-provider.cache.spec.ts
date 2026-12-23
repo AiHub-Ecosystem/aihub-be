@@ -1,6 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import {
   FakeCache,
+  TEST_RSA_2048_MODULUS_ALT,
   deferred,
   gatedJwksFetch,
   jwks,
@@ -67,7 +68,7 @@ describe('JwksKeyProvider', () => {
     const fetchStarted = deferred<void>();
     const releaseFetch = deferred<void>();
     const newer = {
-      keys: [{ ...jwks.keys[0], n: 'newer-modulus' }],
+      keys: [{ ...jwks.keys[0], n: TEST_RSA_2048_MODULUS_ALT }],
     };
     const provider = new JwksKeyProvider(
       cache,
