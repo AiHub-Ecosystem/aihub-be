@@ -9,6 +9,26 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.32.1] - Unreleased
+
+### Changed
+
+- `https://api.aihubproduction.com` is now the one base URL for Sandbox and
+  Production, and the API key selects the environment: a key that starts with
+  `aihub_sandbox_` runs in Sandbox, and every other key runs in Production.
+  `https://sandbox.aihubproduction.com` still serves Sandbox, so existing Sandbox
+  integrations keep working without a change (#2508, ADR-0277).
+
+## [1.32.1] - Unreleased
+
+### Changed
+
+- `https://api.aihubproduction.com` is now the one base URL for Sandbox and
+  Production, and the API key selects the environment: a key that starts with
+  `aihub_sandbox_` runs in Sandbox, and every other key runs in Production.
+  `https://sandbox.aihubproduction.com` still serves Sandbox, so existing Sandbox
+  integrations keep working without a change (#2508, ADR-0277).
+
 ## [2.32.0] - Unreleased
 
 ### Added

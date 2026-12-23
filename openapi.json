@@ -2,16 +2,16 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.32.0"
+    "version": "2.32.1"
   },
   "servers": [
     {
       "url": "https://api.aihubproduction.com",
-      "description": "Production API"
+      "description": "AIHUB API; the API key selects Production or Sandbox"
     },
     {
       "url": "https://sandbox.aihubproduction.com",
-      "description": "Sandbox API for testing"
+      "description": "Sandbox only, for existing integrations"
     }
   ],
   "security": [
