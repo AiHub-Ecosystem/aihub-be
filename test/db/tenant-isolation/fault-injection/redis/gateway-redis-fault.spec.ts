@@ -91,6 +91,18 @@ function quotaCounter(): RedisQuotaCounter {
   );
 }
 
+/**
+ * Gateway and Metering hold separate connections through the proxy, and each
+ * reconnects on its own backoff, so one answering says nothing of the other.
+ */
+async function proxiedClientsAnswer(): Promise<void> {
+  await redisAnswers(client);
+  await eventually(async () => {
+    await meteringClient?.get('fault-injection-ready');
+    return true;
+  }, 10_000);
+}
+
 function organizationId(): string {
   return `org_redis_fault_${randomUUID().replaceAll('-', '')}`;
 }
@@ -238,12 +250,12 @@ beforeAll(async () => {
   if (meteringClient === undefined)
     throw new Error('Metering Redis client missing');
   raw = createTenantIsolationRedis();
-  await Promise.all([redisAnswers(client), redisAnswers(raw)]);
+  await Promise.all([proxiedClientsAnswer(), redisAnswers(raw)]);
 });
 
 afterEach(async () => {
   await proxy.setMode('normal');
-  await redisAnswers(client);
+  await proxiedClientsAnswer();
 });
 
 afterAll(async () => {
@@ -282,7 +294,7 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
       );
 
       await proxy.setMode('normal');
-      await redisAnswers(client);
+      await proxiedClientsAnswer();
       await expect(
         admission.consume(gradedRequest(organization)),
       ).resolves.toMatchObject({ stage: 'admitted' });
