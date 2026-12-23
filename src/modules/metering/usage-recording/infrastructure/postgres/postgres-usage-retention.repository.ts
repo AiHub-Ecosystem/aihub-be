@@ -20,16 +20,32 @@ import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/
 // that order: microsecond instants, which a JavaScript Date rounds, and the
 // collation of request IDs (#1253). The cursor travels as UTC text so nothing
 // rounds it on the way back.
+//
+// `orphaned` removes the attempts that the unresolved gauge leaves out only
+// because of a usage row in this batch, by the gauge's own rule
+// (UNRESOLVED_DISPATCH_ATTEMPTS_SQL, #891). Deletes made inside the function
+// are not visible to the statement that calls it, so the join still reads
+// `error_code` from the deleted usage rows. This has to stay one statement.
 export const USAGE_RETENTION_BATCH_SQL = `
   WITH pruned AS (
     SELECT created_at, request_id
     FROM public.prune_expired_usage_records($1, $2::text::timestamptz, $3)
+  ),
+  orphaned AS (
+    DELETE FROM dispatch_attempts AS attempt
+    USING pruned
+    JOIN usage_records AS usage ON usage.request_id = pruned.request_id
+    WHERE attempt.request_id = pruned.request_id
+      AND (attempt.outcome IS NULL OR attempt.outcome = 'outcome_unknown')
+      AND usage.error_code IS DISTINCT FROM 'AI_SERVICE_TIMEOUT'
+    RETURNING attempt.attempt_id
   )
   SELECT
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
       AS created_at,
     request_id,
     (count(*) OVER ())::int AS deleted,
+    (SELECT count(*) FROM orphaned)::int AS dispatch_attempts_deleted,
     ($2::text IS NULL
       OR (pruned.created_at, request_id) > ($2::text::timestamptz, $3::text))
       AS advanced
@@ -77,7 +93,17 @@ export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
 const USAGE_RETENTION_PREVIEW_SQL = `
   SELECT
     (SELECT count(*)::text FROM usage_records WHERE created_at < $1) AS usage_records,
-    (SELECT count(*)::text FROM dispatch_attempts WHERE created_at < $1) AS dispatch_attempts,
+    (SELECT count(*)::text
+     FROM dispatch_attempts AS attempt
+     WHERE attempt.created_at < $1
+       OR ((attempt.outcome IS NULL OR attempt.outcome = 'outcome_unknown')
+         AND EXISTS (
+           SELECT 1
+           FROM usage_records AS usage
+           WHERE usage.request_id = attempt.request_id
+             AND usage.created_at < $1
+             AND usage.error_code IS DISTINCT FROM 'AI_SERVICE_TIMEOUT'
+         ))) AS dispatch_attempts,
     (SELECT count(*)::text FROM undelivered_responses WHERE created_at < $1) AS undelivered_responses
 `;
 
@@ -85,6 +111,8 @@ interface UsageRetentionRow {
   readonly created_at: string;
   readonly request_id: string;
   readonly deleted: number;
+  /** Absent for undelivered responses, which no attempt depends on. */
+  readonly dispatch_attempts_deleted?: number;
   readonly advanced: boolean;
 }
 
@@ -148,6 +176,9 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
       }
       return {
         deleted: last.deleted,
+        ...(last.dispatch_attempts_deleted === undefined
+          ? {}
+          : { dispatchAttemptsDeleted: last.dispatch_attempts_deleted }),
         nextCursor: { createdAt: last.created_at, requestId: last.request_id },
       };
     }, CONTROL_PLANE_TRANSACTION_OPTIONS);

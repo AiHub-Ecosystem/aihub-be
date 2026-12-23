@@ -199,6 +199,45 @@ describe('UsageRetentionService', () => {
     });
   });
 
+  it('counts the attempts that left with their usage rows', async () => {
+    const port = new FakeUsageRetentionPort();
+    port.dispatchAttemptBatches = [2, 0];
+    port.batches = [
+      {
+        deleted: 3,
+        dispatchAttemptsDeleted: 1,
+        nextCursor: {
+          createdAt: '2025-08-18T02:29:59.000000Z',
+          requestId: 'req_oldest',
+        },
+      },
+    ];
+
+    await expect(
+      new UsageRetentionService(
+        port,
+        () => new Date('2026-09-19T02:30:00.000Z'),
+      ).prune(),
+    ).resolves.toMatchObject({ deleted: 3, dispatchAttemptsDeleted: 3 });
+  });
+
+  it('keeps expired usage rows when the dispatch-attempt phase fails', async () => {
+    const now = () => new Date('2026-09-19T02:30:00.000Z');
+    const expired = {
+      createdAt: '2025-08-18T02:29:59.000000Z',
+      requestId: 'req_expired',
+    };
+    const port = new InMemoryUsageRetentionPort([expired], now);
+    port.pruneDispatchAttempts = async () => {
+      throw new Error('database unavailable');
+    };
+
+    await expect(
+      new UsageRetentionService(port, now).prune(),
+    ).rejects.toMatchObject({ code: 'DATABASE_FAILURE' });
+    expect(port.rows).toEqual([expired]);
+  });
+
   it('prunes undelivered responses on the same run, in cursor batches', async () => {
     const port = new FakeUsageRetentionPort();
     port.undeliveredBatches = [

@@ -28,6 +28,7 @@ describe('PostgresUsageRetentionRepository', () => {
         created_at: '2025-02-28T00:00:00.123456Z',
         request_id: 'req_b',
         deleted: 2,
+        dispatch_attempts_deleted: 1,
         advanced: true,
       },
     ]);
@@ -40,6 +41,7 @@ describe('PostgresUsageRetentionRepository', () => {
 
     await expect(repository.pruneBatch(request)).resolves.toEqual({
       deleted: 2,
+      dispatchAttemptsDeleted: 1,
       nextCursor: {
         createdAt: '2025-02-28T00:00:00.123456Z',
         requestId: 'req_b',
