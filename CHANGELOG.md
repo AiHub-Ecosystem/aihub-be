@@ -9,6 +9,13 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.33.0] - Unreleased
+
+### Changed
+
+- The standalone Writing micro-exercise endpoint ignores the v3-only
+  `exercise_index` and `reference` fields in `/v2` requests.
+
 ## [2.32.1] - Unreleased
 
 ### Changed
