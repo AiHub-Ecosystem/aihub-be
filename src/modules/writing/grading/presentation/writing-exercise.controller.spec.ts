@@ -12,6 +12,7 @@ import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/appl
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import {
+  fixture,
   longWritingExerciseRequest,
   microGradeRequest,
 } from '../../../../../test/support/gateway/graded-request-chain.spec-support';
@@ -59,20 +60,23 @@ function controllerWithDispatch(providerFailure?: {
       data:
         providerFailure?.malformedResult === true
           ? { grade_id: 'grade_1' }
-          : {
-              grade_id: 'grade_1',
-              exercise_id: 'exercise_1',
-              question_no: 1,
-              score: 8,
-              feedback: 'Clear answer.',
-              created_at: '2026-12-16T00:00:00.000Z',
-              answer_sha256: 'ab'.repeat(32),
-              outcome:
-                providerFailure?.failedOutcome === true
-                  ? 'failed'
-                  : 'succeeded',
-            },
+          : context.operation === 'writing.v2.long-writing-exercises.create'
+            ? fixture('longwriting.response.json')['data']
+            : {
+                grade_id: 'grade_1',
+                exercise_id: 'exercise_1',
+                question_no: 1,
+                score: 8,
+                feedback: 'Clear answer.',
+                created_at: '2026-12-16T00:00:00.000Z',
+                answer_sha256: 'ab'.repeat(32),
+                outcome:
+                  providerFailure?.failedOutcome === true
+                    ? 'failed'
+                    : 'succeeded',
+              },
     };
+    await hooks?.beforeResultStored?.(result as never);
     const written = await hooks?.completionWrite?.(result)?.(
       undefined,
       'reservation-1',

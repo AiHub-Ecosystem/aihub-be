@@ -179,7 +179,9 @@ export const WRITING_OPERATIONS = {
     ],
   },
   'writing.v2.long-writing-exercises.create': {
-    openApi: { summary: 'Create a long Writing exercise' },
+    openApi: {
+      summary: 'Create and retain a standalone Long Writing exercise',
+    },
     method: 'POST',
     path: '/v2/ielts/writing/long-writing-exercises',
     graded: true,
@@ -200,7 +202,11 @@ export const WRITING_OPERATIONS = {
     requestSchema: CreateLongWritingExerciseRequestSchema,
     responseContract: LongWritingExerciseResponseSchema,
     subjectScopedReplay: true,
-    namedDownstreamErrors: ['INVALID_REQUEST'],
+    namedDownstreamErrors: [
+      'INVALID_REQUEST',
+      'IDEMPOTENCY_CONFLICT',
+      'WRITING_GENERATION_IN_PROGRESS',
+    ],
   },
   'writing.v2.micro-exercises.grade': {
     openApi: { summary: 'Grade a Writing micro-exercise' },

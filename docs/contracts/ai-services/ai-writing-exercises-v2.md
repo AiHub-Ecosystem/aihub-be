@@ -72,6 +72,22 @@ Both create routes accept Task 1 images only through an HTTPS public URL. A
 captured Task 1 request confirms the provider field `question.image` accepts a
 string.
 
+AIHUB sends Writing a SHA-256 digest of the JSON tuple `[AIHUB Environment,
+Organization ID, End-User ID, caller Idempotency-Key]` on standalone Long
+Writing creation; it never forwards the caller's raw key. This prevents
+Sandbox and Production requests dispatched to the same Writing environment
+from sharing provider replay state. Before AIHUB create completion, a retry
+after an ambiguous failure can generate a different exercise until provider
+replay is enabled and verified. Provider replay and owner-scope evidence remain
+tracked by [#2504](https://github.com/AiHub-Ecosystem/aihub-be/issues/2504);
+ADR-0254 records that this release shipped before that evidence was complete.
+
+The provider replay conflict shapes were verified read-only against merged
+provider code in `services/longwriting_replay_repo.py` and
+`core/exceptions.py` in the #2504 provider repository. These source definitions
+are provenance for the `generation_in_progress` and `idempotency_conflict`
+error codes; they are not captured HTTP fixtures.
+
 ## 3. Grade request shape
 
 The provider body contains `instruction`, `question_no`, `question_text`,

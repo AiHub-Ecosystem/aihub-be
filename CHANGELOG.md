@@ -9,6 +9,16 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.34.1] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/long-writing-exercises` retains the exercise and
+  returns `data.meta.exercise_id`, which the retained exercise read, grade,
+  attempt and attempt-history routes accept (#2503, ADR-0254).
+- Long Writing creation can return `409 WRITING_GENERATION_IN_PROGRESS` with
+  `retryable: true` and a `Retry-After` header.
+
 ## [2.34.0] - Unreleased
 
 ### Added

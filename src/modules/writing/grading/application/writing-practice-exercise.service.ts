@@ -19,6 +19,11 @@ export interface PracticeExerciseData {
   readonly planned_types: readonly unknown[];
 }
 
+interface LongWritingExerciseData {
+  readonly meta: Record<string, unknown>;
+  readonly exercise: readonly unknown[];
+}
+
 function practiceExerciseData(result: unknown): PracticeExerciseData {
   if (!isRecord(result) || !isRecord(result['data'])) {
     throw internalError('practice exercise result is malformed');
@@ -39,6 +44,17 @@ function practiceExerciseData(result: unknown): PracticeExerciseData {
     exercise,
     planned_types: plannedTypes,
   };
+}
+
+function longWritingExerciseData(result: unknown): LongWritingExerciseData {
+  if (!isRecord(result) || !isRecord(result['data'])) {
+    throw internalError('long Writing exercise result is malformed');
+  }
+  const { meta, exercise } = result['data'];
+  if (!isRecord(meta) || !Array.isArray(exercise)) {
+    throw internalError('long Writing exercise result is malformed');
+  }
+  return { meta, exercise };
 }
 
 /**
@@ -122,6 +138,37 @@ export class WritingPracticeExerciseSnapshots {
           );
           // The stored body is what a replay serves, so it carries the id the
           // row actually holds, not the one this request drew.
+          data.meta['exercise_id'] = storedId;
+          return result;
+        },
+    };
+  }
+
+  hooksForStandalone(
+    owner: WritingPracticeExerciseOwner,
+  ): WritingPracticeExerciseHooks {
+    let exerciseId: string | undefined;
+    return {
+      beforeResultStored: async (result: unknown): Promise<void> => {
+        exerciseId = randomUUID();
+        longWritingExerciseData(result).meta['exercise_id'] = exerciseId;
+      },
+      completionWrite:
+        (result: unknown) =>
+        async (transaction: unknown): Promise<unknown> => {
+          if (exerciseId === undefined) {
+            throw internalError(
+              'standalone Writing exercise id was not assigned',
+            );
+          }
+          const data = longWritingExerciseData(result);
+          const storedId = await this.repository.insertSnapshot(transaction, {
+            ...owner,
+            exerciseId,
+            meta: data.meta,
+            exercise: data.exercise,
+            plannedTypes: [],
+          });
           data.meta['exercise_id'] = storedId;
           return result;
         },

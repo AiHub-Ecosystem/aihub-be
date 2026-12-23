@@ -366,7 +366,23 @@ export const createLongWritingExerciseAdapter: DownstreamAdapterFor<'writing.v2.
     downstream: 'ai-writing',
 
     buildRequest(input, context): DownstreamRequest {
-      return jsonRequest(
+      const identityHeaders = requiredSpeakingIdentityHeaders(context);
+      const providerKey = context.idempotencyKey;
+      const environment = context.environment;
+      if (providerKey === undefined || environment === undefined) {
+        throw internalError('Writing Long Writing replay scope is incomplete');
+      }
+      const scopedProviderKey = createHash('sha256')
+        .update(
+          JSON.stringify([
+            environment,
+            identityHeaders['x-aihub-organization-id'],
+            identityHeaders['x-aihub-user-id'],
+            providerKey,
+          ]),
+        )
+        .digest('hex');
+      const request = jsonRequest(
         OPERATION_CATALOG['writing.v2.long-writing-exercises.create']
           .downstreamPath,
         context,
@@ -381,11 +397,35 @@ export const createLongWritingExerciseAdapter: DownstreamAdapterFor<'writing.v2.
           })),
         },
       );
+      return {
+        ...request,
+        headers: {
+          ...identityHeaders,
+          'idempotency-key': scopedProviderKey,
+        },
+      };
     },
 
     parseResponse: (response) =>
       parseLongWritingExerciseResponse(response.body),
-    parseError: parseWritingExerciseError,
+    parseError(status, body) {
+      const code = isRecord(body) ? body['error_code'] : undefined;
+      if (status === 409 && code === 'generation_in_progress') {
+        return {
+          code: 'WRITING_GENERATION_IN_PROGRESS',
+          message: 'Writing exercise generation is in progress',
+          retryable: true,
+        };
+      }
+      if (status === 409 && code === 'idempotency_conflict') {
+        return {
+          code: 'IDEMPOTENCY_CONFLICT',
+          message: 'Idempotency key was used with a different request',
+          retryable: false,
+        };
+      }
+      return parseWritingExerciseError(status, body);
+    },
   };
 
 export const gradeMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-exercises.grade'> =

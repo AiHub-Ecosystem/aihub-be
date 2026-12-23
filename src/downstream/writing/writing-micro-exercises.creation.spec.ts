@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Value } from '@sinclair/typebox/value';
 
 import {
@@ -286,15 +288,61 @@ describe('createLongWritingExerciseAdapter', () => {
       }),
     };
 
-    expect(
-      createLongWritingExerciseAdapter.buildRequest(input, context),
-    ).toEqual({
+    const request = createLongWritingExerciseAdapter.buildRequest(input, {
+      ...context,
+      environment: 'sandbox',
+      idempotencyKey: 'stable-long-writing-key',
+    });
+    expect(request).toEqual({
       method: 'POST',
       path: '/v2/create-longwriting-exercise',
-      headers: IDENTITY_HEADERS,
+      headers: {
+        ...IDENTITY_HEADERS,
+        'idempotency-key': createHash('sha256')
+          .update(
+            JSON.stringify([
+              'sandbox',
+              context.organizationId,
+              context.userId,
+              'stable-long-writing-key',
+            ]),
+          )
+          .digest('hex'),
+      },
       body: fixtureRecord('longwriting.request.json'),
       contentType: 'application/json',
     });
+    expect(
+      createLongWritingExerciseAdapter.buildRequest(input, {
+        ...context,
+        environment: 'sandbox',
+        idempotencyKey: 'stable-long-writing-key',
+      }).headers,
+    ).toEqual(request.headers);
+    const otherEnvironment = createLongWritingExerciseAdapter.buildRequest(
+      input,
+      {
+        ...context,
+        environment: 'production',
+        idempotencyKey: 'stable-long-writing-key',
+      },
+    );
+    expect(otherEnvironment.headers?.['idempotency-key']).not.toBe(
+      request.headers?.['idempotency-key'],
+    );
+    expect(request.headers?.['idempotency-key']).not.toBe(
+      'stable-long-writing-key',
+    );
+    for (const field of ['environment', 'organizationId', 'userId'] as const) {
+      expect(() =>
+        createLongWritingExerciseAdapter.buildRequest(input, {
+          ...context,
+          environment: 'sandbox',
+          [field]: undefined,
+          idempotencyKey: 'stable-long-writing-key',
+        }),
+      ).toThrow(/incomplete|required/);
+    }
   });
 
   it('parses the captured long-writing response and omits provider telemetry', () => {
