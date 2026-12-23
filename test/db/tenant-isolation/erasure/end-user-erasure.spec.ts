@@ -201,7 +201,7 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     ).resolves.toBe(true);
   });
 
-  it('keeps Sandbox usage last after practice assignments', async () => {
+  it('claims Sandbox usage while practice assignments stay held', async () => {
     const subject = {
       organizationId: 'org_e2e_order',
       endUserId: 'learner-order',
@@ -224,8 +224,9 @@ describe('end-user erasure across Production and Sandbox databases', () => {
       [started.operationId],
     );
     const claims = await store.claim('sandbox', 'worker-order', 20);
-    expect(claims.map((claim) => claim.stepName)).not.toContain(
-      'usage_records',
-    );
+    const stepNames = claims
+      .filter((claim) => claim.operationId === started.operationId)
+      .map((claim) => claim.stepName);
+    expect(stepNames).toEqual(['usage_records']);
   });
 });
