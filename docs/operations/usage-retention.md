@@ -56,6 +56,15 @@ are eligible. Rows exactly at the cutoff and future-dated rows remain. All
 outcomes are subject to the same boundary; there is no billable/success
 exception.
 
+Dispatch attempts are pruned before usage records, because a usage record is
+what keeps its attempt out of the `aihub_dispatch_attempts_unresolved` gauge.
+The two rows of one request are stamped at different moments, so the cutoff can
+fall between them. When a usage record is deleted, an attempt that only that
+record resolved is deleted in the same transaction, even if the attempt is
+slightly newer than the cutoff. It counts toward `dispatch_attempts_deleted`.
+Attempts that are genuinely unresolved, or that recorded their own outcome,
+stay until they pass the cutoff themselves.
+
 ## Safety and batching
 
 Before the first production run:

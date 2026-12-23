@@ -1,3 +1,4 @@
+import { isUsableCount } from '@/common/counts/is-usable-count';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { calculateMonthAnchoredCutoff } from '@/common/time/month-anchored-cutoff';
@@ -24,6 +25,8 @@ export interface UsageRetentionBatchRequest {
 
 export interface UsageRetentionBatch {
   readonly deleted: number;
+  /** Attempts that left with their usage row; see `pruneBatch`. */
+  readonly dispatchAttemptsDeleted?: number;
   readonly nextCursor?: UsageRetentionCursor;
 }
 
@@ -32,6 +35,11 @@ export interface UsageRetentionPort {
    * Deletes one batch after `request.after` in the database's
    * `(created_at, request_id)` order. It rejects, and deletes nothing, when
    * the batch would not move the cursor forward in that order.
+   *
+   * An attempt whose only final evidence is a deleted usage row is deleted
+   * with it, even when the attempt itself is not yet past the cutoff (#891).
+   * The two rows are stamped at different moments, so the cutoff can fall
+   * between them.
    */
   pruneBatch(request: UsageRetentionBatchRequest): Promise<UsageRetentionBatch>;
   /**
@@ -186,7 +194,7 @@ export class UsageRetentionService {
     fetchBatch: (
       request: UsageRetentionBatchRequest,
     ) => Promise<UsageRetentionBatch>,
-    onBatch: (deleted: number) => void,
+    onBatch: (batch: UsageRetentionBatch) => void,
   ): Promise<void> {
     let after: UsageRetentionCursor | undefined;
     for (;;) {
@@ -207,14 +215,15 @@ export class UsageRetentionService {
         !isRecord(batch) ||
         !Number.isSafeInteger(batch.deleted) ||
         batch.deleted < 0 ||
-        batch.deleted > this.batchSize
+        batch.deleted > this.batchSize ||
+        !isUsableCount(batch.dispatchAttemptsDeleted ?? 0)
       ) {
         invalidBatch();
       }
       if (batch.deleted === 0) break;
       // The batch has committed: count it before a check that may stop the run,
       // so the failed event still reports every delete (#1253).
-      onBatch(batch.deleted);
+      onBatch(batch);
       if (!validCursor(batch.nextCursor)) invalidBatch();
       if (after !== undefined && !cursorAdvanced(batch.nextCursor, after)) {
         invalidBatch();
@@ -228,9 +237,10 @@ export class UsageRetentionService {
   ): Promise<void> {
     await this.pruneCursorBatches(
       async (request) => this.port.pruneBatch(request),
-      (deleted) => {
+      (batch) => {
         progress.batches += 1;
-        progress.deleted += deleted;
+        progress.deleted += batch.deleted;
+        progress.dispatchAttemptsDeleted += batch.dispatchAttemptsDeleted ?? 0;
       },
     );
   }
@@ -240,8 +250,8 @@ export class UsageRetentionService {
   ): Promise<void> {
     await this.pruneCursorBatches(
       async (request) => this.port.pruneUndeliveredBatch(request),
-      (deleted) => {
-        progress.undeliveredResponsesDeleted += deleted;
+      (batch) => {
+        progress.undeliveredResponsesDeleted += batch.deleted;
       },
     );
   }
@@ -293,8 +303,10 @@ export class UsageRetentionService {
         batchSize: this.batchSize,
       });
 
-      await this.pruneUsageRecords(progress);
+      // Attempts go first: a usage row is what keeps its attempt out of the
+      // unresolved gauge, so the usage must not leave before it (#891).
       await this.pruneDispatchAttempts(cutoff, progress);
+      await this.pruneUsageRecords(progress);
       await this.pruneUndeliveredResponses(progress);
 
       const summary = {
