@@ -97,6 +97,8 @@ export interface WritingChartErasureRepositoryPort {
     subject: ErasureSubject,
     limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]>;
+  /** Uploads of the pair still recorded, whatever their `environment`. */
+  countByEndUser(subject: ErasureSubject): Promise<number>;
   /**
    * Deletes the row once its objects are gone. Under the publication lock it
    * returns `pending` instead when `hasWritingChartErasureStateChanged` or

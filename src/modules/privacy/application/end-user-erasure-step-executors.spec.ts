@@ -4,6 +4,7 @@ import { erasureStepFixture } from '../../../../test/support/privacy/end-user-er
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import {
   ERASURE_STEP_GATES,
+  countedErasureStep,
   endUserErasureStepExecutors,
 } from './end-user-erasure-step-executors';
 import type { StepClaim } from './end-user-erasure.port';
@@ -53,35 +54,63 @@ describe('endUserErasureStepExecutors', () => {
     });
   });
 
-  it('keeps a store step runnable after a full batch even with nothing pending', async () => {
-    const executors = endUserErasureStepExecutors(
-      erasureStepFixture({
-        writingChartUploads: {
-          eraseBatch: async () => ({ erased: 2, pending: 0 }),
-        },
-      }),
-      { batchSize: 2 },
-    );
+  // Completion follows what the store still holds, never how many rows one
+  // pass erased (#2497): `erased` below `batchSize` proves nothing when the
+  // store read a full batch and erased fewer.
+  it.each([
+    {
+      label: 'a full batch read with fewer rows erased',
+      rows: 4,
+      erasable: 1,
+      expected: { kind: 'progress', evidence: { erased: 1, pending: 3 } },
+    },
+    {
+      label: 'a full batch with more rows behind it',
+      rows: 3,
+      erasable: 2,
+      expected: { kind: 'progress', evidence: { erased: 2, pending: 1 } },
+    },
+    {
+      label: 'exactly one batch of rows followed by none',
+      rows: 2,
+      erasable: 2,
+      expected: { kind: 'completed', evidence: { erased: 2, pending: 0 } },
+    },
+    {
+      label: 'a short batch followed by none',
+      rows: 1,
+      erasable: 2,
+      expected: { kind: 'completed', evidence: { erased: 1, pending: 0 } },
+    },
+    {
+      label: 'a subject with no rows',
+      rows: 0,
+      erasable: 2,
+      expected: { kind: 'completed', evidence: { erased: 0, pending: 0 } },
+    },
+  ])(
+    'reports $expected.kind after $label',
+    async ({ rows, erasable, expected }) => {
+      let remaining = rows;
+      const executors = endUserErasureStepExecutors(
+        erasureStepFixture({
+          idempotencyRecords: countedErasureStep(
+            async (_subject, limit) => {
+              const erased = Math.min(remaining, limit, erasable);
+              remaining -= erased;
+              return erased;
+            },
+            async () => remaining,
+          ),
+        }),
+        { batchSize: 2 },
+      );
 
-    await expect(
-      executors['writing_chart_uploads']?.(claim('writing_chart_uploads')),
-    ).resolves.toMatchObject({ kind: 'progress' });
-  });
-
-  it('completes a store step once a short batch has nothing pending', async () => {
-    const executors = endUserErasureStepExecutors(
-      erasureStepFixture({
-        writingChartUploads: {
-          eraseBatch: async () => ({ erased: 1, pending: 0 }),
-        },
-      }),
-      { batchSize: 2 },
-    );
-
-    await expect(
-      executors['writing_chart_uploads']?.(claim('writing_chart_uploads')),
-    ).resolves.toMatchObject({ kind: 'completed' });
-  });
+      await expect(
+        executors.idempotency_records(claim('idempotency_records')),
+      ).resolves.toEqual(expected);
+    },
+  );
 
   it.each([
     {

@@ -1141,6 +1141,7 @@ describe('writing practice exercises (real Postgres)', () => {
       recordFailedGrade: (grade) => realGrades.recordFailedGrade(grade),
       eraseByEndUser: (subject, limit) =>
         realGrades.eraseByEndUser(subject, limit),
+      countByEndUser: (subject) => realGrades.countByEndUser(subject),
       findCandidatesForAttempt: async (owner, exercise, transaction) => {
         if (boundaryRead) await lateGrade;
         return realGrades.findCandidatesForAttempt(
@@ -1157,6 +1158,7 @@ describe('writing practice exercises (real Postgres)', () => {
         realAttempts.listForExercise(owner, exercise, after, limit),
       eraseByEndUser: (subject, limit) =>
         realAttempts.eraseByEndUser(subject, limit),
+      countByEndUser: (subject) => realAttempts.countByEndUser(subject),
       now: async (transaction) => {
         const value = await realAttempts.now(transaction);
         boundaryRead = true;

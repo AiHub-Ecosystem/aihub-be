@@ -46,6 +46,11 @@ export interface WritingPracticeGradeRepositoryPort {
     },
     limit: number,
   ): Promise<number>;
+  /** Retained grades of one subject. */
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
 }
 
 export const WRITING_PRACTICE_GRADE_REPOSITORY = Symbol(

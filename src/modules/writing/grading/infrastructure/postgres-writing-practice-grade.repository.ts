@@ -204,4 +204,16 @@ export class PostgresWritingPracticeGradeRepository
     });
     return result.count;
   }
+
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.client.writingPracticeGrade.count({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+    });
+  }
 }

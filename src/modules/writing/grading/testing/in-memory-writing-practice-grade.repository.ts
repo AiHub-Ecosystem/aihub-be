@@ -7,6 +7,7 @@ import type {
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import type { CandidateGrade } from '@/modules/writing/grading/domain/writing-practice-verification';
+import { countRowsByEndUser } from './count-rows-by-end-user';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -110,5 +111,12 @@ export class InMemoryWritingPracticeGradeRepository
       }
     }
     return Promise.resolve(erased);
+  }
+
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return Promise.resolve(countRowsByEndUser(this.byId.values(), subject));
   }
 }

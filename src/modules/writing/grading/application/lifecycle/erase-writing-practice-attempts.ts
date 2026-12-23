@@ -25,6 +25,13 @@ export class EraseWritingPracticeAttempts {
     return await this.attempts.eraseByEndUser(subject, limit);
   }
 
+  async countAttempts(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.attempts.countByEndUser(subject);
+  }
+
   async eraseGrades(
     subject: {
       readonly organizationId: string;
@@ -33,5 +40,12 @@ export class EraseWritingPracticeAttempts {
     limit: number,
   ): Promise<number> {
     return await this.grades.eraseByEndUser(subject, limit);
+  }
+
+  async countGrades(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.grades.countByEndUser(subject);
   }
 }

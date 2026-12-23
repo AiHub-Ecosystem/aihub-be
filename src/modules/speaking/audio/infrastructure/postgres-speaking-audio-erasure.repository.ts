@@ -71,6 +71,22 @@ export class PostgresSpeakingAudioErasureRepository
     });
   }
 
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    const where = {
+      organizationId: subject.organizationId,
+      endUserId: subject.endUserId,
+    };
+    return this.transaction(
+      subject.organizationId,
+      async (client) =>
+        (await client.speakingAudioUploadIntent.count({ where })) +
+        (await client.speakingAudioAsset.count({ where })),
+    );
+  }
+
   async removeErasedAudio(
     candidate: SpeakingAudioErasureCandidate,
     now: Date,

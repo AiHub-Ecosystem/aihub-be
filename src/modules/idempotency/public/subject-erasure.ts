@@ -5,4 +5,6 @@ export interface IdempotencySubjectErasurePort {
   countPending(subject: ErasureSubject): Promise<number>;
   /** Deletes at most `limit` subject rows; returns how many went. */
   eraseBatch(subject: ErasureSubject, limit: number): Promise<number>;
+  /** Rows `eraseBatch` would still delete for the subject. */
+  countErasable(subject: ErasureSubject): Promise<number>;
 }

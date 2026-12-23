@@ -80,6 +80,7 @@ describe('SpeakingV2WorkflowEngine', () => {
     let downstreamStarted = false;
     const resultOwnership: SpeakingV2ResultOwnershipPort = {
       eraseByEndUser: async (_input, _limit) => 0,
+      countByEndUser: async () => 0,
       record: async () => undefined,
       findOwnedIds: async () => [],
     };
@@ -113,6 +114,7 @@ describe('SpeakingV2WorkflowEngine', () => {
       uploadCeiling,
       {
         eraseByEndUser: async (_input, _limit) => 0,
+        countByEndUser: async () => 0,
         record: async () => undefined,
         findOwnedIds: async () => [],
       },
