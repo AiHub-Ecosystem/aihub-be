@@ -306,7 +306,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "cd287628a7d688e2562ea4f5dd4b742af155ff131022eb3392f93423424d581b"
+          rules_sha256: "0322fde8797d4f19b6960ce553294e3cd9d9f8dfcfa31d67c258408a79239c50"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -350,6 +350,20 @@ groups:
           summary: "Unmetered results cannot be recovered automatically"
           description: "{{ $labels.job }} reports {{ $value }} unmetered result(s) for reason={{ $labels.reason }} for over fifteen minutes. The recovery sweep cannot write these rows; resolve each with a billing adjustment per the runbook."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#unmetered-results
+      # #1971 (ADR-0026): Organizations with hard stop fail closed and their bill
+      # is capped (ADR-0260), so only the others alert. The gauge looks back
+      # fifteen minutes, so one short burst leaves it before `for` elapses.
+      - alert: AIHUBQuotaUnverifiedSustained
+        expr: max without(instance) (aihub_quota_unverified_records{hard_stop="false"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "Billable usage keeps being recorded without a verified quota"
+          description: "{{ $labels.job }} has kept recording {{ $labels.operation }} usage without a verified quota for over fifteen minutes ({{ $value }} record(s) in the last fifteen). These Organizations have no hard stop, so successful requests are billed even past their quota. A record counted here may also have lost its usage: metering_status keeps one value by precedence (ADR-0016); check aihub_metering_incomplete_total and usage:report for the same window."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/quota-reconciliation.md#sustained-unverified-quota
 
   - name: aihub-email-outbox
     rules:

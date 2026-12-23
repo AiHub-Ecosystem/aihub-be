@@ -188,6 +188,7 @@ aihub_rejected_total{reason}                         counter
 aihub_auth_security_events_total{event}               counter
 aihub_speaking_audio_url_rejected_total{reason}      counter
 aihub_metering_incomplete_total{operation}
+aihub_quota_unverified_records{operation,hard_stop}   gauge
 aihub_redis_unavailable_total{seam}                   counter
 aihub_user_access_token_use_total{scheme,session}      counter
 aihub_public_api_major_usage_samples_dropped_total     counter

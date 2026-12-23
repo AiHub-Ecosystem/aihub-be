@@ -43,6 +43,8 @@ import {
 import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { RedisQuotaReconciliationCounter } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
+import { PostgresQuotaUnverifiedRepository } from '@/modules/metering/quota/infrastructure/unverified-usage/postgres-quota-unverified.repository';
+import { QuotaUnverifiedMetricsRegistrar } from '@/modules/metering/quota/infrastructure/unverified-usage/quota-unverified-metrics.registrar';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/usage-recording/application/ports/dispatch-attempt-record.port';
@@ -260,6 +262,15 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
       useExisting: PostgresDispatchAttemptRepository,
     },
     DispatchAttemptMetricsRegistrar,
+    {
+      provide: PostgresQuotaUnverifiedRepository,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): PostgresQuotaUnverifiedRepository =>
+        new PostgresQuotaUnverifiedRepository(runtime.prisma),
+    },
+    QuotaUnverifiedMetricsRegistrar,
     {
       provide: PostgresUnmeteredResultRecoveryRepository,
       inject: [RUNTIME_PRISMA_CLIENT],

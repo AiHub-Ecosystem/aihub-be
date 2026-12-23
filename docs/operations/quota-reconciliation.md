@@ -202,6 +202,73 @@ When an organization is reported over quota, inspect the durable records and
 the Redis outage/run logs. Do not automatically disable API keys, change the
 quota, or enable `hard_stop_on_quota`; those are deliberate operator actions.
 
+## Sustained unverified quota
+
+`AIHUBQuotaUnverifiedSustained` fires when
+`aihub_quota_unverified_records{hard_stop="false"}` stays above zero for
+fifteen minutes. The gauge counts `usage_records` rows with
+`metering_status = 'quota_unverified'` and `created_at` in the last fifteen
+minutes, read from PostgreSQL at scrape time, so the alert means that AIHUB
+keeps recording usage it could not check against a quota. One burst leaves the
+window before the alert fires.
+
+An Organization without Hard stop is admitted while its counter cannot be
+read, and that usage is billable (ADR-0260). Nothing bounds it by the quota
+until the counter is back. An Organization with Hard stop fails closed and its
+bill is capped, so its records appear on the gauge under `hard_stop="true"`
+and never alert.
+
+Limits of the count:
+
+- **A counted record may also have lost its usage.** `metering_status` keeps
+  one value by precedence, and `quota_unverified` comes first (ADR-0016). Check
+  `aihub_metering_incomplete_total` and `usage:report` for the same window.
+- `hard_stop` is the Organization's current setting. Changing it moves that
+  Organization's records from the last fifteen minutes to the other label. A
+  record whose Organization row is missing counts as `hard_stop="false"`.
+- `created_at` of a Speaking grading job's record is when its dispatch started,
+  so a slow job spends less than fifteen minutes in the count.
+- A failed query removes the series instead of reporting zero. If the metric is
+  absent, check PostgreSQL before concluding that quota is verified.
+
+The record does not say whether the counter failed at admission or at the
+increment after the result. Look at the evidence around it:
+
+1. `aihub_redis_unavailable_total{seam="quota"}` rising means the quota counter
+   could not reach Redis. Restore Redis first.
+2. `aihub_quota_counter_seeds_total{outcome="failed"}` rising means a missing
+   counter could not be rebuilt from `usage_records`. Check PostgreSQL.
+3. `quota_unverified` on `speaking_grading_jobs` means the job was already
+   unverified when it was admitted.
+
+   ```sql
+   SELECT job_id, organization_id, created_at
+   FROM speaking_grading_jobs
+   WHERE quota_unverified
+     AND created_at > now() - INTERVAL '1 hour'
+   ORDER BY created_at DESC;
+   ```
+
+To list the affected Organizations:
+
+```sql
+SELECT u.organization_id, u.operation, o.monthly_request_quota,
+       COUNT(*) AS records, SUM(u.billable_requests) AS billable
+FROM usage_records AS u
+LEFT JOIN organizations AS o ON o.id = u.organization_id
+WHERE u.metering_status = 'quota_unverified'
+  AND u.created_at > now() - INTERVAL '1 hour'
+  AND COALESCE(o.hard_stop_on_quota, false) = false
+GROUP BY 1, 2, 3
+ORDER BY records DESC;
+```
+
+Once the counter is readable, run [the reconciliation](#schedule) with
+`--dry-run true`, review it, then run it to restore the counts and see which
+Organizations are over quota. Records already written keep `quota_unverified`:
+they are valid billing evidence and are never rewritten. The alert clears once
+no such record is newer than fifteen minutes.
+
 ## Safety and verification
 
 Output may contain organization IDs and aggregate counts only. Never log API

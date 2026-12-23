@@ -676,6 +676,55 @@ tests:
         alertname: AIHUBUnmeteredResultsPresent
         exp_alerts: []
 
+  # #1971: unverified usage without hard stop fires once it lasts fifteen
+  # minutes, once per operation for both instances reading one database.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="a",operation="writing.task1.grade",hard_stop="false"}'
+        values: "0 2x21 0"
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="b",operation="writing.task1.grade",hard_stop="false"}'
+        values: "0 3x21 0"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              operation: writing.task1.grade
+              hard_stop: "false"
+            exp_annotations:
+              summary: "Billable usage keeps being recorded without a verified quota"
+              description: "aihub-production-app has kept recording writing.task1.grade usage without a verified quota for over fifteen minutes (3 record(s) in the last fifteen). These Organizations have no hard stop, so successful requests are billed even past their quota. A record counted here may also have lost its usage: metering_status keeps one value by precedence (ADR-0016); check aihub_metering_incomplete_total and usage:report for the same window."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/quota-reconciliation.md#sustained-unverified-quota
+      - eval_time: 23m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+
+  # #1971: hard stop caps the bill, so its records never alert, and neither
+  # does one burst, which leaves the gauge's window after fifteen minutes.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="a",operation="writing.task1.grade",hard_stop="true"}'
+        values: "0 4x40"
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="a",operation="writing.task2.grade",hard_stop="false"}'
+        values: "0 1x14 0x25"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+
   # #902: a terminal email failure fires per job and kind for the 15-minute
   # window, summing the instances of one job. The counter is exposed at 0
   # before any failure, so the first failure of a kind is an increase.
