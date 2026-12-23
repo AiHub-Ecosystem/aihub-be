@@ -6,8 +6,8 @@ This runbook covers erasure of one `(organization_id, end_user_id)` subject acro
 
 - Confirm the customer's support reference and the exact Organization and End-User ID. Both are required for every subject operation.
 - The workflow fences the subject in `UserIdentityGuard` as soon as it starts. New requests for that subject receive `409 END_USER_ERASURE_IN_PROGRESS` with `retryable: false`.
-- Run every command against the tier whose runtime data is being erased. `--target production` and `--target sandbox` must name the database's actual deployment.
-- The Production tier also runs the control-plane steps. A Sandbox invocation executes only Sandbox steps.
+- Run every command from the Production tier, with `--target production` on `erase`, `erase-resume` and `erase-abandon`. The workflow lives in the control-plane database and one operation covers both tiers, so there is no Sandbox-only erasure; `--target sandbox` is refused.
+- Known limit: the scheduled sweep cannot run the `sandbox` steps yet, so they stay `pending` and Sandbox data is not erased ([#2259](https://github.com/AiHub-Ecosystem/aihub-be/issues/2259)).
 
 ## Start
 
@@ -22,7 +22,7 @@ After reviewing it, repeat the same command without `--dry-run true`. `--reviewe
 ## Status
 
 ```sh
-bun run cli end-user:erasure-status --organization <org_id> --end-user <end_user_id> --target production
+bun run cli end-user:erasure-status --organization <org_id> --end-user <end_user_id>
 ```
 
 The output has one coarse workflow line (`in_progress`, `action_required`, `completed`, or `abandoned`) and one row per step with its environment, status, attempts, safe error code, and update time. It never prints request bodies, tokens, object keys, or provider responses.
@@ -30,7 +30,7 @@ The output has one coarse workflow line (`in_progress`, `action_required`, `comp
 ## Resume
 
 ```sh
-bun run cli end-user:erase-resume --organization <org_id> --end-user <end_user_id> --actor <operator> --target production
+bun run cli end-user:erase-resume --organization <org_id> --end-user <end_user_id> --reason <support_reference> --actor <operator> --target production
 ```
 
 Resume re-arms `unresolved` and `action_required` steps. It cannot turn an unresolved provider boundary into a completed one.
