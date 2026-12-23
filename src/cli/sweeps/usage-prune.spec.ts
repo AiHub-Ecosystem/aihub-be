@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { isRecord } from '@/common/is-record';
 import {
   type UsageRetentionBatch,
@@ -96,6 +98,16 @@ class ClockAwareUsageRetentionPort implements UsageRetentionPort {
   async pruneUndeliveredBatch() {
     return { deleted: 0 };
   }
+}
+
+function scheduledSummaryPattern(): RegExp {
+  const wrapper = readFileSync(
+    'scripts/ops/host-jobs/host-scheduled-job.sh',
+    'utf8',
+  );
+  const pattern = /^readonly PRUNE_SUMMARY_PATTERN='(.+)'$/m.exec(wrapper)?.[1];
+  if (pattern === undefined) throw new Error('no prune summary pattern');
+  return new RegExp(pattern);
 }
 
 describe('formatUsageRetentionEvent', () => {
@@ -410,5 +422,44 @@ describe('runUsagePruneCommand', () => {
         ),
     ).toMatchObject({ deleted: 1, status: 'completed' });
     expect(auditRepository.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the finished usage prune when the Writing chart audit prune fails', async () => {
+    const lines: string[] = [];
+
+    await expect(
+      runUsagePruneCommand({
+        databaseUrl: 'postgres://test',
+        repository: new ClockAwareUsageRetentionPort(
+          new Date('2026-11-01T00:00:00.000Z'),
+        ),
+        writingChartAuditRepository: {
+          findActiveOperatorAccount: jest.fn(),
+          requestRevocation: jest.fn(),
+          append: jest.fn(),
+          pruneExpired: jest
+            .fn()
+            .mockRejectedValue(new Error('raw audit driver detail')),
+          countExpired: jest.fn(),
+        },
+        now: new Date('2026-11-01T00:00:00.000Z'),
+        cutoffSource: 'database',
+        emit: (line) => lines.push(line),
+      }),
+    ).rejects.toMatchObject({ code: 'DATABASE_FAILURE' });
+
+    const events = lines.map(parseJsonLine);
+    expect(events.map((event) => event['event'])).toEqual([
+      'usage_prune_started',
+      'usage_prune_completed',
+      'writing_chart_revocation_audit_prune_failed',
+    ]);
+    expect(events[1]).toMatchObject({ deleted: 1, status: 'completed' });
+    expect(lines.join('\n')).not.toContain('raw audit driver detail');
+    // The scheduled wrapper logs only the lines its pattern accepts, so a
+    // field added to an event here has to be added there too.
+    for (const line of lines.slice(1)) {
+      expect(line).toMatch(scheduledSummaryPattern());
+    }
   });
 });

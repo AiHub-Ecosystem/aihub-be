@@ -6,6 +6,10 @@ readonly CONTAINER_RUNTIME_ENTRYPOINT='scripts/runtime/runtime-entrypoint.mjs'
 readonly CONTAINER_CLI='scripts/cli/cli.mjs'
 readonly STATUS_TIMEOUT_SECONDS=30
 readonly DOCKER_EXEC_GRACE_SECONDS=15
+# The only usage:prune stdout lines the log keeps: a phase summary built from
+# these fields and nothing else. usage-prune.spec.ts matches the CLI's own
+# lines against this pattern.
+readonly PRUNE_SUMMARY_PATTERN='^\{"event":"(usage|writing_chart_revocation_audit)_prune_(completed|failed)"(,"(started_at|completed_at|failed_at|cutoff)":("[0-9TZ:.-]+"|null)|,"cutoff_source":"(process|database)"|,"(batch_size|batches|deleted|dispatch_attempts_deleted|undelivered_responses_deleted)":[0-9]+|,"status":"(completed|failed)"|,"error_code":"(CONFIGURATION_MISSING|DATABASE_FAILURE|CLOCK_INVALID)")+\}$'
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly APP_DIR="${APP_DIR:-$(cd -- "$SCRIPT_DIR/../../.." && pwd -P)}"
 export APP_DIR
@@ -195,6 +199,12 @@ log_stderr_tail() {
   fi
 }
 
+# usage:prune prints one summary line per phase, and the phases that finished
+# are committed even when the command then fails (#892).
+prune_summaries() {
+  tr -d '\r' <"$1" | grep -E -- "$PRUNE_SUMMARY_PATTERN"
+}
+
 if deployment_status="$(timeout --signal=TERM --kill-after=5s "${STATUS_TIMEOUT_SECONDS}s" \
   "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh" status 2>"$tmp_dir/status.err")"; then
   :
@@ -293,6 +303,12 @@ for tier in production sandbox; do
       --timeout-seconds "$timeout_seconds" "$CONTAINER_CLI" "${args[@]}" \
       </dev/null >"$stdout_file" 2>"$stderr_file"; then
       summary="$(tail -n 1 "$stdout_file" | tr -d '\r')"
+      if [[ "$command" == usage:prune ]] && summaries="$(prune_summaries "$stdout_file")"; then
+        while IFS= read -r line; do
+          log_line "$(date -u +%FT%TZ) $JOB $tier service=$service exit=0 $line"
+        done <<<"$summaries"
+        continue
+      fi
       [[ -n "$summary" ]] || summary='no output'
       if { [[ "$command" == usage:report && "$summary" == *'"event":"usage_report_summary"'*'"status":"alert"'* ]] ||
         [[ "$command" == quota:reconcile && "$summary" == *'"event":"quota_reconcile_summary"'*'"status":"attention"'* ]]; }; then
@@ -310,6 +326,11 @@ for tier in production sandbox; do
           "$timeout_seconds" >>"$stderr_file"
       fi
       log_stderr_tail "$(date -u +%FT%TZ)" "$tier" "$service" "$code" "$stderr_file"
+      if [[ "$command" == usage:prune ]] && summaries="$(prune_summaries "$stdout_file")"; then
+        while IFS= read -r line; do
+          log_line "$(date -u +%FT%TZ) $JOB $tier summary: $line"
+        done <<<"$summaries"
+      fi
     fi
   done
 done
