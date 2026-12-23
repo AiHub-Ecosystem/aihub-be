@@ -3988,7 +3988,7 @@ host answered on port 443. They never log the host's address, user, or port.
    runner, and both steps come before any change on the host. If the failed run
    is CI, CD starts by itself once CI passes.
 3. If two re-runs also fail, stop and record the `SSH setup diagnostics` line of
-   each attempt in #2516. Do not open another public port: the failure has also
+   each attempt in #2533. Do not open another public port: the failure has also
    been seen on port 443.
 
 If the host is down from every network, this section does not apply.
