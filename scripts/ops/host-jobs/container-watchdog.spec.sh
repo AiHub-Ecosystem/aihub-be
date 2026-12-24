@@ -77,7 +77,12 @@ chmod 755 "$bin_dir"/*
 export PATH="$bin_dir:$PATH" HOME="$home_dir"
 export APP_DIR="$test_root/app"
 mkdir -p "$APP_DIR/scripts/ops/blue-green" "$APP_DIR/scripts/ops/host-jobs"
-cp "$repository_root/scripts/ops/blue-green/route-withdrawal.sh" "$APP_DIR/scripts/ops/blue-green/"
+cp "$repository_root/scripts/ops/blue-green/route-withdrawal.sh" \
+  "$repository_root/scripts/ops/blue-green/nginx-upstream.sh" "$APP_DIR/scripts/ops/blue-green/"
+# Cron does not start the watchdog in APP_DIR, so the helper must load from anywhere.
+(cd / && bash -c 'source "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh" &&
+  declare -F resolve_nginx_upstream >/dev/null') ||
+  { echo 'route helper does not load outside APP_DIR' >&2; exit 1; }
 cp "$repository_root/scripts/ops/host-jobs/restore-fence-guard.sh" "$APP_DIR/scripts/ops/host-jobs/"
 export FAKE_DOCKER_CALLS="$test_root/docker-calls" FAKE_PS="$test_root/ps" FAKE_EVENTS="$test_root/events"
 export FAKE_KERNEL="$test_root/kernel"
