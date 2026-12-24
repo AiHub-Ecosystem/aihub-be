@@ -1,6 +1,7 @@
 /**
  * Pure rules for the offender/victim isolation profile (#2423, ADR-0255
- * section 11). k6 imports this file too, so it uses no Node.js module.
+ * section 11). k6 imports this file too, so it uses no Node.js module and no
+ * logical assignment, which the pinned k6 cannot parse.
  */
 
 /** The stub answers a request that carries this marker after its long latency. */
@@ -311,7 +312,7 @@ export function organizationActivity(logText, actorByApiKeyId, fromMs, toMs) {
   /** @type {Record<string, {responses: number, accepted: number, refusalsByCode: Record<string, number>, intervals: Array<{startMs: number, endMs: number}>}>} */
   const actors = {};
   for (const actor of Object.values(actorByApiKeyId)) {
-    actors[actor] ??= {
+    actors[actor] = actors[actor] ?? {
       responses: 0,
       accepted: 0,
       refusalsByCode: {},

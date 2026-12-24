@@ -209,6 +209,18 @@ await test('the stub recognizes the marker k6 sends', () => {
   assert.ok(stub.includes(`LONG_REQUEST_MARKER = '${LONG_REQUEST_MARKER}'`));
 });
 
+await test('no file k6 loads uses logical assignment, which k6 0.54 cannot parse', () => {
+  for (const file of [
+    'k6/capacity-benchmark-k6.js',
+    'k6/capacity-isolation-k6.js',
+    'support/capacity-benchmark-utils.mjs',
+    'support/capacity-isolation-utils.mjs',
+  ]) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /(?:\?\?|\|\||&&)=/, file);
+  }
+});
+
 await test('summarizes runtime samples with nearest-rank percentiles', () => {
   const sample = {
     eventLoopMs: 20,

@@ -266,7 +266,7 @@ export function load(data) {
   if (user === undefined || organization === undefined) {
     throw new Error('benchmark credential seed is incomplete');
   }
-  refreshToken ??= user.refreshToken;
+  refreshToken = refreshToken ?? user.refreshToken;
 
   let selected = workload;
   if (workload === 'mixed_grading') {

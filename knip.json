@@ -74,7 +74,6 @@
     // so their runtime edges are outside Knip's JavaScript import graph.
     "scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js",
     "scripts/ops/capacity-benchmark/k6/capacity-isolation-k6.js",
-    "scripts/ops/capacity-benchmark/probes/summarize-isolation.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-start-app.mjs",
@@ -97,6 +96,7 @@
     "scripts/ops/monitoring/update-alert-rules-fingerprint.mjs",
     // Direct `node --test` target in package.json, kept explicit because Knip
     // does not treat this monitoring test target as an entry.
+    "scripts/ops/capacity-benchmark/capacity-isolation.spec.mjs",
     "scripts/ops/monitoring/update-alert-rules-fingerprint.spec.mjs",
     // Hand-written types for scripts/checks/prisma-drift/prisma-drift.cjs — same reason.
     "scripts/checks/prisma-drift/prisma-drift.d.cts",

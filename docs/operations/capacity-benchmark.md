@@ -152,6 +152,49 @@ host details with any baseline shared with issues #268, #273, #328, #398, or
 and its recorded runner; it is not an exact capacity claim for the shared
 2-vCPU Production host.
 
+## Offender/victim isolation
+
+`BENCHMARK_PROFILE=isolation bun run capacity:benchmark`, or the workflow's `isolation` profile, runs the ADR-0255 section 11 scenario on the same disposable stack. It never targets Production or Sandbox. It measures relative isolation on one runner and is never quoted as host capacity.
+
+One victim Organization sends 3 requests per second in every stage, split evenly over Writing Task 2, Speaking JSON, and Speaking v2 Part grading. A stage has a 20-second warm-up, 120 seconds of contention, and 30 seconds of recovery. Only the offender changes between stages:
+
+| Arm               | Offender during contention                                                            |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `control`         | None.                                                                                 |
+| `same_operation`  | One Organization, three API keys, 12 requests per second, half of them slow.          |
+| `tenant_slow`     | The same, all slow. The provider still answers the victim normally.                   |
+| `provider_slow`   | The same, all slow, and the victim's requests are slow too.                           |
+| `aggregation_max` | Speaking v2 Part grading with as many owned `response_ids` as a 256 KiB body carries. |
+| `jwks_max`        | Valid Signed User Assertions checked against an inline set of 16 keys.                |
+| `assertion_abuse` | 50 assertions per second with a known key ID and a wrong signature.                   |
+| `login_storm`     | 16 password logins per second.                                                        |
+
+A slow request takes 8 seconds in the stub instead of 2. The offender's rates exceed its allowance on purpose, so `max_concurrent=20` decides what it holds. Before each stage the runner restarts AIHUB and empties Redis, so an adaptive limit or a rate window cannot leak into the next stage. Three controls run at the start, middle, and end.
+
+Each stage in `isolation-results.json` records, for both Organizations, requests, goodput, accepted p50/p95/p99, refusals by HTTP status and error code, and mean and peak held concurrency. It also records fair-share queue depth, downstream pool queueing, Postgres pool wait, ownership-query and usage-insert latency from `pg_stat_statements`, async Speaking queue age, CPU time, RSS, heap, external memory, and event-loop delay. The event-loop and heap samples come from the application's own process-pressure sampler, so they compare directly with the `AIHUB_PROCESS_PRESSURE_*` settings.
+
+These limits apply to the evidence:
+
+- `429 CONCURRENCY_LIMIT` covers both the Organization's concurrency permit and its dispatch fair share. The report cannot split them; the fair-share queue depth shows when the second one was in play.
+- The profile submits no asynchronous Speaking job, so its queue age only shows that nothing else queued one.
+- `login_storm` measures a cost that ADR-0255 section 6 accepts. A breach there is recorded, not treated as a broken bound.
+
+### Tolerance and verdicts
+
+A victim route is `isolated` when its p95 stays within the recorded ratio of the median control p95 and its accepted share stays at or above the recorded minimum. Both must hold, because refusing the victim lowers its accepted p95. Fewer than 100 victim requests on a route makes the verdict `inconclusive`.
+
+The tolerance comes from controls, before the validation run it judges:
+
+1. Run the `isolation` profile. Every verdict is `uncalibrated`, and the summary prints the tolerance its controls support: the worst control p95 over the median of its own repetition, rounded up to 0.05 and never below 1.05, and the lowest control accepted share.
+2. Commit that value as `isolation-tolerance.json` beside the benchmark's Compose file, with `calibratedFrom` naming the run.
+3. Run the profile again. This is the validation run. Do not change the tolerance to fit its result.
+
+A tolerance applies only to the victim workload it names. Changing the victim rate, the phase lengths, the stub latency, or the Redis delay makes verdicts `uncalibrated` again.
+
+`pressureCandidates` compares event-loop delay and heap use between stages that broke the victim and stages that did not. It names a candidate threshold for #2424 only when `separates` is true; otherwise something other than process pressure broke the victim.
+
+`BENCHMARK_ISOLATION_ARMS`, `BENCHMARK_ISOLATION_CONTROLS`, `BENCHMARK_ISOLATION_MINIMUM_SAMPLES`, `BENCHMARK_ISOLATION_VICTIM_RATE_RPS`, `BENCHMARK_ISOLATION_{WARMUP,CONTENTION,RECOVERY}_SECONDS`, `BENCHMARK_ISOLATION_AGGREGATION_IDS`, and `BENCHMARK_STUB_LONG_LATENCY_MS` change the run.
+
 ## JWKS key-set cardinality
 
 `bun run measure:jwks-key-set` is a separate, hermetic probe for the JWKS key-count bound (#2421, ADR-0255 section 8). It runs the real `UserAssertionVerifier` and the real jose crypto over key sets of 1, 2, 4, 8, and 16 keys and reports, per cardinality, verification p50/p95/p99 and process CPU per verification. A `selection-only` row uses a crypto stand-in that keeps the verifier's own work (header decode, key-count bound, candidate scan) so the linear-scan cost is visible apart from key import and signature verification.
