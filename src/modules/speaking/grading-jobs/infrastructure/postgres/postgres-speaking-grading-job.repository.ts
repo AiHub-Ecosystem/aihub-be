@@ -11,6 +11,7 @@ import type {
   SpeakingGradingJobKeyedLookup,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
+import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
@@ -158,9 +159,11 @@ export class PostgresSpeakingGradingJobRepository
       >(
         `SELECT count(*) AS count FROM speaking_grading_jobs
          WHERE organization_id = $1 AND end_user_id = $2
-           AND status IN ('queued', 'running')`,
+           AND (status IN ('queued', 'running')
+             OR completed_at > now() - $3 * INTERVAL '1 millisecond')`,
         input.organizationId,
         input.endUserId,
+        SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs,
       );
       return Number(row?.count ?? 0);
     });

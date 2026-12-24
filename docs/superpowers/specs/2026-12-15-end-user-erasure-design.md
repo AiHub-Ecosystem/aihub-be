@@ -94,7 +94,7 @@ The workflow is `completed` only when every step is `completed`; any `unresolved
 
 A finished job keeps `metering_evidence` with the End-User ID, and the recovery sweep (ADR-0257) can write a missing usage row from it after this step has completed. While the subject is fenced, recovery writes that row without `actor_id`; if the fence cannot be read, it writes nothing and tries again on the next tick. Unless an operator abandons the erasure, the fence holds until every step is complete, including the one that deletes the job and its evidence.
 
-One case is still open in #2259: a worker marks its job `succeeded` just before it writes the usage row, so a usage step that runs between those two writes misses that row.
+A worker marks its job finished just before it writes the usage row. So a job also counts as live for two minutes after it finishes, the same time the job sweep allows for that write before it releases the quota reservation (#2259).
 
 ## Components
 

@@ -123,7 +123,11 @@ export interface SpeakingGradingJobRepositoryPort {
   /** Every job of the subject still in this database, whatever its status. */
   countByEndUser(input: ErasureSubject): Promise<number>;
 
-  /** Jobs of the subject still `queued` or `running`, whose worker may write an actor row. */
+  /**
+   * Jobs of the subject whose worker may still write an actor row: `queued`,
+   * `running`, or finished within `quotaReservationReleaseAfterMs`, because the
+   * worker writes the usage row after it marks the job finished (#2259).
+   */
   countLiveByEndUser(input: ErasureSubject): Promise<number>;
 
   /**

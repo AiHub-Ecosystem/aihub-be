@@ -740,6 +740,69 @@ describe('recovery of a subject under erasure (#2494)', () => {
   });
 });
 
+describe('usage erasure while a worker finishes its job (#2259)', () => {
+  it('keeps a finished job live until its worker has written the usage row', async () => {
+    const subject = { organizationId, endUserId: ACTOR };
+    const anonymization = new PostgresUsageActorAnonymizationRepository(client);
+    const job = makeSpeakingJob();
+    await speakingRepository.create(job);
+    const metering = new MeteringService(
+      usageRepository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
+    const beforeUsageWrite: unknown[] = [];
+
+    await speakingWorker({
+      calls: { count: 0 },
+      finalizer: {
+        finalize: async (input) => {
+          const stored = await pool.query<{ status: string }>(
+            'SELECT status FROM speaking_grading_jobs WHERE job_id = $1',
+            [job.jobId],
+          );
+          beforeUsageWrite.push({
+            status: stored.rows[0]?.status,
+            live: await speakingRepository.countLiveByEndUser(subject),
+          });
+          return metering.finalize(input);
+        },
+        recordUndeliveredResponse: async () => undefined,
+      },
+    }).execute({ environment: 'production' });
+
+    // The usage step runs only at zero live jobs, so it waits here.
+    expect(beforeUsageWrite).toEqual([{ status: 'succeeded', live: 1 }]);
+
+    await backdateSpeakingJob(job.jobId);
+    await expect(speakingRepository.countLiveByEndUser(subject)).resolves.toBe(
+      0,
+    );
+    await expect(anonymization.eraseActorBatch(subject, 10)).resolves.toEqual({
+      erased: 1,
+      pending: 0,
+    });
+  });
+
+  it('keeps an interrupted job live while its worker may still write', async () => {
+    const subject = { organizationId, endUserId: ACTOR };
+    const job = makeSpeakingJob();
+    await speakingRepository.create(job);
+    await pool.query(
+      `UPDATE speaking_grading_jobs
+       SET status = 'failed', completed_at = now(),
+           error_code = 'DISPATCH_INTERRUPTED', error_message = 'interrupted',
+           error_retryable = true
+       WHERE job_id = $1`,
+      [job.jobId],
+    );
+
+    await expect(speakingRepository.countLiveByEndUser(subject)).resolves.toBe(
+      1,
+    );
+  });
+});
+
 describe('Speaking Unmetered result recovery (#510)', () => {
   it('recovers a succeeded job whose Metering handoff never ran, even after the reservation sweep', async () => {
     const calls = { count: 0 };

@@ -740,7 +740,11 @@ describe('end-user erasure sweep with real stores', () => {
         // settle it in.
         await runtime.speakingGradingJob.updateMany({
           where: { organizationId, endUserId },
-          data: { status: 'succeeded', completedAt: new Date() },
+          // Long finished: usage waits for a freshly finished job (#2259).
+          data: {
+            status: 'succeeded',
+            completedAt: new Date(Date.now() - 3_600_000),
+          },
         });
       }
       await runtime.speakingV2ResultOwnership.create({

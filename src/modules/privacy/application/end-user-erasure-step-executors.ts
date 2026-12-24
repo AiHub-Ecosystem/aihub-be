@@ -142,9 +142,10 @@ const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export const ERASURE_STEP_GATES: Readonly<
   Partial<Record<ErasureStepName, ErasureStepGate>>
 > = {
-  // A completing Speaking worker writes its actor, so usage waits until no job
-  // is live. It does not wait for job erasure, which the provider step holds
-  // (#288): recovery drops the actor of a fenced subject instead (#2494).
+  // A Speaking worker writes its actor just after it finishes the job, so usage
+  // waits until no job is live or freshly finished (#2259). It does not wait
+  // for job erasure, which the provider step holds (#288): recovery drops the
+  // actor of a fenced subject instead (#2494).
   usage_records: async ({ claim, databaseNow, liveSpeakingJobs }) => {
     const live = await liveSpeakingJobs(claim.subject);
     if (live === 0) return undefined;

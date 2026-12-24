@@ -639,7 +639,11 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
       (job) =>
         job.organizationId === input.organizationId &&
         job.endUserId === input.endUserId &&
-        (job.status === 'queued' || job.status === 'running'),
+        (job.status === 'queued' ||
+          job.status === 'running' ||
+          (job.completedAt?.getTime() ?? 0) >
+            Date.now() -
+              SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs),
     ).length;
   }
 }
