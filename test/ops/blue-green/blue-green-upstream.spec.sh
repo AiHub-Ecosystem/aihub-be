@@ -75,11 +75,61 @@ assert_equals "$(active_upstream "$(upstream_config 127.0.0.1:3021)")" "127.0.0.
 assert_equals "$(active_upstream "$(upstream_config unix:/srv/aihub/socket/app-slot-b.sock)")" \
   "unix:/srv/aihub/socket/app-slot-b.sock" "status upstream socket"
 
+# Only the upstream that proxy_pass references counts (#2445). The unrelated
+# block comes first, so a reader that takes the first server line fails too.
+referenced_config() {
+  local proxy_target="$1" server
+  shift
+  {
+    printf 'upstream other {\n  server 127.0.0.1:9000;\n}\n'
+    printf 'map $tier $selected {\n  sandbox app_in_another_file;\n  default app;\n}\n'
+    printf 'upstream app {\n'
+    for server in "$@"; do printf '  server %s;\n' "$server"; done
+    printf '  keepalive 32;\n}\nserver {\n  location / {\n    proxy_pass %s;\n  }\n}\n' "$proxy_target"
+  } >"$test_root/nginx.conf"
+  printf '%s\n' "$test_root/nginx.conf"
+}
+
+assert_equals "$(active_upstream "$(referenced_config http://app 127.0.0.1:3021)")" "127.0.0.1:3021" "referenced upstream port"
+assert_equals "$(active_upstream "$(referenced_config http://app unix:/srv/aihub/socket/app-slot-b.sock)")" \
+  "unix:/srv/aihub/socket/app-slot-b.sock" "referenced upstream socket"
+assert_equals "$(active_upstream "$(referenced_config http://app/v1/%E0%A4%A 127.0.0.1:3021)")" "127.0.0.1:3021" "referenced upstream with a URI"
+assert_equals "$(active_upstream "$(referenced_config 'http://$selected' 127.0.0.1:3021)")" "127.0.0.1:3021" "upstream referenced through a map default"
+assert_equals "$(active_upstream "$(referenced_config http://127.0.0.1:3023 127.0.0.1:3021)")" "127.0.0.1:3023" "direct port beside unreferenced upstreams"
+
+# Anything short of one known address is refused, never guessed.
+assert_fails active_upstream "$(referenced_config http://app 127.0.0.1:3021 127.0.0.1:3023)"
+assert_fails active_upstream "$(referenced_config http://app 127.0.0.1:3021 '127.0.0.1:3023 backup')"
+assert_fails active_upstream "$(referenced_config http://app 127.0.0.1:3021 10.0.0.1:3021)"
+assert_fails active_upstream "$(referenced_config http://app 10.0.0.1:3021)"
+assert_fails active_upstream "$(referenced_config http://missing 127.0.0.1:3021)"
+assert_fails active_upstream "$(referenced_config 'http://$missing' 127.0.0.1:3021)"
+assert_fails active_upstream "$test_root/mixed.conf"
+
 # --- rendering --------------------------------------------------------------
 render() {
   render_config "$1" "$2" "$test_root/rendered.conf"
   printf '%s\n' "$test_root/rendered.conf"
 }
+
+# The status report resolves every config the deploy can render, and an extra
+# upstream block in that file does not change the answer.
+assert_status_reads_rendered() {
+  local tier="$1" slot="$2" expected="$3" rendered
+  rendered="$(render "$tier" "$slot")"
+  assert_equals "$(active_upstream "$rendered")" "$expected" "status reads rendered $tier $slot"
+  printf 'upstream other {\n    server 127.0.0.1:9000;\n}\n' >>"$rendered"
+  assert_equals "$(active_upstream "$rendered")" "$expected" "status reads rendered $tier $slot beside another upstream"
+}
+socket_dir=
+assert_status_reads_rendered production a 127.0.0.1:3021
+assert_status_reads_rendered production b 127.0.0.1:3023
+assert_status_reads_rendered sandbox a 127.0.0.1:3022
+assert_status_reads_rendered sandbox b 127.0.0.1:3024
+socket_dir=/srv/aihub/socket
+slot_is_socket=true
+assert_status_reads_rendered production b unix:/srv/aihub/socket/app-slot-b.sock
+assert_status_reads_rendered sandbox a unix:/srv/aihub/socket/app-sandbox.sock
 
 # Socket off: a slot is reached by its port, whatever the container reports.
 socket_dir=
