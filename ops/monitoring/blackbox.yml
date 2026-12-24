@@ -3,6 +3,9 @@ modules:
     prober: tcp
     timeout: 5s
     tcp:
+      # The probe container has no IPv6 route; Cloudflare-proxied names resolve
+      # to AAAA first and would fail before TLS.
+      preferred_ip_protocol: ip4
       tls: true
       tls_config:
         insecure_skip_verify: false
