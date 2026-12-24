@@ -34,7 +34,14 @@ export class WalConnection {
   constructor(
     readonly service: LogicalReplicationService,
     private readonly logger: Logger,
+    private readonly onFailure: () => void,
   ) {}
+
+  reportFailure(): void {
+    if (this.connectionFailureReported) return;
+    this.connectionFailureReported = true;
+    this.onFailure();
+  }
 
   get admissionReadFailed(): boolean {
     return this.failedAdmissionReads.size > 0;

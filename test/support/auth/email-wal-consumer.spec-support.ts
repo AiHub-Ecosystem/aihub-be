@@ -248,10 +248,9 @@ class FakeReplicationClient {
       });
     }
     const harness = FakeReplicationClient.harness;
-    if (harness?.rejectSubscription === true) {
-      harness.rejectSubscription = false;
-      return Promise.reject(new Error('could not start WAL streaming'));
-    }
+    const subscriptionError = harness?.subscriptionErrors.shift();
+    if (subscriptionError !== undefined)
+      return Promise.reject(subscriptionError);
     return new Promise<void>((resolve, reject) => {
       this.subscription = { resolve, reject };
       this.started = true;
@@ -313,7 +312,7 @@ export class WalHarness {
   hangingAuthenticationAttempts = 0;
   hangingSenderTimeoutQueryAttempts = 0;
   readonly senderTimeoutQueryTimeouts: Array<number | undefined> = [];
-  rejectSubscription = false;
+  readonly subscriptionErrors: Error[] = [];
   /** How many upcoming standby status writes throw instead of sending. */
   ackThrows = 0;
 

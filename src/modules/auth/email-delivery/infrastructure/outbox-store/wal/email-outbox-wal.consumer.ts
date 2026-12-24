@@ -22,6 +22,10 @@ import {
 } from '@/modules/auth/email-delivery/application/poller/email-wal-admission.policy';
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
+  type EmailOutboxWalConsumerState,
+  setEmailOutboxWalConsumerState,
+} from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
+import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
   EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS,
   isWalLsn,
@@ -81,6 +85,7 @@ export class EmailOutboxWalConsumer
   private connection: WalConnection | undefined;
   private dispatchTimer: NodeJS.Timeout | undefined;
   private readonly admissionContext: EmailOutboxWalAdmissionContext;
+  private consumerState: EmailOutboxWalConsumerState | undefined;
 
   constructor(private readonly options: EmailOutboxWalConsumerOptions) {
     this.admissionContext = {
@@ -98,7 +103,11 @@ export class EmailOutboxWalConsumer
   }
 
   onModuleInit(): void {
-    if (this.options.enabled === false) return;
+    if (this.options.enabled === false) {
+      this.transitionState('disabled');
+      return;
+    }
+    this.transitionState('starting');
     this.running = this.consume();
   }
 
@@ -131,7 +140,9 @@ export class EmailOutboxWalConsumer
         acknowledge: { auto: false, timeoutSeconds: 0 },
         flowControl: { enabled: true },
       });
-      const connection = new WalConnection(service, this.logger);
+      const connection = new WalConnection(service, this.logger, () =>
+        this.transitionState('cannot_consume'),
+      );
       this.connection = connection;
       let initialize: Promise<void> | undefined;
       let heartbeatIntervalMs: number | undefined;
@@ -141,13 +152,10 @@ export class EmailOutboxWalConsumer
           void service.stop();
           return;
         }
+        this.transitionState('active');
         connection.connectionFailureReported = false;
         connection.startHeartbeat(heartbeatIntervalMs, () =>
-          requestHeartbeat(
-            connection,
-            () => this.owns(connection),
-            this.logger,
-          ),
+          requestHeartbeat(connection, () => this.owns(connection)),
         );
         initialize = reconcileQueuedWalRequests(
           this.admissionContext,
@@ -157,16 +165,12 @@ export class EmailOutboxWalConsumer
         // oxlint-disable-next-line typescript/promise-function-async -- returns stop()'s promise as the catch handler's result
         void initialize.catch(() => service.stop());
       });
-      service.on('error', () =>
-        reportConnectionFailure(connection, this.logger),
+      service.on('error', (error: unknown) =>
+        this.handleConnectionError(connection, error),
       );
       service.on('heartbeat', (_lsn, _timestamp, shouldRespond) => {
         if (shouldRespond) {
-          requestHeartbeat(
-            connection,
-            () => this.owns(connection),
-            this.logger,
-          );
+          requestHeartbeat(connection, () => this.owns(connection));
         }
       });
       service.on('data', async (_lsn, message: Pgoutput.Message) => {
@@ -266,12 +270,12 @@ export class EmailOutboxWalConsumer
             this.options.slotName,
           );
         }
-      } catch {
+      } catch (error) {
         // Reconnect below; never log a connection string or provider detail.
-        if (!this.isStopped()) {
-          reportConnectionFailure(connection, this.logger);
-        }
+        if (!this.isStopped()) this.handleConnectionError(connection, error);
       } finally {
+        if (!this.isStopped() && this.consumerState === 'active')
+          connection.reportFailure();
         connection.close();
         if (this.connection === connection) this.connection = undefined;
         await service.destroy();
@@ -292,6 +296,40 @@ export class EmailOutboxWalConsumer
       connection.checkpoints.length >= MAX_PENDING_CHECKPOINTS ||
       connection.requestCheckpoints.size >= MAX_PENDING_EMAIL_REQUESTS
     );
+  }
+
+  private handleConnectionError(
+    connection: WalConnection,
+    error: unknown,
+  ): void {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === '55006'
+    ) {
+      this.transitionState('standby');
+      return;
+    }
+    reportConnectionFailure(connection);
+  }
+
+  private transitionState(state: EmailOutboxWalConsumerState): void {
+    if (this.consumerState === state) return;
+    this.consumerState = state;
+    setEmailOutboxWalConsumerState(state);
+    const entry = { state };
+    if (state === 'cannot_consume') {
+      this.logger.error({
+        event: 'email_outbox_wal_connection_failed',
+        ...entry,
+      });
+    } else {
+      this.logger.log({
+        event: 'email_outbox_wal_consumer_state_changed',
+        ...entry,
+      });
+    }
   }
   /**
    * Hands every pending id to one claim, which ranks by kind priority, FIFO
@@ -408,8 +446,8 @@ export class EmailOutboxWalConsumer
     const owns = (): boolean => this.owns(connection);
     connection.acknowledging = connection.acknowledging
       // oxlint-disable-next-line typescript/promise-function-async -- chains the flush's promise unchanged
-      .then(() => flushCompletedFeedback(connection, owns, this.logger))
-      .catch(() => failConnection(connection, owns, this.logger));
+      .then(() => flushCompletedFeedback(connection, owns))
+      .catch(() => failConnection(connection, owns));
     await connection.acknowledging;
   }
 }

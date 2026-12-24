@@ -14,6 +14,7 @@ import {
 } from './email-outbox-cancellation-metric';
 import { registerEmailOutboxUndeliverableKeyHeldMetric } from './email-outbox-undeliverable-key-held-metric';
 import {
+  type EmailOutboxWalConsumerState,
   type EmailOutboxWalSlotHealthSample,
   registerEmailOutboxWalMetric,
 } from './email-outbox-wal-metric';
@@ -23,7 +24,10 @@ import {
   registerEmailRefundOutcomeMetrics,
 } from './email-refund-outcomes-metric';
 
-export type { EmailOutboxWalSlotHealthSample } from './email-outbox-wal-metric';
+export type {
+  EmailOutboxWalConsumerState,
+  EmailOutboxWalSlotHealthSample,
+} from './email-outbox-wal-metric';
 export type { EmailRefundUnresolvedAgeSample } from './email-refund-outcomes-metric';
 export type { EmailOutboxBacklogSample } from './email-outbox-backlog-metric';
 export type {
@@ -155,6 +159,12 @@ export function setEmailOutboxWalHealthSource(
   source: (() => Promise<EmailOutboxWalSlotHealthSample | null>) | undefined,
 ): void {
   emailOutboxWalMetric.setSource(source);
+}
+
+export function setEmailOutboxWalConsumerState(
+  state: EmailOutboxWalConsumerState,
+): void {
+  emailOutboxWalMetric.setConsumerState(state);
 }
 
 /**

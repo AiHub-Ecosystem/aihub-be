@@ -1080,6 +1080,32 @@ This is a retry-start bound, not a guarantee that the provider handoff finishes
 within 11 seconds; the 12-second handoff alert above remains an observed p95
 signal.
 
+### Multiple instances and failover (#1948)
+
+`aihub_email_outbox_wal_consumer_state{state}` is a one-hot state for each
+application instance. `active` means this process owns the replication slot.
+`standby` means PostgreSQL rejected its subscription with SQLSTATE `55006`
+because another process owns the slot. A standby stays ready and serves HTTP.
+It retries on the existing five-second reconnect loop and takes over after the
+active process stops. Leave a healthy standby running.
+
+`cannot_consume` means the latest connection attempt failed for a reason other
+than an occupied slot. This includes a missing publication, missing
+`REPLICATION` grant, wrong direct URL, and database connectivity failures. The
+process logs `email_outbox_wal_connection_failed` with `state="cannot_consume"`
+once when it enters this state. Check the direct database URL, replication
+grant, publication, and database availability. The same failed retry does not
+emit another line. A successful subscription changes the state to `active`.
+
+`starting` covers initial connection setup. `disabled` means the process has no WAL
+consumer configured and uses the development polling path. The state log is
+`email_outbox_wal_consumer_state_changed` for transitions to `starting`,
+`active`, `standby`, or `disabled`. During normal multi-instance operation,
+expect one `active` process and any additional consumers in `standby`. Check
+the per-instance state metric together with
+`aihub_email_outbox_wal_slot_active` and the queue gauges. Slot ownership alone
+does not prove that queued email is draining.
+
 #### Password-reset handoff latency
 
 `aihub_email_outbox_first_handoff_seconds{kind}` records one sample per
@@ -1157,7 +1183,8 @@ the slot automatically.
    `aihub_email_outbox_wal_slot_present = 1`,
    `aihub_email_outbox_wal_slot_active = 1`, and that
    `aihub_email_outbox_wal_retained_bytes` stays below 805,306,368 bytes. Check
-   that `aihub_email_outbox_queued` drains and no
+   that exactly one process reports consumer state `active`, other processes
+   report `standby`, `aihub_email_outbox_queued` drains, and no
    `EmailOutboxWalSlotUnavailable` alert fires.
 4. On a normal app restart, keep the existing slot. The confirmed LSN replays
    messages without a durable terminal outcome. Never manually advance the
