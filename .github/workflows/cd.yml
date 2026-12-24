@@ -204,6 +204,9 @@ jobs:
         env:
           VPS_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          TUNNEL_SERVICE_HOSTNAME: ${{ secrets.VPS_TUNNEL_HOSTNAME }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.VPS_TUNNEL_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.VPS_TUNNEL_CLIENT_SECRET }}
         run: |
           set -eu
           test -n "$VPS_PRIVATE_KEY"
@@ -239,6 +242,9 @@ jobs:
           } > "$ssh_config"
           chmod 600 "$ssh_config"
           printf 'AIHUB_SSH_CONFIG=%s\n' "$ssh_config" >> "$GITHUB_ENV"
+          # From the guard checkout, so a re-run of an older revision has it too. SSH
+          # stays direct if this cannot run.
+          bash .cd-guard/scripts/ci/deploy/route-ssh-through-tunnel.sh "$ssh_config" aihub-deploy || true
           error_file="$ssh_dir/open.stderr"
           for attempt in 1 2 3; do
             # QUIET would also hide the errors classified below; they go to a file.

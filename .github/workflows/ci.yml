@@ -1318,6 +1318,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Configure read-only host access
         shell: bash
         env:
@@ -1326,6 +1331,9 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
           VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          TUNNEL_SERVICE_HOSTNAME: ${{ secrets.VPS_TUNNEL_HOSTNAME }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.VPS_TUNNEL_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.VPS_TUNNEL_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           test -n "$VPS_SSH_PRIVATE_KEY"
@@ -1352,6 +1360,7 @@ jobs:
             printf '  ConnectTimeout 10\n'
           } > "$ssh_dir/config"
           chmod 600 "$ssh_dir/config"
+          bash scripts/ci/deploy/route-ssh-through-tunnel.sh "$ssh_dir/config" aihub-read-only
           printf 'AIHUB_SSH_CONFIG=%s\n' "$ssh_dir/config" >> "$GITHUB_ENV"
 
       - name: Read active tier revisions
