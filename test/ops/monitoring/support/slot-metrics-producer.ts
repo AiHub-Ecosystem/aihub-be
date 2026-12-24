@@ -3,7 +3,11 @@
 // producer, so the scraped counter has the exact name, labels and exposition
 // format Production emits. Usage: bun slot-metrics-producer.ts PORT FAILURES
 // POST /__test/record-failure records one more terminal failure.
-import { createServer } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 
 import {
   getMetrics,
@@ -26,13 +30,15 @@ const KIND = 'verification_email';
 registerEmailDeliveryMetrics([KIND], []);
 for (let index = 0; index < failures; index += 1) recordEmailDeliveryFailed(KIND);
 
-const server = createServer((request, response) => {
+async function respond(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   if (request.method === 'GET' && pathname === METRICS_ROUTE_PATH) {
-    void getMetrics().then((body) => {
-      response.writeHead(200, { 'content-type': getMetricsContentType() });
-      response.end(body);
-    });
+    const body = await getMetrics();
+    response.writeHead(200, { 'content-type': getMetricsContentType() });
+    response.end(body);
     return;
   }
   if (request.method === 'POST' && pathname === '/__test/record-failure') {
@@ -42,6 +48,10 @@ const server = createServer((request, response) => {
   }
   response.writeHead(404);
   response.end('not found\n');
+}
+
+const server = createServer((request, response) => {
+  void respond(request, response);
 });
 server.listen(port, '127.0.0.1', () => {
   process.stdout.write(`ready ${port}\n`);
