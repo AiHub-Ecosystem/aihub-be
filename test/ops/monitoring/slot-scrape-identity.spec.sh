@@ -310,6 +310,9 @@ if command -v promtool >/dev/null 2>&1; then
 else
   image="$(sed -nE "s#^[[:space:]]*'(prom/prometheus:[^']+)';?\$#\\1#p" scripts/ops/monitoring/check-monitoring-config.cjs | head -n 1)"
   [[ -n "$image" ]] || fail "no pinned Prometheus image in check-monitoring-config.cjs"
+  # The image runs as nobody, and mktemp made the directory private.
+  chmod 755 "$test_root"
+  chmod 644 "$test_file"
   docker run --rm --entrypoint promtool \
     -v "$repository_root/ops/monitoring:${rules_dir}:ro" \
     -v "$test_root:/work:ro" \
