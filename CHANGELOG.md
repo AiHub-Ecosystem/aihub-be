@@ -9,6 +9,26 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.35.0] - Unreleased
+
+### Added
+
+- Organization audit events can name `organization.terms_changed`, for an
+  operator's change to an Organization's commercial terms (#146). `detail.terms`
+  lists the changed terms; it carries no values. This release only reads the
+  value; a later one starts recording it. The matching `/v1` change ships as
+  1.33.0.
+
+## [1.33.0] - Unreleased
+
+### Added
+
+- Organization audit events can name `organization.terms_changed`, for an
+  operator's change to an Organization's commercial terms (#146). `detail.terms`
+  lists the changed terms; it carries no values. This release only reads the
+  value; a later one starts recording it. The matching `/v2` change ships as
+  2.35.0.
+
 ## [2.34.1] - Unreleased
 
 ### Changed

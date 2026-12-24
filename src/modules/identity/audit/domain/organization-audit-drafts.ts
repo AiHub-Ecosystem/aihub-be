@@ -78,6 +78,24 @@ interface OrganizationEntitlementGrantedDraft {
   readonly entitlement: string;
 }
 
+/**
+ * An operator act (#146). It names the terms that changed and never their
+ * values: tenant owners and admins read `detail`, the event is immutable, and
+ * a commercial figure is an operator's to state (ADR-0041, ADR-0044).
+ */
+interface OrganizationTermsChangedDraft {
+  readonly action: 'organization.terms_changed';
+  readonly organizationId: string;
+  readonly name: string;
+  readonly terms: readonly (
+    | 'entitlements'
+    | 'rate_limit_rpm'
+    | 'max_concurrent'
+    | 'monthly_request_quota'
+    | 'hard_stop_on_quota'
+  )[];
+}
+
 interface InvitationDraft {
   readonly action:
     | 'invitation.sent'
@@ -175,6 +193,7 @@ export type OrganizationAuditDraft =
   | OrganizationIdentityIssuerReleasedDraft
   | OrganizationWritingEmbedOriginDraft
   | OrganizationEntitlementGrantedDraft
+  | OrganizationTermsChangedDraft
   | InvitationDraft
   | InvitationRevokedDraft
   | RoleChangedDraft

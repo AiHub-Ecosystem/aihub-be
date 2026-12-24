@@ -33,6 +33,26 @@ describe('organizationAuditEvent', () => {
     });
   });
 
+  it('records which commercial terms changed and none of their values', () => {
+    const event = organizationAuditEvent(STAMP, {
+      action: 'organization.terms_changed',
+      organizationId: 'org_acme',
+      name: 'Acme',
+      terms: ['monthly_request_quota', 'hard_stop_on_quota'],
+    });
+
+    expect(event).toMatchObject({
+      action: 'organization.terms_changed',
+      outcome: 'applied',
+      targetType: 'organization',
+      targetId: 'org_acme',
+      targetLabel: 'Acme',
+    });
+    expect(event.detail).toEqual({
+      terms: ['monthly_request_quota', 'hard_stop_on_quota'],
+    });
+  });
+
   it('records a first owner attachment against the membership, labelled by the owner username', () => {
     const event = organizationAuditEvent(STAMP, {
       action: 'membership.owner_attached',
