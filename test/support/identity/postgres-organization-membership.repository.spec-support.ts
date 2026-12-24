@@ -73,6 +73,8 @@ export class FakePostgres implements PostgresIdentityQueryClient {
   shouldFail = false;
   /** Fails only a transaction after the first, which is where a denial is recorded. */
   failDirectQuery = false;
+  /** Fails only the Security journal insert, leaving the act's other writes intact. */
+  failSecurityJournal = false;
   transactionRows: readonly (readonly unknown[])[] = [];
   /** Every statement of every transaction, with the transaction it ran in (1 is the mutation). */
   transactionQueries: Array<{
@@ -104,7 +106,13 @@ export class FakePostgres implements PostgresIdentityQueryClient {
     const transaction = this.transactionCount;
     return callback({
       query: async (text, values) => {
-        if (this.shouldFail || (this.failDirectQuery && transaction > 1)) {
+        if (
+          this.shouldFail ||
+          (this.failDirectQuery && transaction > 1) ||
+          (this.failSecurityJournal &&
+            typeof values[0] === 'string' &&
+            values[0].startsWith('sj_'))
+        ) {
           throw new Error('database unavailable');
         }
         // The Organization seam declares the tenant before repository reads.

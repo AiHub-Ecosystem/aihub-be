@@ -170,6 +170,40 @@ export function parsePublicJsonWebKeySet(
   return { keys };
 }
 
+const PUBLIC_JWK_PROJECTION_MEMBERS = [
+  'kty',
+  'n',
+  'e',
+  'crv',
+  'x',
+  'y',
+  'kid',
+  'use',
+  'key_ops',
+  'alg',
+] as const;
+
+/**
+ * Copies only the public members the Security journal records from each key,
+ * so an unknown member such as `contact` never reaches the journal state while
+ * the stored configuration keeps it.
+ */
+export function projectPublicJsonWebKeySet(
+  value: PublicJsonWebKeySet,
+): PublicJsonWebKeySet {
+  return {
+    keys: value.keys.map((key) => {
+      const projected: Record<string, unknown> = {};
+      for (const member of PUBLIC_JWK_PROJECTION_MEMBERS) {
+        if (member in key) {
+          projected[member] = key[member];
+        }
+      }
+      return projected;
+    }),
+  };
+}
+
 /**
  * The one rule for a customer JWKS URL: HTTPS on port 443 with no embedded
  * credentials. Saving a configuration, reading one back, and fetching the keys

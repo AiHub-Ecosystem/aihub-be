@@ -1345,6 +1345,26 @@ model WebSession {
   @@map("web_sessions")
 }
 
+/// The Security journal: restrictive security acts and their Lift entries.
+///
+/// Rows are written in the act's own transaction and shipped off-database
+/// (ADR-0263, ADR-0278). Migration 0117 owns the table, its default
+/// `recorded_at` clock and the partial index over unshipped rows. It has no
+/// foreign keys, so an erasure neither blocks nor cascades with it.
+/// @owner persistence
+model SecurityJournal {
+  id             String    @id
+  act            String
+  organizationId String?   @map("organization_id")
+  userAccountId  String?   @map("user_account_id")
+  recordedAt     DateTime  @default(dbgenerated("clock_timestamp()")) @map("recorded_at") @db.Timestamptz(6)
+  state          Json
+  shippedAt      DateTime? @map("shipped_at") @db.Timestamptz(6)
+
+  @@index([recordedAt, id], map: "security_journal_unshipped_idx", where: raw("(shipped_at IS NULL)"))
+  @@map("security_journal")
+}
+
 /// A correction to one Organization's bill for one UTC month (ADR-0097).
 ///
 /// Its `CHECK` constraints and the append-only trigger

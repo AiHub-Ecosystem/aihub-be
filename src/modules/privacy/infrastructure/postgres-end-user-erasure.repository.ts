@@ -6,6 +6,7 @@ import {
   type OrganizationTransactionClient,
   isRowlessWrite,
   postgresError,
+  recordSecurityJournalEntry,
   runGuardedTransaction,
 } from '@/modules/persistence/persistence.module';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
@@ -133,6 +134,11 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
           END_USER_ERASURE_STEPS.map((step) => step.name),
         ],
       );
+      await recordSecurityJournalEntry(transaction, {
+        act: 'customer_end_user.erasure_started',
+        organizationId: input.organizationId,
+        state: { endUserId: input.endUserId, operationId },
+      });
       return { operationId, created: true };
     });
   }
@@ -405,19 +411,32 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     actor: string,
     reason: string,
   ): Promise<boolean> {
-    const rows = await queryRows<{ operation_id: string }>(
-      this.client,
-      `UPDATE end_user_erasure_workflows
-       SET status = 'abandoned', updated_at = now(), completed_at = NULL,
-           abandon_actor = $3, abandon_reason = $4
-       WHERE organization_id = $1 AND end_user_id = $2
-         AND status IN ${FENCED_STATUSES}
-       RETURNING operation_id`,
-      [subject.organizationId, subject.endUserId, actor, reason],
-    );
-    // Retries stop with the fence; unresolved rows and their evidence stay
-    // for the operator who later restarts the subject (#2259, ADR-0231).
-    return rows.length > 0;
+    return erasureTransaction(this.client, async (transaction) => {
+      const rows = await queryRows<{ operation_id: string }>(
+        transaction,
+        `UPDATE end_user_erasure_workflows
+         SET status = 'abandoned', updated_at = now(), completed_at = NULL,
+             abandon_actor = $3, abandon_reason = $4
+         WHERE organization_id = $1 AND end_user_id = $2
+           AND status IN ${FENCED_STATUSES}
+         RETURNING operation_id`,
+        [subject.organizationId, subject.endUserId, actor, reason],
+      );
+      const abandoned = rows[0];
+      if (abandoned !== undefined) {
+        await recordSecurityJournalEntry(transaction, {
+          act: 'customer_end_user.erasure_abandoned',
+          organizationId: subject.organizationId,
+          state: {
+            endUserId: subject.endUserId,
+            operationId: abandoned.operation_id,
+          },
+        });
+      }
+      // Retries stop with the fence; unresolved rows and their evidence stay
+      // for the operator who later restarts the subject (#2259, ADR-0231).
+      return abandoned !== undefined;
+    });
   }
 
   private async activeOperation(

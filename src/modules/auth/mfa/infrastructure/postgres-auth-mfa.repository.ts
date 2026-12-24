@@ -22,6 +22,7 @@ import {
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
   constructor(
@@ -108,6 +109,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         input.emailDelivery,
         input.userId,
       );
+      await recordSecurityJournalEntry(transaction, {
+        act: 'mfa.recovery_codes_regenerated',
+        userAccountId: input.userId,
+        state: {},
+      });
       return 'replaced';
     });
   }
@@ -213,6 +219,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         input.emailDelivery,
         input.userId,
       );
+      await recordSecurityJournalEntry(transaction, {
+        act: 'mfa.factor_enabled',
+        userAccountId: input.userId,
+        state: {},
+      });
       return true;
     });
   }
@@ -277,6 +288,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
           input.userId,
         );
       }
+      await recordSecurityJournalEntry(transaction, {
+        act: 'mfa.factor_removed',
+        userAccountId: input.userId,
+        state: {},
+      });
       return true;
     });
   }

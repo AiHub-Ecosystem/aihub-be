@@ -2,10 +2,12 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import { securityJournalWrites } from '../../../../../test/support/security-journal';
 import { SHARE_MEMBERSHIP_AUTHORITY_SQL } from './organization-invitation-membership-authority';
 import {
   ACCEPTING_ACCOUNT_SQL,
   FIND_INVITATION_SQL,
+  LOCK_EXISTING_MEMBERSHIP_SQL,
   LOCK_INVITATION_SQL,
   LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL,
   PostgresOrganizationInvitationAcceptRepository,
@@ -185,12 +187,14 @@ const OPEN_INVITATION_ROW = {
 /**
  * Scripts the reads acceptance makes before any grant: the unlocked
  * pre-read, the accepting account, the shared Organization lock, the locked
- * invitation, and the inviter's current Membership (ADR-0188, ADR-0210).
+ * invitation, the inviter's current Membership (ADR-0188, ADR-0210), and the
+ * membership the acceptance may reactivate.
  */
 function acceptScenario(
   prisma: ScriptedPrisma,
   invitationRole: string,
   inviterMembership: Record<string, unknown> | undefined,
+  existingMembership?: Record<string, unknown>,
 ): void {
   scriptRows(prisma, FIND_INVITATION_SQL, {
     id: OPEN_INVITATION_ROW.id,
@@ -209,6 +213,11 @@ function acceptScenario(
   });
   if (inviterMembership !== undefined) {
     scriptRows(prisma, SHARE_MEMBERSHIP_AUTHORITY_SQL, inviterMembership);
+    if (existingMembership === undefined) {
+      prisma.inside.push([]);
+    } else {
+      scriptRows(prisma, LOCK_EXISTING_MEMBERSHIP_SQL, existingMembership);
+    }
   }
 }
 
@@ -356,5 +365,66 @@ describe('Organization Invitation inviter-authority admission (ADR-0188)', () =>
       kind: 'token_invalid',
     });
     expect(prisma.statements).toHaveLength(4);
+  });
+
+  it('writes a membership.reactivated Lift entry when accepting reactivates a disabled member', async () => {
+    const prisma = new ScriptedPrisma();
+    acceptScenario(
+      prisma,
+      'member',
+      { role: 'admin', membership_status: 'active' },
+      { status: 'disabled' },
+    );
+    scriptRows(prisma, UPSERT_MEMBERSHIP_SQL, { role: 'member' });
+
+    await expect(accept(prisma, context())).resolves.toEqual({
+      kind: 'accepted',
+      organizationId: 'org_acme',
+      role: 'member',
+    });
+    expect(securityJournalWrites(prisma)).toEqual([
+      expect.objectContaining({
+        act: 'membership.reactivated',
+        organizationId: 'org_acme',
+        userAccountId: 'usr_actor',
+        state: { role: 'member' },
+      }),
+    ]);
+  });
+
+  it('writes no journal entry when accepting grants a new membership', async () => {
+    const prisma = new ScriptedPrisma();
+    acceptScenario(prisma, 'member', {
+      role: 'owner',
+      membership_status: 'active',
+    });
+    scriptRows(prisma, UPSERT_MEMBERSHIP_SQL, { role: 'member' });
+
+    await expect(accept(prisma, context())).resolves.toEqual({
+      kind: 'accepted',
+      organizationId: 'org_acme',
+      role: 'member',
+    });
+    expect(securityJournalWrites(prisma)).toHaveLength(0);
+  });
+
+  it('fails acceptance when the journal insert fails', async () => {
+    const prisma = new ScriptedPrisma();
+    acceptScenario(
+      prisma,
+      'member',
+      { role: 'admin', membership_status: 'active' },
+      { status: 'disabled' },
+    );
+    scriptRows(prisma, UPSERT_MEMBERSHIP_SQL, { role: 'member' });
+    prisma.inside.push(
+      undefined,
+      undefined,
+      Promise.reject(new Error('journal unavailable')),
+    );
+
+    await expect(accept(prisma, context())).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
   });
 });

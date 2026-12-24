@@ -20,6 +20,7 @@ import {
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { cancelVerificationSignIn } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 /** The password-reset token and its account, as the two reads project them. */
 interface PasswordResetTokenRow {
@@ -228,6 +229,11 @@ export class PostgresPasswordResetTokenRepository
         data: { consumedAt: input.now, consumedReason: 'superseded' },
       });
       await cancelVerificationSignIn(transaction, inspection.userId, input.now);
+      await recordSecurityJournalEntry(transaction, {
+        act: 'password.reset',
+        userAccountId: inspection.userId,
+        state: {},
+      });
       return { kind: 'reset', userId: inspection.userId };
     });
   }

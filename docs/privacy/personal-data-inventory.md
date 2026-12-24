@@ -1,7 +1,7 @@
 # AIHUB personal data inventory
 
 **Record owner:** AIHUB engineering<br>
-**Last checked:** 2026-12-12<br>
+**Last checked:** 2026-12-24<br>
 **Scope:** Production and Sandbox behavior represented by this repository and its deployment documentation.
 
 This is an engineering inventory, not a legal classification or legal advice.
@@ -84,6 +84,22 @@ abandoned private staging objects. Avatar audit records are retained.
 Counsel questions on deadlines, backup retention, and whether the retained
 opaque audit identifier is anonymized data are listed in ADR-0209 and tracked
 by [#380](https://github.com/AiHub-Ecosystem/aihub-be/issues/380).
+
+### Security journal (A3, A4)
+
+Postgres `security_journal` holds the act code, Organization and User Account
+IDs, and non-secret resulting state of every restrictive security act and its
+Lift entry, written in the act's own transaction
+([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md),
+[ADR-0278](../adr/0278-the-security-journal-ships-from-a-host-job-and-replays-net-acts-in-order.md)).
+The state holds identifiers only: ids, enum-like codes, roles, and the public
+Organization identity configuration. It never holds a credential, token,
+hash, email, username, actor id, or free text. The runtime role may insert
+only. The host shipper and its upload of unshipped rows as `age`-encrypted
+objects to R2 under the `journal/` prefix are pending in #2438. Shipped rows
+will be deleted from Postgres after 30 days, while R2 will retain them for 400
+days; unshipped rows will never be deleted.
+An erasure does not redact a row needed to re-apply it after a restore.
 
 ### Writing Task 1 chart uploads
 

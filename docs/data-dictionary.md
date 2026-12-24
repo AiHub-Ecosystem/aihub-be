@@ -66,6 +66,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | UserMfaFactor                       | auth        | 10      |
 | UserMfaRecoveryCode                 | auth        | 5       |
 | WebSession                          | auth        | 9       |
+| SecurityJournal                     | persistence | 7       |
 | BillingAdjustment                   | metering    | 11      |
 | BillingMonthClosure                 | metering    | 10      |
 
@@ -1082,6 +1083,20 @@ Owner: `auth`
 | revokedAt     | DateTime?   | @map("revoked_at") @db.Timestamptz(6)                                    |
 | proofKeyJkt   | String?     | @map("proof_key_jkt")                                                    |
 | userAccount   | UserAccount | @relation(fields: [userAccountId], references: [id], onUpdate: NoAction) |
+
+## SecurityJournal
+
+Owner: `persistence`
+
+| Column         | Type      | Attributes                                                                        |
+| -------------- | --------- | --------------------------------------------------------------------------------- |
+| id             | String    | @id                                                                               |
+| act            | String    |                                                                                   |
+| organizationId | String?   | @map("organization_id")                                                           |
+| userAccountId  | String?   | @map("user_account_id")                                                           |
+| recordedAt     | DateTime  | @default(dbgenerated("clock_timestamp()")) @map("recorded_at") @db.Timestamptz(6) |
+| state          | Json      |                                                                                   |
+| shippedAt      | DateTime? | @map("shipped_at") @db.Timestamptz(6)                                             |
 
 ## BillingAdjustment
 

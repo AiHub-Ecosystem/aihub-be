@@ -7,6 +7,7 @@ import type {
 import {
   type OrganizationTransactionClient,
   organizationTransaction,
+  recordSecurityJournalEntry,
 } from '@/modules/persistence/persistence.module';
 import type { PrismaClient } from '@prisma-client/client';
 
@@ -97,6 +98,15 @@ export class PostgresWritingEmbedConfigRepository
         environment: input.environment,
         origin: input.origin,
       });
+      await recordSecurityJournalEntry(transaction, {
+        act: 'writing_embed_origin.added',
+        organizationId: input.organizationId,
+        state: {
+          embedId: saved.embedId,
+          environment: input.environment,
+          origin: input.origin,
+        },
+      });
       return { kind: 'added' as const, config: saved };
     });
   }
@@ -127,6 +137,15 @@ export class PostgresWritingEmbedConfigRepository
         embedId: saved.embedId,
         environment: input.environment,
         origin: input.origin,
+      });
+      await recordSecurityJournalEntry(transaction, {
+        act: 'writing_embed_origin.removed',
+        organizationId: input.organizationId,
+        state: {
+          embedId: saved.embedId,
+          environment: input.environment,
+          origin: input.origin,
+        },
       });
       return { kind: 'removed' as const, config: saved };
     });

@@ -139,6 +139,11 @@ BEGIN
   IF to_regclass('public.undelivered_responses') IS NOT NULL THEN
     EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.undelivered_responses FROM aihub_production_runtime';
   END IF;
+  -- The Security journal is write-only for the runtime role: the host shipper
+  -- reads and marks rows through the owner role (ADR-0278).
+  IF to_regclass('public.security_journal') IS NOT NULL THEN
+    EXECUTE 'REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON public.security_journal FROM aihub_production_runtime';
+  END IF;
 END
 $$;
 
@@ -277,6 +282,11 @@ BEGIN
   END IF;
   IF to_regclass('public.undelivered_responses') IS NOT NULL THEN
     EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.undelivered_responses FROM aihub_sandbox_runtime';
+  END IF;
+  -- The Security journal is write-only for the runtime role: the host shipper
+  -- reads and marks rows through the owner role (ADR-0278).
+  IF to_regclass('public.security_journal') IS NOT NULL THEN
+    EXECUTE 'REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON public.security_journal FROM aihub_sandbox_runtime';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'aihub_email_delivery') THEN
     EXECUTE 'ALTER PUBLICATION aihub_email_delivery OWNER TO aihub_sandbox_owner';

@@ -70,6 +70,8 @@ const RETAINED: Readonly<Record<string, string>> = {
     'ADR-0209 §6: account scope records retain their existing expiry.',
   'user_account_erasure_workflows.user_account_id':
     'ADR-0231 §2: durable recovery retains the opaque account ID.',
+  'security_journal.user_account_id':
+    'ADR-0263/ADR-0278: the Security journal keeps the opaque account ID to re-apply closures and erasures after a restore.',
 };
 
 interface Account {

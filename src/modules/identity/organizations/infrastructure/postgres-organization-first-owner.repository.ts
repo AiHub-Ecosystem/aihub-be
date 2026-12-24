@@ -21,6 +21,7 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 // The Organization lock serializes attachments: a second one waits here and
 // then finds the first one's owner among the active memberships.
@@ -133,6 +134,15 @@ export class PostgresOrganizationFirstOwnerRepository
         // An upsert rather than an insert: a disabled membership of the named
         // account can only exist through hand edits, and reactivating it still
         // ends with exactly one active owner.
+        const existing = await transaction.organizationMembership.findUnique({
+          where: {
+            organizationId_userAccountId: {
+              organizationId: input.organizationId,
+              userAccountId: ownerId,
+            },
+          },
+          select: { status: true },
+        });
         await transaction.organizationMembership.upsert({
           where: {
             organizationId_userAccountId: {
@@ -165,6 +175,14 @@ export class PostgresOrganizationFirstOwnerRepository
             username: input.ownerUsername,
           },
         );
+        if (existing !== null) {
+          await recordSecurityJournalEntry(transaction, {
+            act: 'membership.reactivated',
+            organizationId: input.organizationId,
+            userAccountId: ownerId,
+            state: { role: 'owner' },
+          });
+        }
 
         return { kind: 'attached' as const };
       },

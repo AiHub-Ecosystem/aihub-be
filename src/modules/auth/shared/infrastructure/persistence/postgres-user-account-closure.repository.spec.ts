@@ -4,6 +4,10 @@ import type {
   ReleaseClosingAccountMemberships,
 } from '@/modules/auth/shared/application/user-account-closure.port';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  securityJournalWrites,
+  withFailingSecurityJournal,
+} from '../../../../../../test/support/security-journal';
 import type { AuthTransactionClient } from './auth-prisma';
 import { PostgresUserAccountClosureRepository } from './postgres-user-account-closure.repository';
 
@@ -108,6 +112,14 @@ describe('PostgresUserAccountClosureRepository', () => {
         requestId: 'req_close_01',
       },
     });
+    expect(securityJournalWrites(script)).toEqual([
+      expect.objectContaining({
+        act: 'user.closed',
+        organizationId: null,
+        userAccountId: TARGET_ID,
+        state: { reason: 'subject_request' },
+      }),
+    ]);
   });
 
   it('refuses while the account alone owns an Organization, and changes nothing', async () => {
@@ -231,5 +243,28 @@ describe('PostgresUserAccountClosureRepository', () => {
       },
       disabledMemberships: 1,
     });
+  });
+
+  it('fails closure when the journal insert fails', async () => {
+    const script = new ScriptedPrisma();
+    script.inside = [
+      [{ id: ACTOR_ID }],
+      target('disabled'),
+      { id: TARGET_ID },
+      { count: 0 },
+      { count: 0 },
+      { count: 0 },
+      { count: 0 },
+      { count: 0 },
+      { id: 'uasa_1' },
+    ];
+    const repository = new PostgresUserAccountClosureRepository(
+      withFailingSecurityJournal(script),
+      releasing({ kind: 'released', disabledMemberships: 1 }).release,
+    );
+
+    await expect(repository.closeUserAccount(INPUT)).rejects.toThrow(
+      'journal unavailable',
+    );
   });
 });

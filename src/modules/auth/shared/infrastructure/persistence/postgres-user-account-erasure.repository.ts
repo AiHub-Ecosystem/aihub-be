@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { erasureStatusFor } from '@/modules/auth/shared/application/user-account-erasure';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 import { ulid } from 'ulid';
 
 import type {
@@ -38,6 +39,11 @@ const ERASURE_STEP_NAMES = [
   'auth_identities',
   'user_accounts',
 ] as const;
+const RESTARTABLE_ERASURE_STATUSES = [
+  'accepted',
+  'abandoned',
+  'action_required',
+] as const;
 export class PostgresUserAccountErasureRepository
   implements UserAccountErasureStore
 {
@@ -58,6 +64,11 @@ export class PostgresUserAccountErasureRepository
   async beginWorkflow(userAccountId: string): Promise<void> {
     await authTransaction(this.client, async (transaction) => {
       const operationId = `uae_${ulid()}`;
+      const [previous] = await authQueryRows<{ status: string }>(
+        transaction,
+        'SELECT status FROM user_account_erasure_workflows WHERE user_account_id = $1 FOR UPDATE',
+        [userAccountId],
+      );
       await authQueryRows(
         transaction,
         `INSERT INTO user_account_erasure_workflows
@@ -65,12 +76,12 @@ export class PostgresUserAccountErasureRepository
          VALUES ($1, $2, 'in_progress')
          ON CONFLICT (user_account_id) DO UPDATE SET
            status = CASE
-             WHEN user_account_erasure_workflows.status IN ('accepted', 'abandoned', 'action_required')
+             WHEN user_account_erasure_workflows.status = ANY($3::text[])
                THEN 'in_progress'
              ELSE user_account_erasure_workflows.status
            END,
            updated_at = now()`,
-        [operationId, userAccountId],
+        [operationId, userAccountId, RESTARTABLE_ERASURE_STATUSES],
       );
       const [workflow] = await authQueryRows<{ operation_id: string }>(
         transaction,
@@ -87,6 +98,19 @@ export class PostgresUserAccountErasureRepository
          ON CONFLICT (operation_id, step_name) DO NOTHING`,
         [workflow.operation_id, ERASURE_STEP_NAMES],
       );
+      const started =
+        workflow.operation_id === operationId ||
+        (previous !== undefined &&
+          RESTARTABLE_ERASURE_STATUSES.some(
+            (status) => status === previous.status,
+          ));
+      if (started) {
+        await recordSecurityJournalEntry(transaction, {
+          act: 'user.erasure_started',
+          userAccountId,
+          state: {},
+        });
+      }
     });
   }
 

@@ -92,6 +92,39 @@ async function account(
   return userAccountId;
 }
 
+it('journals one new User Account erasure start across repeated calls', async () => {
+  const userAccountId = await account('closed');
+  const repository = new PostgresUserAccountErasureRepository(
+    client,
+    async () => ({ status: 'already absent' as const }),
+    {} as never,
+  );
+
+  await repository.beginWorkflow(userAccountId);
+  await repository.beginWorkflow(userAccountId);
+
+  const rows = await client.$queryRaw<
+    readonly {
+      id: string;
+      act: string;
+      organization_id: string | null;
+      user_account_id: string | null;
+      state: unknown;
+    }[]
+  >`
+    SELECT id, act, organization_id, user_account_id, state
+    FROM security_journal
+    WHERE user_account_id = ${userAccountId}`;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.id).toMatch(/^sj_/);
+  expect(rows[0]).toMatchObject({
+    act: 'user.erasure_started',
+    organization_id: null,
+    user_account_id: userAccountId,
+    state: {},
+  });
+});
+
 async function selfClosureInput(
   userId: string,
 ): Promise<CloseOwnAccountTransactionInput> {
