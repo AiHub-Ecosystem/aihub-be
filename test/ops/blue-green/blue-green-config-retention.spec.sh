@@ -16,7 +16,7 @@ source test/ops/blue-green/blue-green-spec-helpers.sh
 source scripts/ops/blue-green/rate-counter-cutover.sh
 
 for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
-  service_for_slot slot_target retarget_config config_source render_config \
+  service_for_slot slot_target retarget_config slot_scrape_target render_slot_scrape_targets config_source render_config \
   apply_slots retained_dir live_config_for retain_live_nginx prune_retained \
   retain_release_inputs select_rollback_inputs set_rollback_nginx_override \
   snapshot_live_configs; do

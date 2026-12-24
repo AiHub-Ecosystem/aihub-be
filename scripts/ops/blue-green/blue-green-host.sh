@@ -757,6 +757,40 @@ probe_service_ingress() {
   fi
 }
 
+# The address the per-slot scrape upstream of a slot names (#2313). A slot with
+# a container follows that container, as slot_target does. With the socket on,
+# a slot with no container yet gets its socket, because the next container
+# Compose starts there listens on it.
+slot_scrape_target() {
+  local tier="$1" slot="$2" service
+  if [[ -n "$socket_dir" ]]; then
+    service="$(service_for_slot "$tier" "$slot")" || return 1
+    if [[ -z "$(container_id "$service")" ]] || slot_listens_on_socket "$tier" "$slot"; then
+      printf 'unix:%s/%s.sock\n' "$socket_dir" "$service"
+      return 0
+    fi
+  fi
+  printf '127.0.0.1:%s\n' "$(port_for_slot "$tier" "$slot")"
+}
+
+# Points each marked per-slot scrape upstream of a rendered config at its own
+# slot, whichever slot serves traffic (#2313). The lines keep their max_fails
+# parameter, which keeps them out of the active-upstream readers.
+render_slot_scrape_targets() {
+  local tier="$1" config="$2" slot target rendered expressions=()
+  for slot in a b; do
+    target="$(slot_scrape_target "$tier" "$slot")" || return 1
+    expressions+=(-e "s|^([[:space:]]*server[[:space:]]+)[^[:space:];]+([[:space:]]+max_fails=0;[[:space:]]*# aihub-slot-scrape ${slot})[[:space:]]*\$|\\1${target}\\2|")
+  done
+  rendered="$(mktemp "${config}.slots.XXXXXX")" || return 1
+  if sed -E "${expressions[@]}" "$config" >"$rendered" && cat "$rendered" >"$config"; then
+    rm -f "$rendered"
+    return 0
+  fi
+  rm -f "$rendered"
+  return 1
+}
+
 # An already rendered config with every upstream pointed at another slot. Used to
 # keep a policy that is not the current template: the live one, or the one a
 # release was serving with.
@@ -778,7 +812,8 @@ retarget_config() {
     -e "s#(proxy_pass[[:space:]]+http://)(127\\.0\\.0\\.1:[0-9]+|unix:[^[:space:];:]+);#\\1${target};#g" \
     -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
     -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-    "$source" >"$output"
+    "$source" >"$output" || return 1
+  render_slot_scrape_targets "$tier" "$output"
 }
 
 # Which nginx config a tier is rendered from: an override, else the live config
@@ -831,8 +866,9 @@ render_config() {
       -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+#\\1${target}#g" \
       -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
       -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-      "$template" >"$output"
+      "$template" >"$output" || return 1
   fi
+  render_slot_scrape_targets "$tier" "$output"
 }
 
 # ADR-0215 (#2208): an image that predates stored Writing practice-session

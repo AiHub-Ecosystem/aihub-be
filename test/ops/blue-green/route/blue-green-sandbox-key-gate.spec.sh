@@ -31,7 +31,7 @@ NGINX_STAGING="$test_root/staging"
 NGINX_HELPER=apply-helper
 mkdir -p "$STATE_DIR" "$NGINX_STAGING"
 for name in active_slot slot_for_port slot_for_socket port_for_slot config_source \
-  render_config retarget_config apply_slots block_practice_sessions render_practice_policy \
+  render_config retarget_config slot_scrape_target render_slot_scrape_targets apply_slots block_practice_sessions render_practice_policy \
   practice_block_answered verify_practice_block load_sandbox_route_state; do
   definition="$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
   [[ -n "$definition" ]] || fail "$name is missing from blue-green-host.sh"
@@ -41,6 +41,7 @@ PRACTICE_BLOCK_MARKER='# aihub-managed: writing-practice-session-block (#2208)'
 production_slot_a_port=3021 sandbox_slot_a_port=3022
 production_host=api.test sandbox_host=sandbox.test sandbox_routed=true
 nginx_override_production= nginx_override_sandbox=
+socket_dir=
 slot_target() { printf '127.0.0.1:%s\n' "$(port_for_slot "$1" "$2")"; }
 image_honors_practice=true
 practice_sessions_honored() { [[ "$image_honors_practice" == true ]]; }

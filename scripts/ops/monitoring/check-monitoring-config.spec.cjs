@@ -263,6 +263,25 @@ void test('scrapes both application metrics endpoints through private forwards',
     'utf8',
   );
   assert.match(sandboxTargets, /targets: \[172\.27\.0\.1:19104\]/);
+  // #2313: one target per deployment slot, never the routed /metrics path.
+  for (const slot of ['a', 'b']) {
+    assert.match(
+      prometheus,
+      new RegExp(
+        `environment: production, slot: ${slot}, __metrics_path__: /metrics/slot-${slot} }`,
+      ),
+    );
+    assert.match(
+      sandboxTargets,
+      new RegExp(
+        `environment: sandbox, slot: ${slot}, __metrics_path__: /metrics/slot-${slot} }`,
+      ),
+    );
+  }
+  assert.doesNotMatch(
+    prometheus,
+    /labels: \{ host: production, environment: (production|sandbox) \}/,
+  );
   assert.throws(
     () =>
       validateExporterCompose({

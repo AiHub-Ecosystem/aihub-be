@@ -1,2 +1,4 @@
 - targets: [172.27.0.1:19104]
-  labels: { host: production, environment: sandbox }
+  labels: { host: production, environment: sandbox, slot: a, __metrics_path__: /metrics/slot-a }
+- targets: [172.27.0.1:19104]
+  labels: { host: production, environment: sandbox, slot: b, __metrics_path__: /metrics/slot-b }

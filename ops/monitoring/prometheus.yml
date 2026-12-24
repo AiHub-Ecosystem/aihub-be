@@ -31,11 +31,18 @@ scrape_configs:
       - targets: [172.27.0.1:19102]
         labels: { host: production, database_cluster: shared }
 
+  # #2313: each deployment slot is its own target, whichever slot serves
+  # traffic, so a process keeps its own counter history through cutover, drain
+  # and rollback, and a draining process stays visible. nginx answers a slot
+  # with no process with only aihub_scrape_slot_process_unavailable, so an
+  # expected stopped slot keeps up=1 and a lost listener or tunnel reads up=0.
   - job_name: aihub-production-app
     metrics_path: /metrics
     static_configs:
       - targets: [172.27.0.1:19103]
-        labels: { host: production, environment: production }
+        labels: { host: production, environment: production, slot: a, __metrics_path__: /metrics/slot-a }
+      - targets: [172.27.0.1:19103]
+        labels: { host: production, environment: production, slot: b, __metrics_path__: /metrics/slot-b }
 
   - job_name: aihub-sandbox-app
     metrics_path: /metrics
