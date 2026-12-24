@@ -314,6 +314,8 @@ not read the Organization.
   closed ([ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)),
   so a change also applies to usage from earlier in the month.
 - `--monthly-quota 0` removes Production access again.
+- Setting a quota again in a month in which it was `none` can leave the live
+  counter short; see [After a quota change](quota-reconciliation.md#after-a-quota-change).
 
 To review the existing Self-serve Organizations, largest quota first:
 
