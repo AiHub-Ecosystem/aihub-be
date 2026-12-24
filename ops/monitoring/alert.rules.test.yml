@@ -787,6 +787,210 @@ tests:
         alertname: AIHUBEmailDeliveryTerminalFailure
         exp_alerts: []
 
+  # #2313: Prometheus scrapes each deployment slot as its own target, so a
+  # process keeps its own counter history. A to B to A: A holds 100 earlier
+  # failures, flat across the window; B serves one 30-second scrape at 0, fails
+  # its smoke and stops, so its series goes stale. No new failure, no alert.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x39"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0 stale"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 16m30s
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313 control: the same rollback read through one routed series splices
+  # A's history into B's and back, which is the false alert this slot split
+  # removes. No scrape job reads the routed /metrics path any more.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",kind="verification_email"}'
+        values: "100x30 0 100x7"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+  # #2313: A finishes a failure after B takes traffic. Draining A stays
+  # scraped through its own slot, so the failure counts.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x31 101x7"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0x8"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+  # #2313 quiet control: draining A records no failure.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x38"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0x8"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313 final-scrape boundary: a failure A records after its last scrape,
+  # just before it exits, is never observed, so it cannot alert. The runbook
+  # documents this loss of at most one scrape interval.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "101x31 stale"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0x8"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313: a genuine process reset or a same-release replacement starts the
+  # slot's counter again at 0, which Prometheus reads as a reset, not a failure.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x30 0x8"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x38"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313: the replacement process's own first failure still fires.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x30 0 0 1x6"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x38"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+  # #2313: nginx answers a slot with no process with 200 and only
+  # aihub_scrape_slot_process_unavailable, so an expected stopped slot keeps
+  # up=1 and stays quiet. A slot target nginx cannot answer at all reads up=0
+  # and pages: that is a lost listener or tunnel, not a stopped slot.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="aihub-production-app",instance="172.27.0.1:19103",slot="a"}'
+        values: "1x20"
+      - series: 'up{job="aihub-production-app",instance="172.27.0.1:19103",slot="b"}'
+        values: "1x20"
+      - series: 'aihub_scrape_slot_process_unavailable{job="aihub-production-app",instance="172.27.0.1:19103",slot="b"}'
+        values: "1x20"
+      - series: 'up{job="aihub-sandbox-app",instance="172.27.0.1:19104",slot="b"}'
+        values: "1x4 0x15"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AIHUBMonitoringTargetDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: AIHUBMonitoringTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-sandbox-app
+              instance: 172.27.0.1:19104
+              slot: b
+            exp_annotations:
+              summary: "An AIHUB observability target is unavailable"
+              description: "Prometheus cannot scrape aihub-sandbox-app at 172.27.0.1:19104."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#target-health
+
   # #635: refusals of one gated kind fire per job and kind for the 15-minute
   # window; a flat counter and a series that starts already at 1 do not.
   - interval: 1m

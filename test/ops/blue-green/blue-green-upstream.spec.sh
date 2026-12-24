@@ -13,18 +13,23 @@ trap 'rm -rf -- "$test_root"' EXIT
 source test/ops/blue-green/blue-green-spec-helpers.sh
 
 for function_name in slot_for_port slot_for_socket active_slot render_config \
-  port_for_slot service_for_slot slot_target retarget_config; do
+  port_for_slot service_for_slot slot_target retarget_config slot_scrape_target \
+  render_slot_scrape_targets; do
   definition="$(extract "$function_name" scripts/ops/blue-green/blue-green-host.sh)"
   [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
   eval "$definition"
 done
 eval "$(extract active_upstream ops/status.sh)"
+eval "$(extract route_config_slot scripts/ops/blue-green/route-withdrawal.sh)"
 
 production_slot_a_port=3021
 sandbox_slot_a_port=3022
 socket_dir=
 slot_is_socket=false
 slot_listens_on_socket() { [[ "$slot_is_socket" == true ]]; }
+# Services with a container, as `compose ps --all` would list them.
+present_services="app app-slot-b app-sandbox app-sandbox-slot-b"
+container_id() { [[ " $present_services " == *" $1 "* ]] && printf 'id-%s\n' "$1"; return 0; }
 
 config() {
   printf 'server {\n  location / {\n    proxy_pass %s;\n  }\n}\n' "$1" >"$test_root/nginx.conf"
@@ -156,5 +161,61 @@ slot_is_socket=false
 assert_equals "$(active_slot production "$(render production a)")" a "old container renders port A"
 grep -Fq 'server 127.0.0.1:3021;' "$test_root/rendered.conf" || fail "old container keeps port 3021"
 grep -Fq 'proxy_pass http://$aihub_api_upstream/v1/%E0%A4%A;' "$test_root/rendered.conf" || fail "framework-error upstream keeps its URI on port A"
+
+# --- per-slot scrape upstreams (#2313) --------------------------------------
+# Each scrape upstream names its own slot whichever slot serves traffic, and
+# none of the active-upstream readers counts it.
+scrape_line() {
+  grep -E "# aihub-slot-scrape $2\$" "$1" | sed -E 's/^[[:space:]]*server[[:space:]]+([^[:space:];]+).*/\1/'
+}
+
+socket_dir=
+slot_is_socket=false
+for slot in a b; do
+  for tier in production sandbox; do
+    rendered="$(render "$tier" "$slot")"
+    assert_equals "$(active_slot "$tier" "$rendered")" "$slot" "$tier $slot stays the one active slot beside the scrape upstreams"
+    assert_equals "$(route_config_slot "$tier" "$rendered")" "$slot" "$tier $slot route reader ignores the scrape upstreams"
+    active_upstream "$rendered" >/dev/null || fail "$tier $slot status reader ignores the scrape upstreams"
+  done
+  rendered="$(render production "$slot")"
+  assert_equals "$(scrape_line "$rendered" a)" 127.0.0.1:3021 "production scrape A stays on A while $slot serves"
+  assert_equals "$(scrape_line "$rendered" b)" 127.0.0.1:3023 "production scrape B stays on B while $slot serves"
+  rendered="$(render sandbox "$slot")"
+  assert_equals "$(scrape_line "$rendered" a)" 127.0.0.1:3022 "sandbox scrape A stays on A while $slot serves"
+  assert_equals "$(scrape_line "$rendered" b)" 127.0.0.1:3024 "sandbox scrape B stays on B while $slot serves"
+done
+grep -Fq 'location = /metrics/slot-a {' "$test_root/rendered.conf" || fail "slot A scrape path rendered"
+grep -Fq 'proxy_pass http://aihub_sandbox_slot_b/metrics;' "$test_root/rendered.conf" || fail "slot B scrape path rendered"
+
+# A configured slot-A port reaches the slot-A scrape upstream too.
+production_slot_a_port=3121
+rendered="$(render production b)"
+assert_equals "$(scrape_line "$rendered" a)" 127.0.0.1:3121 "configured slot-A port"
+production_slot_a_port=3021
+
+# Rollback retargets a rendered policy: the scrape upstreams keep their slots.
+render_config production b "$test_root/serving-b.conf"
+retarget_config production a "$test_root/serving-b.conf" "$test_root/restored-a.conf"
+assert_equals "$(active_slot production "$test_root/restored-a.conf")" a "rollback restores A"
+assert_equals "$(scrape_line "$test_root/restored-a.conf" a)" 127.0.0.1:3021 "rollback keeps scrape A"
+assert_equals "$(scrape_line "$test_root/restored-a.conf" b)" 127.0.0.1:3023 "rollback keeps the draining B scrapeable"
+assert_equals "$(grep -c '# aihub-slot-scrape' "$test_root/restored-a.conf")" 2 "rollback keeps both scrape upstreams"
+
+# Socket on: a socket container, and a slot with no container yet, get the
+# socket; a container that predates the socket keeps its port.
+socket_dir=/srv/aihub/socket
+slot_is_socket=true
+rendered="$(render production a)"
+assert_equals "$(scrape_line "$rendered" a)" unix:/srv/aihub/socket/app.sock "socket scrape A"
+assert_equals "$(scrape_line "$rendered" b)" unix:/srv/aihub/socket/app-slot-b.sock "socket scrape B"
+assert_equals "$(active_slot production "$rendered")" a "socket scrape upstreams are not active upstreams"
+slot_is_socket=false
+present_services="app"
+rendered="$(render production a)"
+assert_equals "$(scrape_line "$rendered" a)" 127.0.0.1:3021 "pre-socket container keeps its scrape port"
+assert_equals "$(scrape_line "$rendered" b)" unix:/srv/aihub/socket/app-slot-b.sock "absent slot gets its future socket"
+present_services="app app-slot-b app-sandbox app-sandbox-slot-b"
+socket_dir=
 
 printf 'blue-green upstream spec: ok\n'

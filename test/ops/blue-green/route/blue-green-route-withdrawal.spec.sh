@@ -13,7 +13,7 @@ METRICS_DIR="$test_root/metrics"
 export AIHUB_HOST_JOB_METRICS_DIR="$METRICS_DIR"
 mkdir -p "$STATE_DIR" "$METRICS_DIR"
 for name in active_slot slot_for_port slot_for_socket service_for_slot \
-  port_for_slot config_source render_config retarget_config apply_slots \
+  port_for_slot config_source render_config retarget_config slot_scrape_target render_slot_scrape_targets apply_slots \
   verify_practice_block load_sandbox_route_state record_release; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
@@ -27,6 +27,7 @@ PRACTICE_BLOCK_MARKER='# practice-block'
 NGINX_STAGING="$test_root/staging"
 NGINX_HELPER=apply-helper
 mkdir -p "$NGINX_STAGING"
+socket_dir=
 slot_target() { printf '127.0.0.1:%s\n' "$(port_for_slot "$1" "$2")"; }
 render_practice_policy() {
   if route_withdrawn sandbox "$1" || [[ -e "$STATE_DIR/rate-maintenance-sandbox" ]]; then printf 'true\n';

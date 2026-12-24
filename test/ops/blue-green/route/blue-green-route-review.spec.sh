@@ -26,10 +26,11 @@ mkdir -p "$STATE_DIR" "$NGINX_STAGING"
 cp ops/nginx/aihub-api.conf "$API_CONFIG"
 cp ops/nginx/sandbox.conf "$SANDBOX_CONFIG"
 for name in active_slot slot_for_port slot_for_socket service_for_slot port_for_slot \
-  config_source render_config retarget_config apply_slots load_sandbox_route_state \
+  config_source render_config retarget_config slot_scrape_target render_slot_scrape_targets apply_slots load_sandbox_route_state \
   reconcile_sandbox_configuration bootstrap_sandbox; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
+socket_dir=
 slot_target() { printf '127.0.0.1:%s\n' "$(port_for_slot "$1" "$2")"; }
 render_practice_policy() { printf '# unintended practice block\n' >>"$2"; printf 'false\n'; }
 sudo() {

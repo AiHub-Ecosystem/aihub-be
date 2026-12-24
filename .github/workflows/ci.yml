@@ -351,6 +351,9 @@ jobs:
       - name: Verify scoped Speaking JSON gzip
         run: bash ops/nginx/check-gzip.sh
 
+      - name: Exercise per-slot scrape identity through cutover and rollback
+        run: bash test/ops/monitoring/slot-scrape-identity.spec.sh
+
       - name: Check nginx configuration headers
         run: bun run check:nginx-headers
 
