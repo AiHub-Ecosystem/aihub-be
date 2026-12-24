@@ -3340,9 +3340,10 @@ not add cleanup that removes this floor. #115 may set a finite depth later, but
 it must preserve at least these two releases. Before rollback, verify the
 chosen digest is still listed in the private package. The blue-green helper
 rolls back to the image digest it recorded for that release in `releases.tsv`
-(a release recorded before digests were kept resolves the digest of the image
-its retained container ran, and a release with neither is refused rather than
-pulled by tag). It uses that image from the host's local cache and pulls it
+(a release recorded before digests were kept verifies the retained container's
+revision and immutable image ID digest, never its mutable tag, and a release
+with a missing/mismatched revision or unverifiable digest is refused before
+changing the deploy environment, Compose, or routing). It uses that image from the host's local cache and pulls it
 only when the host no longer holds it, so a rollback to a release that ran here
 needs no registry login. When the image is absent, authenticate that Docker daemon to GHCR with
 an operator-managed `read:packages` credential through

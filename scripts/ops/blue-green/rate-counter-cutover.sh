@@ -120,7 +120,7 @@ wait_rate_counter_expiry() {
 }
 
 rate_format_cutover() {
-  local action="$1" tier="$2" old_slot="$3" new_slot="$4" old_sha="$5" image="$6" source="$7"
+  local action="$1" tier="$2" old_slot="$3" new_slot="$4" old_sha="$5" image="$6" source="$7" expected_sha="${8:-}"
   local api_slot sandbox_slot service id expected_count format logging_override status
   local -a retained_compose
   format="$(rate_counter_format "$image")" || return 1
@@ -154,8 +154,12 @@ rate_format_cutover() {
   rm -f -- "$logging_override"
   [[ "$status" -eq 0 ]] || return 1
   id="$(container_id "$service")"
-  [[ "$(sudo -n docker inspect --format '{{.Config.Image}}' "$id")" == "$image" ]] || return 1
-  [[ "$(container_revision "$id")" =~ ^[a-f0-9]{40}$ ]] || return 1
+  if [[ -n "$expected_sha" ]]; then
+    verify_container_release_identity "$id" "$expected_sha" "$image" >/dev/null || return 1
+  else
+    [[ "$(sudo -n docker inspect --format '{{.Config.Image}}' "$id")" == "$image" ]] || return 1
+    [[ "$(container_revision "$id")" =~ ^[a-f0-9]{40}$ ]] || return 1
+  fi
   [[ "$(rate_counter_format "$id")" == "$format" ]] || return 1
   wait_rate_counter_expiry "$id" || return 1
   verify_rate_maintenance "$tier" || return 1
@@ -174,6 +178,10 @@ rate_format_cutover() {
   probe_all rate-maintenance || return 1
   verify_rate_maintenance "$tier" || return 1
   app_containers_safe "" "$id" || return 1
+  if [[ -n "$expected_sha" ]]; then
+    [[ "$(container_id "$service")" == "$id" ]] || return 1
+    verify_container_release_identity "$id" "$expected_sha" "$image" >/dev/null || return 1
+  fi
   rm -- "$STATE_DIR/rate-maintenance-$tier" || return 1
   if ! apply_slots "$api_slot" "$sandbox_slot"; then
     printf '%s\n' "$image" >"$STATE_DIR/rate-maintenance-$tier"

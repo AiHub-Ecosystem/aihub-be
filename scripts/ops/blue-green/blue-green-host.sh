@@ -1136,20 +1136,79 @@ record_release() {
   fi
 }
 
+image_repo_digest() {
+  local image_id="$1" preferred_image="${2:-}" raw line seen=" " count=0 chosen=""
+  [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  if [[ -n "$preferred_image" ]]; then
+    [[ "$preferred_image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || return 1
+  fi
+  raw="$(sudo -n docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" 2>/dev/null)" || return 1
+  while IFS= read -r line; do
+    [[ "$line" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || continue
+    if [[ "$seen" != *" $line "* ]]; then
+      seen+="$line "
+      chosen="$line"
+      count=$((count + 1))
+    fi
+  done <<<"$raw"
+  if [[ -n "$preferred_image" ]]; then
+    [[ "$seen" == *" $preferred_image "* ]] || return 1
+    printf '%s\n' "$preferred_image"
+    return 0
+  fi
+  # Without a pinned digest reference, fail closed if zero or multiple distinct
+  # digests for this repository map to the same local image ID.
+  [[ "$count" -eq 1 ]] || return 1
+  printf '%s\n' "$chosen"
+}
+
+verify_container_release_identity() {
+  local id="$1" expected_sha="$2" expected_image="${3:-}"
+  local revision image_id image_revision configured_image preferred_image="" resolved_image
+  [[ -n "$id" ]] || return 1
+  [[ "$expected_sha" =~ ^[a-f0-9]{40}$ ]] || return 1
+  revision="$(container_revision "$id" 2>/dev/null)" || return 1
+  [[ "$revision" == "$expected_sha" ]] || return 1
+  image_id="$(sudo -n docker inspect --format '{{.Image}}' "$id" 2>/dev/null)" || return 1
+  [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  image_revision="$(sudo -n docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id" 2>/dev/null)" || return 1
+  [[ "$image_revision" == "$expected_sha" ]] || return 1
+  configured_image="$(sudo -n docker inspect --format '{{.Config.Image}}' "$id" 2>/dev/null)" || return 1
+  if [[ -n "$expected_image" ]]; then
+    [[ "$configured_image" != *@sha256:* || "$configured_image" == "$expected_image" ]] || return 1
+    preferred_image="$expected_image"
+  elif [[ "$configured_image" == *@sha256:* ]]; then
+    [[ "$configured_image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || return 1
+    preferred_image="$configured_image"
+  fi
+  resolved_image="$(image_repo_digest "$image_id" "$preferred_image")" || return 1
+  printf '%s\n' "$resolved_image"
+}
+
 # The image digest reference of the release a rollback restores. A release
-# recorded before digests were kept falls back to the digest of the image its
-# retained container ran. Never a tag: a tag can point somewhere else by now.
+# recorded before digests were kept falls back to the retained container's
+# verified revision and immutable image ID digest, never its mutable tag (#366).
 rollback_image() {
   local tier="$1" slot="$2" sha="$3" image service id
+  [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || {
+    printf 'invalid rollback revision for %s; refusing to roll back\n' "$tier" >&2
+    return 1
+  }
   image="$(awk -F '\t' -v tier="$tier" -v sha="$sha" '$3 == tier && $7 == sha && $8 != "" { image = $8 } END { print image }' "$HISTORY_FILE")"
   if [[ -z "$image" ]]; then
     service="$(service_for_slot "$tier" "$slot")" || return 1
-    id="$(container_id "$service")"
-    if [[ -n "$id" ]]; then
-      image="$(sudo -n docker inspect --format '{{.Config.Image}}' "$id" 2>/dev/null)" || image=
+    id="$(container_id "$service")" || {
+      printf 'could not inspect retained %s slot %s for release %s; refusing legacy rollback\n' "$tier" "$slot" "$sha" >&2
+      return 1
+    }
+    if [[ -z "$id" ]]; then
+      printf 'no retained %s container in slot %s for release %s; refusing to roll back by tag\n' "$tier" "$slot" "$sha" >&2
+      return 1
     fi
-    if [[ -n "$image" && "$image" != *@sha256:* ]]; then
-      image="$(sudo -n docker image inspect --format '{{index .RepoDigests 0}}' "$image" 2>/dev/null)" || image=
+    if ! image="$(verify_container_release_identity "$id" "$sha")"; then
+      printf 'retained %s container in slot %s does not match release %s or has no verifiable image digest; refusing legacy rollback\n' \
+        "$tier" "$slot" "$sha" >&2
+      return 1
     fi
   fi
   [[ "$image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || {
@@ -2055,7 +2114,7 @@ rollback() {
   rate_transition="$(rate_transition_required "$tier" "$active_id" "$AIHUB_IMAGE")" || return 1
   if [[ "$rate_transition" == true ]]; then
     write_image_env "$AIHUB_IMAGE"
-    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config"
+    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha"
     return $?
   fi
   write_image_env "$AIHUB_IMAGE"
@@ -2083,6 +2142,13 @@ rollback() {
   compose=("${rollback_compose[@]}")
   rm -f -- "$logging_override"
   candidate_id="$(container_id "$candidate_service")"
+  if ! verify_container_release_identity "$candidate_id" "$old_sha" "$AIHUB_IMAGE" >/dev/null; then
+    printf 'manual rollback candidate %s did not match release %s and digest %s; refusing to route or record rollback\n' \
+      "$candidate_service" "$old_sha" "$AIHUB_IMAGE" >&2
+    capture_resources "failed-rollback-identity-${tier}" || true
+    "${compose[@]}" stop "$candidate_service" >/dev/null 2>&1 || true
+    return 1
+  fi
   if [[ "$tier" == production ]]; then
     current_api="$old_slot"
   else
@@ -2137,6 +2203,17 @@ rollback() {
       printf 'manual rollback failed while the active slot drained; previous release restored\n' >&2
     else
       printf 'manual rollback drain failed and recovery was not confirmed; preserve both slots for operator repair\n' >&2
+    fi
+    return 1
+  fi
+  if [[ "$(container_id "$candidate_service")" != "$candidate_id" ]] ||
+    ! verify_container_release_identity "$candidate_id" "$old_sha" "$AIHUB_IMAGE" >/dev/null; then
+    capture_resources "failed-rollback-identity-${tier}" || true
+    if restore_active_after_rollback_failure "$active_service" "$active_id" "$active_api" "$active_sandbox"; then
+      "${compose[@]}" stop "$candidate_service" || return 1
+      printf 'manual rollback candidate identity changed before completion; previous release restored\n' >&2
+    else
+      printf 'manual rollback candidate identity changed and recovery was not confirmed; preserve both slots for operator repair\n' >&2
     fi
     return 1
   fi
