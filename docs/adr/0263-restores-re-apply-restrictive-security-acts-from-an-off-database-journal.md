@@ -1,6 +1,6 @@
 # ADR-0263: Restores re-apply restrictive security acts from an off-database journal
 
-- Status: Accepted; the restore gate gains an evidence-recovery step from [ADR-0265](0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md) and the fence, reopen checklist and measured loss window are implemented by #2436
+- Status: Accepted; the restore gate gains an evidence-recovery step from [ADR-0265](0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md) and the fence, reopen checklist and measured loss window are implemented by #2436. [ADR-0278](0278-the-security-journal-ships-from-a-host-job-and-replays-net-acts-in-order.md) amends decisions 2, 3 and 4
 - Date: 2026-12-14
 - Approval: The AIHUB owner confirmed the design-session recommendations
   (Q1-Q8) for #876.

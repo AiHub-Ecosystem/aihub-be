@@ -24,6 +24,7 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 // Creation keeps the operator CLI's own rule: the Organization must be active.
 // Entitlements and the active-key cap are the Bearer path's, not this one's.
@@ -187,6 +188,11 @@ export class PostgresOperatorApiKeyRepository implements OperatorApiKeyPort {
             keyPrefix,
           },
         );
+        await recordSecurityJournalEntry(transaction, {
+          act: 'api_key.revoked',
+          organizationId,
+          state: { apiKeyId: input.apiKeyId },
+        });
 
         return { kind: 'revoked' as const, keyHash };
       });

@@ -25,6 +25,7 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 import { invalidInvitationInput } from './organization-invitation-input';
 import {
   SHARE_MEMBERSHIP_AUTHORITY_SQL,
@@ -114,6 +115,18 @@ export const UPSERT_MEMBERSHIP_SQL = `
                ELSE organization_members.role
              END
   RETURNING role
+`;
+
+/**
+ * Reads the membership the acceptance is about to create or reactivate, so a
+ * disabled row is known as a reactivation Lift entry rather than a new grant.
+ */
+export const LOCK_EXISTING_MEMBERSHIP_SQL = `
+  SELECT status
+  FROM organization_members
+  WHERE organization_id = $1
+    AND user_account_id = $2
+  FOR UPDATE
 `;
 
 /** Redeems an invitation token into a membership. */
@@ -254,6 +267,15 @@ export class PostgresOrganizationInvitationAcceptRepository
           return { kind: 'inviter_unauthorized' };
         }
 
+        const existingRows = await identityRows(
+          transaction,
+          LOCK_EXISTING_MEMBERSHIP_SQL,
+          [organizationId, input.userId],
+        );
+        const existing = existingRows[0];
+        const reactivating =
+          isRecord(existing) && existing['status'] === 'disabled';
+
         const membershipRows = await identityRows(
           transaction,
           UPSERT_MEMBERSHIP_SQL,
@@ -284,6 +306,14 @@ export class PostgresOrganizationInvitationAcceptRepository
             role: grantedRole,
           },
         );
+        if (reactivating) {
+          await recordSecurityJournalEntry(transaction, {
+            act: 'membership.reactivated',
+            organizationId,
+            userAccountId: input.userId,
+            state: { role: grantedRole },
+          });
+        }
 
         return { kind: 'accepted', organizationId, role: grantedRole };
       });

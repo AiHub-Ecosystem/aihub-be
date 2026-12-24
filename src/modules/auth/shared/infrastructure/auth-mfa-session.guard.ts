@@ -4,6 +4,7 @@ import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 declare const admitted: unique symbol;
 
@@ -101,7 +102,13 @@ export async function authorizeMfaSession(
     },
     data: { consumedAt: now },
   });
-  return consumed.count > 0 ? admit(userId) : undefined;
+  if (consumed.count === 0) return undefined;
+  await recordSecurityJournalEntry(transaction, {
+    act: 'mfa.recovery_code_consumed',
+    userAccountId: userId,
+    state: {},
+  });
+  return admit(userId);
 }
 
 export async function claimTotpStep(

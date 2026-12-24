@@ -2,6 +2,10 @@ import { isRecord } from '@/common/is-record';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  securityJournalWrites,
+  withFailingSecurityJournal,
+} from '../../../../../test/support/security-journal';
 import { PostgresPasswordResetTokenRepository } from './postgres-password-reset-token.repository';
 
 /**
@@ -200,6 +204,30 @@ describe('PostgresPasswordResetTokenRepository', () => {
       ],
     });
     expect(allArgs(script)).not.toContain('reset-token');
+    expect(securityJournalWrites(script)).toEqual([
+      expect.objectContaining({
+        act: 'password.reset',
+        organizationId: null,
+        userAccountId: USER_ID,
+        state: {},
+      }),
+    ]);
+  });
+
+  it('fails the reset when the journal insert fails', async () => {
+    const script = new ScriptedPrisma();
+    script.inside = accountLocked([resetToken()]);
+
+    await expect(
+      new PostgresPasswordResetTokenRepository(
+        withFailingSecurityJournal(script),
+        UNUSED_EMAIL_OUTBOX,
+      ).consumePasswordReset({
+        tokenHash: input.tokenHash,
+        passwordHash: input.passwordHash,
+        now: input.now,
+      }),
+    ).rejects.toThrow('journal unavailable');
   });
 
   it('takes no lock at all for a token that belongs to no account', async () => {

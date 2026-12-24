@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import type {
   OrganizationIdentityIssuerReleasePort,
   ReleaseOrganizationIdentityIssuerInput,
@@ -7,6 +8,7 @@ import type {
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
 import {
   identityStoreUnavailable,
+  invalidIdentityData,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
 import {
@@ -18,6 +20,8 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
+import { bigintDigitsValue } from './postgres-organization-identity-config-mapping';
 
 export class PostgresOrganizationIdentityIssuerReleaseRepository
   implements OrganizationIdentityIssuerReleasePort
@@ -66,15 +70,33 @@ export class PostgresOrganizationIdentityIssuerReleaseRepository
             return { kind: 'issuer_unclaimed' as const };
           }
 
-          await identityRows(
+          const releasedRows = await identityRows(
             transaction,
             `UPDATE organization_identity_configs
            SET issuer_claimed = false,
                status = 'disabled',
                jwks_cache_version = jwks_cache_version + 1
-           WHERE organization_id = $1`,
+           WHERE organization_id = $1
+           RETURNING issuer, revision, jwks_cache_version`,
             [input.organizationId],
           );
+          const released = releasedRows[0];
+          const releasedIssuer = isRecord(released)
+            ? stringValue(released, 'issuer')
+            : undefined;
+          const revision = isRecord(released)
+            ? bigintDigitsValue(released['revision'])
+            : undefined;
+          const jwksCacheVersion = isRecord(released)
+            ? bigintDigitsValue(released['jwks_cache_version'])
+            : undefined;
+          if (
+            releasedIssuer === undefined ||
+            revision === undefined ||
+            jwksCacheVersion === undefined
+          ) {
+            throw invalidIdentityData();
+          }
           await recordOrganizationAuditEvent(
             transaction,
             auditStamp(
@@ -92,6 +114,15 @@ export class PostgresOrganizationIdentityIssuerReleaseRepository
               issuer,
             },
           );
+          await recordSecurityJournalEntry(transaction, {
+            act: 'organization.identity_issuer_released',
+            organizationId: input.organizationId,
+            state: {
+              issuer: releasedIssuer,
+              revision,
+              jwksCacheVersion,
+            },
+          });
           return { kind: 'released' as const };
         },
       );

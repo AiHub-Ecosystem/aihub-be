@@ -23,6 +23,7 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 const LOCK_ORGANIZATION_SQL = `
   SELECT name, status
@@ -121,6 +122,14 @@ export class PostgresOrganizationStatusRepository
             name,
           },
         );
+        await recordSecurityJournalEntry(transaction, {
+          act:
+            input.status === 'suspended'
+              ? 'organization.suspended'
+              : 'organization.restored',
+          organizationId: input.organizationId,
+          state: {},
+        });
 
         return { kind: 'changed' as const, keyHashes };
       },

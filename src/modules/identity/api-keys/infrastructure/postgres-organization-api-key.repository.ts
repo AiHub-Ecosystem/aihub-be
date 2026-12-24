@@ -27,6 +27,7 @@ import {
   stringArrayValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
@@ -199,6 +200,14 @@ export class PostgresOrganizationApiKeyRepository
             allowedEnvironments: input.replacementAllowedEnvironments,
           },
         );
+        await recordSecurityJournalEntry(transaction, {
+          act: 'api_key.rotated',
+          organizationId: input.organizationId,
+          state: {
+            apiKeyId: input.apiKeyId,
+            replacementId: input.replacementId,
+          },
+        });
 
         return {
           kind: 'rotated' as const,
@@ -293,6 +302,11 @@ export class PostgresOrganizationApiKeyRepository
               keyPrefix: key.keyPrefix,
             },
           );
+          await recordSecurityJournalEntry(transaction, {
+            act: 'api_key.revoked',
+            organizationId: input.organizationId,
+            state: { apiKeyId: key.apiKeyId },
+          });
         }
 
         return { kind: 'revoked' as const, keyHash, key };

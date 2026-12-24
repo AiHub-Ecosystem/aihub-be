@@ -4,6 +4,10 @@ import type {
 } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  securityJournalWrites,
+  withFailingSecurityJournal,
+} from '../../../../../../test/support/security-journal';
 import { PostgresUserAccountStatusRepository } from './postgres-user-account-status.repository';
 
 const ACTOR_USERNAME = 'operator_alice';
@@ -199,6 +203,14 @@ describe('PostgresUserAccountStatusRepository', () => {
           },
         ],
       });
+      expect(securityJournalWrites(script)).toEqual([
+        expect.objectContaining({
+          act: 'user.disabled',
+          organizationId: null,
+          userAccountId: TARGET_USER_ID,
+          state: {},
+        }),
+      ]);
     });
   });
 
@@ -374,6 +386,13 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(auditData['action']).toBe('user_account.restored');
       expect(auditData['fromStatus']).toBe('disabled');
       expect(auditData['toStatus']).toBe('active');
+      expect(securityJournalWrites(script)).toEqual([
+        expect.objectContaining({
+          act: 'user.restored',
+          userAccountId: TARGET_USER_ID,
+          state: {},
+        }),
+      ]);
     });
   });
 
@@ -472,6 +491,13 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(auditData['action']).toBe('user_account.verification_reopened');
       expect(auditData['fromStatus']).toBe('disabled');
       expect(auditData['toStatus']).toBe('pending_verification');
+      expect(securityJournalWrites(script)).toEqual([
+        expect.objectContaining({
+          act: 'user.verification_reopened',
+          userAccountId: TARGET_USER_ID,
+          state: {},
+        }),
+      ]);
     });
 
     it('reports a missing password identity instead of a missing account', async () => {
@@ -709,6 +735,108 @@ describe('PostgresUserAccountStatusRepository', () => {
           },
         ],
       });
+    });
+  });
+
+  describe('Security journal failures', () => {
+    function failingRepository(script: ScriptedPrisma) {
+      return new PostgresUserAccountStatusRepository(
+        withFailingSecurityJournal(script),
+      );
+    }
+
+    it('fails disable when the journal insert fails', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [{ id: TARGET_USER_ID, username: TARGET_USERNAME, status: 'active' }],
+        { id: TARGET_USER_ID, status: 'disabled' },
+        { count: 0 },
+        { count: 0 },
+        { count: 0 },
+        { count: 0 },
+        { count: 0 },
+        { id: 'uasa_1' },
+      ];
+
+      await expect(
+        failingRepository(script).disableUserAccount({
+          user: TARGET_USERNAME,
+          actorUsername: ACTOR_USERNAME,
+          requestId: REQUEST_ID,
+          occurredAt: NOW,
+        }),
+      ).rejects.toThrow('journal unavailable');
+    });
+
+    it('fails restore when the journal insert fails', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ],
+        { id: TARGET_USER_ID, status: 'active' },
+        { count: 0 },
+        { id: 'uasa_1' },
+      ];
+
+      await expect(
+        failingRepository(script).restoreUserAccount({
+          user: TARGET_USERNAME,
+          actorUsername: ACTOR_USERNAME,
+          requestId: REQUEST_ID,
+          occurredAt: NOW,
+        }),
+      ).rejects.toThrow('journal unavailable');
+    });
+
+    it('fails verification reopening when the journal insert fails', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+        { canonicalEmail: 'target@example.com' },
+        { id: TARGET_USER_ID, status: 'pending_verification' },
+        { count: 1 },
+        { id: 'evt_01J00000000000000000000001' },
+        { id: 'uasa_600' },
+      ];
+      const emailOutbox: EmailOutboxPort = {
+        ...UNUSED_EMAIL_OUTBOX,
+        queue: async () => 'edr_queued',
+      };
+
+      await expect(
+        failingRepository(script).reopenVerification(
+          {
+            user: TARGET_USERNAME,
+            actorUsername: ACTOR_USERNAME,
+            requestId: REQUEST_ID,
+            occurredAt: NOW,
+            token: {
+              id: 'evt_01J00000000000000000000001',
+              hash: 'a'.repeat(64),
+              raw: 'opaque-verification-token',
+              expiresAt: new Date('2026-11-09T12:00:00.000Z'),
+            },
+            requiresPassword: false,
+          },
+          emailOutbox,
+        ),
+      ).rejects.toThrow('journal unavailable');
     });
   });
 });
