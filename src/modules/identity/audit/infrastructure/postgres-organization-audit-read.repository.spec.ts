@@ -102,6 +102,35 @@ describe('PostgresOrganizationAuditReadRepository', () => {
    * the record. The open-invitation listing refuses partial metadata for the
    * same reason.
    */
+  /**
+   * An action this release does not know fails the whole page, so the reader
+   * ships one release before the command that records it (ADR-0128, #146).
+   */
+  it('reads a commercial terms change before any release records one', async () => {
+    const client = new FakePostgres();
+    client.result = [
+      row({
+        action: 'organization.terms_changed',
+        actor_source: 'self_declared_operator',
+        target_type: 'organization',
+        target_label: 'Acme',
+        detail: { terms: ['monthly_request_quota'] },
+      }),
+    ];
+
+    await expect(
+      new PostgresOrganizationAuditReadRepository(
+        prismaFromQueryFake(client),
+      ).listAuditEvents(input()),
+    ).resolves.toMatchObject([
+      {
+        action: 'organization.terms_changed',
+        targetLabel: 'Acme',
+        detail: { terms: ['monthly_request_quota'] },
+      },
+    ]);
+  });
+
   it('fails the whole page on a malformed row rather than dropping it', async () => {
     const client = new FakePostgres();
     client.result = [row(), row({ action: 'membership.teleported' })];

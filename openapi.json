@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.34.1"
+    "version": "2.35.0"
   },
   "servers": [
     {
@@ -23388,6 +23388,7 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.terms_changed",
                   "organization.writing_embed_origin_added",
                   "organization.writing_embed_origin_removed",
                   "invitation.sent",
@@ -23504,6 +23505,7 @@
                                   "organization.identity_config_set",
                                   "organization.identity_issuer_released",
                                   "organization.entitlement_granted",
+                                  "organization.terms_changed",
                                   "organization.writing_embed_origin_added",
                                   "organization.writing_embed_origin_removed",
                                   "invitation.sent",
@@ -23684,6 +23686,7 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.terms_changed",
                   "organization.writing_embed_origin_added",
                   "organization.writing_embed_origin_removed",
                   "invitation.sent",
