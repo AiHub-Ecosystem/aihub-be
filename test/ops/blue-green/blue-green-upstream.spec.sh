@@ -21,6 +21,7 @@ for function_name in slot_for_port slot_for_socket active_slot render_config \
 done
 eval "$(extract active_upstream ops/status.sh)"
 eval "$(extract route_config_slot scripts/ops/blue-green/route-withdrawal.sh)"
+eval "$(extract probe_slot_health scripts/ops/blue-green/route-withdrawal.sh)"
 
 production_slot_a_port=3021
 sandbox_slot_a_port=3022
@@ -110,6 +111,48 @@ assert_fails active_upstream "$(referenced_config http://app 10.0.0.1:3021)"
 assert_fails active_upstream "$(referenced_config http://missing 127.0.0.1:3021)"
 assert_fails active_upstream "$(referenced_config 'http://$missing' 127.0.0.1:3021)"
 assert_fails active_upstream "$test_root/mixed.conf"
+
+# The deploy readers use the same proxy_pass resolution as status, ignoring an
+# unrelated upstream block for port and socket targets.
+for target in 127.0.0.1:3023 unix:/srv/aihub/socket/app-slot-b.sock; do
+  referenced="$(referenced_config http://app "$target")"
+  expected="$(active_upstream "$referenced")"
+  assert_equals "$(resolve_nginx_upstream "$referenced" && printf '%s' "$nginx_upstream_address")" \
+    "$expected" "deploy resolver matches status for $target"
+  assert_equals "$(active_slot production "$referenced")" b "active slot ignores unrelated upstream for $target"
+  assert_equals "$(route_config_slot production "$referenced")" b "route slot ignores unrelated upstream for $target"
+done
+assert_fails active_slot production "$(referenced_config http://missing 127.0.0.1:3021)"
+assert_fails route_config_slot production "$(referenced_config http://app 127.0.0.1:3021 127.0.0.1:3023)"
+assert_fails resolve_nginx_upstream "$(referenced_config http://app 10.0.0.1:3021)"
+
+curl() {
+  printf '%s\n' "${*: -1}" >"$test_root/probed-url"
+  printf 204
+}
+port_config="$(referenced_config http://app 127.0.0.1:3023)"
+assert_equals "$(probe_slot_health production "$port_config")" success "health probe uses referenced port"
+assert_equals "$(cat "$test_root/probed-url")" http://127.0.0.1:3023/health "health probe ignores unrelated upstream"
+timeout() { printf success; }
+socket_config="$(referenced_config http://app unix:/srv/aihub/socket/app-slot-b.sock)"
+assert_equals "$(probe_slot_health production "$socket_config")" success "health probe uses referenced socket"
+
+# Retargeting changes only the referenced application upstream and proxy_pass
+# address. An unrelated block remains byte-identical.
+printf 'upstream other {\n    server 127.0.0.1:9000;\n}\n' >>"$port_config"
+retarget_config production a "$port_config" "$test_root/retargeted.conf"
+assert_equals "$(sed -n '/^upstream other {/,/^}/p' "$test_root/retargeted.conf")" \
+  "$(sed -n '/^upstream other {/,/^}/p' "$port_config")" "retarget keeps unrelated block byte-for-byte"
+assert_equals "$(active_slot production "$test_root/retargeted.conf")" a "retarget changes referenced upstream"
+assert_contains "$test_root/retargeted.conf" 'server 127.0.0.1:3021;' "retarget changes app upstream"
+
+direct_config="$(config 'http://127.0.0.1:3023/v1/status')"
+printf 'upstream other {\n    server 127.0.0.1:9000;\n}\n' >>"$direct_config"
+retarget_config production a "$direct_config" "$test_root/direct-retargeted.conf"
+assert_contains "$test_root/direct-retargeted.conf" 'proxy_pass http://127.0.0.1:3021/v1/status;' \
+  "retarget preserves direct proxy URI"
+assert_equals "$(sed -n '/^upstream other {/,/^}/p' "$test_root/direct-retargeted.conf")" \
+  "$(sed -n '/^upstream other {/,/^}/p' "$direct_config")" "direct retarget keeps unrelated block"
 
 # --- rendering --------------------------------------------------------------
 render() {

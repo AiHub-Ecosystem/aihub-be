@@ -1,3 +1,5 @@
+source scripts/ops/blue-green/nginx-upstream.sh
+
 acquire_deploy_lock() {
   [[ "$1" -ef /proc/self/fd/8 ]] || { exec 8>"$1" || return 2; }
   flock -E 75 -w "${2:-0}" 8
@@ -13,15 +15,9 @@ route_config_withdrawn() {
 }
 
 route_config_slot() {
-  local tier="$1" config="$2" upstreams=() upstream port
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  [[ "${#upstreams[@]}" == 1 ]] || return 1
-  upstream="${upstreams[0]}"
+  local tier="$1" config="$2" upstream port
+  resolve_nginx_upstream "$config" || return 1
+  upstream="$nginx_upstream_address"
   case "$tier:$upstream" in
     production:unix:*/app.sock | sandbox:unix:*/app-sandbox.sock) printf a ;;
     production:unix:*/app-slot-b.sock | sandbox:unix:*/app-sandbox-slot-b.sock) printf b ;;
@@ -94,19 +90,14 @@ record_route_metrics() {
 }
 
 probe_slot_health() {
-  local tier="$1" config="$2" service id upstreams=() code status
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  if [[ "${#upstreams[@]}" != 1 ]]; then
+  local tier="$1" config="$2" service id code status upstream
+  if ! resolve_nginx_upstream "$config"; then
     printf 'unknown\n'
     return 2
   fi
-  if [[ "${upstreams[0]}" != unix:* ]]; then
-    code="$(curl --silent --show-error --max-time 5 -o /dev/null -w '%{http_code}' "http://${upstreams[0]}/health" 2>/dev/null)"
+  upstream="$nginx_upstream_address"
+  if [[ "$upstream" != unix:* ]]; then
+    code="$(curl --silent --show-error --max-time 5 -o /dev/null -w '%{http_code}' "http://${upstream}/health" 2>/dev/null)"
     status=$?
     if ((status == 126 || status == 127)); then
       printf 'unknown\n'
@@ -119,7 +110,7 @@ probe_slot_health() {
     printf 'failed\n'
     return 1
   fi
-  service="${upstreams[0]##*/}"
+  service="${upstream##*/}"
   service="${service%.sock}"
   case "$tier:$service" in
     production:app | production:app-slot-b | sandbox:app-sandbox | sandbox:app-sandbox-slot-b) ;;

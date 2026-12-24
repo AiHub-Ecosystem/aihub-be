@@ -280,20 +280,13 @@ service_for_slot() {
 
 active_slot() {
   local tier="$1" config="$2"
-  local upstreams=()
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  if [[ "${#upstreams[@]}" -ne 1 ]]; then
+  if ! resolve_nginx_upstream "$config"; then
     printf '%s nginx config must have exactly one active upstream\n' "$tier" >&2
     return 1
   fi
-  case "${upstreams[0]}" in
-    unix:*) slot_for_socket "$tier" "${upstreams[0]#unix:}" ;;
-    *) slot_for_port "$tier" "${upstreams[0]##*:}" ;;
+  case "$nginx_upstream_address" in
+    unix:*) slot_for_socket "$tier" "${nginx_upstream_address#unix:}" ;;
+    *) slot_for_port "$tier" "${nginx_upstream_address##*:}" ;;
   esac
 }
 
@@ -795,24 +788,9 @@ render_slot_scrape_targets() {
 # keep a policy that is not the current template: the live one, or the one a
 # release was serving with.
 retarget_config() {
-  local tier="$1" slot="$2" source="$3" output="$4" target separator=
-  if ! grep -Eq '^[[:space:]]*proxy_pass[[:space:]]+http://[^;[:space:]]+;' "$source"; then
-    printf 'retained %s nginx config %s has no upstream\n' "$tier" "$source" >&2
-    return 1
-  fi
+  local tier="$1" slot="$2" source="$3" output="$4" target
   target="$(slot_target "$tier" "$slot")" || return 1
-  # Keep the optional URI that a proxy_pass may carry, such as the fixed
-  # framework-error path. A Unix-socket target needs its colon before that URI.
-  if [[ "$target" == unix:* ]]; then
-    separator=:
-  fi
-  sed -E \
-    -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+(/[^;[:space:]]*);#\\1${target}${separator}\\2;#g" \
-    -e "s#(proxy_pass[[:space:]]+http://)unix:[^[:space:];:]+:(/[^;[:space:]]*);#\\1${target}${separator}\\2;#g" \
-    -e "s#(proxy_pass[[:space:]]+http://)(127\\.0\\.0\\.1:[0-9]+|unix:[^[:space:];:]+);#\\1${target};#g" \
-    -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-    -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-    "$source" >"$output" || return 1
+  rewrite_nginx_upstream "$tier" "$target" "$source" "$output" || return 1
   render_slot_scrape_targets "$tier" "$output"
 }
 
@@ -834,7 +812,7 @@ config_source() {
 }
 
 render_config() {
-  local tier="$1" slot="$2" output="$3" source="${4:-template}" template default_port target ports=()
+  local tier="$1" slot="$2" output="$3" source="${4:-template}" template default_port target
   if [[ "$source" != template ]]; then
     retarget_config "$tier" "$slot" "$source" "$output"
     return
@@ -845,29 +823,12 @@ render_config() {
     default_port=3022
     template=ops/nginx/sandbox.conf
   fi
-  mapfile -t ports < <(sed -nE \
-    -e 's#^[[:space:]]*server[[:space:]]+127\.0\.0\.1:([0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://127\.0\.0\.1:([0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    "$template" | sort -u)
-  if [[ "${#ports[@]}" -ne 1 || "${ports[0]}" != "$default_port" ]]; then
+  if ! resolve_nginx_upstream "$template" || [[ "$nginx_upstream_address" != "127.0.0.1:$default_port" ]]; then
     printf '%s nginx source must use its slot-A port %s\n' "$tier" "$default_port" >&2
     return 1
   fi
   target="$(slot_target "$tier" "$slot")" || return 1
-  if [[ "$target" == unix:* ]]; then
-    sed -E \
-      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+(/[^;[:space:]]*);#\\1${target}:\\2;#g" \
-      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-      "$template" >"$output"
-  else
-    sed -E \
-      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+#\\1${target}#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-      "$template" >"$output" || return 1
-  fi
+  rewrite_nginx_upstream "$tier" "$target" "$template" "$output" || return 1
   render_slot_scrape_targets "$tier" "$output"
 }
 
