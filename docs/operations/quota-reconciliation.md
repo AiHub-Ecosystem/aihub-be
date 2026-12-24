@@ -201,6 +201,25 @@ window.
 When an organization is reported over quota, inspect the durable records and
 the Redis outage/run logs. Do not automatically disable API keys, change the
 quota, or enable `hard_stop_on_quota`; those are deliberate operator actions.
+Make such a change with `org:set-terms`, never with SQL: the command records the
+audit event and purges the cached keys. See
+[Production access for an Organization](deploy-vps.md#production-access-for-an-organization).
+
+## After a quota change
+
+The counter holds only the month's usage; the quota is read with the API key. A
+raised or lowered quota therefore applies to the next request that sees the new
+terms, and the count stays. An Organization that had no quota has no counter:
+its first request under the new quota rebuilds the count from `usage_records`.
+
+One case needs a reconciliation. While the quota is `none`, usage is recorded
+but the counter does not move. If the Organization already had a counter and
+receives a quota again in the same month, that usage is missing from it, so
+admission can let too many requests through. The scrubber repairs the counter at
+its next five-minute pass when the gap is over its drift threshold, and the
+nightly run repairs any gap. To repair it at once, run the reconciliation above:
+preview it first, then apply it. A Hard stop still caps the bill
+([ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)).
 
 ## Sustained unverified quota
 

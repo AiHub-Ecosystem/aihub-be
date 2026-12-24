@@ -3,6 +3,7 @@ import type {
   UnmeteredResultRecoveryRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/unmetered-result-recovery-repository.port';
 import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import type { EndUserErasureFencePort } from '@/modules/privacy/public/end-user-erasure-fence';
 import { storedMeteringEvidenceFixture as evidence } from '../../../../../../test/support/metering/stored-metering-evidence.fixture';
 import { UnmeteredResultRecoveryService } from './unmetered-result-recovery';
 
@@ -17,6 +18,7 @@ function harness(
     closed?: boolean;
     insertFails?: boolean;
     lockHeld?: boolean;
+    fence?: EndUserErasureFencePort;
   } = {},
 ) {
   const inserted: UsageRecord[] = [];
@@ -31,12 +33,18 @@ function harness(
     withRecoveryLock: async (run) =>
       options.lockHeld === true ? undefined : run(),
   };
-  const service = new UnmeteredResultRecoveryService(repository, {
-    insert: async (record) => {
-      if (options.insertFails === true) throw new Error('database unavailable');
-      inserted.push(record);
+  const service = new UnmeteredResultRecoveryService(
+    repository,
+    {
+      insert: async (record) => {
+        if (options.insertFails === true) {
+          throw new Error('database unavailable');
+        }
+        inserted.push(record);
+      },
     },
-  });
+    options.fence ?? { isFenced: async () => false },
+  );
   return { service, inserted };
 }
 
@@ -137,5 +145,61 @@ describe('UnmeteredResultRecoveryService', () => {
 
     await expect(service.recover(NOW)).resolves.toBe(0);
     expect(inserted).toHaveLength(0);
+  });
+
+  it('recovers a fenced subject without its actor and keeps every other actor', async () => {
+    const { service, inserted } = harness({
+      fence: {
+        isFenced: async (subject) =>
+          subject.organizationId === 'org_acme' &&
+          subject.endUserId === 'student_123',
+      },
+      candidates: [
+        evidence({ requestId: 'req_erased' }),
+        evidence({ requestId: 'req_other_user', actorId: 'student_456' }),
+        evidence({ requestId: 'req_other_org', organizationId: 'org_other' }),
+      ].map((stored) => ({
+        evidence: stored,
+        committedAt: COMMITTED_LONG_AGO,
+      })),
+    });
+
+    await expect(service.recover(NOW)).resolves.toBe(3);
+
+    expect(inserted[0]).toMatchObject({
+      requestId: 'req_erased',
+      billableRequests: 1,
+    });
+    expect(inserted.map((record) => record.actorId)).toEqual([
+      undefined,
+      'student_456',
+      'student_123',
+    ]);
+  });
+
+  it('leaves a result for the next tick when the erasure fence cannot be read', async () => {
+    const { service, inserted } = harness({
+      fence: {
+        isFenced: async (subject) => {
+          if (subject.endUserId === 'student_123') {
+            throw new Error('control plane unavailable');
+          }
+          return false;
+        },
+      },
+      candidates: [
+        evidence(),
+        evidence({ requestId: 'req_other_user', actorId: 'student_456' }),
+      ].map((stored) => ({
+        evidence: stored,
+        committedAt: COMMITTED_LONG_AGO,
+      })),
+    });
+
+    await expect(service.recover(NOW)).resolves.toBe(1);
+
+    expect(inserted.map((record) => record.requestId)).toEqual([
+      'req_other_user',
+    ]);
   });
 });

@@ -111,3 +111,15 @@ Out of scope:
   harmless.
 - Unrecoverable cases stay durable and queryable through the gauge and the
   runbook. They are never silently treated as billed or absent.
+
+## Amendment (2026-12-24, #2494): a subject under erasure is recovered without its actor
+
+End-User erasure (ADR-0231 D7) sets `usage_records.actor_id` to `NULL`, but a
+finished Speaking job keeps its evidence, with the actor, until the Speaking
+provider step has a contract (#288). A row recovered from it would bring the
+actor back.
+
+- The sweep reads the erasure fence for each candidate that has an actor. When
+  the subject is fenced, it writes the row without `actor_id`. Billing fields do
+  not change.
+- When the fence cannot be read, the candidate is left for the next tick.

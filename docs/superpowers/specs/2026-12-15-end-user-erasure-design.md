@@ -80,13 +80,21 @@ Order is per environment; a step starts only after its predecessors in the same 
 | production, sandbox | `writing_practice_grades`      | Batched delete of the subject's grades (#2415), after attempts.                                                                                                                                                                              |
 | production, sandbox | `writing_practice_exercises`   | Existing `EraseWritingPracticeExercises`; one atomic delete per subject pair after attempts and grades; removes exercise snapshots, their embedded questions and session bindings.                                                           |
 | production, sandbox | `idempotency_records`          | Batched delete by `end_user_id`, by `metering_evidence->>'actorId'`, and practice replays by `response_body->>'end_user_id'`.                                                                                                                |
-| production, sandbox | `usage_records`                | Batched `actor_id = NULL`; waits for Speaking job steps, then runs only when no queued or running Speaking job remains for the subject (fail-closed). Sandbox also waits for `writing_dev_provider`, not for `writing_practice_assignments`. |
+| production, sandbox | `usage_records`                | Batched `actor_id = NULL`; runs only when no queued or running Speaking job remains for the subject (fail-closed); [notes](#usage-and-speaking-jobs). Sandbox also waits for `writing_dev_provider`, not for `writing_practice_assignments`. |
 | control_plane       | `writing_provider`             | D8 call for Writing Production.                                                                                                                                                                                                              |
 | control_plane       | `speaking_provider`            | `action_required` with `no_provider_contract`.                                                                                                                                                                                               |
 | control_plane       | `logs`                         | Completes 30 days after `fence_started_at` with the retention evidence from the personal data inventory (A8).                                                                                                                                |
 | control_plane       | `backups`                      | Completes when the erasure record is present for restore replay (the workflow row itself, #876); records the 365-day dump bound.                                                                                                             |
 
 The workflow is `completed` only when every step is `completed`; any `unresolved` or `action_required` step makes it `action_required`, while a `held` step leaves it `in_progress` because the sweep re-evaluates it. Completion and abandonment release the fence; `action_required` keeps it.
+
+### Usage and Speaking jobs
+
+`usage_records` waits for live Speaking jobs only (#2494). The job steps are `held` until the Speaking provider has a contract (#288), so waiting for them would keep the subject's ID in usage for as long as that takes.
+
+A finished job keeps `metering_evidence` with the End-User ID, and the recovery sweep (ADR-0257) can write a missing usage row from it after this step has completed. While the subject is fenced, recovery writes that row without `actor_id`; if the fence cannot be read, it writes nothing and tries again on the next tick. Unless an operator abandons the erasure, the fence holds until every step is complete, including the one that deletes the job and its evidence.
+
+One case is still open in #2259: a worker marks its job `succeeded` just before it writes the usage row, so a usage step that runs between those two writes misses that row.
 
 ## Components
 
