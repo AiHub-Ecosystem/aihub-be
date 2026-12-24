@@ -83,6 +83,11 @@ import {
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
 } from '@/modules/persistence/persistence.module';
+import { PrivacyModule } from '@/modules/privacy/privacy.module';
+import {
+  END_USER_ERASURE_FENCE,
+  type EndUserErasureFencePort,
+} from '@/modules/privacy/public/end-user-erasure-fence';
 import {
   RUNTIME_CONNECTION_CONFIGURATION,
   type RuntimeConnectionConfigurationPort,
@@ -90,7 +95,12 @@ import {
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 
 @Module({
-  imports: [RuntimeConfigurationModule, PersistenceModule, SecretsModule],
+  imports: [
+    RuntimeConfigurationModule,
+    PersistenceModule,
+    PrivacyModule,
+    SecretsModule,
+  ],
   providers: [
     {
       provide: REDIS_METERING_CLIENT,
@@ -281,12 +291,21 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
     },
     {
       provide: UnmeteredResultRecoveryService,
-      inject: [PostgresUnmeteredResultRecoveryRepository, USAGE_REPOSITORY],
+      inject: [
+        PostgresUnmeteredResultRecoveryRepository,
+        USAGE_REPOSITORY,
+        END_USER_ERASURE_FENCE,
+      ],
       useFactory: (
         recoveryRepository: PostgresUnmeteredResultRecoveryRepository,
         usageRepository: UsageRepositoryPort,
+        erasureFence: EndUserErasureFencePort,
       ): UnmeteredResultRecoveryService =>
-        new UnmeteredResultRecoveryService(recoveryRepository, usageRepository),
+        new UnmeteredResultRecoveryService(
+          recoveryRepository,
+          usageRepository,
+          erasureFence,
+        ),
     },
     {
       provide: UnmeteredResultRecoveryScheduler,
