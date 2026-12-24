@@ -3956,9 +3956,12 @@ syncs the helper and deployment files and deploys over SSH. CD hands the host
 so a tag overwritten after the check cannot change what runs. The helper
 records that digest per release in `releases.tsv` and rolls back by it. CD migrates once, then gates each enabled tier: it cuts over Production,
 checks caller-IP resolution, and only then cuts over Sandbox. For each proof,
-the Actions runner requests the read-only `/docs` route on the public hostname,
-captures `X-Request-Id`, and asks the host to compare the matching application
-completion event with the AIHUB nginx access record. The check waits up to ten
+the Actions runner requests the read-only `/docs` route on the public hostname
+(`scripts/ci/deploy/request-public-docs.sh`). If it gets no valid answer, because
+the provider blocks some runner addresses, the host requests the same public
+hostname and must get the same `401`. CD captures `X-Request-Id` and asks the
+host to compare the matching application completion event with the AIHUB nginx
+access record. The check waits up to ten
 seconds for both records and prints only pass/fail. It requires
 `client_ip_source=nginx` and equal application/nginx `client_ip` values. A
 missing record or mismatch fails the gate and rolls back only that tier; a
@@ -4018,6 +4021,8 @@ GitHub runner ---> Cloudflare <--- cloudflared on the production host ---> sshd
   `cloudflared` checks that decision again before it contacts sshd.
 - The tunnel helps CI and CD only. It does not change how API callers reach the
   host.
+- It carries SSH only. A blocked runner still cannot call the public API, so the
+  caller-IP check then asks from the host and logs `asking from the host`.
 
 **Install on the host.** The container uses the host network to reach sshd on
 loopback, opens no public port, and serves its status on `127.0.0.1:20241`.

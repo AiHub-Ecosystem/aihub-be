@@ -794,7 +794,7 @@ jobs:
             if [[ "$tier_deployed" == true ]]; then rollback_tier production; fi
             exit 1
           fi
-          if ! request_id="$(node scripts/ops/monitoring/probe-public-edge.cjs request-id "$public_host")"; then
+          if ! request_id="$(bash .cd-guard/scripts/ci/deploy/request-public-docs.sh "$AIHUB_SSH_CONFIG" "$target" "$public_host")"; then
             printf 'FAIL\n'
             if [[ "$tier_deployed" == true ]]; then rollback_tier production; fi
             exit 1
@@ -906,7 +906,7 @@ jobs:
             if [[ "$tier_deployed" == true ]]; then rollback_tier sandbox; fi
             exit 1
           fi
-          if ! request_id="$(node scripts/ops/monitoring/probe-public-edge.cjs request-id "$public_host")"; then
+          if ! request_id="$(bash .cd-guard/scripts/ci/deploy/request-public-docs.sh "$AIHUB_SSH_CONFIG" "$target" "$public_host")"; then
             printf 'FAIL\n'
             if [[ "$tier_deployed" == true ]]; then rollback_tier sandbox; fi
             exit 1
