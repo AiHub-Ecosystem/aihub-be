@@ -3,8 +3,10 @@ import {
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
 import { buildUsageRecord } from '@/modules/metering/usage-recording/application/metering.service';
+import type { StoredMeteringEvidence } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type { UnmeteredResultRecoveryRepositoryPort } from '@/modules/metering/usage-recording/application/ports/unmetered-result-recovery-repository.port';
 import type { UsageRepositoryPort } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import type { EndUserErasureFencePort } from '@/modules/privacy/public/end-user-erasure-fence';
 import {
   finalizeInputFromStoredMeteringEvidence,
   parseStoredMeteringEvidence,
@@ -34,11 +36,16 @@ type RecoveryCatalog = Readonly<
  * deadline, so a slow-but-alive finalization is never raced. Closed
  * billing months are never written into; those stay visible through the
  * `aihub_unmetered_results` gauge for a billing adjustment.
+ *
+ * A subject under erasure is recovered without its actor: a finished
+ * Speaking job keeps its evidence after the erasure has anonymized the
+ * subject's usage rows, so the evidence would bring the actor back (#2494).
  */
 export class UnmeteredResultRecoveryService {
   constructor(
     private readonly repository: UnmeteredResultRecoveryRepositoryPort,
     private readonly usageRepository: UsageRepositoryPort,
+    private readonly erasureFence: EndUserErasureFencePort,
     private readonly catalog: RecoveryCatalog = OPERATION_CATALOG,
     private readonly batchLimit: number = UNMETERED_RESULT_RECOVERY_BATCH_LIMIT,
   ) {}
@@ -69,15 +76,17 @@ export class UnmeteredResultRecoveryService {
         occurredAt: new Date(evidence.occurredAt),
       });
       if (closed) continue;
-      const record = {
-        ...buildUsageRecord(
-          finalizeInputFromStoredMeteringEvidence(evidence),
-          this.catalog,
-        ),
-        billableRequests: evidence.billableRequests,
-        recoveredAt: now,
-      };
       try {
+        const record = {
+          ...buildUsageRecord(
+            finalizeInputFromStoredMeteringEvidence(
+              await this.withoutErasedActor(evidence),
+            ),
+            this.catalog,
+          ),
+          billableRequests: evidence.billableRequests,
+          recoveredAt: now,
+        };
         await this.usageRepository.insert(record);
         recovered += 1;
       } catch {
@@ -86,5 +95,17 @@ export class UnmeteredResultRecoveryService {
       }
     }
     return recovered;
+  }
+
+  private async withoutErasedActor(
+    evidence: StoredMeteringEvidence,
+  ): Promise<StoredMeteringEvidence> {
+    const { actorId, ...anonymous } = evidence;
+    if (actorId === undefined) return evidence;
+    const fenced = await this.erasureFence.isFenced({
+      organizationId: evidence.organizationId,
+      endUserId: actorId,
+    });
+    return fenced ? anonymous : evidence;
   }
 }

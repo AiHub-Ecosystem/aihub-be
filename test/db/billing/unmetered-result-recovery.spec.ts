@@ -18,7 +18,9 @@ import type { UsageRecord } from '@/modules/metering/usage-recording/application
 import { storeMeteringEvidenceForRequest } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { UnmeteredResultRecoveryService } from '@/modules/metering/usage-recording/application/recovery/unmetered-result-recovery';
 import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
+import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
+import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 import {
   ProcessSpeakingGradingJob,
   type ProcessSpeakingGradingJobDependencies,
@@ -73,6 +75,7 @@ const recoveryRepository = new PostgresUnmeteredResultRecoveryRepository(
 const recovery = new UnmeteredResultRecoveryService(
   recoveryRepository,
   usageRepository,
+  new PostgresEndUserErasureRepository(client),
 );
 const speakingRepository = new PostgresSpeakingGradingJobRepository(
   client,
@@ -95,7 +98,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetIdentityTables(pool);
   await pool.query(
-    'TRUNCATE speaking_grading_jobs, idempotency_records, usage_records, billing_month_closures',
+    'TRUNCATE speaking_grading_jobs, idempotency_records, usage_records, billing_month_closures, end_user_erasure_workflows CASCADE',
   );
   organizationId = `org_${ulid()}`;
   await pool.query(
@@ -681,6 +684,58 @@ describe('evidence is settled only by a durable usage row (#945)', () => {
         billable_requests: 1,
         billing_basis: 'background_completion',
       },
+    ]);
+  });
+});
+
+describe('recovery of a subject under erasure (#2494)', () => {
+  const erasures = new PostgresEndUserErasureRepository(client);
+  const anonymization = new PostgresUsageActorAnonymizationRepository(client);
+
+  async function finishedJobWithLostUsage(endUserId: string): Promise<string> {
+    const job = { ...makeSpeakingJob(), endUserId };
+    await speakingRepository.create(job);
+    await speakingWorker({
+      calls: { count: 0 },
+      finalizer: {
+        finalize: async () => {
+          throw new Error('metering handoff lost');
+        },
+        recordUndeliveredResponse: async () => undefined,
+      },
+    }).execute({ environment: 'production' });
+    await backdateSpeakingJob(job.jobId);
+    return job.jobId;
+  }
+
+  it('bills a finished job without bringing the erased actor back', async () => {
+    const erasedJob = await finishedJobWithLostUsage(ACTOR);
+    const otherJob = await finishedJobWithLostUsage('student_2');
+    const subject = { organizationId, endUserId: ACTOR };
+    await erasures.start({
+      ...subject,
+      reason: 'recovery-proof',
+      requestedBy: 'operator',
+    });
+
+    // The usage step may run: the finished job is no longer live, and its row
+    // stays until the Speaking provider step has a contract (#288).
+    await expect(speakingRepository.countLiveByEndUser(subject)).resolves.toBe(
+      0,
+    );
+    await expect(
+      anonymization.eraseActorBatch(subject, 10),
+    ).resolves.toMatchObject({ pending: 0 });
+
+    await expect(recovery.recover(new Date())).resolves.toBe(2);
+
+    const rows = await pool.query(
+      `SELECT request_id, actor_id, billable_requests
+       FROM usage_records ORDER BY actor_id NULLS FIRST`,
+    );
+    expect(rows.rows).toEqual([
+      { request_id: erasedJob, actor_id: null, billable_requests: 1 },
+      { request_id: otherJob, actor_id: 'student_2', billable_requests: 1 },
     ]);
   });
 });
