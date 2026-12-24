@@ -1,4 +1,5 @@
-source scripts/ops/blue-green/nginx-upstream.sh
+# By this file's own location: cron starts the watchdog outside APP_DIR.
+source "$(dirname -- "${BASH_SOURCE[0]}")/nginx-upstream.sh" || return 1
 
 acquire_deploy_lock() {
   [[ "$1" -ef /proc/self/fd/8 ]] || { exec 8>"$1" || return 2; }
