@@ -30,8 +30,12 @@ status=0
 # of that upstream block, and a variable to its map's `default`, because the
 # other map branches belong to another tier's config. Every reference must agree
 # on one loopback or socket address; anything else is refused, never guessed.
+# A per-slot scrape upstream (#2313), whose server line carries the
+# `# aihub-slot-scrape` marker, names a slot whether or not it serves traffic,
+# so its references never count.
 active_upstream() {
   awk '
+    $1 == "server" && /# aihub-slot-scrape [ab][[:space:]]*$/ { scrape[name] = 1; next }
     { sub(/^[[:space:]]*#.*/, ""); value = $2; sub(/;.*/, "", value) }
     $1 == "upstream" { block = "upstream"; name = $2; next }
     $1 == "map" { block = "map"; name = $3; next }
@@ -47,6 +51,7 @@ active_upstream() {
         if (match(target, /^unix:[^:]+/)) target = substr(target, 1, RLENGTH)
         else sub(/\/.*/, "", target)
         if (target ~ /^\$/) target = defaults[target]
+        if (target in scrape) continue
         if (target in servers) {
           total = split(servers[target], members, " ")
           for (i = 1; i <= total; i++) found[members[i]] = 1
