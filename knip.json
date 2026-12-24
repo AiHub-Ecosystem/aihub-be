@@ -73,6 +73,8 @@
     // Compose invokes these through bind mounts and a separate k6 container,
     // so their runtime edges are outside Knip's JavaScript import graph.
     "scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js",
+    "scripts/ops/capacity-benchmark/k6/capacity-isolation-k6.js",
+    "scripts/ops/capacity-benchmark/probes/summarize-isolation.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-start-app.mjs",

@@ -1,3 +1,4 @@
+import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
@@ -10,12 +11,21 @@ const oneWayDelayMs = Number(
 );
 const stubLatencyMs = Number(process.env.BENCHMARK_STUB_LATENCY_MS ?? '2000');
 const stubErrorRate = Number(process.env.BENCHMARK_STUB_ERROR_RATE ?? '0');
+const stubLongLatencyMs = Number(
+  process.env.BENCHMARK_STUB_LONG_LATENCY_MS ?? '8000',
+);
+// The isolation profile marks a slow request here; support/ is not mounted
+// beside this file, so the marker is repeated and the spec compares the two.
+const LONG_REQUEST_MARKER = 'BENCHMARK_LONG';
+const PART_GRADING_ROUTE = '/api/v2/speaking/parts/grading';
 
 if (
   !Number.isInteger(oneWayDelayMs) ||
   oneWayDelayMs < 0 ||
   !Number.isInteger(stubLatencyMs) ||
   stubLatencyMs < 0 ||
+  !Number.isInteger(stubLongLatencyMs) ||
+  stubLongLatencyMs < 0 ||
   !Number.isFinite(stubErrorRate) ||
   stubErrorRate < 0 ||
   stubErrorRate > 1
@@ -40,6 +50,10 @@ const fixtures = new Map([
   [
     '/api/v1/speaking/grading-json',
     await readFile(`${fixtureRoot}/ai-speaking/grading.response.json`),
+  ],
+  [
+    PART_GRADING_ROUTE,
+    await readFile(`${fixtureRoot}/ai-speaking/grading-v2-part-post.200.json`),
   ],
 ]);
 
@@ -75,6 +89,15 @@ function handleStubRequest(request, response) {
     return;
   }
 
+  if (request.method === 'POST' && request.url === '/__assertion') {
+    request.resume();
+    signedAssertion().then(
+      (assertion) => response.writeHead(200).end(assertion),
+      () => response.writeHead(500).end(),
+    );
+    return;
+  }
+
   const fixture = fixtures.get(request.url ?? '');
   if (request.method !== 'POST' || fixture === undefined) {
     request.resume();
@@ -85,7 +108,14 @@ function handleStubRequest(request, response) {
   const route = request.url ?? '';
   const requestCount = (requests.get(route) ?? 0) + 1;
   requests.set(route, requestCount);
+  /** @type {Buffer[]} */
+  const chunks = [];
+  request.on('data', (/** @type {Buffer} */ chunk) => chunks.push(chunk));
   request.on('end', () => {
+    const body = Buffer.concat(chunks).toString('latin1');
+    const latencyMs = body.includes(LONG_REQUEST_MARKER)
+      ? stubLongLatencyMs
+      : stubLatencyMs;
     setTimeout(() => {
       const errorCount = errors.get(route) ?? 0;
       const shouldFail = Math.floor(requestCount * stubErrorRate) > errorCount;
@@ -99,10 +129,61 @@ function handleStubRequest(request, response) {
         return;
       }
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(fixture);
-    }, stubLatencyMs);
+      response.end(
+        route === PART_GRADING_ROUTE ? partResult(fixture, body) : fixture,
+      );
+    }, latencyMs);
   });
-  request.resume();
+}
+
+/**
+ * The provider answers a Part with the identifier it was asked for, and the
+ * gateway refuses any other; the captured fixture redacts it.
+ *
+ * @param {Buffer} fixture @param {string} body
+ */
+function partResult(fixture, body) {
+  const requested = /"part_result_id":"([\w-]+)"/.exec(body)?.[1] ?? '';
+  return fixture
+    .toString('utf8')
+    .replace(/("part_result_id":\s*")[^"]*"/, `$1${requested}"`);
+}
+
+/** @type {{issuer: string, kid: string, userId: string, privateKey: import('node:crypto').KeyObject} | undefined} */
+let assertionSigner;
+
+/**
+ * Signs one Signed User Assertion with the seeded disposable key. k6 0.54 has
+ * no RSA signing, and each assertion is single-use, so none can be prepared.
+ */
+async function signedAssertion() {
+  if (assertionSigner === undefined) {
+    const seed =
+      /** @type {{isolation: {signedOffender: {issuer: string, kid: string, userId: string, privateKeyPem: string}}}} */ (
+        JSON.parse(await readFile('/data/credentials.json', 'utf8'))
+      ).isolation.signedOffender;
+    assertionSigner = {
+      issuer: seed.issuer,
+      kid: seed.kid,
+      userId: seed.userId,
+      privateKey: createPrivateKey(seed.privateKeyPem),
+    };
+  }
+  const { issuer, kid, userId, privateKey } = assertionSigner;
+  const now = Math.floor(Date.now() / 1000);
+  /** @param {unknown} value */
+  const encode = (value) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url');
+  const content = `${encode({ alg: 'RS256', kid, typ: 'JWT' })}.${encode({
+    iss: issuer,
+    aud: 'aihub',
+    sub: userId,
+    jti: randomUUID(),
+    iat: now,
+    exp: now + 240,
+  })}`;
+  const signature = sign('sha256', Buffer.from(content), privateKey);
+  return `${content}.${signature.toString('base64url')}`;
 }
 
 /** @param {Map<string, number>} values @returns {Record<string, number>} */

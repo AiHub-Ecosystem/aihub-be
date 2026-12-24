@@ -144,7 +144,16 @@ const maxVUs = Number(
 const metricsScenarioVUs = 1;
 
 export const options = {
-  summaryTrendStats: ['min', 'med', 'avg', 'max', 'p(90)', 'p(95)', 'p(99)'],
+  summaryTrendStats: [
+    'count',
+    'min',
+    'med',
+    'avg',
+    'max',
+    'p(90)',
+    'p(95)',
+    'p(99)',
+  ],
   scenarios: {
     load: {
       executor: 'constant-arrival-rate',
@@ -190,8 +199,34 @@ export const options = {
       exec: 'probeReadiness',
     },
   },
-  thresholds: {},
+  thresholds: reportedSeries(),
 };
+
+/**
+ * k6 puts a tagged series in the end-of-test summary only when a threshold
+ * names it, so every series the report reads is declared with a bound that
+ * always holds.
+ *
+ * @returns {Record<string, string[]>}
+ */
+function reportedSeries() {
+  /** @type {Record<string, string[]>} */
+  const series = {};
+  for (const route of gradingRoutes) {
+    for (const { id } of credentials.organizations) {
+      const tags = `{organization:${id},route:${route}}`;
+      series[`benchmark_org_responses${tags}`] = ['count>=0'];
+      series[`benchmark_org_errors${tags}`] = ['count>=0'];
+      series[`benchmark_org_accepted_latency${tags}`] = ['max>=0'];
+    }
+    for (let second = 0; isRecovery && second < durationSeconds; second += 1) {
+      series[`benchmark_goodput_by_second{route:${route},second:${second}}`] = [
+        'count>=0',
+      ];
+    }
+  }
+  return series;
+}
 
 /** @type {GradingRouteName[]} */
 const grading = [
