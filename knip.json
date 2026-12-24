@@ -93,9 +93,6 @@
     "scripts/cli/load-cli-runner.d.cts",
     // The shell drift-check fixture invokes this generator; Knip does not follow that edge.
     "scripts/ops/monitoring/update-alert-rules-fingerprint.mjs",
-    // #2313: started by bun from test/ops/monitoring/slot-scrape-identity.spec.sh,
-    // a shell spec knip does not parse.
-    "test/ops/monitoring/support/slot-metrics-producer.ts",
     // Direct `node --test` target in package.json, kept explicit because Knip
     // does not treat this monitoring test target as an entry.
     "scripts/ops/monitoring/update-alert-rules-fingerprint.spec.mjs",

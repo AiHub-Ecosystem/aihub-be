@@ -4,15 +4,15 @@
 // format Production emits. Usage: bun slot-metrics-producer.ts PORT FAILURES
 // POST /__test/record-failure records one more terminal failure.
 import {
-  createServer,
   type IncomingMessage,
   type ServerResponse,
+  createServer,
 } from 'node:http';
 
 import {
+  METRICS_ROUTE_PATH,
   getMetrics,
   getMetricsContentType,
-  METRICS_ROUTE_PATH,
 } from '@/common/observability/metrics/metrics';
 import {
   recordEmailDeliveryFailed,
@@ -28,7 +28,8 @@ if (!Number.isInteger(port) || !Number.isInteger(failures) || failures < 0) {
 
 const KIND = 'verification_email';
 registerEmailDeliveryMetrics([KIND], []);
-for (let index = 0; index < failures; index += 1) recordEmailDeliveryFailed(KIND);
+for (let index = 0; index < failures; index += 1)
+  recordEmailDeliveryFailed(KIND);
 
 async function respond(
   request: IncomingMessage,
