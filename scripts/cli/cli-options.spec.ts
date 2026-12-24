@@ -4,6 +4,7 @@ import {
   CliUsageError,
   booleanOption,
   environmentOption,
+  organizationTermsOptions,
   quotaOption,
 } from './cli-options.cjs';
 import {
@@ -57,6 +58,30 @@ async function runCli(
 }
 
 describe('COMMAND_OPTIONS', () => {
+  it('reads only the named terms and tells none from zero', () => {
+    expect(
+      organizationTermsOptions(
+        options({
+          org: 'org_acme',
+          entitlements: 'writing, speaking',
+          'rate-limit-rpm': '120',
+          'max-concurrent': '8',
+          'monthly-quota': 'None',
+          'hard-stop': 'false',
+        }),
+      ),
+    ).toEqual({
+      entitlements: ['writing', 'speaking'],
+      rateLimitRpm: 120,
+      maxConcurrent: 8,
+      monthlyRequestQuota: null,
+      hardStopOnQuota: false,
+    });
+    expect(organizationTermsOptions(options({ 'monthly-quota': '0' }))).toEqual(
+      { monthlyRequestQuota: 0 },
+    );
+  });
+
   it('declares an allow-list for every routed command', () => {
     const routed = [
       'org:create',
@@ -72,6 +97,7 @@ describe('COMMAND_OPTIONS', () => {
       'operation:suspend',
       'operation:resume',
       'org:grant-entitlement',
+      'org:set-terms',
       'org:attach-owner',
       'avatar:sweep',
       'avatar:recover',
@@ -764,6 +790,7 @@ describe('operator CLI safety', () => {
         'org:create',
         'org:grant-entitlement',
         'org:restore',
+        'org:set-terms',
         'org:suspend',
         'operation:resume',
         'operation:suspend',

@@ -1,6 +1,6 @@
 # Organization suspension boundary
 
-- Status: accepted; amended by ADR-0145
+- Status: accepted; amended by ADR-0145; amended 2026-12-24 by #146
 
 Date: 2026-09-23; related issue: [#137](https://github.com/AiHub-Ecosystem/aihub-be/issues/137)
 
@@ -17,3 +17,15 @@ ADR-0035 kept `actor_user_account_id` `NOT NULL` and rejected an `actor_kind` co
 API-key authentication reads Organization status from the per-key identity cache, which holds a record for up to 60 seconds. After committing, each command purges the cache entry of every key the Organization owns, so the next request is decided against the new status; restoration purges too, so a restored tenant is not refused for another minute. A purge failure does not undo the committed act. The command says separately that the status changed and the cache was not purged, and the ceiling is the same 60 seconds `key:revoke` already promises. Requests already past authentication run to completion and are metered normally; cancelling in-flight downstream work would need machinery out of proportion to the case.
 
 One operator path stays unaudited and is out of scope: `org:create` in `scripts/cli/cli.mjs` still writes without an Organization Audit Event. `key:create` and `key:revoke` are audited since #148: each requires `--actor`, and each records `api_key.created` or `api_key.revoked` with the same `detail` whitelist as its Bearer counterpart, in the same transaction as the key change. `key:revoke` deliberately differs from the Bearer path in one way: it works for an Organization in any status, because an operator revoking a leaked credential must be able to do so for a suspended Organization.
+
+## Amendment (2026-12-24, #146): changing commercial terms
+
+`org:set-terms --org <id> --actor <username>` changes any of an Organization's entitlements, rate limit, concurrency ceiling, monthly request quota and Hard stop. It follows this record: one transaction with the Organization row locked, the operator's own account as actor, nothing recorded when every named term already holds its value, and a purge of every key's cached record after commit. This ends the temporary exception in [ADR-0271](0271-a-zero-production-quota-means-no-production-access.md) to the audit requirement of [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md).
+
+**The event names the changed terms and carries no value.** `organization.terms_changed` has `detail.terms`, a list drawn from `entitlements`, `rate_limit_rpm`, `max_concurrent`, `monthly_request_quota` and `hard_stop_on_quota`. Owners and admins read `detail`, the event is immutable, and ADR-0041 kept terms out of `organization.created` because they are an operator's to state. Recording previous and new values was rejected for that reason.
+
+The cost is that the trail proves who changed which term and when, but not from what to what. The command prints both values, and the operator's ticket keeps them, as it already keeps the reason for a suspension.
+
+`--entitlements` replaces the whole list and accepts what `org:grant-entitlement` accepts: the published entitlements and `sandbox_standing`. #146 asked for published ones only. That would have made every replacement drop a standing grant with no way to keep it. Removing an entitlement does not change any key; its scopes stop being effective and return with the entitlement.
+
+The action ships in two releases ([ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md)): the first only reads it, the second adds the command. The audit read fails a whole page on an action it does not know, so once the command has changed any Organization, do not roll back past the first release.

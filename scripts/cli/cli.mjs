@@ -23,6 +23,9 @@ import {
   booleanOption,
   environmentOption,
   environmentRequiredMessage,
+  listOption,
+  organizationTermsOptions,
+  positiveIntegerOption,
   quotaOption,
   usageError,
 } from './cli-options.cjs';
@@ -98,6 +101,12 @@ const organizationEntitlementDescriptor = cliRunnerDescriptor(
   'commands/organization/organization-entitlement',
   'runGrantOrganizationEntitlementCommand',
   'organization entitlement command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-terms').runSetOrganizationTermsCommand>} */
+const organizationTermsDescriptor = cliRunnerDescriptor(
+  'commands/organization/organization-terms',
+  'runSetOrganizationTermsCommand',
+  'organization terms command is unavailable',
 );
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-first-owner').runAttachFirstOwnerCommand>} */
 const attachFirstOwnerDescriptor = cliRunnerDescriptor(
@@ -517,6 +526,11 @@ async function runGrantOrganizationEntitlement(input) {
   return runCliCommand(organizationEntitlementDescriptor, input);
 }
 
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-terms').runSetOrganizationTermsCommand>[0]} input */
+async function runSetOrganizationTerms(input) {
+  return runCliCommand(organizationTermsDescriptor, input);
+}
+
 /** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-first-owner').runAttachFirstOwnerCommand>[0]} input */
 async function runAttachFirstOwner(input) {
   return runCliCommand(attachFirstOwnerDescriptor, input);
@@ -714,29 +728,6 @@ function requiredOption(options, name) {
     usageError();
   }
   return value.trim();
-}
-
-/** @param {CliOptions} options @param {string} name @param {string} fallback */
-function listOption(options, name, fallback) {
-  const value = options.get(name) ?? fallback;
-  const values = value
-    .split(',')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-  if (values.length === 0) {
-    usageError();
-  }
-  return values;
-}
-
-/** @param {CliOptions} options @param {string} name @param {string} fallback */
-function positiveIntegerOption(options, name, fallback) {
-  const raw = options.get(name) ?? fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value <= 0) {
-    usageError();
-  }
-  return value;
 }
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -1501,6 +1492,26 @@ async function organizationGrantEntitlementCommand(options) {
     })
   );
   if (!['granted', 'unchanged'].includes(outcome)) usageError();
+}
+
+// Commercial terms (#146): only the named ones change. They are parsed before
+// the target check, so an invalid value never opens a database.
+/** @param {CliOptions} options */
+async function organizationSetTermsCommand(options) {
+  const organizationId = requiredOption(options, 'org');
+  const actorUsername = requiredOption(options, 'actor');
+  const terms = organizationTermsOptions(options);
+  const safety = await prepareOperatorMutation('org:set-terms', options);
+  if (safety?.previewed === true) return;
+
+  const outcome = await runSetOrganizationTerms({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    redisUrl: process.env.REDIS_URL,
+    organizationId,
+    actorUsername,
+    terms,
+  });
+  if (outcome !== 'changed' && outcome !== 'unchanged') usageError();
 }
 
 // First Owner Attachment (ADR-0045): the bootstrap for an Organization
@@ -2593,6 +2604,10 @@ async function main() {
   }
   if (command === 'org:grant-entitlement') {
     await organizationGrantEntitlementCommand(options);
+    return;
+  }
+  if (command === 'org:set-terms') {
+    await organizationSetTermsCommand(options);
     return;
   }
   if (command === 'user:disable') {

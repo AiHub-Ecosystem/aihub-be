@@ -173,6 +173,10 @@ describe('loadCliRunner', () => {
         'runReleaseOrganizationIdentityIssuerCommand',
       ],
       [
+        'commands/organization/organization-terms.ts',
+        'runSetOrganizationTermsCommand',
+      ],
+      [
         'commands/organization/organization-status.ts',
         'runOrganizationStatusCommand',
       ],

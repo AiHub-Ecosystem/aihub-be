@@ -1,9 +1,7 @@
-import { publishedEntitlements } from '@/catalog/operations/operation-catalog';
 import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
-import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
-import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
-import { SANDBOX_STANDING_ENTITLEMENT } from '@/modules/gateway/public/sandbox-dispatch-budget';
+import { supportedOrganizationEntitlements } from '@/cli/shared/organization-entitlements';
+import { purgeOrganizationKeyCache } from '@/cli/shared/purge-organization-key-cache';
 import type {
   GrantOrganizationEntitlementResult,
   OrganizationEntitlementPort,
@@ -32,10 +30,7 @@ export async function runGrantOrganizationEntitlementCommand(
   input: GrantOrganizationEntitlementCliInput,
 ): Promise<GrantOrganizationEntitlementCliOutcome> {
   const emit = input.emit ?? console.log;
-  const supportedEntitlements = [
-    ...publishedEntitlements(),
-    SANDBOX_STANDING_ENTITLEMENT,
-  ];
+  const supportedEntitlements = supportedOrganizationEntitlements();
   if (!supportedEntitlements.includes(input.entitlement)) {
     emit(
       `Unknown entitlement ${input.entitlement}; supported: ${supportedEntitlements.join(', ')}.`,
@@ -72,28 +67,13 @@ export async function runGrantOrganizationEntitlementCommand(
       ? `Granted ${input.entitlement} to ${input.organizationId}; recorded as ${context.requestId}.`
       : `${input.organizationId} already has ${input.entitlement}; nothing was recorded.`,
   );
-  const redisUrl = input.redisUrl?.trim() ?? '';
-  if (!redisUrl) {
-    emit(
-      'REDIS_URL is unset, so API key identity cache was not purged; changes may take up to 60 seconds to take effect.',
-    );
-    return result.kind;
-  }
-  try {
-    await (
-      input.purge ?? (async (hashes) => purgeApiKeyCache(redisUrl, hashes))
-    )(result.keyHashes);
-    emit(`Purged the identity cache of ${result.keyHashes.length} API keys.`);
-  } catch {
-    await reportOperatorRedisFailure(
-      input.databaseUrl,
-      'api_key_cache',
-      emit,
-      input.recordRedisFailure,
-    );
-    emit(
-      'The API key identity cache was not purged; changes may take up to 60 seconds to take effect.',
-    );
-  }
+  await purgeOrganizationKeyCache({
+    databaseUrl: input.databaseUrl,
+    redisUrl: input.redisUrl,
+    keyHashes: result.keyHashes,
+    emit,
+    purge: input.purge,
+    recordRedisFailure: input.recordRedisFailure,
+  });
   return result.kind;
 }

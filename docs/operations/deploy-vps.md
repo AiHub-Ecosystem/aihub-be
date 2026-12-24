@@ -277,29 +277,43 @@ which means no Production access: every Production graded request answers
 own dispatch ceilings. The quota is not deployment configuration, so no
 environment variable can change it.
 
-Grant Production access by raising the Organization's quota. The operator
-command for commercial terms (#146) does not exist yet, so the interim step is
-this SQL, run by an operator against the control-plane database:
+Grant Production access by raising the Organization's quota with
+`org:set-terms`. It is a control-plane command: open the tunnel and define
+`operator_cli` as in [Sandbox provisioning](sandbox-provisioning.md), then
+preview the change:
 
-```sql
-BEGIN;
-UPDATE organizations
-   SET monthly_request_quota = <new quota>,
-       hard_stop_on_quota = true
- WHERE id = '<org_id>'
-RETURNING id, monthly_request_quota, hard_stop_on_quota;
-COMMIT;
+```sh
+operator_cli org:set-terms --target production --dry-run true \
+  --org <org_id> --actor <you> --monthly-quota <new quota> --hard-stop true
 ```
 
-- The `WHERE id` names exactly one Organization and `RETURNING` prints the row
-  that changed; check it before committing.
-- The gateway reads the key through the identity cache, so it sees the change
-  within that cache's ceiling (at most 60 seconds), not immediately.
-- This statement records **no audit event**, a temporary exception to
-  [ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)
-  that ends when #146 ships. Record the operator, Organization and time in an
-  ops log.
-- Setting the quota back to `0` removes Production access again.
+Then repeat it without `--dry-run true`. The preview repeats the input; it does
+not read the Organization.
+
+| Option             | Value                                                                    |
+| ------------------ | ------------------------------------------------------------------------ |
+| `--monthly-quota`  | `0` for no Production access, a number, or `none` for no ceiling         |
+| `--hard-stop`      | `true` or `false`                                                        |
+| `--rate-limit-rpm` | A positive integer                                                       |
+| `--max-concurrent` | A positive integer                                                       |
+| `--entitlements`   | The whole list, comma-separated: an entitlement you leave out is removed |
+
+- Name at least one option. Terms you do not name stay as they are.
+- `--actor` is your own active AIHUB User Account. The change records one
+  `organization.terms_changed` audit event, which the Organization's owners and
+  admins can read. It names the changed terms, never their values
+  ([ADR-0044](../adr/0044-organization-suspension-boundary.md)).
+- The command prints each old and new value. Keep that output in the ticket:
+  nothing else records the value that was replaced.
+- With the Production `REDIS_URL` set, the next request uses the new terms.
+  Without it, or when the purge fails, the command says so and the change can
+  take up to 60 seconds. Running it again retries the purge.
+- To keep the Sandbox standing grant, include `sandbox_standing` in
+  `--entitlements`. To add one entitlement, use `org:grant-entitlement` instead.
+- A billing month is capped with the quota and Hard stop held when it is read or
+  closed ([ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)),
+  so a change also applies to usage from earlier in the month.
+- `--monthly-quota 0` removes Production access again.
 
 To review the existing Self-serve Organizations, largest quota first:
 
@@ -313,7 +327,7 @@ SELECT o.id, o.monthly_request_quota, o.hard_stop_on_quota, o.created_at
 A Self-serve Organization is one an AIHUB User Account created, so it carries
 `created_by_user_account_id`; operator-provisioned Organizations leave it null
 and are not part of this review. Recognised ones keep an explicit quota; the
-rest are set to `0` with the statement above, one at a time.
+rest are set to `0` with the command above, one at a time.
 
 Point the gateway at AIHUB's own PostgreSQL (ADR-0246) over the `backend`
 network; until the cutover below, the URLs still name the shared `aihub-db`.
