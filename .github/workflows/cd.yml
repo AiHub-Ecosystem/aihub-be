@@ -428,11 +428,13 @@ jobs:
           rm -f -- "$sync_candidate/blue-green-host.sh" \
             "$sync_candidate/rate-counter-cutover.sh" \
             "$sync_candidate/route-withdrawal.sh" \
+            "$sync_candidate/nginx-upstream.sh" \
             "$sync_candidate/container-watchdog.sh" \
             "$sync_candidate/docker-compose.production.yml" \
             "$sync_backup/blue-green-host.sh" \
             "$sync_backup/rate-counter-cutover.sh" \
             "$sync_backup/route-withdrawal.sh" \
+            "$sync_backup/nginx-upstream.sh" \
             "$sync_backup/container-watchdog.sh" \
             "$sync_backup/blue-green-host.path" \
             "$sync_backup/docker-compose.production.yml" \
@@ -443,6 +445,9 @@ jobs:
           fi
           if [[ -f "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh" ]]; then
             cp -p -- "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh" "$sync_backup/route-withdrawal.sh"
+          fi
+          if [[ -f "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh" ]]; then
+            cp -p -- "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh" "$sync_backup/nginx-upstream.sh"
           fi
           if [[ -f "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh" ]]; then
             cp -p -- "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh" "$sync_backup/container-watchdog.sh"
@@ -466,6 +471,7 @@ jobs:
             scripts/ops/blue-green/blue-green-host.sh \
             scripts/ops/blue-green/rate-counter-cutover.sh \
             scripts/ops/blue-green/route-withdrawal.sh \
+            scripts/ops/blue-green/nginx-upstream.sh \
             "$target:$VPS_APP_DIR/.aihub-host-jobs-sync-candidate/"
           scp "${scp_opts[@]}" \
             scripts/ops/logs/request-log-lookup.sh \
@@ -542,6 +548,7 @@ jobs:
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh"
+          test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/host-scheduled-job.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/aihub.crontab"
           test -s "$APP_DIR/ops/nginx/aihub-api.conf"
@@ -565,12 +572,14 @@ jobs:
           helper_next="$(mktemp "$APP_DIR/scripts/ops/.blue-green-host.XXXXXX")"
           rate_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.rate-counter.XXXXXX")"
           route_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.route-withdrawal.XXXXXX")"
+          nginx_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.nginx-upstream.XXXXXX")"
           watchdog_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.watchdog.XXXXXX")"
           installer_next="$(mktemp "$APP_DIR/scripts/ops/.install-host-jobs.XXXXXX")"
           finish_installer_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.finish-host-jobs.XXXXXX")"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" "$compose_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" "$helper_next"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" "$rate_helper_next"
+          install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh" "$nginx_helper_next"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh" "$route_helper_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" "$watchdog_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/install-host-jobs.sh" "$installer_next"
@@ -579,6 +588,7 @@ jobs:
           mv -f -- "$finish_installer_next" "$APP_DIR/scripts/ops/host-jobs/finish-host-jobs.sh"
           mv -f -- "$compose_next" "$APP_DIR/docker-compose.production.yml"
           mv -f -- "$rate_helper_next" "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
+          mv -f -- "$nginx_helper_next" "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
           mv -f -- "$route_helper_next" "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"
           mv -f -- "$helper_next" "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"
           mv -f -- "$watchdog_next" "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh"
@@ -589,6 +599,8 @@ jobs:
             "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" \
             "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
+          cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh" \
+            "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh" \
             "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" \
@@ -636,6 +648,13 @@ jobs:
             else
               rm -f -- "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"
             fi
+            if [[ -f "$backup/nginx-upstream.sh" ]]; then
+              nginx_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.nginx-upstream-restore.XXXXXX")"
+              install -m 644 "$backup/nginx-upstream.sh" "$nginx_helper_next"
+              mv -f -- "$nginx_helper_next" "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
+            else
+              rm -f -- "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
+            fi
             if [[ -f "$backup/container-watchdog.sh" ]]; then
               watchdog_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.watchdog-restore.XXXXXX")"
               install -m 755 "$backup/container-watchdog.sh" "$watchdog_next"
@@ -655,6 +674,7 @@ jobs:
           rm -f -- "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh" \
+            "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/install-host-jobs.sh" \

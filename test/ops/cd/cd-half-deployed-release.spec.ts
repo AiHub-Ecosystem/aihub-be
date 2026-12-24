@@ -162,13 +162,14 @@ const TARGET = 'a'.repeat(40);
 const OLDER = 'b'.repeat(40);
 
 it.each([false, true])(
-  'restores sourced route helpers after failed sync (previously present: %s)',
+  'restores sourced blue-green helpers after failed sync (previously present: %s)',
   (previouslyPresent) => {
     const root = mkdtempSync(join(tmpdir(), 'cd-rate-sync-'));
     const backup = join(root, '.aihub-host-jobs-state/sync-backup');
     const helperDir = join(root, 'scripts/ops/blue-green');
     const rateHelper = join(helperDir, 'rate-counter-cutover.sh');
     const routeHelper = join(helperDir, 'route-withdrawal.sh');
+    const nginxHelper = join(helperDir, 'nginx-upstream.sh');
     const hostJobsDir = join(root, 'scripts/ops/host-jobs');
     const watchdog = join(hostJobsDir, 'container-watchdog.sh');
     try {
@@ -188,6 +189,7 @@ it.each([false, true])(
       );
       writeFileSync(rateHelper, 'new rate helper\n');
       writeFileSync(routeHelper, 'new route helper\n');
+      writeFileSync(nginxHelper, 'new nginx helper\n');
       writeFileSync(watchdog, 'new watchdog\n');
       if (previouslyPresent)
         writeFileSync(join(backup, 'container-watchdog.sh'), 'old watchdog\n');
@@ -196,6 +198,8 @@ it.each([false, true])(
           join(backup, 'route-withdrawal.sh'),
           'old route helper\n',
         );
+      if (previouslyPresent)
+        writeFileSync(join(backup, 'nginx-upstream.sh'), 'old nginx helper\n');
       if (previouslyPresent)
         writeFileSync(
           join(backup, 'rate-counter-cutover.sh'),
@@ -229,6 +233,10 @@ it.each([false, true])(
       expect(existsSync(routeHelper)).toBe(previouslyPresent);
       expect(previouslyPresent ? readFileSync(routeHelper, 'utf8') : '').toBe(
         previouslyPresent ? 'old route helper\n' : '',
+      );
+      expect(existsSync(nginxHelper)).toBe(previouslyPresent);
+      expect(previouslyPresent ? readFileSync(nginxHelper, 'utf8') : '').toBe(
+        previouslyPresent ? 'old nginx helper\n' : '',
       );
       expect(existsSync(watchdog)).toBe(previouslyPresent);
       expect(previouslyPresent ? readFileSync(watchdog, 'utf8') : '').toBe(
