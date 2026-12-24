@@ -150,7 +150,7 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
     );
     app.useGlobalFilters(
       new HttpExceptionFilter({
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       }),
     );

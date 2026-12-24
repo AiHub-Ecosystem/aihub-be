@@ -220,6 +220,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
     new HttpExceptionFilter({
       async finalize(input) {
         state.usage.push(input);
+        return 'landed';
       },
       async recordUndeliveredResponse() {
         return undefined;

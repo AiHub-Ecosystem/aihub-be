@@ -326,6 +326,7 @@ export class SpeakingV2Harness {
       .useValue({
         finalize: async (record: unknown) => {
           this.meteringFinalized.push(record);
+          return 'landed';
         },
       });
     // Stub-mode specs keep the real resolver, which generates a guest id when

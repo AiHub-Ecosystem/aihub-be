@@ -212,7 +212,7 @@ async function runOrganizationGradedRequest(
   const engine = new GradedPipelineEngine(
     new GradingOrchestrator(dispatcher, idempotency),
     {
-      finalize: async () => undefined,
+      finalize: async () => 'landed',
       recordUndeliveredResponse: async () => undefined,
     },
     createAdmissionGate({

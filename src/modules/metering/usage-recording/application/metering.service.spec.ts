@@ -382,7 +382,7 @@ describe('MeteringService', () => {
 
     await expect(
       service.finalize({ ...input, quotaTracked: true }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe('landed');
 
     expect(repository.records[0]).toEqual(
       expect.objectContaining({

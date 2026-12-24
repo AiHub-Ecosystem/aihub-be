@@ -91,7 +91,7 @@ describe('MeteringService', () => {
       undefined,
       INERT_QUOTA_COUNTER,
     );
-    await expect(slowService.finalize(input)).resolves.toBeUndefined();
+    await expect(slowService.finalize(input)).resolves.toBe('timeout');
 
     const failing = new FakeUsageRepository();
     failing.shouldFail = true;
@@ -100,6 +100,6 @@ describe('MeteringService', () => {
       undefined,
       INERT_QUOTA_COUNTER,
     );
-    await expect(failingService.finalize(input)).resolves.toBeUndefined();
+    await expect(failingService.finalize(input)).resolves.toBe('failed');
   });
 });
