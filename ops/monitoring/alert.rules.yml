@@ -23,26 +23,15 @@ groups:
           description: "{{ $labels.host }} has less than 10% memory available for five minutes. Threshold is proposed pending #412 review."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#host-memory
 
-      - alert: AIHUBContainerOOM
-        expr: increase(container_oom_events_total{job="aihub-monitoring-containers",name=~"aihub.*"}[10m]) > 0
-        for: 0m
-        labels:
-          severity: critical
-          owner: aihub-operations
-        annotations:
-          summary: "An AIHUB container reported an OOM event"
-          description: "cAdvisor reports an OOM event for {{ $labels.name }} on the monitoring host. Production containers are covered by AIHUBContainerOOMKilled. Stopped-container history is not covered."
-          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
-
       - alert: AIHUBContainerRestartLoop
-        expr: changes(container_start_time_seconds{job=~"aihub-(production|monitoring)-containers",name=~"aihub.*"}[10m]) > 2
+        expr: changes(container_start_time_seconds{job="aihub-production-containers",name=~"aihub.*"}[10m]) > 2
         for: 0m
         labels:
           severity: warning
           owner: aihub-operations
         annotations:
           summary: "An AIHUB container restarted more than twice in ten minutes"
-          description: "Candidate rule: verify the deployed cAdvisor labels and restart behavior before enabling."
+          description: "{{ $labels.name }} on the Production host restarted {{ $value }} times in ten minutes. Read its logs and exit code before restarting it by hand."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
 
   - name: aihub-sandbox
@@ -306,7 +295,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "0322fde8797d4f19b6960ce553294e3cd9d9f8dfcfa31d67c258408a79239c50"
+          rules_sha256: "dfe151e21e3934d16cd90f4f7dc6a8e197c5ecb98d978da2fe860cf8ee6f51c5"
 
   - name: aihub-speaking-grading-jobs
     rules:
