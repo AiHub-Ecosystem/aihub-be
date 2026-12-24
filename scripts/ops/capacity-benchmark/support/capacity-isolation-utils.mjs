@@ -129,6 +129,45 @@ export function isolationStagePlan(arms, controls) {
   return plan;
 }
 
+/**
+ * Error codes a caller can see during an arm. k6 reports only the tagged series
+ * it is told about, so the set is fixed; `OTHER` keeps a new code visible.
+ */
+export const refusalCodes = [
+  'AI_SERVICE_CONTRACT_VIOLATION',
+  'AI_SERVICE_UNAVAILABLE',
+  'CONCURRENCY_LIMIT',
+  'INVALID_REQUEST',
+  'INVALID_USER_IDENTITY',
+  'RATE_LIMITED',
+  'SERVICE_OVERLOADED',
+  'NO_RESPONSE',
+  'OTHER',
+];
+
+/** @param {number} status @param {unknown} body @returns {string} */
+export function refusalCodeOf(status, body) {
+  if (status === 0) return 'NO_RESPONSE';
+  const code = /"code":"([A-Z_]+)"/.exec(String(body))?.[1] ?? '';
+  return refusalCodes.includes(code) ? code : 'OTHER';
+}
+
+/**
+ * A victim route that a control never accepts means a broken harness, and every
+ * later arm would only repeat it.
+ *
+ * @param {RouteOutcomes} victim @param {Record<string, number>} refusals
+ */
+export function assertControlAccepted(victim, refusals) {
+  const rejected = victimRoutes.filter(
+    (route) => (victim[route]?.accepted ?? 0) === 0,
+  );
+  if (rejected.length === 0) return;
+  throw new Error(
+    `the control never accepted ${rejected.join(', ')}: ${JSON.stringify(refusals)}`,
+  );
+}
+
 /** @param {number[]} values @returns {number | null} */
 export function median(values) {
   if (values.length === 0) return null;

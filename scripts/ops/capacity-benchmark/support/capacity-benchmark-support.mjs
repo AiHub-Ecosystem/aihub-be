@@ -4,6 +4,8 @@ import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
 import process from 'node:process';
 
+import { partGradingResponse } from './part-grading-response.mjs';
+
 const fixtureRoot = process.env.BENCHMARK_FIXTURE_ROOT ?? '/fixtures';
 const redisTarget = process.env.BENCHMARK_REDIS_TARGET ?? 'redis:6379';
 const oneWayDelayMs = Number(
@@ -14,8 +16,8 @@ const stubErrorRate = Number(process.env.BENCHMARK_STUB_ERROR_RATE ?? '0');
 const stubLongLatencyMs = Number(
   process.env.BENCHMARK_STUB_LONG_LATENCY_MS ?? '8000',
 );
-// The isolation profile marks a slow request here; support/ is not mounted
-// beside this file, so the marker is repeated and the spec compares the two.
+// The isolation profile marks a slow request here. Its utilities are not
+// mounted beside this file, so the marker is repeated and a spec compares them.
 const LONG_REQUEST_MARKER = 'BENCHMARK_LONG';
 const PART_GRADING_ROUTE = '/api/v2/speaking/parts/grading';
 
@@ -56,6 +58,11 @@ const fixtures = new Map([
     await readFile(`${fixtureRoot}/ai-speaking/grading-v2-part-post.200.json`),
   ],
 ]);
+
+const partErrorPriority = await readFile(
+  `${fixtureRoot}/ai-speaking/grading-v2-error-priority.provider-sample.json`,
+  'utf8',
+);
 
 /** @type {Map<string, number>} */
 const requests = new Map();
@@ -130,23 +137,16 @@ function handleStubRequest(request, response) {
       }
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
-        route === PART_GRADING_ROUTE ? partResult(fixture, body) : fixture,
+        route === PART_GRADING_ROUTE
+          ? partGradingResponse(
+              fixture.toString('utf8'),
+              partErrorPriority,
+              body,
+            )
+          : fixture,
       );
     }, latencyMs);
   });
-}
-
-/**
- * The provider answers a Part with the identifier it was asked for, and the
- * gateway refuses any other; the captured fixture redacts it.
- *
- * @param {Buffer} fixture @param {string} body
- */
-function partResult(fixture, body) {
-  const requested = /"part_result_id":"([\w-]+)"/.exec(body)?.[1] ?? '';
-  return fixture
-    .toString('utf8')
-    .replace(/("part_result_id":\s*")[^"]*"/, `$1${requested}"`);
 }
 
 /** @type {{issuer: string, kid: string, userId: string, privateKey: import('node:crypto').KeyObject} | undefined} */

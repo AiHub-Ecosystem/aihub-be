@@ -7,6 +7,7 @@ import {
   metricValue,
 } from '../support/capacity-benchmark-utils.mjs';
 import {
+  assertControlAccepted,
   isIsolationArm,
   isolationArms,
   isolationPhases,
@@ -14,6 +15,7 @@ import {
   judgeVictim,
   organizationActivity,
   pressureCandidate,
+  refusalCodes,
   victimRoutes,
 } from '../support/capacity-isolation-utils.mjs';
 import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
@@ -132,6 +134,12 @@ export async function runIsolationProfile(stack) {
     });
     stages.push(stage);
     stack.onStage(stage);
+    if (index === 0) {
+      assertControlAccepted(
+        stage.phases.contention.victim,
+        stage.refusals.contention.victim,
+      );
+    }
   }
 
   const controls = stages.filter(({ arm }) => arm === 'control');
@@ -268,6 +276,7 @@ async function runStage(
       arm,
       startedAt: new Date(started.atMs).toISOString(),
       phases: phaseOutcomes(summary.metrics, arm, phases),
+      refusals: refusalOutcomes(summary.metrics),
       droppedIterations:
         metricValue(summary.metrics, 'dropped_iterations', 'count') ?? 0,
       organizations: organizationActivity(
@@ -334,6 +343,34 @@ function phaseOutcomes(metrics, arm, phases) {
   };
 }
 
+/**
+ * Refusals as each caller saw them. A request shed before authentication is
+ * logged without its API key, so only the caller can attribute it.
+ *
+ * @param {MetricSet} metrics
+ */
+function refusalOutcomes(metrics) {
+  /** @param {string} actor @param {string} phase @returns {Record<string, number>} */
+  const seen = (actor, phase) =>
+    Object.fromEntries(
+      refusalCodes.flatMap((code) => {
+        const series = `isolation_refusals{actor:${actor},code:${code},phase:${phase}}`;
+        const count = metricValue(metrics, series, 'count') ?? 0;
+        return count > 0 ? [[code, count]] : [];
+      }),
+    );
+  /** @param {string} phase */
+  const both = (phase) => ({
+    victim: seen('victim', phase),
+    offender: seen('offender', phase),
+  });
+  return {
+    warmup: both('warmup'),
+    contention: both('contention'),
+    recovery: both('recovery'),
+  };
+}
+
 /** @param {MetricSet} metrics */
 function gaugeOutcomes(metrics) {
   /** @type {Record<string, Record<string, {p95: number | null, max: number | null} | null>>} */
@@ -342,6 +379,7 @@ function gaugeOutcomes(metrics) {
     'postgresPoolWaiting',
     'downstreamPoolQueued',
     'fairQueueDepth',
+    'shedLevel',
     'asyncOldestQueuedSeconds',
   ]) {
     result[name] = Object.fromEntries(

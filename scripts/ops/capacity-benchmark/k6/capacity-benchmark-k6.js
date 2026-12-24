@@ -4,6 +4,7 @@ import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter, Gauge, Trend } from 'k6/metrics';
 import {
+  APPROVED_SPEAKING_AUDIO_URL,
   K6_GRACEFUL_STOP_SECONDS,
   authAndGradingWorkload,
   gradingRouteDeadlinesMs,
@@ -108,7 +109,7 @@ const stubUrl = 'http://benchmark-support:8080';
 const bffSecret = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const refreshCookieName = '__Host-aihub_refresh';
 const speakingJson = {
-  audio_url: 'https://s3.wispace.app/benchmark/audio.wav',
+  audio_url: APPROVED_SPEAKING_AUDIO_URL,
   part: 1,
   question_id: 'capacity_benchmark_p1',
   prompt_text: 'Describe a familiar place.',

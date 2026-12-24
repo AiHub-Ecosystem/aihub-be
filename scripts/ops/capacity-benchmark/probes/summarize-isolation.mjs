@@ -116,8 +116,8 @@ function render() {
     '',
     '## Organizations and shared resources during each stage',
     '',
-    '| Rep | Arm | Offender accepted / responses | Offender refusals | Victim refusals | Held mean / peak: offender, victim | Fair queue max | Pool waiting max | Ownership read mean / max (ms) | Event loop p95 (ms) | Heap ratio p95 | RSS / external max (MiB) | CPU (s) | Async queue age max (s) |',
-    '| ---: | --- | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: |',
+    '| Rep | Arm | Offender accepted / responses | Offender refusals | Victim refusals | Shed level max / requests shed | Held mean / peak: offender, victim | Fair queue max | Pool waiting max | Ownership read mean / max (ms) | Event loop p95 (ms) | Heap ratio p95 | RSS / external max (MiB) | CPU (s) | Async queue age max (s) |',
+    '| ---: | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: |',
   );
   /** @param {Record<string, number>} codes */
   const refusals = (codes) =>
@@ -134,7 +134,7 @@ function render() {
       const { offender, victim } = stage.organizations;
       const read = stage.database.ownershipRead;
       lines.push(
-        `| ${benchmark.repetition} | ${stage.arm} | ${offender.accepted} / ${offender.responses} | ${refusals(offender.refusalsByCode)} | ${refusals(victim.refusalsByCode)} | ${heldText(offender.heldConcurrency)}, ${heldText(victim.heldConcurrency)} | ${number(stage.gauges.fairQueueDepth.contention?.max)} | ${number(stage.gauges.postgresPoolWaiting.contention?.max)} | ${number(read?.meanMs, 1)} / ${number(read?.maxMs, 1)} | ${number(stage.runtime.eventLoopMs.p95, 1)} | ${number(stage.runtime.heapRatio.p95, 3)} | ${mebibytes(stage.runtime.rssBytes.max)} / ${mebibytes(stage.runtime.externalBytes.max)} | ${number(stage.runtime.cpuSeconds, 1)} | ${number(stage.gauges.asyncOldestQueuedSeconds.contention?.max)} |`,
+        `| ${benchmark.repetition} | ${stage.arm} | ${offender.accepted} / ${offender.responses} | ${refusals(stage.refusals.contention.offender)} | ${refusals(stage.refusals.contention.victim)} | ${number(stage.gauges.shedLevel.contention?.max)} / ${stage.counters.aihub_shed_requests_total} | ${heldText(offender.heldConcurrency)}, ${heldText(victim.heldConcurrency)} | ${number(stage.gauges.fairQueueDepth.contention?.max)} | ${number(stage.gauges.postgresPoolWaiting.contention?.max)} | ${number(read?.meanMs, 1)} / ${number(read?.maxMs, 1)} | ${number(stage.runtime.eventLoopMs.p95, 1)} | ${number(stage.runtime.heapRatio.p95, 3)} | ${mebibytes(stage.runtime.rssBytes.max)} / ${mebibytes(stage.runtime.externalBytes.max)} | ${number(stage.runtime.cpuSeconds, 1)} | ${number(stage.gauges.asyncOldestQueuedSeconds.contention?.max)} |`,
       );
     }
   }

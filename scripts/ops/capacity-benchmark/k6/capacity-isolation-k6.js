@@ -4,6 +4,7 @@ import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
 import {
+  APPROVED_SPEAKING_AUDIO_URL,
   K6_GRACEFUL_STOP_SECONDS,
   gradingRouteDeadlinesMs,
 } from '../support/capacity-benchmark-utils.mjs';
@@ -14,6 +15,8 @@ import {
   isolationArms,
   isolationPhaseAt,
   isolationPhases,
+  refusalCodeOf,
+  refusalCodes,
   sumMetricsByName,
   victimRoutes,
 } from '../support/capacity-isolation-utils.mjs';
@@ -68,6 +71,7 @@ const victimResponseIds = JSON.stringify(organizations.victim.responseIds);
 const requests = new Counter('isolation_requests');
 const accepted = new Counter('isolation_accepted');
 const goodput = new Counter('isolation_goodput');
+const refusals = new Counter('isolation_refusals');
 const latency = new Trend('isolation_latency', true);
 const gauge = new Trend('isolation_gauge');
 
@@ -76,6 +80,7 @@ const gauges = {
   postgresPoolWaiting: 'aihub_postgres_pool_waiting',
   downstreamPoolQueued: 'aihub_downstream_pool_queued',
   fairQueueDepth: 'aihub_dispatch_fair_queue_depth',
+  shedLevel: 'aihub_shed_level',
   asyncOldestQueuedSeconds:
     'aihub_speaking_grading_job_oldest_queued_age_seconds',
 };
@@ -88,6 +93,7 @@ const counters = [
   'aihub_downstream_limit_dropped_total',
   'aihub_jwks_resolver_full_total',
   'aihub_postgres_pool_shed_total',
+  'aihub_shed_requests_total',
 ];
 
 /** k6 summarizes a tagged series only when a threshold names it. */
@@ -107,6 +113,13 @@ function reportedSeries() {
         series[`isolation_accepted${tags}`] = ['count>=0'];
         series[`isolation_goodput${tags}`] = ['count>=0'];
         series[`isolation_latency${tags}`] = ['max>=0'];
+      }
+    }
+    for (const [actor] of actors) {
+      for (const code of refusalCodes) {
+        series[
+          `isolation_refusals{actor:${actor},code:${code},phase:${phase}}`
+        ] = ['count>=0'];
       }
     }
     for (const name of Object.keys(gauges)) {
@@ -264,7 +277,7 @@ function grade(actor, route, phase, organization, long, assertion) {
   } else if (route === 'speaking_json') {
     path = '/v1/ielts/speaking/grading-json';
     body = JSON.stringify({
-      audio_url: 'https://s3.wispace.app/benchmark/audio.wav',
+      audio_url: APPROVED_SPEAKING_AUDIO_URL,
       part: 1,
       question_id: 'capacity_benchmark_p1',
       prompt_text: `Describe a familiar place.${marker}`,
@@ -311,11 +324,15 @@ function login(iteration) {
   );
 }
 
-/** @param {string} actor @param {string} route @param {string} phase @param {{status: number, timings: {duration: number}}} response */
+/** @param {string} actor @param {string} route @param {string} phase @param {{status: number, body: string, timings: {duration: number}}} response */
 function record(actor, route, phase, response) {
   const tags = { actor, route, phase };
   requests.add(1, tags);
-  if (response.status < 200 || response.status >= 300) return;
+  if (response.status < 200 || response.status >= 300) {
+    const code = refusalCodeOf(response.status, response.body);
+    refusals.add(1, { actor, code, phase });
+    return;
+  }
   accepted.add(1, tags);
   latency.add(response.timings.duration, tags);
   const deadlines = /** @type {Record<string, number>} */ (

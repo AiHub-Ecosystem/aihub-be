@@ -5,6 +5,7 @@ import test from 'node:test';
 import { summarizeRuntimeSamples } from './probes/runtime-pressure-probe.mjs';
 import {
   LONG_REQUEST_MARKER,
+  assertControlAccepted,
   calibrateTolerance,
   heldConcurrency,
   isLongRequest,
@@ -14,6 +15,7 @@ import {
   judgeVictim,
   organizationActivity,
   pressureCandidate,
+  refusalCodeOf,
   sumMetricsByName,
   victimRoutes,
 } from './support/capacity-isolation-utils.mjs';
@@ -207,6 +209,37 @@ await test('the stub recognizes the marker k6 sends', () => {
     'utf8',
   );
   assert.ok(stub.includes(`LONG_REQUEST_MARKER = '${LONG_REQUEST_MARKER}'`));
+});
+
+await test('names the refusal a caller saw, and stops on a broken control', () => {
+  const overloaded = '{"error":{"code":"SERVICE_OVERLOADED"}}';
+  assert.equal(refusalCodeOf(503, overloaded), 'SERVICE_OVERLOADED');
+  assert.equal(refusalCodeOf(500, '{"error":{"code":"NEW_CODE"}}'), 'OTHER');
+  assert.equal(refusalCodeOf(502, null), 'OTHER');
+  assert.equal(refusalCodeOf(0, null), 'NO_RESPONSE');
+
+  const accepted = {
+    requests: 120,
+    accepted: 1,
+    p50Ms: 1,
+    p95Ms: 1,
+    p99Ms: 1,
+    goodputRps: 1,
+  };
+  const victim = {
+    writing_task2: accepted,
+    speaking_json: accepted,
+    speaking_v2_part: accepted,
+  };
+  assert.doesNotThrow(() => assertControlAccepted(victim, {}));
+  assert.throws(
+    () =>
+      assertControlAccepted(
+        { ...victim, speaking_json: { ...accepted, accepted: 0 } },
+        { INVALID_REQUEST: 120 },
+      ),
+    /never accepted speaking_json: \{"INVALID_REQUEST":120\}/,
+  );
 });
 
 await test('no file k6 loads uses logical assignment, which k6 0.54 cannot parse', () => {

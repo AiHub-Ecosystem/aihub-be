@@ -40,6 +40,7 @@ services:
       BENCHMARK_STUB_LONG_LATENCY_MS: ${BENCHMARK_STUB_LONG_LATENCY_MS:-8000}
     volumes:
       - ./support/capacity-benchmark-support.mjs:/work/capacity-benchmark-support.mjs:ro
+      - ./support/part-grading-response.mjs:/work/part-grading-response.mjs:ro
       - ../../../test/fixtures:/fixtures:ro
       - benchmark-data:/data:ro
     depends_on:
