@@ -29,6 +29,7 @@ export const IMAGE_SURFACE_FILES: readonly string[] = [
   'docker-compose.production.yml',
   'docker-compose.yml',
   'ops/monitoring/exporters.compose.yml',
+  'ops/tunnel/cloudflared.compose.yml',
   'scripts/ops/capacity-benchmark/capacity-benchmark.compose.yml',
   'scripts/ops/firewall/docker-user-guard.spec.sh',
 ];

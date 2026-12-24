@@ -3984,6 +3984,8 @@ secrets:
 - `VPS_APP_DIR`
 - `VPS_SSH_PRIVATE_KEY`
 - `VPS_SSH_KNOWN_HOSTS` (the trusted host-key line for the VPS)
+- `VPS_TUNNEL_HOSTNAME`, `VPS_TUNNEL_CLIENT_ID`, `VPS_TUNNEL_CLIENT_SECRET`
+  (optional; without them SSH is direct, see below)
 - `GHCR_USERNAME`
 - `GHCR_READ_TOKEN` (a token with `read:packages` and nothing else; CD uses it
   to read the registry digest and to log the host in for the pull)
@@ -3991,24 +3993,84 @@ secrets:
   the main-only CI image publisher uses it, to push. The name is historical.
   CD and the host never receive it)
 
+#### SSH through the Cloudflare Tunnel
+
+The hosting provider blocks some GitHub runner addresses, on every port, because
+of the address's reputation (#2533). So the two steps that open an SSH
+connection from a runner, "Read active tier revisions" in CI and "Configure SSH"
+in CD, go through a Cloudflare Tunnel:
+
+```text
+GitHub runner ---> Cloudflare <--- cloudflared on the production host ---> sshd
+```
+
+- `scripts/ci/deploy/route-ssh-through-tunnel.sh` makes a test connection
+  through the tunnel. If it works, the job uses the tunnel and logs
+  `SSH route: tunnel.` Otherwise SSH stays direct and it logs
+  `SSH route: direct (<reason>).` A tunnel outage at that point does not stop a
+  deployment.
+- The choice is made once per job. If the tunnel fails later in a deployment, the
+  deployment fails like any lost SSH connection.
+- SSH keys and strict host-key checking are the same on both routes. SSH is
+  encrypted from the runner to the host, so Cloudflare carries it but cannot read
+  it.
+- A Cloudflare Access policy admits only the service token `aihub-be-cd`.
+  `cloudflared` checks that decision again before it contacts sshd.
+- The tunnel helps CI and CD only. It does not change how API callers reach the
+  host.
+
+**Install on the host.** The container uses the host network to reach sshd on
+loopback, opens no public port, and serves its status on `127.0.0.1:20241`.
+Copy `ops/tunnel/cloudflared.compose.yml` to `~/aihub-cloudflared/` on the host.
+Then write the tunnel token from a workstation signed in to the AIHUB Cloudflare
+account. The token goes over standard input, so it is in no command line:
+
+```sh
+cf tunnels token get <tunnel-id> --quiet | tr -d '"[:space:]' | ssh <user>@<host> \
+  'sudo -n docker run -i --rm --network none -v "$HOME/aihub-cloudflared:/t" alpine:3.20 \
+     sh -c "umask 077; cat > /t/token; chown 65532:65532 /t/token; chmod 400 /t/token"'
+```
+
+Start it, and expect `"status":200` and four ready connections:
+
+```sh
+sudo -n docker compose -f ~/aihub-cloudflared/cloudflared.compose.yml up -d
+curl -s http://127.0.0.1:20241/ready
+```
+
+**Restart or upgrade.** Do it when no deployment is running, because an open SSH
+session through the tunnel is cut. To restart:
+`sudo -n docker restart aihub-cloudflared`. To upgrade, change the image in the
+compose file and the version and checksum in the script together, copy the
+compose file to the host, and run `up -d` again.
+
+**Rotate the service token.** It expires on **2027-12-24**; after that every job
+uses direct SSH. In Cloudflare Zero Trust, rotate the client secret of
+`aihub-be-cd` and keep the previous one valid for a few hours. Set
+`VPS_TUNNEL_CLIENT_SECRET` in the `production` environment, then confirm that the
+next CI run on `main` logs `SSH route: tunnel.` If the token has leaked, do not
+keep the previous secret valid.
+
+**Deploy while the tunnel is down.** Nothing needs changing, because the job uses
+direct SSH. If direct SSH also fails, continue below.
+
 #### When a runner cannot reach the host over SSH
 
-Two steps open an SSH connection from a GitHub runner: "Read active tier
-revisions" in CI and "Configure SSH" in CD. Some runners cannot reach the host
-while it is healthy (#2516). Both steps stop after three connection timeouts and
+This applies when a job logs `SSH route: direct` and the direct connection then
+times out. Both steps stop after three connection timeouts and
 log `class=connection_timeout`, the runner's public address, and whether the
 host answered on port 443. They never log the host's address, user, or port.
 
 1. Check that the host is up from another network: `ops/status.sh`, or the
-   public `/health` route.
-2. If it is up, use "Re-run failed jobs" on that run. GitHub assigns another
-   runner, and both steps come before any change on the host. If the failed run
-   is CI, CD starts by itself once CI passes.
-3. If two re-runs also fail, stop and record the `SSH setup diagnostics` line of
-   each attempt in #2533. Do not open another public port: the failure has also
-   been seen on port 443.
-
-If the host is down from every network, this section does not apply.
+   public `/health` route. If the host is down, this section does not apply.
+2. Check the tunnel on the host with the `/ready` command above, and read
+   `sudo -n docker logs --tail 50 aihub-cloudflared`.
+3. If the host is up, use "Re-run failed jobs" on that run. GitHub assigns
+   another runner, and both steps come before any change on the host. If the
+   failed run is CI, CD starts by itself once CI passes.
+4. If two re-runs also fail, stop and record the `SSH setup diagnostics` line of
+   each attempt in #2533. Do not open another public port: the block covers every
+   port.
 
 #### Registry credentials
 
