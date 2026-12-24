@@ -844,7 +844,8 @@ standing reserve must be smaller than the environment ceiling. Organization and
 environment concurrency defaults are 1 and 10 through the corresponding
 `AIHUB_SANDBOX_*_MAX_CONCURRENT` settings.
 
-The Operator CLI accepts `sandbox_standing` with `org:grant-entitlement`.
+The Operator CLI accepts `sandbox_standing` with `org:grant-entitlement`, and
+`org:set-terms --entitlements` removes it when the new list leaves it out.
 Existing reservations retain their pool through entitlement changes. New
 reservations read current entitlements directly from the control plane.
 The Organization's own allowance still applies. See
