@@ -88,14 +88,21 @@ If any verification check fails, CD aborts immediately without establishing an S
 
 ## Release approval (#2063)
 
-The `production` GitHub environment requires one approval from
-`@lengocanh2005it` before the `deploy` job starts
+The `approve` job in `cd.yml` waits for one approval from `@lengocanh2005it`
+before the `deploy` job starts. The reviewer is set on the `production-release`
+GitHub environment, which holds no secrets
 ([ADR-0267](../adr/0267-a-production-release-waits-for-one-named-human-approval-in-github.md)).
 A push to `main` that passes CI leaves the deployment in "Waiting for review"
-on the run page; nothing contacts the host until someone approves it. The
-`resolve` job no longer references the environment, so there is exactly one
-approval per run, and it covers both the Production and Sandbox tiers of
-that run. Self-approval is allowed; there is no wait timer.
+on the run page; nothing contacts the host until someone approves it. There is
+exactly one approval per run, and it covers both the Production and Sandbox
+tiers of that run. Self-approval is allowed; there is no wait timer. GitHub
+fails a run that nobody approves within 30 days.
+
+Do not add a reviewer to the `production` environment. CI on `main` uses it to
+read the deployed revision and to publish the image, so those jobs would wait
+too. If `production-release` loses its reviewer, the `approve` job fails and
+nothing is deployed; restore the reviewer in the repository's environment
+settings and re-run the failed job.
 
 An operator approves with the run page button or
 `gh api repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments` to
@@ -106,10 +113,11 @@ Rejecting uses `state=rejected`.
 **Incident path.** Rollback never waits for an approval: it runs inside an
 already-approved job or directly on the host with
 `./scripts/ops/blue-green/blue-green-host.sh rollback <production|sandbox>`.
-A deployment waiting for approval still holds the `production-deploy`
-concurrency group (`cancel-in-progress: false`), so cancel it
-(`gh run cancel <run-id>`) or approve it before re-running. In an emergency,
-roll back on the host and ignore the queued run.
+A run waiting for approval does not hold the `production-deploy` concurrency
+group, because only the `deploy` job is in it. In an emergency, roll back on the
+host and leave the waiting run unapproved, or cancel it with
+`gh run cancel <run-id>`. Re-running a failed `deploy` job of an approved run
+does not ask again.
 
 **Old pending runs.** Approving a run whose revision is no longer current
 `main` is safe: `deploy-target-guard.cjs` refuses a superseded target, so the
