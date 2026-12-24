@@ -115,21 +115,6 @@ export class SpeakingV2WorkflowEngine {
     );
   }
 
-  private async recordSuccessful(
-    context: SpeakingV2WorkflowContext,
-    owner: SpeakingV2ResultOwner,
-    kind: SpeakingV2ResultKind,
-    id: string,
-  ): Promise<void> {
-    try {
-      await this.resultOwnership.record(owner, kind, id);
-    } catch (error) {
-      const evidence = context.metering.evidence;
-      if (evidence !== undefined) evidence.settled = true;
-      throw error;
-    }
-  }
-
   private async gradeQuestion(
     context: QuestionContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2QuestionResult>> {
@@ -158,14 +143,13 @@ export class SpeakingV2WorkflowEngine {
       },
       async (result) => {
         const owner = this.owner(context);
-        await this.recordSuccessful(
-          context,
+        await this.resultOwnership.record(
           owner,
           'response',
           result.data.meta.response_id,
         );
         if (partResultId !== undefined) {
-          await this.recordSuccessful(context, owner, 'part', partResultId);
+          await this.resultOwnership.record(owner, 'part', partResultId);
         }
       },
     );
@@ -195,14 +179,9 @@ export class SpeakingV2WorkflowEngine {
           throw internalError('Speaking Part input was not prepared');
         }
         const owner = this.owner(context);
-        await this.recordSuccessful(
-          context,
-          owner,
-          'part',
-          input.part_result_id,
-        );
+        await this.resultOwnership.record(owner, 'part', input.part_result_id);
         if (input.test_id !== undefined) {
-          await this.recordSuccessful(context, owner, 'test', input.test_id);
+          await this.resultOwnership.record(owner, 'test', input.test_id);
         }
       },
     );
@@ -234,8 +213,7 @@ export class SpeakingV2WorkflowEngine {
         if (input === undefined) {
           throw internalError('Speaking Test input was not prepared');
         }
-        await this.recordSuccessful(
-          context,
+        await this.resultOwnership.record(
           this.owner(context),
           'test',
           input.test_id,

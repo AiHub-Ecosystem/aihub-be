@@ -133,6 +133,7 @@ it.each([0, 1] as const)(
           finalize: async () => {
             finalizing.resolve();
             await settleFinalization.promise;
+            return 'landed';
           },
           recordUndeliveredResponse: async () => undefined,
         },

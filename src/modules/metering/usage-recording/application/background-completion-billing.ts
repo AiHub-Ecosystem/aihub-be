@@ -1,5 +1,8 @@
 import { type AppError, internalError } from '@/common/errors/app-error';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import type {
+  MeteringFinalizeInput,
+  MeteringFinalizerPort,
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type MeteringEvidence,
   attributionFromEvidence,
@@ -63,7 +66,8 @@ async function withTimeout<T>(
  * `innerCompletedTimeoutMs`. A throwing or stalled inner listener therefore
  * cannot skip billing or delay it forever. A failed billing write rejects out
  * of `completed` after the inner completion still runs, and leaves the
- * evidence unsettled so #510's durable recovery can find the missing usage.
+ * evidence unsettled; #510's sweep writes the missing row from the evidence
+ * stored with the result.
  * This ordering alone does not recover a process killed between result
  * persistence and charging — that gap is #510's, not this callback's.
  */
@@ -97,7 +101,7 @@ export function billBackgroundCompletion(
 
       let billingError: unknown;
       try {
-        await input.finalizer.finalize({
+        await writeDurably(input.finalizer, {
           requestId: backgroundCompletionRequestId(input.requestId),
           ...attributionFromEvidence(evidence),
           outcome: 'success',
@@ -130,7 +134,7 @@ export function billBackgroundCompletion(
 
       let recordError: unknown;
       try {
-        await input.finalizer.finalize({
+        await writeDurably(input.finalizer, {
           requestId: backgroundCompletionRequestId(input.requestId),
           ...attributionFromEvidence(evidence),
           outcome: 'internal_error',
@@ -154,6 +158,21 @@ export function billBackgroundCompletion(
       }
     },
   };
+}
+
+/**
+ * The finalizer reports a lost write instead of rejecting. Here nothing waits
+ * for a response, so an unconfirmed row rejects and the caller cannot mark
+ * the evidence settled (#945).
+ */
+async function writeDurably(
+  finalizer: MeteringFinalizerPort,
+  record: MeteringFinalizeInput,
+): Promise<void> {
+  const result = await finalizer.finalize(record);
+  if (result !== 'landed') {
+    throw internalError(`background completion usage write: ${result}`);
+  }
 }
 
 /** The record id: the request it completes, so the two read side by side. */

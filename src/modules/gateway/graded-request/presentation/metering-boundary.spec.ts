@@ -15,6 +15,7 @@ import {
 import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
+  MeteringWriteResult,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { SuccessEnvelopeInterceptor } from './success-envelope.interceptor';
 
@@ -45,8 +46,9 @@ function contextFor(
 class FakeFinalizer implements MeteringFinalizerPort {
   readonly inputs: MeteringFinalizeInput[] = [];
 
-  async finalize(input: MeteringFinalizeInput): Promise<void> {
+  async finalize(input: MeteringFinalizeInput): Promise<MeteringWriteResult> {
     this.inputs.push(input);
+    return 'landed';
   }
 
   async recordUndeliveredResponse(): Promise<void> {
@@ -196,6 +198,7 @@ describe('metering request boundary', () => {
     jest.spyOn(finalizer, 'finalize').mockImplementation(async (input) => {
       events.push('metering');
       finalizer.inputs.push(input);
+      return 'landed';
     });
 
     const envelope = await firstValueFrom(

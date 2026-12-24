@@ -14,6 +14,7 @@ import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox
 import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
+  MeteringWriteResult,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type {
   SpeakingAudioAssetStoragePort,
@@ -215,7 +216,10 @@ export function harness(
     };
   });
   const orchestrator = { execute } as unknown as GradingOrchestratorPort;
-  const finalize = jest.fn(async (_input: MeteringFinalizeInput) => undefined);
+  const finalize = jest.fn(
+    async (_input: MeteringFinalizeInput): Promise<MeteringWriteResult> =>
+      'landed',
+  );
   const recordUndeliveredResponse = jest.fn(async () => undefined);
   const finalizer = {
     finalize,

@@ -105,7 +105,7 @@ export class OpenApiControllerHarness {
       });
     this.app.useGlobalFilters(
       new HttpExceptionFilter({
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       }),
     );

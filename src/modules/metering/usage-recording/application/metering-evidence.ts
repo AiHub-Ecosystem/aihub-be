@@ -3,6 +3,7 @@ import { isRecord } from '@/common/is-record';
 import type {
   MeteringFinalizeInput,
   MeteringModel,
+  MeteringOutcome,
   MeteringStatus,
   MeteringUsage,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
@@ -12,6 +13,15 @@ export interface GradedRequestTiming {
   readonly retryBudget: 'keyed_writing' | 'none';
   completionStartedAt?: number;
   completionMs?: number;
+}
+
+/** How a request ended: the facts its Metering record is written with. */
+export interface MeteringCompletion {
+  readonly requestId: string;
+  readonly outcome: MeteringOutcome;
+  readonly httpStatus: number;
+  readonly errorCode?: string;
+  readonly totalMs: number;
 }
 
 /**
@@ -73,6 +83,18 @@ export interface MeteringEvidence {
    * so the finalize-time and post-finalize triggers cannot write two rows.
    */
   undeliveredRecorded?: boolean;
+  /**
+   * The first completion of this request. It decides the record: a later
+   * completion only retries its write, so an error raised after a successful
+   * grading cannot take the place of the charge (#945).
+   */
+  completion?: MeteringCompletion;
+  /** The write in flight, so two callers cannot write one request at once. */
+  completing?: Promise<void>;
+  /**
+   * Whether the usage row is confirmed durable. A failed or timed-out write
+   * leaves this false, and the record can still be written (#945).
+   */
   settled: boolean;
 }
 
@@ -87,6 +109,9 @@ export type MeteringGatheredEvidence = Omit<
   | 'apiKeyId'
   | 'environment'
   | 'settled'
+  // Owned by the completion path alone.
+  | 'completion'
+  | 'completing'
   // The finalizer alone decides the record's status, so no gathered writer can
   // claim to know it. The finalizer stamps it directly on the evidence.
   | 'meteringStatus'

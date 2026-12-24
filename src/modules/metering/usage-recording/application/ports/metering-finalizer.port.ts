@@ -93,8 +93,21 @@ export interface MeteringFinalizeInput {
   readonly connectionAbortedBeforeResponse?: boolean;
 }
 
+/**
+ * What became of the usage row. Only `landed` confirms a durable record.
+ * `failed` left no row; `timeout` stopped waiting for an insert that may
+ * still land, so a caller must treat it as unconfirmed (#945).
+ */
+export type MeteringWriteResult = 'landed' | 'failed' | 'timeout';
+
 export interface MeteringFinalizerPort {
-  finalize(input: MeteringFinalizeInput): Promise<void>;
+  /**
+   * Writes the record and reports whether its row is durable. A failed write
+   * is a result, not a rejection, so it never reaches the customer response.
+   * Finalizing the same request again is safe: the insert keeps one row per
+   * request ID and the quota counter counts a request once.
+   */
+  finalize(input: MeteringFinalizeInput): Promise<MeteringWriteResult>;
   /**
    * Records an Undelivered response detected after the Metering record was
    * already written (the client left while the reply was being sent).

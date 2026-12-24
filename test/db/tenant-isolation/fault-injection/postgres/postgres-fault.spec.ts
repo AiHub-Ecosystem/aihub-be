@@ -89,7 +89,7 @@ async function answerFor(error: unknown) {
     },
   };
   await new HttpExceptionFilter({
-    finalize: async () => undefined,
+    finalize: async () => 'landed',
     recordUndeliveredResponse: async () => undefined,
   }).catch(
     error,

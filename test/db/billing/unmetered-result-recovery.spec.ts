@@ -4,11 +4,15 @@ import { ulid } from 'ulid';
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { meteringSnapshotFromResult } from '@/modules/gateway/graded-request/application/grading-orchestrator';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
+import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import type { QuotaCounterOverwriteRequest } from '@/modules/metering/quota/application/quota-counter.port';
 import { QuotaReconciliationService } from '@/modules/metering/quota/application/quota-reconciliation';
 import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastructure/postgres-monthly-billable-usage';
 import { PostgresQuotaReconciliationRepository } from '@/modules/metering/quota/infrastructure/postgres-quota-reconciliation.repository';
+import { billBackgroundCompletion } from '@/modules/metering/usage-recording/application/background-completion-billing';
+import { completeRequestMetering } from '@/modules/metering/usage-recording/application/metering-completion';
+import type { MeteringEvidence } from '@/modules/metering/usage-recording/application/metering-evidence';
 import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
 import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { storeMeteringEvidenceForRequest } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
@@ -134,6 +138,7 @@ async function executeWriting(input: {
   readonly idempotencyKey?: string;
   readonly workDelayMs?: number;
   readonly responseDeadlineMs?: number;
+  readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
   readonly calls: { count: number };
 }): Promise<WritingResult> {
   const receivedAt = new Date();
@@ -159,6 +164,9 @@ async function executeWriting(input: {
         receivedAt.getTime() + (input.responseDeadlineMs ?? 5_000),
       ),
       storeMeteringEvidence: evidenceProvider(input.requestId, receivedAt),
+      ...(input.backgroundLifecycle === undefined
+        ? {}
+        : { backgroundLifecycle: input.backgroundLifecycle }),
     },
     async () => {
       input.calls.count += 1;
@@ -527,6 +535,155 @@ async function backdateSpeakingJob(jobId: string): Promise<void> {
     [jobId],
   );
 }
+
+/** PostgreSQL itself refuses every usage insert while the callback runs. */
+async function withRefusedUsageInserts(run: () => Promise<void>) {
+  await pool.query(`
+    CREATE FUNCTION refuse_usage_insert() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'usage insert refused'; END $$;
+    CREATE TRIGGER refuse_usage_insert BEFORE INSERT ON usage_records
+    FOR EACH ROW EXECUTE FUNCTION refuse_usage_insert();
+  `);
+  try {
+    await run();
+  } finally {
+    await pool.query(`
+      DROP TRIGGER refuse_usage_insert ON usage_records;
+      DROP FUNCTION refuse_usage_insert();
+    `);
+  }
+}
+
+describe('evidence is settled only by a durable usage row (#945)', () => {
+  const metering = new MeteringService(
+    usageRepository,
+    undefined,
+    INERT_QUOTA_COUNTER,
+  );
+
+  function requestEvidence(
+    overrides: Partial<MeteringEvidence> = {},
+  ): MeteringEvidence {
+    return {
+      operation: OPERATION,
+      organizationId,
+      apiKeyId: KEY,
+      environment: 'production',
+      actorId: ACTOR,
+      modelCalled: true,
+      usage: USAGE,
+      settled: false,
+      ...overrides,
+    };
+  }
+
+  it('keeps the original recoverable after a refused insert, beside a settled replay', async () => {
+    const calls = { count: 0 };
+    const requestId = `req_${ulid()}`;
+    const replayId = `req_${ulid()}`;
+    const idempotencyKey = `key-${requestId}`;
+    const success = {
+      outcome: 'success',
+      httpStatus: 200,
+      totalMs: 100,
+    } as const;
+    await executeWriting({ requestId, idempotencyKey, calls });
+
+    const original = requestEvidence();
+    await withRefusedUsageInserts(async () => {
+      await completeRequestMetering(original, metering, {
+        ...success,
+        requestId,
+      });
+    });
+    expect(original.settled).toBe(false);
+    expect(await usageRows()).toHaveLength(0);
+
+    await executeWriting({ requestId: replayId, idempotencyKey, calls });
+    const replay = requestEvidence({ idempotentReplay: true });
+    await completeRequestMetering(replay, metering, {
+      ...success,
+      requestId: replayId,
+    });
+    expect(replay.settled).toBe(true);
+    expect(original.settled).toBe(false);
+
+    // Both recovery routes run: the caller's retry and the durable sweep.
+    await completeRequestMetering(original, metering, {
+      ...success,
+      requestId,
+    });
+    await backdateIdempotency(requestId, '10 minutes');
+    await recovery.recover(new Date());
+
+    expect(original.settled).toBe(true);
+    expect(calls.count).toBe(1);
+    const rows = await usageRows();
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.request_id === requestId)).toMatchObject({
+      billable_requests: 1,
+      input_tokens: 10,
+      recovered_at: null,
+    });
+    expect(rows.find((row) => row.request_id === replayId)).toMatchObject({
+      billable_requests: 0,
+    });
+  });
+
+  it('leaves a background charge unsettled after a refused insert, and the sweep writes it once', async () => {
+    const calls = { count: 0 };
+    const requestId = `req_${ulid()}`;
+    const evidence = requestEvidence();
+    const receivedAt = new Date();
+    const billed = Promise.withResolvers<unknown>();
+    const lifecycle = billBackgroundCompletion({
+      requestId,
+      receivedAt,
+      evidence,
+      finalizer: metering,
+    });
+
+    await withRefusedUsageInserts(async () => {
+      await expect(
+        executeWriting({
+          requestId,
+          calls,
+          workDelayMs: 90,
+          responseDeadlineMs: 40,
+          backgroundLifecycle: {
+            started: () => undefined,
+            settled: () => undefined,
+            completed: async () => {
+              try {
+                billed.resolve(await lifecycle?.completed?.());
+              } catch (error) {
+                billed.resolve(error);
+              }
+            },
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+      await expect(billed.promise).resolves.toMatchObject({
+        code: 'INTERNAL_ERROR',
+      });
+    });
+    expect(evidence.settled).toBe(false);
+    expect(await usageRows()).toHaveLength(0);
+
+    await backdateIdempotency(requestId, '10 minutes');
+    await recovery.recover(new Date());
+    await recovery.recover(new Date());
+
+    expect(calls.count).toBe(1);
+    expect(await usageRows()).toMatchObject([
+      {
+        request_id: `${requestId}:background`,
+        billable_requests: 1,
+        billing_basis: 'background_completion',
+      },
+    ]);
+  });
+});
 
 describe('Speaking Unmetered result recovery (#510)', () => {
   it('recovers a succeeded job whose Metering handoff never ran, even after the reservation sweep', async () => {

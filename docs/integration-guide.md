@@ -1479,7 +1479,7 @@ AIHUB ownership record, so their `/v2` GETs and aggregation references now
 return `NOT_FOUND`; grade them again to create owned results.
 
 If AIHUB cannot record ownership after the provider has graded a request, the
-call answers `503 DATABASE_UNAVAILABLE` (retryable) and is not metered. The
+call answers `503 DATABASE_UNAVAILABLE` (retryable) and is not billed. The
 graded result is not returned and no ownership is recorded. The `/v2` Speaking
 routes keep no replay, so a retry sends the request to the provider again and is
 graded and metered as a new call.

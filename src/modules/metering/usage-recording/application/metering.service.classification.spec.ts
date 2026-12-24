@@ -19,7 +19,7 @@ describe('MeteringService', () => {
       INERT_QUOTA_COUNTER,
     );
 
-    await expect(service.finalize(input)).resolves.toBeUndefined();
+    await expect(service.finalize(input)).resolves.toBe('failed');
     expect(logger.records).toHaveLength(1);
     expect(logger.records[0]).toEqual(
       expect.objectContaining({ requestId: input.requestId }),

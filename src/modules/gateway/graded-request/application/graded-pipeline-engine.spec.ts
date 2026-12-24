@@ -158,7 +158,7 @@ function engineWith(
     options.finalizer ??
       // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- partial finalizer fixture
       ({
-        finalize: jest.fn(async () => undefined),
+        finalize: jest.fn(async () => 'landed'),
       } as unknown as MeteringFinalizerPort),
     gate,
     options.idempotency ?? ({} as IdempotencyServicePort),

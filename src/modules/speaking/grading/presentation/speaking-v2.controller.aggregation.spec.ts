@@ -5,6 +5,18 @@ import {
   payloadJson,
 } from '../../../../../test/support/speaking/speaking-v2.controller.spec-support';
 
+/**
+ * The provider graded, but AIHUB could not record who owns the result. A
+ * failed outcome never bills, and the row still says the model ran.
+ */
+const UNOWNED_RESULT = {
+  outcome: 'internal_error',
+  httpStatus: 503,
+  errorCode: 'DATABASE_UNAVAILABLE',
+  modelCalled: true,
+};
+const UNOWNED_RESULT_RECORD: unknown = expect.objectContaining(UNOWNED_RESULT);
+
 describe('Speaking v2 HTTP flow', () => {
   const harness = new SpeakingV2Harness();
 
@@ -25,14 +37,17 @@ describe('Speaking v2 HTTP flow', () => {
     harness.ownership.failWrites = true;
     expect((await send()).statusCode).toBe(503);
     expect(harness.providerCalls).toBe(1);
-    expect(harness.meteringFinalized).toEqual([]);
+    expect(harness.meteringFinalized).toEqual([UNOWNED_RESULT_RECORD]);
     expect(harness.ownership.holds('part', 'part-retry')).toBe(false);
 
     harness.ownership.failWrites = false;
     expect((await send()).statusCode).toBe(200);
     expect(harness.providerCalls).toBe(2);
     expect(harness.ownership.holds('part', 'part-retry')).toBe(true);
-    expect(harness.meteringFinalized).toHaveLength(1);
+    expect(harness.meteringFinalized).toEqual([
+      UNOWNED_RESULT_RECORD,
+      expect.objectContaining({ outcome: 'success', httpStatus: 200 }),
+    ]);
   });
 
   it.each([
@@ -45,7 +60,7 @@ describe('Speaking v2 HTTP flow', () => {
       { test_id: 'test-9', part_result_ids: ['part-1'] },
     ],
   ])(
-    'fails closed without metering when an aggregation at %s cannot be recorded',
+    'fails closed and records the model call unbilled when an aggregation at %s cannot be recorded (#945)',
     async (url, payload) => {
       harness.ownership.failWrites = true;
       const response = await harness.app.inject({
@@ -58,7 +73,7 @@ describe('Speaking v2 HTTP flow', () => {
       expect(payloadJson(response)).toMatchObject({
         error: { code: 'DATABASE_UNAVAILABLE', retryable: true },
       });
-      expect(harness.meteringFinalized).toEqual([]);
+      expect(harness.meteringFinalized).toEqual([UNOWNED_RESULT_RECORD]);
     },
   );
 
@@ -78,7 +93,14 @@ describe('Speaking v2 HTTP flow', () => {
     expect(payloadJson(response)).toMatchObject({
       error: { code: 'DATABASE_UNAVAILABLE', retryable: true },
     });
-    expect(harness.meteringFinalized).toEqual([]);
+    expect(harness.meteringFinalized).toEqual([
+      expect.objectContaining({
+        ...UNOWNED_RESULT,
+        operation: 'speaking.v2.question-grading',
+        // What the provider reported in the captured question response.
+        usage: { inputTokens: 13616, outputTokens: 1697, totalTokens: 15313 },
+      }),
+    ]);
   });
 
   it.each([

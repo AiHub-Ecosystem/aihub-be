@@ -10,6 +10,7 @@ import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
   MeteringStatus,
+  MeteringWriteResult,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
 import type {
@@ -182,7 +183,7 @@ export class MeteringService implements MeteringFinalizerPort {
     private readonly undeliveredRepository: UndeliveredResponseRepositoryPort = NOOP_UNDELIVERED_REPOSITORY,
   ) {}
 
-  async finalize(input: MeteringFinalizeInput): Promise<void> {
+  async finalize(input: MeteringFinalizeInput): Promise<MeteringWriteResult> {
     let record = buildUsageRecord(input, this.catalog);
     const spend = {
       organizationId: input.organizationId,
@@ -237,6 +238,7 @@ export class MeteringService implements MeteringFinalizerPort {
         operation: input.operation,
       });
     }
+    return outcome;
   }
 
   async recordUndeliveredResponse(
@@ -273,7 +275,7 @@ export class MeteringService implements MeteringFinalizerPort {
 
   private async writeBounded(
     record: UsageRecord,
-  ): Promise<'landed' | 'failed' | 'timeout'> {
+  ): Promise<MeteringWriteResult> {
     const startedAt = performance.now();
     const outcome = await this.runBounded(async () =>
       this.repository.insert(record),
@@ -296,14 +298,14 @@ export class MeteringService implements MeteringFinalizerPort {
 
   private async runBounded(
     run: () => Promise<void>,
-  ): Promise<'landed' | 'failed' | 'timeout'> {
+  ): Promise<MeteringWriteResult> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = Symbol('timedOut');
     const timeout = new Promise<typeof timedOut>((resolve) => {
       timer = setTimeout(() => resolve(timedOut), METERING_WRITE_TIMEOUT_MS);
     });
-    // The insert that outlives the race still lands when it lands; nothing
-    // retries it, so it cannot duplicate a record another attempt wrote.
+    // The insert that outlives the race still lands when it lands. A retry of
+    // it cannot duplicate the record: the insert keeps one row per request ID.
     const landed = Promise.resolve()
       .then(run)
       .then(() => ({ kind: 'landed' as const }))

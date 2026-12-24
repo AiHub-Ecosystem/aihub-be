@@ -72,7 +72,7 @@ let breakers: DownstreamCircuitBreakers;
 let submit: SubmitSpeakingGradingJob;
 let worker: ProcessSpeakingGradingJob;
 const providerRequest = jest.fn(() => PROVIDER_RESPONSE);
-const finalize = jest.fn(async () => undefined);
+const finalize = jest.fn(async () => 'landed' as const);
 const recordWorkerDispatch = jest.fn();
 const beginAttempt = jest.fn(async () => 'attempt');
 

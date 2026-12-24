@@ -167,7 +167,7 @@ function runEngine(
   const engine = new GradedPipelineEngine(
     orchestrator,
     {
-      finalize: async () => undefined,
+      finalize: async () => 'landed',
       recordUndeliveredResponse: async () => undefined,
     },
     createAdmissionGate({
