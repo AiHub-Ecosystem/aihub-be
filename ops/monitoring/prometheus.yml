@@ -40,9 +40,17 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: [172.27.0.1:19103]
-        labels: { host: production, environment: production, slot: a, __metrics_path__: /metrics/slot-a }
+        labels:
+          host: production
+          environment: production
+          slot: a
+          __metrics_path__: /metrics/slot-a
       - targets: [172.27.0.1:19103]
-        labels: { host: production, environment: production, slot: b, __metrics_path__: /metrics/slot-b }
+        labels:
+          host: production
+          environment: production
+          slot: b
+          __metrics_path__: /metrics/slot-b
 
   - job_name: aihub-sandbox-app
     metrics_path: /metrics

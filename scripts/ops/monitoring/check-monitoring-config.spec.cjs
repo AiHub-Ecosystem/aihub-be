@@ -268,13 +268,13 @@ void test('scrapes both application metrics endpoints through private forwards',
     assert.match(
       prometheus,
       new RegExp(
-        `environment: production, slot: ${slot}, __metrics_path__: /metrics/slot-${slot} }`,
+        `environment: production\\s+slot: ${slot}\\s+__metrics_path__: /metrics/slot-${slot}\\n`,
       ),
     );
     assert.match(
       sandboxTargets,
       new RegExp(
-        `environment: sandbox, slot: ${slot}, __metrics_path__: /metrics/slot-${slot} }`,
+        `environment: sandbox\\s+slot: ${slot}\\s+__metrics_path__: /metrics/slot-${slot}\\n`,
       ),
     );
   }
