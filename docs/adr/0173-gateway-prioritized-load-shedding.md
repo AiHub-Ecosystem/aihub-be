@@ -1,6 +1,6 @@
 # ADR-0173: The gateway sheds load by request tier and keeps the tier local
 
-- Status: Accepted; single-Organization downshift denominator amended by [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md); trigger and shed tiers amended by [ADR-0279](0279-shed-grading-only-when-the-fair-share-cannot-serve.md), implementation pending (#2554)
+- Status: Accepted; single-Organization downshift denominator amended by [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md); trigger and shed tiers amended by [ADR-0279](0279-shed-grading-only-when-the-fair-share-cannot-serve.md); [ADR-0280](0280-full-ai-service-slots-refuse-only-the-excess.md) removes the AI Service saturation trigger, implementation pending (#2567)
 - Date: 2026-11-17
 - Related issue: [#1591](https://github.com/AiHub-Ecosystem/aihub-be/issues/1591)
 - Related: [ADR-0185](0185-adaptive-concurrency-limit-for-ai-service-dispatch.md), [ADR-0192](0192-gateway-multi-instance-admission.md), [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398), [#581](https://github.com/AiHub-Ecosystem/aihub-be/issues/581)
