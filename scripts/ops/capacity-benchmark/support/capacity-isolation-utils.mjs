@@ -10,8 +10,9 @@ export const LONG_REQUEST_MARKER = 'BENCHMARK_LONG';
 /** @typedef {'writing_task2' | 'speaking_json' | 'speaking_v2_part'} VictimRoute */
 /** @typedef {'warmup' | 'contention' | 'recovery'} IsolationPhase */
 /** @typedef {'short' | 'short_and_long' | 'long'} LatencyMix */
-/** @typedef {'control' | 'same_operation' | 'tenant_slow' | 'provider_slow' | 'aggregation_max' | 'jwks_max' | 'assertion_abuse' | 'login_storm'} IsolationArm */
-/** @typedef {{offenderRateRps: number, offenderRoutes: string[], offenderMix: LatencyMix, victimMix: LatencyMix}} ArmWorkload */
+/** @typedef {'control' | 'same_operation' | 'tenant_slow' | 'provider_slow' | 'aggregation_max' | 'jwks_max' | 'assertion_abuse' | 'login_storm' | 'cpu_50' | 'cpu_30' | 'cpu_20' | 'cpu_15' | 'cpu_10' | 'heap_60' | 'heap_75' | 'heap_85'} IsolationArm */
+/** @typedef {{offenderRateRps: number, offenderRoutes: string[], offenderMix: LatencyMix, victimMix: LatencyMix, squeeze?: ProcessSqueeze}} ArmWorkload */
+/** @typedef {{cpus?: number, heapRatio?: number}} ProcessSqueeze */
 /** @typedef {{requests: number, accepted: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, goodputRps: number}} RouteOutcome */
 /** @typedef {Record<string, RouteOutcome>} RouteOutcomes */
 /** @typedef {{calibratedFrom: string, workload: string, p95Ratio: number, minimumAcceptedShare: number}} IsolationTolerance */
@@ -26,6 +27,17 @@ export const victimRoutes = [
 
 /** @type {IsolationPhase[]} */
 export const isolationPhases = ['warmup', 'contention', 'recovery'];
+
+/** @param {ProcessSqueeze} squeeze @returns {ArmWorkload} */
+function squeezed(squeeze) {
+  return {
+    offenderRateRps: 0,
+    offenderRoutes: [],
+    offenderMix: 'short',
+    victimMix: 'short',
+    squeeze,
+  };
+}
 
 /** @type {Record<IsolationArm, ArmWorkload>} */
 export const isolationArms = {
@@ -81,6 +93,16 @@ export const isolationArms = {
     offenderMix: 'short',
     victimMix: 'short',
   },
+  // No offender: the same victim traffic while the process itself runs short of
+  // CPU or heap, to find the pressure at which its p95 breaks (#2424).
+  cpu_50: squeezed({ cpus: 0.5 }),
+  cpu_30: squeezed({ cpus: 0.3 }),
+  cpu_20: squeezed({ cpus: 0.2 }),
+  cpu_15: squeezed({ cpus: 0.15 }),
+  cpu_10: squeezed({ cpus: 0.1 }),
+  heap_60: squeezed({ heapRatio: 0.6 }),
+  heap_75: squeezed({ heapRatio: 0.75 }),
+  heap_85: squeezed({ heapRatio: 0.85 }),
 };
 
 /** @param {string} name @returns {name is IsolationArm} */
@@ -285,15 +307,22 @@ export function calibrateTolerance(controlsByRun, minimumSamples) {
  * those that did not. Only a separating signal yields a threshold candidate
  * for #2424; otherwise the break had another cause.
  *
- * @param {Array<{value: number | null, breached: boolean}>} stages
+ * One sample over the threshold starts a refusal that lasts at least the
+ * 20-second hold window. So a stage that kept the victim whole counts with its
+ * highest sample, and a stage that broke it with its p95: about one sample in
+ * 20, enough to keep the refusal active.
+ *
+ * @param {Array<{p95: number | null, max: number | null, breached: boolean}>} stages
  * @returns {{highestIsolated: number | null, lowestBreached: number | null, separates: boolean}}
  */
 export function pressureCandidate(stages) {
   /** @param {boolean} breached */
   const values = (breached) =>
-    stages.flatMap((stage) =>
-      stage.breached === breached && stage.value !== null ? [stage.value] : [],
-    );
+    stages
+      .flatMap((stage) =>
+        stage.breached === breached ? [breached ? stage.p95 : stage.max] : [],
+      )
+      .filter((value) => value !== null);
   const isolated = values(false);
   const broken = values(true);
   const highestIsolated = isolated.length === 0 ? null : Math.max(...isolated);

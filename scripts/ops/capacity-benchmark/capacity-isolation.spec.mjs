@@ -119,21 +119,22 @@ await test('spreads controls across the run and keeps every arm once', () => {
 await test('names a pressure threshold only when the signal separates the break', () => {
   assert.deepEqual(
     pressureCandidate([
-      { value: 20, breached: false },
-      { value: 35, breached: false },
-      { value: 90, breached: true },
+      { p95: 20, max: 35, breached: false },
+      { p95: 25, max: 30, breached: false },
+      { p95: 90, max: 200, breached: true },
     ]),
     { highestIsolated: 35, lowestBreached: 90, separates: true },
   );
+  // One healthy sample above it would refuse healthy traffic.
   assert.equal(
     pressureCandidate([
-      { value: 40, breached: false },
-      { value: 30, breached: true },
+      { p95: 25, max: 60, breached: false },
+      { p95: 40, max: 70, breached: true },
     ]).separates,
     false,
   );
   assert.equal(
-    pressureCandidate([{ value: 40, breached: false }]).separates,
+    pressureCandidate([{ p95: 30, max: 40, breached: false }]).separates,
     false,
   );
 });

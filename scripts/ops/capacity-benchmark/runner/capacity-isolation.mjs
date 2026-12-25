@@ -32,6 +32,7 @@ import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
 /**
  * @typedef {{
  *   appContainerId: string,
+ *   appCpus: number,
  *   dockerCompose: (args: string[], options?: RunProcessOptions) => Promise<{stdout: string, stderr: string}>,
  *   environment: NodeJS.ProcessEnv,
  *   waitForHealthyApp: () => Promise<string>,
@@ -66,7 +67,10 @@ function selectedArms() {
   const names = process.env.BENCHMARK_ISOLATION_ARMS;
   const arms =
     names === undefined || names === ''
-      ? Object.keys(isolationArms)
+      ? // The squeezed arms answer another question, so they run only by name.
+        Object.entries(isolationArms).flatMap(([arm, { squeeze }]) =>
+          squeeze === undefined ? [arm] : [],
+        )
       : names.split(',');
   return arms.map((arm) => {
     if (!isIsolationArm(arm)) throw new Error(`unknown isolation arm ${arm}`);
@@ -155,17 +159,21 @@ export async function runIsolationProfile(stack) {
       minimumSamples,
     ),
   }));
-  /** @param {(runtime: RuntimeSummary) => number | null} read */
+  /** @param {(runtime: RuntimeSummary) => Distribution} read */
   const candidate = (read) =>
     pressureCandidate(
       judged
-        .filter(({ victimVerdicts }) =>
-          victimVerdicts.every(
-            ({ verdict }) => verdict === 'isolated' || verdict === 'breached',
-          ),
+        .filter(
+          ({ victimVerdicts, counters }) =>
+            // Load shedding breaks the victim whatever the process pressure is.
+            counters.aihub_shed_requests_total === 0 &&
+            victimVerdicts.every(
+              ({ verdict }) => verdict === 'isolated' || verdict === 'breached',
+            ),
         )
         .map((stage) => ({
-          value: read(stage.runtime),
+          p95: read(stage.runtime).p95,
+          max: read(stage.runtime).max,
           breached: stage.victimVerdicts.some(
             ({ verdict }) => verdict === 'breached',
           ),
@@ -189,8 +197,8 @@ export async function runIsolationProfile(stack) {
     tolerance: tolerance ?? null,
     stages: judged,
     pressureCandidates: {
-      eventLoopMs: candidate((runtime) => runtime.eventLoopMs.p95),
-      heapRatio: candidate((runtime) => runtime.heapRatio.p95),
+      eventLoopMs: candidate((runtime) => runtime.eventLoopMs),
+      heapRatio: candidate((runtime) => runtime.heapRatio),
     },
   };
 }
@@ -210,8 +218,13 @@ async function runStage(
   const restartsBefore = await stack.restartCount();
   const watcher = stack.watchResources();
   const since = new Date().toISOString();
+  const { squeeze } = isolationArms[arm];
   try {
-    await controlRuntimeProbe(stack, '/start');
+    await controlRuntimeProbe(
+      stack,
+      `/start?heapRatio=${squeeze?.heapRatio ?? 0}`,
+    );
+    if (squeeze?.cpus !== undefined) await limitCpus(stack, squeeze.cpus);
     const totalSeconds = phases.warmup + phases.contention + phases.recovery;
     const result = await stack.dockerCompose(
       [
@@ -239,6 +252,7 @@ async function runStage(
         killSignal: 'SIGKILL',
       },
     );
+    if (squeeze?.cpus !== undefined) await limitCpus(stack, stack.appCpus);
     const runtime = /** @type {RuntimeSummary} */ (
       await controlRuntimeProbe(stack, '/stop')
     );
@@ -401,7 +415,16 @@ function gaugeOutcomes(metrics) {
   return result;
 }
 
-/** @param {IsolationStack} stack @param {'/start' | '/stop'} pathName @returns {Promise<unknown>} */
+/** @param {IsolationStack} stack @param {number} cpus */
+async function limitCpus(stack, cpus) {
+  await runProcess(
+    'docker',
+    ['update', `--cpus=${cpus}`, stack.appContainerId],
+    { env: stack.environment, timeout: 30_000 },
+  );
+}
+
+/** @param {IsolationStack} stack @param {string} pathName @returns {Promise<unknown>} */
 async function controlRuntimeProbe(stack, pathName) {
   const script = `fetch('http://127.0.0.1:39118${pathName}', { method: 'POST' }).then(async (response) => { if (!response.ok) throw new Error('runtime probe answered ' + response.status); process.stdout.write(await response.text()); }).catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });`;
   const result = await runProcess(

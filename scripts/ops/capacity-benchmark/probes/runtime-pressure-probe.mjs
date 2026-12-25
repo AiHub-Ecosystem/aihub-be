@@ -65,40 +65,64 @@ async function startProbeServer() {
   let utilization = performance.eventLoopUtilization();
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
+  /** @type {object[][]} */
+  const ballast = [];
+
+  /**
+   * Holds live objects until the heap reaches the ratio. Objects, not numbers:
+   * the collector has to walk them, as it would a real retained heap.
+   *
+   * @param {number} ratio
+   */
+  async function fillHeap(ratio) {
+    while (sampler.sample().heapRatio < ratio) {
+      ballast.push(Array.from({ length: 20_000 }, (_, index) => ({ index })));
+      await new Promise((done) => setImmediate(done));
+    }
+  }
+
+  function startSampling() {
+    samples = [];
+    sampler.sample();
+    cpu = process.cpuUsage();
+    startedAt = performance.now();
+    utilization = performance.eventLoopUtilization();
+    timer = setInterval(() => {
+      const current = performance.eventLoopUtilization();
+      const usage = process.memoryUsage();
+      samples.push({
+        ...sampler.sample(),
+        eventLoopUtilization: performance.eventLoopUtilization(
+          current,
+          utilization,
+        ).utilization,
+        rssBytes: usage.rss,
+        heapUsedBytes: usage.heapUsed,
+        externalBytes: usage.external,
+      });
+      utilization = current;
+    }, SAMPLE_INTERVAL_MS);
+    timer.unref();
+  }
 
   const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://probe');
     /** @param {unknown} body */
     const reply = (body) => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify(body));
     };
-    if (request.method === 'POST' && request.url === '/start') {
+    if (request.method === 'POST' && url.pathname === '/start') {
       clearInterval(timer);
-      samples = [];
-      sampler.sample();
-      cpu = process.cpuUsage();
-      startedAt = performance.now();
-      utilization = performance.eventLoopUtilization();
-      timer = setInterval(() => {
-        const current = performance.eventLoopUtilization();
-        const usage = process.memoryUsage();
-        samples.push({
-          ...sampler.sample(),
-          eventLoopUtilization: performance.eventLoopUtilization(
-            current,
-            utilization,
-          ).utilization,
-          rssBytes: usage.rss,
-          heapUsedBytes: usage.heapUsed,
-          externalBytes: usage.external,
-        });
-        utilization = current;
-      }, SAMPLE_INTERVAL_MS);
-      timer.unref();
-      reply({ started: true });
+      const begin = async () => {
+        await fillHeap(Number(url.searchParams.get('heapRatio') ?? 0));
+        startSampling();
+        reply({ started: true });
+      };
+      begin().catch((error) => response.writeHead(500).end(String(error)));
       return;
     }
-    if (request.method === 'POST' && request.url === '/stop') {
+    if (request.method === 'POST' && url.pathname === '/stop') {
       clearInterval(timer);
       const used = process.cpuUsage(cpu);
       reply(
