@@ -120,10 +120,27 @@ Production's highest event-loop delay in 14 days was 135 ms. That gauge covers a
 whole scrape interval, while the refusal samples every second and can see a
 higher peak. Decision 7 checks this before anything depends on it.
 
-**Isolation between Organizations is being measured** on the build with both
-decisions
-([run 51771795593](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51771795593)).
-This record must not be accepted before that result is here.
+### Isolation between Organizations
+
+[Run 51771795593](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51771795593)
+measured both decisions on three runners. The "today" column is the run that
+ADR-0279 records. Each cell is the normal Organization's accepted share, then
+its p95 compared with having AIHUB to itself.
+
+| Arm               | Today           | Decisions 1 and 2 |
+| ----------------- | --------------- | ----------------- |
+| `same_operation`  | 1; 1.00 to 1.02 | 1; 1.00 to 1.03   |
+| `tenant_slow`     | 1; 1.00 to 1.18 | 1; 1.00 to 1.14   |
+| `aggregation_max` | 1; 1.02 to 1.05 | 1; 1.02 to 1.04   |
+| `jwks_max`        | 1; 1.01 to 1.03 | 1; 1.00 to 1.01   |
+| `assertion_abuse` | 1; 1.00 to 1.01 | 1; 1.00 to 1.03   |
+| `login_storm`     | 1; 1.05 to 1.09 | 1; 1.06 to 1.09   |
+| `provider_slow`   | 0.03 to 0.09    | 0.05 to 0.18      |
+
+Organizations stay isolated without shedding. All four required arms are inside
+the bounds of ADR-0279, and AIHUB refused no request for process pressure.
+`login_storm` stays above the 1.05 tolerance as it does today, and a provider
+that is slow for everyone is still #1884.
 
 ## Considered options
 
