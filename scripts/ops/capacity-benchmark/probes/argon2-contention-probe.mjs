@@ -30,7 +30,7 @@ let probeInFlight = false;
 let chartVerification;
 let chartVerificationRequested = false;
 /** @type {(() => Promise<{kind: string} | undefined>) | undefined} */
-let verifyChart;
+let sanitizeChart;
 let queueWaitBaseline = 0;
 const requireFromApp = createRequire('/app/package.json');
 
@@ -155,16 +155,16 @@ async function startProbeServer() {
     .setExpirationTime('12h')
     .sign(signingKey);
 
-  const [{ default: sharp }, verifierModule, processingModule, policyModule] =
-    await Promise.all([
-      importSharpFromApp(),
-      importChartVerifierFromApp(),
-      importChartProcessingFromApp(),
-      importChartPolicyFromApp(),
-    ]);
-  const verifier = /** @type {ChartVerifierModule} */ (verifierModule);
-  const processing = /** @type {ChartProcessingModule} */ (processingModule);
-  const policy = /** @type {ChartPolicyModule} */ (policyModule);
+  const { default: sharp } = await importSharpFromApp();
+  const verifier = /** @type {ChartVerifierModule} */ (
+    requireChartModule('image/writing-chart-image-verifier.js')
+  );
+  const processing = /** @type {ChartProcessingModule} */ (
+    requireChartModule('image/writing-chart-image-processing.js')
+  );
+  const policy = /** @type {ChartPolicyModule} */ (
+    requireChartModule('upload/writing-chart-upload.policy.js')
+  );
   const chartBytes = await sharp({
     create: {
       width: 32,
@@ -175,7 +175,7 @@ async function startProbeServer() {
   })
     .png()
     .toBuffer();
-  verifyChart = async () => {
+  sanitizeChart = async () => {
     const admission = policy.reserveWritingChartRasterImageProcessing();
     try {
       return await processing.serializeWritingChartImageProcessing(
@@ -251,35 +251,15 @@ async function importSharpFromApp() {
   );
 }
 
-/** @returns {Promise<ChartVerifierModule>} */
-async function importChartVerifierFromApp() {
-  return /** @type {Promise<ChartVerifierModule>} */ (
-    import(
-      /** @type {any} */ (
-        '/app/dist/modules/writing/chart-uploads/application/image/writing-chart-image-verifier.js'
-      )
-    )
-  );
-}
-
-/** @returns {Promise<ChartProcessingModule>} */
-async function importChartProcessingFromApp() {
-  return /** @type {Promise<ChartProcessingModule>} */ (
-    import(
-      /** @type {any} */ (
-        '/app/dist/modules/writing/chart-uploads/application/image/writing-chart-image-processing.js'
-      )
-    )
-  );
-}
-
-/** @returns {Promise<ChartPolicyModule>} */
-async function importChartPolicyFromApp() {
-  return /** @type {Promise<ChartPolicyModule>} */ (
-    import(
-      /** @type {any} */ (
-        '/app/dist/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy.js'
-      )
+/**
+ * The build is CommonJS. `import()` misses the named exports of some of its
+ * modules, so load them the way the app does.
+ * @param {string} file @returns {unknown}
+ */
+function requireChartModule(file) {
+  return /** @type {unknown} */ (
+    requireFromApp(
+      `/app/dist/modules/writing/chart-uploads/application/${file}`,
     )
   );
 }
@@ -334,10 +314,10 @@ async function handleControlRequest(request, response) {
     chartVerificationRequested = true;
     const queueWaitCount = await waitForArgon2QueueWait();
     const startedAt = new Date().toISOString();
-    if (verifyChart === undefined) {
+    if (sanitizeChart === undefined) {
       throw new Error('chart verification is not available');
     }
-    chartVerification = verifyChart()
+    chartVerification = sanitizeChart()
       .then((result) => result?.kind ?? 'rejected')
       // Nothing awaits this until `/stop`; an unhandled rejection would end the app.
       .catch((error) => `failed: ${String(error)}`)
