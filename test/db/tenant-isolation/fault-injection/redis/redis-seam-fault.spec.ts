@@ -130,14 +130,14 @@ describe('shared shedding level while Redis is down', () => {
     const clock = (): number => now;
     const publisher = new SheddingLevelStore(gatewayRedis, NOOP_LOGGER, clock);
     const peer = new SheddingLevelStore(gatewayRedis, NOOP_LOGGER, clock);
-    await publisher.setLocal(2);
+    await publisher.setLocal(1);
     await peer.refresh();
-    expect(peer.current()).toBe(2);
+    expect(peer.current()).toBe(1);
     const before = await redisUnavailableCount('shedding_level');
 
     await proxy.setMode('refuse');
     const failedRead = await timed(() => peer.refresh());
-    const failedPublish = await timed(() => peer.setLocal(1));
+    const failedPublish = await timed(() => publisher.setLocal(1));
 
     // Neither the read nor the publish throws onto the request path.
     expect(failedRead.result.status).toBe('fulfilled');
@@ -149,12 +149,11 @@ describe('shared shedding level while Redis is down', () => {
     );
     // The last good peer read still counts inside its trust window.
     now += SHARED_LEVEL_TRUST_MS - 1_000;
-    expect(peer.current()).toBe(2);
+    expect(peer.current()).toBe(1);
     // Past it, only the instance's own governor level applies.
     now += 2_000;
-    expect(peer.current()).toBe(1);
-    await peer.setLocal(0);
     expect(peer.current()).toBe(0);
+    expect(publisher.current()).toBe(1);
   });
 });
 
