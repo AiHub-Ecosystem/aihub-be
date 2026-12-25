@@ -2396,6 +2396,31 @@ through restart, restore, or flush, a still-valid assertion may be accepted
 again during its remaining validity window. An attacker holding both an
 assertion and a matching API key may also win its first-use race.
 
+### When you cannot connect at all
+
+If a connection to AIHUB times out before you receive any HTTP response, the
+request may never have reached us. One known cause is your outbound IP address.
+The network protection in front of AIHUB drops all traffic from addresses that
+have a poor abuse reputation. AIHUB cannot switch it off or exempt an address.
+Shared addresses, such as those of hosted CI runners and some cloud egress
+ranges, are the most likely to be affected, because other users of the same
+address shape its reputation.
+
+Typical signs are a TCP connection timeout on port 443, with no TLS handshake
+and no `request_id`, while the same call works from another network.
+
+1. Find the public IP address your servers use for outbound traffic.
+2. Look it up on [AbuseIPDB](https://www.abuseipdb.com/). Addresses with an
+   abuse confidence score above 15% are currently blocked.
+3. If it is above that, send AIHUB traffic from a different address, preferably
+   a static one used only by you, or ask AbuseIPDB to review the score. A block
+   can also end by itself once the score falls, but there is no fixed time.
+4. If the score is low, or you cannot change the address, contact AIHUB support
+   with the address, the hostname, and the UTC time of a failed attempt. There
+   is no `request_id` for a connection that never arrived.
+
+Retrying from the same address does not help while it is blocked.
+
 ### Rate-limit header fields
 
 Responses from a rate-limited route, `429` refusals included, describe your
@@ -2489,6 +2514,7 @@ next one to flood.
 - [ ] Signed only: signing private key never leaves your infrastructure
 - [ ] Signed only: active Organization owner configured the exact issuer and one public JWKS source on HTTPS port 443
 - [ ] Signed only: current `kid` and signing algorithm match exactly one usable JWKS key
+- [ ] Production servers can [open a connection](#when-you-cannot-connect-at-all) to `https://api.aihubproduction.com`, tested from the address they will use
 - [ ] At least one successful staging request verified before production access
 
 ### Every request
