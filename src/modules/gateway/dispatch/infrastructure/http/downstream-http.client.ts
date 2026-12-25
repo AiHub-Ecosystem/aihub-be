@@ -284,8 +284,8 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
 
   /**
    * The live adaptive capacity per origin. Read by the shedding governor: the
-   * adaptive `limit` remains the target, while `sheddingDenominator` coordinates
-   * single-Organization drain across a downshift with Fair Share.
+   * adaptive `limit` remains the target, `starvedWaits` starts shedding, and
+   * `sheddingDenominator` judges its recovery across a downshift.
    */
   concurrencySnapshot(): readonly DownstreamConcurrencySample[] {
     return this.concurrencyLimiter.snapshot().map((sample) => ({
@@ -294,6 +294,7 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
         sample.origin,
         sample.limit,
       ),
+      starvedWaits: this.fairShare.starvedWaits(sample.origin),
     }));
   }
 

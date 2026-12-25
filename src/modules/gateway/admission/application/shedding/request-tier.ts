@@ -89,15 +89,13 @@ export function requestTierOf(method: string, url: string): RequestTier {
 }
 
 /**
- * The tiers refused at each level, lowest first: level 1 sheds `best-effort`,
- * level 2 adds `standard`. `critical` is never in the list: a caller refused at
- * authentication or billing cannot even learn to slow down, and the dispatch
- * that saturates the host is what shedding is for.
+ * The tiers refused at each level. Only `best-effort` calls an AI Service, so
+ * only it frees capacity when refused (ADR-0279). A caller refused at
+ * authentication or billing cannot even learn to slow down.
  */
 const SHED_TIERS_BY_LEVEL: readonly (readonly RequestTier[])[] = [
   [],
   ['best-effort'],
-  ['best-effort', 'standard'],
 ];
 
 /** Whether a tier is refused at a shedding level. */

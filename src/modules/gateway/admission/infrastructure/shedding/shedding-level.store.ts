@@ -24,8 +24,8 @@ const SHARED_LEVEL_TTL_MS = SHARED_LEVEL_TTL_SECONDS * 1_000;
 
 /**
  * Publishes this instance's level, refreshing the TTL that keeps it alive. A
- * lower write neither lowers the key nor renews it: a peer that escalated to
- * `2` must not be talked down to `1`, but it also must not be kept at `2` by an
+ * lower write neither lowers the key nor renews it: a peer on the
+ * previous release that published `2` must not be talked down to `1`, but it also must not be kept at `2` by an
  * instance that has recovered to `1`. Recovery happens by expiry, after every
  * instance that decided `2` has stopped publishing.
  */

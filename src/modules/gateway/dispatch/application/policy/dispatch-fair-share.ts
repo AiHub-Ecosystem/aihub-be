@@ -1,26 +1,33 @@
 import { AppError } from '@/common/errors/app-error';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/admission/application/concurrency-limiter.port';
-import { SHEDDING_POLICY } from '@/modules/gateway/admission/application/shedding/shedding-policy';
 
-/** Bounds of an AI Service Dispatch Fair Share wait (ADR-0218). */
+/** Bounds of an AI Service Dispatch Fair Share (ADR-0218, ADR-0279). */
 export const DISPATCH_FAIR_SHARE_POLICY = Object.freeze({
   /** The longest a dispatch waits for a slot; its own deadline may cut it shorter. */
   maxWaitMs: 2_000,
   /** Waiters one Organization may queue at one origin; the next is refused. */
   maxWaitersPerOrganization: 10,
+  /** An Organization alone at an origin stays strictly below this share of it. */
+  soloShare: 0.9,
 });
 
 /**
- * Slots one Organization may hold at an origin whose adaptive limit is `limit`.
+ * Slots one Organization may hold at an origin whose adaptive limit is `limit`
+ * while `competing` Organizations, itself included, hold slots or wait there.
  *
- * It stays strictly below the share at which shedding starts, so a single
- * Organization's burst can neither fill the origin nor shed everyone else's
- * grading. Two Organizations filling it together is real load, and shedding
- * then behaves as before.
+ * Alone, it leaves room for a newcomer to reach dispatch at once. In
+ * competition each gets an equal share, so one Organization's burst cannot
+ * keep the slots another one needs (ADR-0279).
  */
-export function organizationSlotCeiling(limit: number): number {
-  return Math.max(1, Math.ceil(limit * SHEDDING_POLICY.enterShedLevel1) - 1);
+export function organizationSlotCeiling(limit: number, competing = 1): number {
+  const solo = Math.max(
+    1,
+    Math.ceil(limit * DISPATCH_FAIR_SHARE_POLICY.soloShare) - 1,
+  );
+  return competing <= 1
+    ? solo
+    : Math.min(solo, Math.max(1, Math.ceil(limit / competing)));
 }
 
 /**
@@ -98,6 +105,8 @@ interface OriginShare {
   slots: DispatchSlots;
   /** Coalesced evidence that a queued waiter exhausted its permitted wait. */
   expiredDemand: boolean;
+  /** Waits that expired while their Organization was below its ceiling. */
+  starvedWaits: number;
 }
 
 const UNATTRIBUTED = '';
@@ -123,7 +132,7 @@ export class DispatchFairShare {
     if (
       !share.queues.has(owner) &&
       !this.hasEligibleWaiter(share) &&
-      this.held(share, owner) < this.ceiling(share) &&
+      this.held(share, owner) < this.ceiling(share, owner) &&
       share.slots.tryTake()
     ) {
       share.held.set(owner, this.held(share, owner) + 1);
@@ -149,6 +158,8 @@ export class DispatchFairShare {
         }
         this.clearExpiredDemandWhenIdle(share);
         resolve(outcome);
+        // One competitor fewer can raise the ceiling of those still waiting.
+        if (outcome !== 'admitted') this.drain(share);
       };
       const waiter: Waiter = {
         environment: request.environment,
@@ -159,7 +170,9 @@ export class DispatchFairShare {
         if (!settled && share.held.size > 0) {
           share.expiredDemand = true;
         }
-        leave(this.unadmitted(share, owner));
+        const outcome = this.unadmitted(share, owner);
+        if (!settled && outcome === 'saturated') share.starvedWaits += 1;
+        leave(outcome);
       };
       const timer = setTimeout(onTimeout, Math.max(0, request.maxWaitMs));
       timer.unref();
@@ -197,12 +210,21 @@ export class DispatchFairShare {
   }
 
   /**
+   * Waits at `origin` that expired although their Organization was below its
+   * ceiling, since this process started. A rise is what starts shedding; a
+   * caller that hung up is not counted.
+   */
+  starvedWaits(origin: string): number {
+    return this.origins.get(origin)?.starvedWaits ?? 0;
+  }
+
+  /**
    * Effective shedding denominator for `origin` given the adaptive `target`.
    *
    * When one Organization alone is draining holds above a lowered target's
    * share and no competing Organization is waiting in the fair-share queue,
-   * scaling the denominator keeps single-Organization drain below the
-   * shedding threshold while leaving `target` intact as soon as another
+   * scaling the denominator measures its drain against what it still
+   * holds, so shedding recovery is judged on that, while leaving `target` intact as soon as another
    * Organization holds a slot or waits in the queue.
    */
   sheddingDenominator(origin: string, target: number): number {
@@ -215,7 +237,7 @@ export class DispatchFairShare {
     if (this.hasCompetingWaiter(share, onlyOwner)) return target;
     return Math.max(
       target,
-      Math.floor(onlyHeld / SHEDDING_POLICY.enterShedLevel1) + 1,
+      Math.floor(onlyHeld / DISPATCH_FAIR_SHARE_POLICY.soloShare) + 1,
     );
   }
 
@@ -251,7 +273,7 @@ export class DispatchFairShare {
         const held = this.held(share, entry[0]);
         if (
           entry[1].length > 0 &&
-          held < this.ceiling(share) &&
+          held < this.ceiling(share, entry[0]) &&
           (next === undefined || held < this.held(share, next[0]))
         ) {
           next = entry;
@@ -269,7 +291,10 @@ export class DispatchFairShare {
 
   private hasEligibleWaiter(share: OriginShare): boolean {
     for (const [owner, queue] of share.queues) {
-      if (queue.length > 0 && this.held(share, owner) < this.ceiling(share)) {
+      if (
+        queue.length > 0 &&
+        this.held(share, owner) < this.ceiling(share, owner)
+      ) {
         return true;
       }
     }
@@ -277,13 +302,18 @@ export class DispatchFairShare {
   }
 
   private unadmitted(share: OriginShare, owner: string): FairShareOutcome {
-    return this.held(share, owner) >= this.ceiling(share)
+    return this.held(share, owner) >= this.ceiling(share, owner)
       ? 'over-share'
       : 'saturated';
   }
 
-  private ceiling(share: OriginShare): number {
-    return organizationSlotCeiling(share.slots.limit());
+  private ceiling(share: OriginShare, owner: string): number {
+    const competing = new Set([
+      owner,
+      ...share.held.keys(),
+      ...share.queues.keys(),
+    ]);
+    return organizationSlotCeiling(share.slots.limit(), competing.size);
   }
 
   private hasCompetingWaiter(share: OriginShare, onlyOwner: string): boolean {
@@ -311,6 +341,7 @@ export class DispatchFairShare {
         queues: new Map(),
         slots,
         expiredDemand: false,
+        starvedWaits: 0,
       };
       this.origins.set(origin, share);
     }

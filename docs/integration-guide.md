@@ -2469,22 +2469,29 @@ parallelism**. Your total per minute may be well within limits while thirty
 essays grade simultaneously. The fix is a queue with a bounded worker pool,
 not a longer delay.
 
+You can also get `CONCURRENCY_LIMIT` below your own concurrency limit. While
+several Organizations use the same AI Service, AIHUB divides its capacity
+equally between them. A request over your share waits up to 2 seconds for a slot
+and is then refused. Another Organization's burst therefore cannot use up your
+share.
+
 ### Prioritized load shedding
 
-When the AI Services cannot keep up, AIHUB refuses some requests immediately
-instead of queueing them all and grading none. The refusal is `503
+When an AI Service cannot serve even an Organization that is within its share,
+AIHUB refuses new grading requests immediately instead of queueing them all and
+grading none. The refusal is `503
 SERVICE_OVERLOADED`, `retryable: true`, with `Retry-After` and
 `retry_after_ms`. It is decided from the route alone, before AIHUB reads the
 request body, so it arrives in milliseconds and you can retry it safely: a
 refused request created nothing and used no quota.
 
-Routes fall into three tiers, and AIHUB sheds from the lowest one upward:
+Routes fall into three tiers, and AIHUB sheds only the lowest one:
 
-| Tier          | Routes                                                                                                                                                 | When it is refused                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                                          |
-| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Only when the AI Services stay fully saturated |
-| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | First                                          |
+| Tier          | Routes                                                                                                                                                 | When it is refused                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                              |
+| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Never                              |
+| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | When the AI Services are saturated |
 
 `critical` covers the calls you need in order to keep operating, so a
 saturation never stops you from authenticating, rotating a key, or reading your
