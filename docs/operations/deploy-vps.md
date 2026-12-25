@@ -1848,16 +1848,38 @@ installed schedule. The Restore fence's post-lift backup stays the only
 mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
 so that restore takes no catch-up.
 
-| Bucket prefix   | Written by               | Kept (R2 lifecycle rule) |
-| --------------- | ------------------------ | ------------------------ |
-| `hourly/<db>/`  | every run                | 2 days (48 pairs)        |
-| `daily/<db>/`   | the 00 UTC run           | 30 days                  |
-| `monthly/<db>/` | the 00 UTC run on day 01 | 365 days                 |
+`ship-security-journal.sh` runs every minute from the managed crontab. It
+uploads bounded batches to `journal/<database>/<UTC stamp>-<random>.jsonl.age`
+and marks only uploaded rows shipped after the upload succeeds. Shipped rows
+older than 30 days are pruned from Postgres. The job uses the backup job's
+config, pinned `age` and `rclone`, bucket, recipient and database container.
+Failures are logged to `~/aihub-security-journal.log` as `step=... error=...`
+or `reason=...`.
+Prometheus reports task `security-journal` with a five-minute missed-job
+window and alerts when the oldest unshipped row exceeds five minutes.
 
-Retention is enforced by the three lifecycle rules on the bucket, not by the
-script. The **RPO is about one hour**.
+The restore fence flushes the journal once after every app writer stops. A
+failed flush does not remove the fence: `restore-fence.sh status` shows
+`security_journal_flush=failed`, warns that acts from about the last minute may
+be missing, and `~/aihub-restore.log` records the failure.
+
+| Bucket prefix   | Written by                           | Kept (R2 lifecycle rule) |
+| --------------- | ------------------------------------ | ------------------------ |
+| `hourly/<db>/`  | every run                            | 2 days (48 pairs)        |
+| `daily/<db>/`   | the 00 UTC run                       | 30 days                  |
+| `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                 |
+| `journal/<db>/` | every minute when rows are unshipped | 400 days                 |
+
+Retention is enforced by the four lifecycle rules on the bucket, not by the
+script. The `journal/` prefix has its own 400-day lifecycle rule and an R2
+object-lock rule that prevents overwrites. The **backup RPO is about one
+hour**; Security journal shipping runs every minute.
 
 Host setup, once:
+
+- The bucket owner creates a lock rule that prevents overwrites under
+  `journal/`, and a lifecycle rule that expires `journal/` objects after 400
+  days. The shipper never deletes objects or reuses an object name.
 
 - `~/.aihub-backup.env`, mode `0600`, holds `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (an R2 token limited to Object
@@ -1940,7 +1962,8 @@ these guarded commands through the ordinary app one-offs during a restore.
    Postgres, Redis, the Vault agents, PgBouncer and nginx keep running;
    the app services use `restart: unless-stopped`, so a stopped slot stays
    down across a host reboot. While the marker exists, the backup job, the
-   host-scheduled wrapper, the container watchdog, the host-job installer
+   host-scheduled wrapper, the container watchdog, the
+   scheduled Security journal shipper, the host-job installer
    (`install`/`restore`) and `blue-green-host.sh` refuse to run, so neither
    a hand-started backup nor a CD release can write or restart apps
    mid-restore. `status` shows the fence state, recorded steps, waivers

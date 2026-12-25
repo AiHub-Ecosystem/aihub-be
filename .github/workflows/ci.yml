@@ -629,6 +629,9 @@ jobs:
       - name: Exercise the Postgres backup job with stubs
         run: bash scripts/ops/backups/backup-postgres.spec.sh
 
+      - name: Exercise the Security journal shipper with stubs
+        run: bash scripts/ops/backups/ship-security-journal.spec.sh
+
       - name: Exercise the restore fence with stubs
         run: bash scripts/ops/backups/restore-fence.spec.sh
 

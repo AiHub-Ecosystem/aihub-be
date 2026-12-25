@@ -5,6 +5,7 @@
 # ENCRYPTED_BYTES and ENCRYPTED_SHA256, and provides state_get, state_set,
 # log_line, now_epoch, remote_prefix, remote_bytes, remote_sha256,
 # list_dump_pairs, publish_prefix and aihub_restore_point_epoch.
+# write_metrics_file is also provided by the caller.
 #
 #   detect_missing_periods            record elapsed slots without a pair
 #   record_cadence_outcome            one success or failure per database and cadence
@@ -196,16 +197,6 @@ write_cadence_metrics() {
     done
   } | write_metrics_file "$METRICS_DIR/postgres-backup-cadence.prom" || {
     log_line 'backup metrics_write_failed outcome=cadence'
-    return 1
-  }
-}
-
-# Both backup metrics files need the same atomic textfile publication.
-write_metrics_file() { # destination, content on stdin
-  local file=$1 dir=${1%/*} tmp="$1.tmp"
-  mkdir -p -- "$dir" && chmod 755 "$dir" &&
-    cat >"$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$file" || {
-    rm -f -- "$tmp"
     return 1
   }
 }

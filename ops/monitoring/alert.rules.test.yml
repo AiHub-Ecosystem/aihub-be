@@ -5,6 +5,39 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - interval: 1m
+    input_series:
+      - series: 'aihub_security_journal_oldest_unshipped_timestamp_seconds{database="aihub"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSecurityJournalUnshippedOldest
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              database: aihub
+            exp_annotations:
+              summary: "Security journal rows are waiting to ship"
+              description: "The oldest unshipped Security journal row for aihub is 6m 0s old."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_security_journal_oldest_unshipped_timestamp_seconds{database="aihub"}'
+        values: "200x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSecurityJournalUnshippedOldest
+        exp_alerts: []
+
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSecurityJournalUnshippedOldest
+        exp_alerts: []
+
   - interval: 1h
     input_series:
       - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'

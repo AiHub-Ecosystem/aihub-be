@@ -383,6 +383,20 @@ assert_contains "$test_root/backup.log" 'backup aihub failed step=shrink_guard r
 assert_not_contains "$test_root/rclone.calls" 'hourly/aihub/aihub-20261018T154700Z.dump.age'
 assert_contains "$test_root/backup.log" 'backup aihub_sandbox exit=0'
 
+printf 'AIHUB_BACKUP_SHRINK_OVERRIDE=aihub\n' >>"$config"
+chmod 600 "$config"
+seed_baseline 2000
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2026-10-18T15:55:00Z FAKE_DUMP_SIZE=985 bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'malformed config override must not admit a shrinking dump'
+assert_contains "$test_root/backup.log" 'backup shrink_override invalid; ignoring it'
+assert_contains "$test_root/backup.log" 'backup aihub failed step=shrink_guard reason=below_half'
+sed -i '/AIHUB_BACKUP_SHRINK_OVERRIDE=aihub$/d' "$config"
+chmod 600 "$config"
+
 # A corrupt baseline fails visibly instead of deciding from damaged state.
 printf 'baseline=not-a-number\n' >"$state_dir/shrink/aihub"
 reset_fakes

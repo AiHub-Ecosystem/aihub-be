@@ -42,6 +42,8 @@ assert_no_shared_start_minute() {
     /^#/ || NF == 0 { next }
     # The watchdog runs every minute and never takes the host lock.
     /container-watchdog\.sh/ { next }
+    # The Security journal has its own lock and intentionally runs each minute.
+    /ship-security-journal\.sh/ { next }
     {
       if ($3 != "*" || $4 != "*" || $5 != "*") {
         printf "unsupported day field in schedule: %s\n", $0 > "/dev/stderr"
@@ -657,6 +659,8 @@ assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/host-scheduled-job\.sh'
 assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/backups/backup-postgres\.sh'
+assert_contains "$FAKE_PGREP_PATTERN_FILE" \
+  '/scripts/ops/backups/ship-security-journal\.sh'
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend \
   >"$test_root/suspend-retry.out"
 assert_contains "$test_root/suspend-retry.out" 'already suspended and drained'
