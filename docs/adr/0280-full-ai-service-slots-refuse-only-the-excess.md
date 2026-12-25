@@ -2,8 +2,8 @@
 
 - Status: Accepted; implementation pending (#2567)
 - Date: 2026-12-25
-- Approval: The AIHUB owner accepted this record on 2026-12-25. Enabling process
-  pressure in Production and each release still need their own approval.
+- Approval: The AIHUB owner accepted this record on 2026-12-25, including the order
+  in decision 7. Each release still needs its own approval.
 - Related issue: [#2567](https://github.com/AiHub-Ecosystem/aihub-be/issues/2567)
 - Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md) by removing the
   AI Service saturation trigger, the shared level and its alert
@@ -60,8 +60,10 @@ is switched off, because its thresholds were not measured until #2423.
 6. **An alert still reports sustained overload.** It fires when one process
    refuses more than 20% of its `best-effort` requests for 10 minutes, for any
    of these three reasons.
-7. **Process pressure goes live first.** It is enabled in Production and
-   observed before the release that removes shedding. Without it, decision 1
+7. **Production is measured first, then both changes ship together.** Production
+   reports its longest event-loop stall for at least 7 days without refusing
+   anything (#2576). If the thresholds hold, one release enables process
+   pressure and removes shedding. Removing shedding without process pressure
    makes sign-in worse.
 
 ## Evidence
@@ -118,9 +120,11 @@ and
 
 The 200 ms and 120 ms thresholds come from the
 [pressure profile](https://github.com/AiHub-Ecosystem/aihub-be/issues/2423#issuecomment-8052962431).
-Production's highest event-loop delay in 14 days was 135 ms. That gauge covers a
-whole scrape interval, while the refusal samples every second and can see a
-higher peak. Decision 7 checks this before anything depends on it.
+Production's highest event-loop delay in 14 days was 135 ms, but that does not show
+that 200 ms is safe. The gauge is a p99 over a 30 s scrape, while the refusal
+judges every second, where one stall of 200 ms is enough to refuse grading for at
+least 20 s. One 300 ms stall in 5 s read 315 ms in the refusal's sample and 38 ms
+in the p99. Decision 7 measures the longest stall first.
 
 ### Isolation between Organizations
 
@@ -192,8 +196,9 @@ measured. Each is judged on three runners.
 - The `isolation` profile keeps an accepted share of 1 in `same_operation`,
   `tenant_slow`, `aggregation_max` and `jwks_max`, inside the p95 bounds of
   ADR-0279.
-- Process pressure has run in Production for at least 7 days without refusing a
-  request under normal load, before the release that removes shedding.
+- `aihub_event_loop_lag_max_seconds` has covered at least 7 days in Production,
+  and no scrape under normal load reached the enter threshold. If one did, the
+  threshold is measured again before the release.
 - The integration guide, the observability runbook, the degraded-mode matrix and
   the alert rules describe the new behavior.
 - `docs/operations/capacity-baseline.md` is measured again (#2423).
