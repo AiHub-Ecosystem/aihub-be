@@ -1,9 +1,11 @@
 # ADR-0279: Shed grading only when the fair share cannot serve an Organization within its share
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
+- Approval: The AIHUB owner accepted this record on 2026-12-25, including the
+  equal split and the wait of up to 2 s. Implementation is pending in #2554.
 - Related issue: [#2554](https://github.com/AiHub-Ecosystem/aihub-be/issues/2554)
-- Amends, once accepted: [ADR-0173](0173-gateway-prioritized-load-shedding.md)
+- Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md)
   (trigger and the tiers it sheds), [ADR-0218](0218-ai-service-dispatch-fair-share.md)
   (per-Organization ceiling)
 - Related: [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md),
@@ -142,13 +144,6 @@ to 0.428, not to 1.
   `scripts/ops/capacity-benchmark/isolation-tolerance.json` unchanged. The
   accepted share must be 1 in `same_operation`, `tenant_slow`,
   `aggregation_max` and `jwks_max`. If p95 exceeds the tolerance because
-  requests wait for a slot, this record states the accepted bound before it
-  becomes Accepted.
+  requests wait for a slot, the owner accepts a bound here before #2554
+  closes.
 - `docs/integration-guide.md` describes when each code is returned.
-
-## Open questions for the owner
-
-1. Is an equal split right for every Organization, or should an existing
-   `max_concurrent` term change it? This record proposes an equal split.
-2. May a normal Organization wait up to 2 s for a slot during another one's
-   burst? This record proposes yes: today it is refused instead.
