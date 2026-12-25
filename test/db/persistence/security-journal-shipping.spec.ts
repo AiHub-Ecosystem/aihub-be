@@ -139,8 +139,12 @@ describe('security journal ship SQL', () => {
     const sql = payloadSql.replace(/:'ids'/g, `'${csv}'`);
     const payload = await pool.query<{ json_build_object: string }>(sql);
     const line = payload.rows[0]?.json_build_object ?? '';
+    const current = await pool.query<{ name: string }>(
+      'SELECT current_database() AS name',
+    );
     expect(line).not.toContain('\n');
     expect(JSON.parse(line)).toEqual({
+      database: current.rows[0]?.name,
       id,
       act: 'organization.suspended',
       organization_id: 'org_security_journal_shipping',

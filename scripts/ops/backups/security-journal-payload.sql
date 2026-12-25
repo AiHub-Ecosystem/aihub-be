@@ -1,4 +1,5 @@
 SELECT json_build_object(
+  'database', current_database(),
   'id', id,
   'act', act,
   'organization_id', organization_id,
