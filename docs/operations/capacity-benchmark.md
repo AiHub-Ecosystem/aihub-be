@@ -191,7 +191,18 @@ The tolerance comes from controls, before the validation run it judges:
 
 A tolerance applies only to the victim workload it names. Changing the victim rate, the phase lengths, the stub latency, or the Redis delay makes verdicts `uncalibrated` again.
 
-`pressureCandidates` compares event-loop delay and heap use between stages that broke the victim and stages that did not. It names a candidate threshold for #2424 only when `separates` is true; otherwise something other than process pressure broke the victim.
+### Process pressure
+
+The workflow's `pressure` profile looks for the `AIHUB_PROCESS_PRESSURE_*` thresholds (#2424). It sends only the victim's traffic, judged against the same tolerance, while AIHUB itself runs short of a resource:
+
+| Arm                                              | Shortage                                                                          |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `cpu_50`, `cpu_30`, `cpu_20`, `cpu_15`, `cpu_10` | The container's CPU limit drops from 1.5 to 0.5, 0.3, 0.2, 0.15, or 0.1 cores.    |
+| `heap_60`, `heap_75`, `heap_85`                  | Live objects fill the V8 heap to that share of its limit before the stage starts. |
+
+These arms run only by name, so the `isolation` profile does not include them.
+
+`pressureCandidates` compares both signals between stages that broke the victim and stages that did not. It leaves out stages with shed requests, because load shedding breaks the victim whatever the pressure is. One sample over a threshold starts a refusal that lasts at least the 20-second hold window, so a threshold must sit above the highest sample of every isolated stage. It must also sit below the p95 of the breached stages, or the refusal would not stay active. A candidate exists only when `separates` is true.
 
 `BENCHMARK_ISOLATION_ARMS`, `BENCHMARK_ISOLATION_CONTROLS`, `BENCHMARK_ISOLATION_MINIMUM_SAMPLES`, `BENCHMARK_ISOLATION_VICTIM_RATE_RPS`, `BENCHMARK_ISOLATION_{WARMUP,CONTENTION,RECOVERY}_SECONDS`, `BENCHMARK_ISOLATION_AGGREGATION_IDS`, and `BENCHMARK_STUB_LONG_LATENCY_MS` change the run.
 

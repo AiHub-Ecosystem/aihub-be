@@ -7,12 +7,14 @@ on:
         description: >-
           Quick: 32/64 RPS once. Full: 8/16/32/64 RPS three times.
           Isolation: offender/victim arms between controls, three times.
+          Pressure: the victim alone while AIHUB runs short of CPU or heap, three times.
         required: true
         type: choice
         options:
           - quick
           - full
           - isolation
+          - pressure
         default: quick
 
 permissions:
@@ -65,7 +67,8 @@ jobs:
 
       - name: Run selected profile
         env:
-          BENCHMARK_PROFILE: ${{ inputs.profile == 'isolation' && 'isolation' || 'baseline' }}
+          BENCHMARK_PROFILE: ${{ (inputs.profile == 'isolation' || inputs.profile == 'pressure') && 'isolation' || 'baseline' }}
+          BENCHMARK_ISOLATION_ARMS: ${{ inputs.profile == 'pressure' && 'cpu_50,cpu_30,cpu_20,cpu_15,cpu_10,heap_60,heap_75,heap_85' || '' }}
           BENCHMARK_STAGE_RATES_RPS: ${{ inputs.profile == 'full' && '8,16,32,64' || '32,64' }}
           BENCHMARK_MINIMUM_GRADING_SAMPLES: 1000
           BENCHMARK_REPETITION: ${{ matrix.repetition }}
@@ -116,7 +119,7 @@ jobs:
           PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail
-          if [ "$PROFILE" = isolation ]; then
+          if [ "$PROFILE" = isolation ] || [ "$PROFILE" = pressure ]; then
             node scripts/ops/capacity-benchmark/probes/summarize-isolation.mjs "$BENCHMARK_REPETITIONS" artifacts/capacity-benchmark
             cat artifacts/capacity-benchmark/isolation-summary.md >> "$GITHUB_STEP_SUMMARY"
           else

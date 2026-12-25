@@ -281,6 +281,7 @@ async function runIsolation(appContainerId, dockerInfo) {
     benchmark: { ...runProvenance(dockerInfo), completedAt: '' },
     ...(await runIsolationProfile({
       appContainerId,
+      appCpus: await dockerCpuLimit(appContainerId),
       dockerCompose,
       environment: benchmarkEnvironment,
       waitForHealthyApp,
@@ -1027,7 +1028,18 @@ async function readDockerInfo() {
   };
 }
 
-/** @param {string} containerId */
+/** @param {string} containerId @returns {Promise<number>} */
+async function dockerCpuLimit(containerId) {
+  const result = await runProcess(
+    'docker',
+    ['inspect', '--format', '{{.HostConfig.NanoCpus}}', containerId],
+    { timeout: 30_000, env: benchmarkEnvironment },
+  );
+  const cpus = Number(result.stdout.trim()) / 1e9;
+  if (!(cpus > 0)) throw new Error('the AIHUB container has no CPU limit');
+  return cpus;
+}
+
 /** @param {string} containerId @returns {Promise<number>} */
 async function dockerRestartCount(containerId) {
   const result = await runProcess(
