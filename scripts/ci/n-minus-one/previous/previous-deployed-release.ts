@@ -79,11 +79,14 @@ export async function previousDeployedRelease({
     }
   }
 
+  // A `waiting` run is held at the release approval (ADR-0267), before any host
+  // contact, so it cannot change what is deployed. It may wait for days.
   const activeRun = runs.find(
     (run) =>
       run.event === 'workflow_run' &&
       run.head_branch === 'main' &&
-      run.status !== 'completed',
+      run.status !== 'completed' &&
+      run.status !== 'waiting',
   );
   if (activeRun !== undefined) {
     throw new Error(

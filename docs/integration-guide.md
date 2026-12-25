@@ -2396,6 +2396,31 @@ through restart, restore, or flush, a still-valid assertion may be accepted
 again during its remaining validity window. An attacker holding both an
 assertion and a matching API key may also win its first-use race.
 
+### When you cannot connect at all
+
+If a connection to AIHUB times out before you receive any HTTP response, the
+request may never have reached us. One known cause is your outbound IP address.
+The network protection in front of AIHUB drops all traffic from addresses that
+have a poor abuse reputation. AIHUB cannot switch it off or exempt an address.
+Shared addresses, such as those of hosted CI runners and some cloud egress
+ranges, are the most likely to be affected, because other users of the same
+address shape its reputation.
+
+Typical signs are a TCP connection timeout on port 443, with no TLS handshake
+and no `request_id`, while the same call works from another network.
+
+1. Find the public IP address your servers use for outbound traffic.
+2. Look it up on [AbuseIPDB](https://www.abuseipdb.com/). Addresses with an
+   abuse confidence score above 15% are currently blocked.
+3. If it is above that, send AIHUB traffic from a different address, preferably
+   a static one used only by you, or ask AbuseIPDB to review the score. A block
+   can also end by itself once the score falls, but there is no fixed time.
+4. If the score is low, or you cannot change the address, contact AIHUB support
+   with the address, the hostname, and the UTC time of a failed attempt. There
+   is no `request_id` for a connection that never arrived.
+
+Retrying from the same address does not help while it is blocked.
+
 ### Rate-limit header fields
 
 Responses from a rate-limited route, `429` refusals included, describe your
@@ -2444,22 +2469,29 @@ parallelism**. Your total per minute may be well within limits while thirty
 essays grade simultaneously. The fix is a queue with a bounded worker pool,
 not a longer delay.
 
+You can also get `CONCURRENCY_LIMIT` below your own concurrency limit. While
+several Organizations use the same AI Service, AIHUB divides its capacity
+equally between them. A request over your share waits up to 2 seconds for a slot
+and is then refused. Another Organization's burst therefore cannot use up your
+share.
+
 ### Prioritized load shedding
 
-When the AI Services cannot keep up, AIHUB refuses some requests immediately
-instead of queueing them all and grading none. The refusal is `503
+When an AI Service cannot serve even an Organization that is within its share,
+AIHUB refuses new grading requests immediately instead of queueing them all and
+grading none. The refusal is `503
 SERVICE_OVERLOADED`, `retryable: true`, with `Retry-After` and
 `retry_after_ms`. It is decided from the route alone, before AIHUB reads the
 request body, so it arrives in milliseconds and you can retry it safely: a
 refused request created nothing and used no quota.
 
-Routes fall into three tiers, and AIHUB sheds from the lowest one upward:
+Routes fall into three tiers, and AIHUB sheds only the lowest one:
 
-| Tier          | Routes                                                                                                                                                 | When it is refused                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                                          |
-| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Only when the AI Services stay fully saturated |
-| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | First                                          |
+| Tier          | Routes                                                                                                                                                 | When it is refused                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                              |
+| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Never                              |
+| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | When the AI Services are saturated |
 
 `critical` covers the calls you need in order to keep operating, so a
 saturation never stops you from authenticating, rotating a key, or reading your
@@ -2489,6 +2521,7 @@ next one to flood.
 - [ ] Signed only: signing private key never leaves your infrastructure
 - [ ] Signed only: active Organization owner configured the exact issuer and one public JWKS source on HTTPS port 443
 - [ ] Signed only: current `kid` and signing algorithm match exactly one usable JWKS key
+- [ ] Production servers can [open a connection](#when-you-cannot-connect-at-all) to `https://api.aihubproduction.com`, tested from the address they will use
 - [ ] At least one successful staging request verified before production access
 
 ### Every request

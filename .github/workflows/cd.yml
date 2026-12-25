@@ -119,9 +119,38 @@ jobs:
           name: image-digest
           path: image-digest.txt
 
+  # ADR-0267 (#2063): one human approval, after the image is verified and before
+  # any host contact. It has its own environment because CI on `main` also uses
+  # `production`, and a reviewer there would hold those jobs too.
+  approve:
+    name: Approve the release
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production-release
+    permissions:
+      actions: read
+    steps:
+      # GitHub creates a missing environment without rules, which would approve
+      # every release silently.
+      - name: Require a named reviewer on the environment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          reviewers="$(gh api "repos/$REPOSITORY/environments/production-release" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')"
+          if [[ ! "$reviewers" =~ ^[1-9][0-9]*$ ]]; then
+            printf 'production-release has no required reviewer; refusing to deploy (ADR-0267).\n' >&2
+            exit 1
+          fi
+
   deploy:
     name: Blue-green deploy to VPS
-    needs: resolve
+    needs: [resolve, approve]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:

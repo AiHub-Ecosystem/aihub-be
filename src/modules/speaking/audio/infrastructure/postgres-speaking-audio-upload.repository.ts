@@ -27,7 +27,6 @@ import { PostgresSpeakingAudioCleanupRepository } from './postgres-speaking-audi
 import { PostgresSpeakingAudioPublicationRepository } from './postgres-speaking-audio-publication.repository';
 import {
   LOCK_INTENT_SQL,
-  LOCK_PUBLICATION_PROTOCOL_SQL,
   SpeakingAudioUploadRepositorySupport,
   mapIntent,
   ownerWhere,
@@ -200,13 +199,6 @@ export class PostgresSpeakingAudioUploadRepository
           SET_COMPLETION_IDLE_TIMEOUT_SQL,
           String(SPEAKING_AUDIO_COMPLETION_IDLE_TRANSACTION_TIMEOUT_MS),
         );
-        // arch-check: fixed parameterized protocol-lock SQL is owned by support
-        const [protocol] = await client.$queryRawUnsafe<
-          readonly { active: boolean }[]
-        >(LOCK_PUBLICATION_PROTOCOL_SQL);
-        if (input.legacyPublication === true && protocol?.active === true) {
-          return { kind: 'protocol_enabled' };
-        }
         // arch-check: fixed parameterized intent-lock SQL is owned by support
         const [intentRow] = await client.$queryRawUnsafe<
           readonly IntentModel[]
@@ -332,66 +324,6 @@ export class PostgresSpeakingAudioUploadRepository
     reservationId?: string,
   ): Promise<boolean> {
     return this.publication.claimRefusal(owner, reservationId);
-  }
-
-  async listCleanupCandidates(input: {
-    readonly expiredBefore: Date;
-    readonly limit: number;
-    readonly after?: { readonly createdAt: Date; readonly assetId: string };
-  }): Promise<readonly SpeakingAudioUploadIntent[]> {
-    const { after } = input;
-    const cursor =
-      after === undefined
-        ? {}
-        : {
-            OR: [
-              { createdAt: { gt: after.createdAt } },
-              { createdAt: after.createdAt, id: { gt: after.assetId } },
-            ],
-          };
-    const rows = await this.run(async () =>
-      this.client.speakingAudioUploadIntent.findMany({
-        where: {
-          ...cursor,
-          AND: [
-            {
-              OR: [
-                { status: 'rejected' },
-                { status: 'open', expiresAt: { lte: input.expiredBefore } },
-              ],
-            },
-          ],
-        },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        take: input.limit,
-      }),
-    );
-    return rows.flatMap((row) => {
-      const intent = mapIntent(row);
-      return intent === undefined ? [] : [intent];
-    });
-  }
-
-  async removeCleanupCandidate(input: {
-    readonly intent: SpeakingAudioUploadIntent;
-    readonly expiredBefore: Date;
-  }): Promise<boolean> {
-    const removed = await this.run(async () =>
-      this.client.speakingAudioUploadIntent.deleteMany({
-        where: {
-          id: input.intent.assetId,
-          organizationId: input.intent.organizationId,
-          endUserId: input.intent.endUserId,
-          environment: input.intent.environment,
-          objectKey: input.intent.objectKey,
-          status: input.intent.status,
-          ...(input.intent.status === 'rejected'
-            ? {}
-            : { expiresAt: { lte: input.expiredBefore } }),
-        },
-      }),
-    );
-    return removed.count === 1;
   }
 
   async listDurableCleanupCandidates(input: {

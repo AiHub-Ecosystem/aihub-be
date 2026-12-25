@@ -6,7 +6,7 @@ import type { DownstreamConcurrencySample } from '@/modules/gateway/dispatch/inf
 import type { SheddingLevelStore } from './shedding-level.store';
 import { setSheddingLevelMetric } from './shedding-metrics';
 
-/** Fast enough that a spike is shed within a request or two, cheap enough to run on every instance. */
+/** Fast enough to shed soon after the fair share fails, cheap enough to run on every instance. */
 const SAMPLE_INTERVAL_MS = 1_000;
 
 /**
@@ -25,8 +25,8 @@ function peakUtilization(
 }
 
 /**
- * Turns the adaptive concurrency limiter's saturation into a shedding level
- * (#1591, ADR-0173).
+ * Turns fair-share waits the AI Service origins could not serve into a shedding
+ * level (#1591, ADR-0173, ADR-0279).
  *
  * The policy lives in the application layer and is pure; this timer only reads
  * the sample, folds it in, and writes the result where the request hook reads
@@ -41,6 +41,7 @@ export class SheddingGovernorScheduler
   private readonly startupAbort = new AbortController();
   private readonly pendingOperations = new Set<Promise<void>>();
   private startup = Promise.resolve();
+  private starvedWaits = 0;
   private readingSharedLevel = false;
   private stopping = false;
 
@@ -71,8 +72,15 @@ export class SheddingGovernorScheduler
   runPass(): void {
     if (this.stopping) return;
 
+    const samples = this.snapshot();
+    const starvedWaits = samples.reduce(
+      (total, sample) => total + (sample.starvedWaits ?? 0),
+      0,
+    );
+    const starved = starvedWaits > this.starvedWaits;
+    this.starvedWaits = starvedWaits;
     const next = this.policy.observe(
-      peakUtilization(this.snapshot()),
+      { utilization: peakUtilization(samples), starved },
       this.now(),
     );
     this.track(this.level.setLocal(next));

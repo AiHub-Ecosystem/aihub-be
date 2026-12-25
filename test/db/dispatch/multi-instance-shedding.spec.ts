@@ -201,8 +201,9 @@ describe('multi-instance prioritized load shedding', () => {
       downstreamUrl: await listen(provider),
     });
     workers = [saturated, peer];
-    // One Organization alone stays below the shedding entry under its AI
-    // Service Dispatch Fair Share (ADR-0218); filling the origin takes two.
+    // Shedding starts when a wait fails below its Organization's share
+    // (ADR-0279). Three Organizations may hold 4 of 10 slots each, so one of
+    // them is always left waiting below its share.
     const seeded = await seedGradingOrganization(pool, {
       label: 'multi_instance_shedding',
       maxConcurrent: FLOOD * 2,
@@ -217,6 +218,13 @@ describe('multi-instance prioritized load shedding', () => {
       hardStop: true,
     });
     organizations.push(second);
+    const third = await seedGradingOrganization(pool, {
+      label: 'multi_instance_shedding_third',
+      maxConcurrent: FLOOD * 2,
+      monthlyQuota: 200,
+      hardStop: true,
+    });
+    organizations.push(third);
 
     // The stalled provider never answers, so no grading call can return 200.
     // What must hold before the flood is that the gate is quiet: level 0, and
@@ -227,13 +235,13 @@ describe('multi-instance prioritized load shedding', () => {
     expect(shedCount(before, 'best-effort')).toBe(0);
 
     const flood = Array.from({ length: FLOOD }, (_, index) =>
-      grade(saturated, index % 2 === 0 ? seeded : second),
+      grade(saturated, [seeded, second, third][index % 3] ?? seeded),
     );
     flood.forEach((call) => void call.catch(() => undefined));
 
-    await expect(
-      waitForPublishedLevel(redis, saturated, FLOOD),
-    ).resolves.toMatch(/^[12]$/);
+    await expect(waitForPublishedLevel(redis, saturated, FLOOD)).resolves.toBe(
+      '1',
+    );
     await waitForAppliedLevel(peer, 1);
 
     // The peer is idle, so its own policy stays at zero: a refusal it makes

@@ -37,10 +37,10 @@ const ANSWER_BOUND_MS = GRADING_TIMEOUT_MS + 5_000;
 // ponytail: provisional heap ceiling for this load; #398 owns capacity sizing
 // and replaces it with a measured per-process budget.
 const HEAP_GROWTH_BOUND_BYTES = 200 * 1024 * 1024;
-// Saturating the AI origin raises shedding to level 2, which refuses every
-// grading (best-effort). Once the slots free, each level comes down after
-// `recoverAfterMs` below the recovery share, and a published level outlives
-// that by up to 15 s in Redis (SHARED_LEVEL_TTL_SECONDS).
+// If the AI origin sheds, every grading (best-effort) is refused until the
+// origin has stayed below the recovery share for `recoverAfterMs`, and a
+// published level outlives that by up to 15 s in Redis
+// (SHARED_LEVEL_TTL_SECONDS). The rest is room for the circuit breaker's probe.
 const RECOVERY_BOUND_MS = 2 * SHEDDING_POLICY.recoverAfterMs + 15_000 + 10_000;
 const RECOVERY_REFUSALS = ['SERVICE_OVERLOADED', 'AI_SERVICE_UNAVAILABLE'];
 const SLOW_POSTGRES_MS = 50;

@@ -12,7 +12,6 @@ import type {
 } from '@prisma-client/client';
 import {
   LOCK_INTENT_SQL,
-  LOCK_PUBLICATION_PROTOCOL_SQL,
   SpeakingAudioUploadRepositorySupport,
   mapIntent,
   ownerWhere,
@@ -81,18 +80,11 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
     readonly reservationTtlMs: number;
   }): Promise<
     | SpeakingAudioPublicationReservation
-    | 'disabled'
     | 'published'
     | 'in_progress'
     | 'missing'
   > {
     return this.transaction(input.owner.organizationId, async (client) => {
-      // arch-check: fixed parameterized protocol-lock SQL is owned by support
-      const [protocol] = await client.$queryRawUnsafe<
-        readonly { active: boolean }[]
-      >(LOCK_PUBLICATION_PROTOCOL_SQL);
-      if (protocol?.active !== true) return 'disabled';
-
       // arch-check: fixed parameterized intent-lock SQL is owned by support
       const [intentRow] = await client.$queryRawUnsafe<readonly IntentModel[]>(
         LOCK_INTENT_SQL,

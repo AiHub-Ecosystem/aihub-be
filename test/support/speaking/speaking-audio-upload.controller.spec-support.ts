@@ -38,6 +38,8 @@ import {
 import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
+import { noopDurableCleanup } from './in-memory-speaking-cleanup';
+import { InMemorySpeakingPublication } from './in-memory-speaking-publication';
 
 export function uploadUrlBody(response: { json(): unknown }) {
   return Value.Parse(SpeakingAudioUploadUrlResponseSchema, response.json());
@@ -59,6 +61,33 @@ export class FakeAudioUploadRepository
 {
   readonly intents = new Map<string, SpeakingAudioUploadIntent>();
   readonly assets = new Map<string, SpeakingAudioAsset>();
+  readonly publication: InMemorySpeakingPublication;
+  readonly beginPublication: SpeakingAudioUploadRepositoryPort['beginPublication'];
+  readonly finalizePublication: SpeakingAudioUploadRepositoryPort['finalizePublication'];
+  readonly releasePublication: SpeakingAudioUploadRepositoryPort['releasePublication'];
+  readonly listDurableCleanupCandidates: SpeakingAudioUploadRepositoryPort['listDurableCleanupCandidates'];
+  readonly claimDurableCleanupCandidate: SpeakingAudioUploadRepositoryPort['claimDurableCleanupCandidate'];
+  readonly removeDurableCleanupCandidate: SpeakingAudioUploadRepositoryPort['removeDurableCleanupCandidate'];
+
+  constructor(clock: () => Date = () => new Date()) {
+    this.publication = new InMemorySpeakingPublication({
+      now: clock,
+      findUpload: (owner) => this.findUpload(owner),
+      commitAsset: (asset) => {
+        this.assets.set(asset.assetId, asset);
+        this.intents.delete(asset.assetId);
+      },
+    });
+    this.beginPublication = this.publication.beginPublication;
+    this.finalizePublication = this.publication.finalizePublication;
+    this.releasePublication = this.publication.releasePublication;
+    this.listDurableCleanupCandidates =
+      noopDurableCleanup.listDurableCleanupCandidates;
+    this.claimDurableCleanupCandidate =
+      noopDurableCleanup.claimDurableCleanupCandidate;
+    this.removeDurableCleanupCandidate =
+      noopDurableCleanup.removeDurableCleanupCandidate;
+  }
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {
     this.intents.set(intent.assetId, intent);
@@ -183,48 +212,6 @@ export class FakeAudioUploadRepository
     this.assets.set(prepared.asset.assetId, prepared.asset);
     this.intents.delete(prepared.asset.assetId);
     return { kind: 'created', asset: prepared.asset };
-  }
-
-  async listCleanupCandidates(input: {
-    readonly expiredBefore: Date;
-    readonly limit: number;
-    readonly after?: { readonly createdAt: Date; readonly assetId: string };
-  }): Promise<readonly SpeakingAudioUploadIntent[]> {
-    return [...this.intents.values()]
-      .filter(
-        (intent) =>
-          intent.status === 'rejected' ||
-          intent.expiresAt <= input.expiredBefore,
-      )
-      .filter(
-        (intent) =>
-          input.after === undefined ||
-          intent.createdAt > input.after.createdAt ||
-          (intent.createdAt.getTime() === input.after.createdAt.getTime() &&
-            intent.assetId > input.after.assetId),
-      )
-      .sort(
-        (left, right) =>
-          left.createdAt.getTime() - right.createdAt.getTime() ||
-          left.assetId.localeCompare(right.assetId),
-      )
-      .slice(0, input.limit);
-  }
-
-  async removeCleanupCandidate(input: {
-    readonly intent: SpeakingAudioUploadIntent;
-    readonly expiredBefore: Date;
-  }): Promise<boolean> {
-    const found = await this.findUpload(input.intent);
-    if (
-      found.kind !== 'intent' ||
-      (found.intent.status !== 'rejected' &&
-        found.intent.expiresAt > input.expiredBefore)
-    ) {
-      return false;
-    }
-    this.intents.delete(input.intent.assetId);
-    return true;
   }
 }
 
@@ -363,7 +350,7 @@ export class SpeakingAudioUploadHarness {
       }),
     };
 
-    this.repository = new FakeAudioUploadRepository();
+    this.repository = new FakeAudioUploadRepository(() => this.currentTime);
     this.storage = new FakeAudioAssetStorage();
     this.storage.clock = () => new Date(this.currentTime);
     const moduleRef = await overrideOpenEndUserErasureFence(
@@ -403,6 +390,7 @@ export class SpeakingAudioUploadHarness {
     this.storage.clock = () => new Date(this.currentTime);
     this.repository.intents.clear();
     this.repository.assets.clear();
+    this.repository.publication.clear();
     this.storage.signed.length = 0;
     this.storage.objects.clear();
     this.storage.deleted.length = 0;

@@ -81,10 +81,11 @@ describe('Speaking Audio upload HTTP flow', () => {
       organizationId: 'org_audio_upload',
       endUserId: 'student-123',
       environment: 'sandbox',
-      objectKey: intent.objectKey,
       contentType: 'audio/wav',
       byteSize: 1_024,
     });
+    expect(accepted.objectKey).toContain('/publication/pub_');
+    expect(accepted.objectKey).not.toBe(intent.objectKey);
     expect(
       accepted.retentionExpiresAt.getTime() - accepted.acceptedAt.getTime(),
     ).toBe(30 * 24 * 60 * 60 * 1000);
@@ -96,7 +97,7 @@ describe('Speaking Audio upload HTTP flow', () => {
     expect(audioAssetBody(repeat).data).toEqual(firstBody.data);
     expect(harness.storage.described).toEqual([
       speakingAudioStagingObjectKey(intent.organizationId, intent.assetId),
-      intent.objectKey,
+      accepted.objectKey,
     ]);
     expect(harness.repository.assets.size).toBe(1);
   });

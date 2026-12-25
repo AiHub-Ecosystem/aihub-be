@@ -584,13 +584,14 @@ A lost subscription cannot let a revoked token through: `isRevoked` always asks 
 ### Prioritized load shedding
 
 `aihub_shed_level` is the level the gateway applies: `0` sheds nothing, `1`
-refuses `best-effort` grading, `2` refuses `standard` as well; `critical` routes
-are never refused. `aihub_shed_requests_total` and `aihub_tier_requests_total`
+refuses `best-effort` grading. `standard` and `critical` routes call no AI
+Service and are never refused. Shedding starts when a dispatch waits out its 2 s
+fair-share bound although its Organization is below its share, not when slots are
+full (ADR-0279); it ends after 20 s below 75% of the adaptive limit. `aihub_shed_requests_total` and `aihub_tier_requests_total`
 are labeled by `tier`, and `aihub:shed_ratio:rate5m` is their ratio per tier and
 per `instance`, so one saturated process is not averaged against an idle peer.
-`AIHUBSheddingSustained` fires when one process refuses more than 20% of one
-tier's arrivals — `best-effort` or `standard` — for ten minutes, and carries
-that `tier` and its `instance`. Read the level, then `aihub:shed_ratio:rate5m`, then the
+`AIHUBSheddingSustained` fires when one process refuses more than 20% of a
+tier's arrivals for ten minutes, and carries that `tier` and its `instance`. Read the level, then `aihub:shed_ratio:rate5m`, then the
 downstream concurrency gauges (`aihub_downstream_concurrency_limit`) and the AI
 Services' own health. Shedding is the correct answer to real saturation; the
 alert exists because ten minutes of it means capacity has to change. The level

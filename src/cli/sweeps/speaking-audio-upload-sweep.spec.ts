@@ -1,11 +1,12 @@
-import type {
-  SpeakingAudioAssetStoragePort,
-  SpeakingAudioUploadRepositoryPort,
-} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
   type SpeakingAudioUploadIntent,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import {
+  InMemorySpeakingCleanup,
+  speakingIntentCleanupCandidate,
+} from '../../../test/support/speaking/in-memory-speaking-cleanup';
 
 import { runSpeakingAudioUploadSweepCommand } from './speaking-audio-upload-sweep';
 
@@ -31,58 +32,6 @@ function intent(
     status: 'open',
     ...overrides,
   };
-}
-
-class FakeRepository
-  implements
-    Pick<
-      SpeakingAudioUploadRepositoryPort,
-      'listCleanupCandidates' | 'removeCleanupCandidate'
-    >
-{
-  readonly intents: SpeakingAudioUploadIntent[];
-
-  constructor(intents: readonly SpeakingAudioUploadIntent[]) {
-    this.intents = [...intents];
-  }
-
-  async listCleanupCandidates(input: {
-    readonly expiredBefore: Date;
-    readonly limit: number;
-    readonly after?: { readonly createdAt: Date; readonly assetId: string };
-  }) {
-    return this.intents
-      .filter(
-        ({ status, expiresAt, createdAt, assetId }) =>
-          (status === 'rejected' || expiresAt <= input.expiredBefore) &&
-          (input.after === undefined ||
-            createdAt > input.after.createdAt ||
-            (createdAt.getTime() === input.after.createdAt.getTime() &&
-              assetId > input.after.assetId)),
-      )
-      .sort(
-        (left, right) =>
-          left.createdAt.getTime() - right.createdAt.getTime() ||
-          left.assetId.localeCompare(right.assetId),
-      )
-      .slice(0, input.limit);
-  }
-
-  async removeCleanupCandidate(input: {
-    readonly intent: SpeakingAudioUploadIntent;
-    readonly expiredBefore: Date;
-  }): Promise<boolean> {
-    const index = this.intents.findIndex(
-      (candidate) =>
-        candidate.assetId === input.intent.assetId &&
-        candidate.objectKey === input.intent.objectKey &&
-        (candidate.status === 'rejected' ||
-          candidate.expiresAt <= input.expiredBefore),
-    );
-    if (index < 0) return false;
-    this.intents.splice(index, 1);
-    return true;
-  }
 }
 
 class FakeStorage implements SpeakingAudioAssetStoragePort {
@@ -119,12 +68,15 @@ class FakeStorage implements SpeakingAudioAssetStoragePort {
 }
 
 function run(intents: readonly SpeakingAudioUploadIntent[], dryRun: boolean) {
-  const repository = Object.assign(new FakeRepository(intents), {
-    closed: false,
-    close: async function close() {
-      this.closed = true;
+  const repository = Object.assign(
+    new InMemorySpeakingCleanup(intents.map(speakingIntentCleanupCandidate)),
+    {
+      closed: false,
+      close: async function close() {
+        this.closed = true;
+      },
     },
-  });
+  );
   const storage = new FakeStorage();
   const output: string[] = [];
   const result = runSpeakingAudioUploadSweepCommand({
@@ -164,7 +116,10 @@ describe('Speaking Audio upload cleanup command', () => {
       speakingAudioStagingObjectKey(rejected.organizationId, rejected.assetId),
       rejected.objectKey,
     ]);
-    expect(repository.intents).toEqual([expired, tooYoung]);
+    expect(repository.rows.map((row) => row.assetId)).toEqual([
+      expired.assetId,
+      tooYoung.assetId,
+    ]);
     expect(repository.closed).toBe(true);
     expect(storage.closed).toBe(true);
     expect(output).toEqual([
@@ -195,7 +150,7 @@ describe('Speaking Audio upload cleanup command', () => {
       failed: 0,
       dryRun: true,
     });
-    expect(repository.intents).toHaveLength(501);
+    expect(repository.rows).toHaveLength(501);
     expect(storage.deleted).toEqual([]);
   });
 });
