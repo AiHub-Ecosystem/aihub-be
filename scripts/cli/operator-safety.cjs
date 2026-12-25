@@ -10,6 +10,7 @@ const DEPLOYMENT_BY_DATABASE = new Map([
   ['aihub_db_lane', 'test'],
   ['aihub_sandbox_db_lane', 'test'],
   ['aihub_tenant_isolation_lane', 'test'],
+  ['aihub_benchmark', 'test'],
 ]);
 
 /** @type {Readonly<Record<string, readonly [string, (string | undefined)?]>>} */
