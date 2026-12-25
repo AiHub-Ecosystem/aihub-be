@@ -31,6 +31,8 @@ import { eventually, postgresThroughProxy, redisTarget } from './fault-targets';
 // while one Organization sends far more gradings than its permits allow.
 const LOAD = 120;
 const MAX_CONCURRENT = 20;
+// Gradings sent ahead of the rest, so the AI Service fault is always reached.
+const HUNG_FIRST = 5;
 const GRADING_TIMEOUT_MS = OPERATION_CATALOG['writing.task1.grade'].timeoutMs;
 // Every caller hears back by the operation deadline plus time to unwind.
 const ANSWER_BOUND_MS = GRADING_TIMEOUT_MS + 5_000;
@@ -176,6 +178,13 @@ describe('compound dependency fault under load in one app process', () => {
 
     providerHangs = true;
     await postgres.setMode('slow');
+    // Sent all at once, the whole load can be refused on the slow PostgreSQL
+    // before any grading reaches the hung AI Service (seen twice in CI). The
+    // rest starts once one hangs there, so both faults are active under load.
+    const hungFirst = Array.from({ length: HUNG_FIRST }, () =>
+      grade(app, tenant),
+    );
+    await eventually(async () => providerInFlight > 0, 10_000);
     let peakHeap = heapBefore;
     let peakDownstreamQueued = 0;
     let sampling = true;
@@ -202,9 +211,10 @@ describe('compound dependency fault under load in one app process', () => {
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
     })();
-    const answers = await Promise.all(
-      Array.from({ length: LOAD }, () => grade(app, tenant)),
-    );
+    const answers = await Promise.all([
+      ...hungFirst,
+      ...Array.from({ length: LOAD - HUNG_FIRST }, () => grade(app, tenant)),
+    ]);
     sampling = false;
     await sampler;
 
