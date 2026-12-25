@@ -495,6 +495,7 @@ describe('operator CLI safety', () => {
     expect(classifyDatabase('aihub')).toBe('production');
     expect(classifyDatabase('aihub_sandbox')).toBe('sandbox');
     expect(classifyDatabase('aihub_db_lane')).toBe('test');
+    expect(classifyDatabase('aihub_benchmark')).toBe('test');
     expect(classifyDatabase('unexpected')).toBe('unknown');
   });
 
