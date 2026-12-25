@@ -22,11 +22,11 @@ import type {
   DownstreamErrorHint,
   DownstreamRequest,
 } from '@/downstream/downstream.types';
+import { requiredDownstreamIdentityHeaders } from '@/downstream/identity-headers';
 import {
   assertTextWithinLimit,
   stripControlCharacters,
 } from '@/downstream/model-text';
-import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
 import {
   finiteChoiceAnswerKeyError,
   isObjectiveExerciseType,
@@ -41,7 +41,7 @@ function jsonRequest(
   return {
     method: 'POST',
     path,
-    headers: requiredSpeakingIdentityHeaders(context),
+    headers: requiredDownstreamIdentityHeaders(context),
     body,
     contentType: 'application/json',
   };
@@ -366,7 +366,7 @@ export const createLongWritingExerciseAdapter: DownstreamAdapterFor<'writing.v2.
     downstream: 'ai-writing',
 
     buildRequest(input, context): DownstreamRequest {
-      const identityHeaders = requiredSpeakingIdentityHeaders(context);
+      const identityHeaders = requiredDownstreamIdentityHeaders(context);
       const providerKey = context.idempotencyKey;
       const environment = context.environment;
       if (providerKey === undefined || environment === undefined) {

@@ -6,11 +6,11 @@ import type {
 } from '@/contracts/speaking/grading';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
-import { parseSpeakingGradeResponse } from './speaking-grading-response.adapter';
 import {
-  requiredSpeakingIdentityHeaders,
-  requiredSpeakingUserId,
-} from './speaking-grading.adapter';
+  requiredDownstreamIdentityHeaders,
+  requiredEndUserId,
+} from '@/downstream/identity-headers';
+import { parseSpeakingGradeResponse } from './speaking-grading-response.adapter';
 
 function appendOptional(
   body: Record<string, unknown>,
@@ -32,7 +32,7 @@ export const speakingGradingJsonAdapter: DownstreamAdapterFor<'speaking.grading-
       context: RequestContext,
     ): DownstreamRequest {
       const body: Record<string, unknown> = {
-        user_id: requiredSpeakingUserId(context),
+        user_id: requiredEndUserId(context),
         part: input.part,
         question_id: input.questionId,
         audio_url: input.audioUrl,
@@ -45,7 +45,7 @@ export const speakingGradingJsonAdapter: DownstreamAdapterFor<'speaking.grading-
       return {
         method: 'POST',
         path: OPERATION_CATALOG['speaking.grading-json'].downstreamPath,
-        headers: requiredSpeakingIdentityHeaders(context),
+        headers: requiredDownstreamIdentityHeaders(context),
         body,
       };
     },

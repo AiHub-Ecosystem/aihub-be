@@ -5,7 +5,7 @@ import type {
   DownstreamIdentityHeaders,
   DownstreamRequest,
 } from '@/downstream/downstream.types';
-import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
+import { requiredDownstreamIdentityHeaders } from '@/downstream/identity-headers';
 import { parseWritingV3ProviderError } from './writing-v3-error.adapter';
 import { providerOrganizationId } from './writing-v3-organization-id';
 import { parseWritingV3Response } from './writing-v3-response.adapter';
@@ -18,7 +18,7 @@ import { parseWritingV3Response } from './writing-v3-response.adapter';
 function writingV3IdentityHeaders(
   context: RequestContext,
 ): DownstreamIdentityHeaders {
-  const headers = requiredSpeakingIdentityHeaders(context);
+  const headers = requiredDownstreamIdentityHeaders(context);
   return {
     ...headers,
     'x-aihub-organization-id': providerOrganizationId(

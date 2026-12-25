@@ -1,11 +1,7 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { AppError } from '@/common/errors/app-error';
-import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { isRecord } from '@/common/is-record';
 import type { RequestContext } from '@/common/request-context/request-context';
-import { Value } from '@sinclair/typebox/value';
 
-import { OrganizationIdSchema } from '@/contracts/organization/organization-id';
 import type {
   SpeakingGradeInput,
   SpeakingGradeResponse,
@@ -13,59 +9,14 @@ import type {
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type {
   DownstreamErrorHint,
-  DownstreamIdentityHeaders,
   DownstreamMultipartBody,
   DownstreamRequest,
 } from '@/downstream/downstream.types';
 import {
-  invalidDeclaredUserId,
-  isEndUserId,
-} from '@/modules/identity/public/end-user-id';
+  requiredDownstreamIdentityHeaders,
+  requiredEndUserId,
+} from '@/downstream/identity-headers';
 import { parseSpeakingGradeResponse } from './speaking-grading-response.adapter';
-
-const SPEAKING_IDENTITY_CONTEXT_ERROR_CODE = 'INTERNAL_ERROR';
-
-export function requiredSpeakingUserId(context: RequestContext): string {
-  const userId = context.userId;
-  if (userId === undefined || userId.trim().length === 0) {
-    throw userIdentityRequired();
-  }
-  if (!isEndUserId(userId)) {
-    throw invalidDeclaredUserId();
-  }
-  return userId;
-}
-
-export function requiredSpeakingIdentityHeaders(
-  context: RequestContext,
-): DownstreamIdentityHeaders {
-  const organizationId = context.organizationId;
-  if (
-    organizationId === undefined ||
-    !Value.Check(OrganizationIdSchema, organizationId)
-  ) {
-    throw new AppError({
-      code: SPEAKING_IDENTITY_CONTEXT_ERROR_CODE,
-      message: 'Speaking identity context is incomplete',
-      retryable: false,
-    });
-  }
-
-  const identityMode = context.identityMode;
-  if (identityMode !== 'declared_id' && identityMode !== 'signed_assertion') {
-    throw new AppError({
-      code: SPEAKING_IDENTITY_CONTEXT_ERROR_CODE,
-      message: 'Speaking identity context is incomplete',
-      retryable: false,
-    });
-  }
-
-  return {
-    'x-aihub-organization-id': organizationId,
-    'x-aihub-user-id': requiredSpeakingUserId(context),
-    'x-aihub-user-identity-mode': identityMode,
-  };
-}
 
 /**
  * The provider answers audio it cannot decode with a 500 whose FastAPI
@@ -141,7 +92,7 @@ export const speakingGradingAdapter: DownstreamAdapterFor<'speaking.grading'> =
       context: RequestContext,
     ): DownstreamRequest {
       const fields: Record<string, string> = {
-        user_id: requiredSpeakingUserId(context),
+        user_id: requiredEndUserId(context),
         part: String(input.part),
         question_id: input.questionId,
       };
@@ -155,7 +106,7 @@ export const speakingGradingAdapter: DownstreamAdapterFor<'speaking.grading'> =
       return {
         method: 'POST',
         path: OPERATION_CATALOG['speaking.grading'].downstreamPath,
-        headers: requiredSpeakingIdentityHeaders(context),
+        headers: requiredDownstreamIdentityHeaders(context),
         body,
       };
     },
