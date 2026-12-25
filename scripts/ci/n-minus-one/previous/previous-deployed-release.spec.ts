@@ -588,6 +588,42 @@ describe('previousDeployedRelease', () => {
     );
   });
 
+  it('ignores a CD run that still waits for its release approval', async () => {
+    const deployed = '2'.repeat(40);
+    const fetchImpl = queuedFetch(
+      {
+        workflow_runs: [
+          workflowRun(3, '3'.repeat(40), 'waiting', null),
+          workflowRun(2, deployed),
+        ],
+      },
+      {
+        jobs: [
+          {
+            name: 'Blue-green deploy to VPS',
+            conclusion: 'success',
+            steps: [productionStep('success'), finalHealth('success')],
+          },
+        ],
+      },
+      { artifacts: [{ name: 'image-digest', expired: false }] },
+    );
+
+    const release = await previousDeployedRelease({
+      repository: 'AiHub-Ecosystem/aihub-be',
+      token: 'test-token',
+      activeProductionSha: deployed,
+      activeSandboxDisabled: true,
+      fetchImpl,
+    });
+
+    expect(release.production).toEqual({
+      runId: 2,
+      sha: deployed,
+      digestRunId: 2,
+    });
+  });
+
   it('fails closed while a CD run may still change the rollback target', async () => {
     const fetchImpl = queuedFetch({
       workflow_runs: [workflowRun(4, '4'.repeat(40), 'in_progress', null)],
