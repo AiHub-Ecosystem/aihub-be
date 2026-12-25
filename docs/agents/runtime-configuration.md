@@ -38,11 +38,14 @@ conditions and does not authorize deployment.
 
 ## Process-pressure refusal thresholds (#2424)
 
-The best-effort dispatch refusal stays disabled until calibration exists:
+Production refuses `best-effort` work when the event loop stalls for 200 ms and
+stops after 20 s below 120 ms (ADR-0280). `docker-compose.production.yml` sets
+these defaults on the Production app services only. In the application
 `AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
 `AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO` default to `0`, and a zero enter
-threshold disables its signal. Take the values from the evidence published by
-#2423 and the separately accepted ADR-0255 policy; never guess them. The exit
+threshold disables its signal, so Sandbox and the heap signal stay off until
+they have a measured threshold. Set it to `0` in `.env.production` to switch the
+refusal off without a release; never guess another value. The exit
 thresholds must stay below their enter thresholds, and
 `AIHUB_PROCESS_PRESSURE_HOLD_MS` (default 20000) is how long a signal must stay
 below its exit threshold before recovering. `AIHUB_PROCESS_PRESSURE_SAMPLE_MS`
@@ -58,8 +61,9 @@ Health, metrics and critical auth routes are never refused.
 
 Operator response: a rising `aihub_capacity_refusals_total` with an active
 signal means the process, not the AI Service, is short of capacity. Do not
-raise the thresholds to silence it; either shed more work downstream or move
-the process to a host with headroom. `best-effort` refusals are the designed
+raise the thresholds to silence it; find the stall, or move the process to a
+host with headroom. `best-effort` refusals are the designed
 first response and need no operator action beyond watching goodput and p99.
 A refusal is counted once per request, in the hook or the dispatcher, never
-both: the dispatcher's counter also covers background work with no HTTP call.
+both: the dispatcher's counter also covers background work with no HTTP call. A
+queued Speaking job refused this way returns to its queue and runs later.

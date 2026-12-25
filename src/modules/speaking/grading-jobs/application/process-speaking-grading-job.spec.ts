@@ -44,25 +44,36 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.finalize).not.toHaveBeenCalled();
   });
 
-  it('returns a final-gate suspension refusal to the queue without metering', async () => {
-    const subject = harness({
-      dispatchError: new OperationSuspensionRefusalError('suspended'),
-    });
+  it.each([
+    ['suspension', new OperationSuspensionRefusalError('suspended')],
+    [
+      'process-pressure',
+      new AppError({
+        code: 'SERVICE_OVERLOADED',
+        message: 'Service is temporarily overloaded',
+        retryable: true,
+      }),
+    ],
+  ])(
+    'returns a job to the queue without metering after a %s refusal',
+    async (_reason, dispatchError) => {
+      const subject = harness({ dispatchError });
 
-    await subject.processor.execute({
-      environment: job.environment,
-    });
+      await subject.processor.execute({
+        environment: job.environment,
+      });
 
-    expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
-    expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
-    expect(subject.queue.enqueue).toHaveBeenCalledWith({
-      jobId: job.jobId,
-      environment: job.environment,
-      delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
-    });
-    expect(subject.repository.fail).not.toHaveBeenCalled();
-    expect(subject.finalize).not.toHaveBeenCalled();
-  });
+      expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
+      expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
+      expect(subject.queue.enqueue).toHaveBeenCalledWith({
+        jobId: job.jobId,
+        environment: job.environment,
+        delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+      });
+      expect(subject.repository.fail).not.toHaveBeenCalled();
+      expect(subject.finalize).not.toHaveBeenCalled();
+    },
+  );
   it('exports both worker dispatch outcomes and the latency count at zero before a job runs', async () => {
     const metrics = await getMetrics();
     for (const outcome of ['success', 'downstream_error']) {

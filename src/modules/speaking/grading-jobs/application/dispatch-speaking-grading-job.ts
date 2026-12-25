@@ -247,9 +247,12 @@ export async function dispatchSpeakingGradingJob(
       );
       return;
     }
+    // AIHUB refused before anything was sent, for a reason that passes: the
+    // operation is suspended, or this process is overloaded (ADR-0280).
     if (
-      error instanceof OperationSuspensionRefusalError &&
-      dispatchStartedAt === undefined
+      dispatchStartedAt === undefined &&
+      (error instanceof OperationSuspensionRefusalError ||
+        (error instanceof AppError && error.code === 'SERVICE_OVERLOADED'))
     ) {
       await returnSpeakingJobToQueue(dependencies, job);
       return;

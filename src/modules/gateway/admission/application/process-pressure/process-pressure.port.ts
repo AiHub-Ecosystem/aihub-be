@@ -1,4 +1,4 @@
-import type { RequestTier } from '@/modules/gateway/admission/application/shedding/request-tier';
+import type { RequestTier } from './request-tier';
 
 /** The pressure signals a refusal may be attributed to, as bounded metric values. */
 export type ProcessPressureSignal = 'event_loop' | 'heap';
@@ -23,8 +23,16 @@ export interface ProcessPressurePort {
 
 export const PROCESS_PRESSURE = Symbol('PROCESS_PRESSURE');
 
-/** Bounded refusal reasons; never an Organization label (ADR-0255 section 13). */
-export type CapacityRefusalKind = 'process_pressure';
+/**
+ * Bounded refusal reasons; never an Organization label (ADR-0255 section 13).
+ *
+ * `fair_share` is work over its Organization's share of an AI Service, and
+ * `ai_service_full` is work within that share that found no free slot.
+ */
+export type CapacityRefusalKind =
+  | 'process_pressure'
+  | 'fair_share'
+  | 'ai_service_full';
 
 /** Attributes one refusal once, wherever it was decided. */
 export type CapacityRefusalRecorder = (

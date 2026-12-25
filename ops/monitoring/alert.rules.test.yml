@@ -1585,29 +1585,47 @@ tests:
         alertname: AIHUBAIWritingAvailabilityFastBurn
         exp_alerts: []
 
-  # #1591: shedding 30% of arriving requests for ten minutes fires; 10% does
-  # not. A second production instance shedding nothing proves the grouping
-  # keeps `instance`, so one saturated process is not averaged into silence.
+  # ADR-0280: one process refusing 45% fires on its own instance, whichever of
+  # the three reasons add up to it; its idle peer and a Sandbox at 10% do not.
+  # prod-c has refused everything since it started, so it has no wait series.
   - interval: 1m
     input_series:
-      - series: 'aihub_tier_requests_total{job="aihub-production-app",instance="prod-a:19103",tier="best-effort"}'
-        values: "0+40x12"
-      - series: 'aihub_shed_requests_total{job="aihub-production-app",instance="prod-a:19103",tier="best-effort"}'
-        values: "0+12x12"
-      - series: 'aihub_tier_requests_total{job="aihub-production-app",instance="prod-b:19103",tier="best-effort"}'
-        values: "0+40x12"
-      - series: 'aihub_shed_requests_total{job="aihub-production-app",instance="prod-b:19103",tier="best-effort"}'
-        values: "0x12"
-      - series: 'aihub_tier_requests_total{job="aihub-sandbox-app",instance="sandbox:19103",tier="best-effort"}'
-        values: "0+100x12"
-      - series: 'aihub_shed_requests_total{job="aihub-sandbox-app",instance="sandbox:19103",tier="best-effort"}'
+      - series: 'aihub_dispatch_fair_queue_wait_seconds_count{job="aihub-production-app",instance="prod-a:19103",origin="http://writing:8000",environment="production"}'
+        values: "0+30x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-a:19103",kind="fair_share",tier="best-effort"}'
+        values: "0+4x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-a:19103",kind="ai_service_full",tier="best-effort"}'
+        values: "0+4x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-a:19103",kind="process_pressure",tier="best-effort"}'
         values: "0+10x12"
+      - series: 'aihub_dispatch_fair_queue_wait_seconds_count{job="aihub-production-app",instance="prod-b:19103",origin="http://writing:8000",environment="production"}'
+        values: "0+40x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-b:19103",kind="fair_share",tier="best-effort"}'
+        values: "0x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-b:19103",kind="ai_service_full",tier="best-effort"}'
+        values: "0x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-b:19103",kind="process_pressure",tier="best-effort"}'
+        values: "0x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-c:19103",kind="fair_share",tier="best-effort"}'
+        values: "0x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-c:19103",kind="ai_service_full",tier="best-effort"}'
+        values: "0x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-production-app",instance="prod-c:19103",kind="process_pressure",tier="best-effort"}'
+        values: "0+10x12"
+      - series: 'aihub_dispatch_fair_queue_wait_seconds_count{job="aihub-sandbox-app",instance="sandbox:19103",origin="http://writing:8000",environment="production"}'
+        values: "0+100x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-sandbox-app",instance="sandbox:19103",kind="fair_share",tier="best-effort"}'
+        values: "0+10x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-sandbox-app",instance="sandbox:19103",kind="ai_service_full",tier="best-effort"}'
+        values: "0x12"
+      - series: 'aihub_capacity_refusals_total{job="aihub-sandbox-app",instance="sandbox:19103",kind="process_pressure",tier="best-effort"}'
+        values: "0x12"
     alert_rule_test:
       - eval_time: 9m
-        alertname: AIHUBSheddingSustained
+        alertname: AIHUBCapacityRefusalsSustained
         exp_alerts: []
-      - eval_time: 11m
-        alertname: AIHUBSheddingSustained
+      - eval_time: 12m
+        alertname: AIHUBCapacityRefusalsSustained
         exp_alerts:
           - exp_labels:
               severity: warning
@@ -1615,11 +1633,20 @@ tests:
               service: aihub
               job: aihub-production-app
               instance: prod-a:19103
-              tier: best-effort
             exp_annotations:
-              summary: "AIHUB has shed more than 20% of requests for ten minutes"
-              description: "prod-a:19103 of aihub-production-app refused 30% of its best-effort requests to protect the AI Services. Shedding this long means demand exceeds capacity in that tier: read aihub_shed_level for how far shedding has escalated, then compare with the downstream concurrency limits and the AI Services' own health. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy."
-              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#prioritized-load-shedding
+              summary: "AIHUB has refused more than 20% of grading for ten minutes"
+              description: "prod-a:19103 of aihub-production-app refused 45% of its AI Service work because capacity ran out. Read aihub_capacity_refusals_total by kind: process_pressure means AIHUB itself is overloaded, fair_share means an Organization is over its share, and ai_service_full means the AI Service has no free slot. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#capacity-refusals
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              instance: prod-c:19103
+            exp_annotations:
+              summary: "AIHUB has refused more than 20% of grading for ten minutes"
+              description: "prod-c:19103 of aihub-production-app refused 100% of its AI Service work because capacity ran out. Read aihub_capacity_refusals_total by kind: process_pressure means AIHUB itself is overloaded, fair_share means an Organization is over its share, and ai_service_full means the AI Service has no free slot. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#capacity-refusals
 
   # #900: warn per process at 80% of the 1.5 CPU limit.
   - interval: 1m

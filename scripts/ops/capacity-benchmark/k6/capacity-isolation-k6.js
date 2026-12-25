@@ -80,7 +80,6 @@ const gauges = {
   postgresPoolWaiting: 'aihub_postgres_pool_waiting',
   downstreamPoolQueued: 'aihub_downstream_pool_queued',
   fairQueueDepth: 'aihub_dispatch_fair_queue_depth',
-  shedLevel: 'aihub_shed_level',
   asyncOldestQueuedSeconds:
     'aihub_speaking_grading_job_oldest_queued_age_seconds',
 };
@@ -93,7 +92,6 @@ const counters = [
   'aihub_downstream_limit_dropped_total',
   'aihub_jwks_resolver_full_total',
   'aihub_postgres_pool_shed_total',
-  'aihub_shed_requests_total',
 ];
 
 /** k6 summarizes a tagged series only when a threshold names it. */

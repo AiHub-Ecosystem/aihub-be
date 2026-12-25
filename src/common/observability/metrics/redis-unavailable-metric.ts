@@ -17,7 +17,6 @@ export type RedisProtectionSeam =
   | 'jwks_cache'
   | 'email_send_rate'
   | 'content_rate_limit'
-  | 'shedding_level'
   | 'token_revocation'
   | 'dpop_replay';
 
@@ -42,7 +41,6 @@ const REDIS_PROTECTION_SEAMS = [
   'jwks_cache',
   'email_send_rate',
   'content_rate_limit',
-  'shedding_level',
   'token_revocation',
   'dpop_replay',
 ] as const satisfies readonly RedisProtectionSeam[];

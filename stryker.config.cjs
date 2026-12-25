@@ -16,7 +16,6 @@ const targets = {
   ],
   admission: [
     'src/modules/gateway/graded-request/application/admit-graded-request.ts',
-    'src/modules/gateway/admission/application/shedding/shedding-policy.ts',
     'src/modules/gateway/admission/application/rate-limit-window.ts',
     'src/modules/gateway/admission/application/sandbox-dispatch-budget-policy.ts',
     'src/modules/metering/quota/application/quota-period.ts',

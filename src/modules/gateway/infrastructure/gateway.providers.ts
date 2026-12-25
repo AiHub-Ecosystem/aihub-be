@@ -26,7 +26,6 @@ import {
   SANDBOX_DISPATCH_BUDGET,
   SANDBOX_TRIAL_DISPATCH_AUTHORIZATION,
 } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
-import { SHEDDING_LEVEL } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { recordOperationSuspensionRefusal } from '@/modules/gateway/admission/infrastructure/operation-suspension/operation-suspension-metrics';
 import { PostgresOperationSuspension } from '@/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension';
 import { recordCapacityRefusal } from '@/modules/gateway/admission/infrastructure/process-pressure/capacity-refusal-metrics';
@@ -37,8 +36,6 @@ import {
 import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
 import { RedisRateLimiter } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
-import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
-import { SheddingLevelStore } from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
 import {
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
@@ -191,24 +188,6 @@ export const GATEWAY_PROVIDERS: Provider[] = [
     useFactory: (client: RedisGatewayClient | undefined): RedisRateLimiter =>
       new RedisRateLimiter('', client),
     inject: [REDIS_GATEWAY_CLIENT],
-  },
-  {
-    provide: SHEDDING_LEVEL,
-    useFactory: (client: RedisGatewayClient | undefined): SheddingLevelStore =>
-      new SheddingLevelStore(client),
-    inject: [REDIS_GATEWAY_CLIENT],
-  },
-  {
-    provide: SheddingGovernorScheduler,
-    useFactory: (
-      httpClient: DownstreamHttpClient,
-      level: SheddingLevelStore,
-    ): SheddingGovernorScheduler =>
-      new SheddingGovernorScheduler(
-        () => httpClient.concurrencySnapshot(),
-        level,
-      ),
-    inject: [DownstreamHttpClient, SHEDDING_LEVEL],
   },
   {
     provide: GRADED_ADMISSION,

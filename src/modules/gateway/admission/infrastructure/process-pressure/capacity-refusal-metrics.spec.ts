@@ -3,6 +3,7 @@ import { Registry } from '@prometheus-io/client';
 import {
   recordCapacityRefusal,
   recordPressureSignal,
+  registerCapacityRefusalMetrics,
 } from './capacity-refusal-metrics';
 
 describe('capacity refusal metrics', () => {
@@ -37,5 +38,18 @@ describe('capacity refusal metrics', () => {
       /aihub_capacity_refusals_total\{kind="process_pressure",tier="standard"\} 0/,
     );
     expect(new Set(scrapes).size).toBe(1);
+  });
+
+  it('starts every series the refusal alert reads at zero', async () => {
+    const registry = new Registry();
+
+    registerCapacityRefusalMetrics(registry);
+
+    const payload = await registry.metrics();
+    for (const kind of ['process_pressure', 'fair_share', 'ai_service_full']) {
+      expect(payload).toContain(
+        `aihub_capacity_refusals_total{kind="${kind}",tier="best-effort"} 0`,
+      );
+    }
   });
 });

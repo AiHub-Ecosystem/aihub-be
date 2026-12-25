@@ -11,13 +11,6 @@ import type { FairQueueDepthSample } from '@/modules/gateway/dispatch/applicatio
 export interface DownstreamConcurrencySample {
   readonly origin: string;
   readonly limit: number;
-  /**
-   * Effective shedding denominator when single-Organization drain exceeds a
-   * lowered target's share; omitted when callers do not distinguish it from `limit`.
-   */
-  readonly sheddingDenominator?: number;
-  /** Fair-share waits this origin failed to serve within a share, ever rising. */
-  readonly starvedWaits?: number;
   readonly inFlight: number;
   readonly rttMinMs: number;
   readonly rttAvgMs: number;

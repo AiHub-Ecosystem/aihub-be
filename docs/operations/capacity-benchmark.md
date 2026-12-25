@@ -80,8 +80,8 @@ repetitions in the Actions summary and artifact. Its runner is 4-vCPU; record
 that shape when comparing the measured 1.5-CPU AIHUB container with the shared
 2-vCPU Production host. The result is not an exact Production capacity claim.
 
-Each stage starts only after AIHUB sheds nothing and no downstream pool has a
-queue, so one stage's overload does not refuse the next stage's requests. The
+Each stage starts only after process pressure has ended and no downstream pool
+has a queue, so one stage's overload does not refuse the next stage's requests. The
 run fails if that takes more than two minutes. The recovery stage does not wait.
 
 During each stage, k6 scrapes `/metrics` once per second. The report includes
@@ -175,7 +175,7 @@ One victim Organization sends 3 requests per second in every stage, split evenly
 
 A slow request takes 8 seconds in the stub instead of 2. The offender's rates exceed its allowance on purpose, so `max_concurrent=20` decides what it holds. Before each stage the runner restarts AIHUB and empties Redis, so an adaptive limit or a rate window cannot leak into the next stage. Three controls run at the start, middle, and end. The run stops after the first control when AIHUB accepts no request on one of the victim's routes.
 
-Each stage in `isolation-results.json` records, for both Organizations, requests, goodput, accepted p50/p95/p99, refusals by HTTP status and error code, and mean and peak held concurrency. It also records fair-share queue depth, downstream pool queueing, Postgres pool wait, ownership-query and usage-insert latency from `pg_stat_statements`, async Speaking queue age, CPU time, RSS, heap, external memory, and event-loop delay. The event-loop and heap samples come from the application's own process-pressure sampler, so they compare directly with the `AIHUB_PROCESS_PRESSURE_*` settings. Refusals are also counted as each caller sees them, beside the shedding level and the number of shed requests, because a request shed before authentication is logged without its Organization.
+Each stage in `isolation-results.json` records, for both Organizations, requests, goodput, accepted p50/p95/p99, refusals by HTTP status and error code, and mean and peak held concurrency. It also records fair-share queue depth, downstream pool queueing, Postgres pool wait, ownership-query and usage-insert latency from `pg_stat_statements`, async Speaking queue age, CPU time, RSS, heap, external memory, and event-loop delay. The event-loop and heap samples come from the application's own process-pressure sampler, so they compare directly with the `AIHUB_PROCESS_PRESSURE_*` settings. Refusals are also counted as each caller sees them, beside the number of dispatches that found the AI Service full, because a request refused before authentication is logged without its Organization.
 
 These limits apply to the evidence:
 
@@ -206,7 +206,7 @@ The workflow's `pressure` profile looks for the `AIHUB_PROCESS_PRESSURE_*` thres
 
 These arms run only by name, so the `isolation` profile does not include them.
 
-`pressureCandidates` compares both signals between stages that broke the victim and stages that did not. It leaves out stages with shed requests, because load shedding breaks the victim whatever the pressure is. One sample over a threshold starts a refusal that lasts at least the 20-second hold window, so a threshold must sit above the highest sample of every isolated stage. It must also sit below the p95 of the breached stages, or the refusal would not stay active. A candidate exists only when `separates` is true.
+`pressureCandidates` compares both signals between stages that broke the victim and stages that did not. It leaves out stages where a dispatch found the AI Service full, because that breaks the victim whatever the pressure is. One sample over a threshold starts a refusal that lasts at least the 20-second hold window, so a threshold must sit above the highest sample of every isolated stage. It must also sit below the p95 of the breached stages, or the refusal would not stay active. A candidate exists only when `separates` is true.
 
 [Run 51701602919](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51701602919) (2026-12-25, `58d9c580c`) supports entering at 200 ms event-loop delay and leaving below 120 ms. Isolated stages peaked at 107 ms, and every runner passed 400 ms at 0.2 cores, where the victim's p95 broke by 17% to 42%. The automatic check separated the signal on only one of three runners, because it uses the breached p95; the choice compares peaks, which is what the governor reacts to. Heap has no candidate: p95 held up to a ratio of 0.904. The evidence and its limits are in [#2423](https://github.com/AiHub-Ecosystem/aihub-be/issues/2423#issuecomment-8052962431).
 

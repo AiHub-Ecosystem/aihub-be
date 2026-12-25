@@ -581,24 +581,21 @@ A lost subscription cannot let a revoked token through: `isRevoked` always asks 
 
 `aihub_downstream_credential_failures_total` counts AI Service answers of 401 or 403, labeled by `operation` and `downstream` (#845). `AIHUBDownstreamCredentialRejected` fires when one operation in one tier sees at least three in five minutes, sustained for two minutes; a single stray rejection does not fire it. The pilot uses the `ai-writing-practice-preview` downstream label. First check the `downstream_credential_rejected` log lines for the alert's `operation` and `downstream`: each carries the request ID, the status, and the private path, and never a token. Then compare the time of the first rejection with the last change to the AI Service credential, the internal token issuer, or the AI Service itself. Customers receive a retryable `503 AI_SERVICE_UNAVAILABLE` meanwhile, and these answers also count toward the circuit breaker, so `AIHUBDownstreamCircuitBreakerOpen` usually follows. Fix the credential; do not restart an instance just to clear the alert. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy.
 
-### Prioritized load shedding
+### Capacity refusals
 
-`aihub_shed_level` is the level the gateway applies: `0` sheds nothing, `1`
-refuses `best-effort` grading. `standard` and `critical` routes call no AI
-Service and are never refused. Shedding starts when a dispatch waits out its 2 s
-fair-share bound although its Organization is below its share, not when slots are
-full (ADR-0279); it ends after 20 s below 75% of the adaptive limit. `aihub_shed_requests_total` and `aihub_tier_requests_total`
-are labeled by `tier`, and `aihub:shed_ratio:rate5m` is their ratio per tier and
-per `instance`, so one saturated process is not averaged against an idle peer.
-`AIHUBSheddingSustained` fires when one process refuses more than 20% of a
-tier's arrivals for ten minutes, and carries that `tier` and its `instance`. Read the level, then `aihub:shed_ratio:rate5m`, then the
-downstream concurrency gauges (`aihub_downstream_concurrency_limit`) and the AI
-Services' own health. Shedding is the correct answer to real saturation; the
-alert exists because ten minutes of it means capacity has to change. The level
-is shared through Redis and refreshed every second, so an instance that cannot
-read Redis keeps its last known peer level for the key's lifetime and an
-outage alone never sheds;
-`aihub_redis_unavailable_total{seam="shedding_level"}` counts those reads.
+`aihub_capacity_refusals_total{kind,tier}` counts the work AIHUB refused because capacity ran out (ADR-0280):
+
+| `kind`             | What ran out                                                               | The caller sees              |
+| ------------------ | -------------------------------------------------------------------------- | ---------------------------- |
+| `process_pressure` | AIHUB itself: its event loop stalled past the enter threshold              | `503 SERVICE_OVERLOADED`     |
+| `fair_share`       | The Organization's equal share of an AI Service                            | `429 CONCURRENCY_LIMIT`      |
+| `ai_service_full`  | The AI Service: an Organization within its share waited 2 s without a slot | `503 AI_SERVICE_UNAVAILABLE` |
+
+`aihub:capacity_refusal_ratio:rate5m` divides these refusals by all the work that asked for an AI Service, background Speaking jobs included, per `instance`. `AIHUBCapacityRefusalsSustained` fires when one process stays above 20% for ten minutes. Start with the `kind`:
+
+- `process_pressure`: compare `aihub_process_pressure_active` and `aihub_event_loop_lag_max_seconds` with the process's CPU. Refusals last at least 20 s after one long stall. Do not raise the threshold to silence it; find the stall or give the process more CPU.
+- `fair_share`: `aihub_dispatch_fair_queue_depth` shows the queue. One Organization sends more than its share while others are served. Nothing is broken.
+- `ai_service_full`: compare `aihub_downstream_concurrency_limit` with the AI Service's own latency and health. Ten minutes of it means demand exceeds what the AI Service can serve.
 
 ### JWKS resolver capacity
 

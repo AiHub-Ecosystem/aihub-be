@@ -9,15 +9,14 @@ import type {
   CapacityRefusalRecorder,
   ProcessPressurePort,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import { requestTierOf } from '@/modules/gateway/admission/application/shedding/request-tier';
+import { requestTierOf } from '@/modules/gateway/admission/application/process-pressure/request-tier';
 
 /**
  * Refuses best-effort work while the local process is under pressure
  * (ADR-0255 section 7). Health probes, metrics and critical auth routes keep
- * their tier and answer as usual; `standard` work is untouched.
- *
- * Runs before the shedding guard, which reads a different source (downstream
- * saturation), so one refusal is attributed to exactly one reason.
+ * their tier and answer as usual; `standard` work is untouched. A full AI
+ * Service is not decided here: the fair share refuses only the work that does
+ * not fit (ADR-0280).
  */
 export function registerProcessPressureGuard(
   instance: Pick<FastifyInstance, 'addHook'>,
@@ -25,6 +24,8 @@ export function registerProcessPressureGuard(
   record: CapacityRefusalRecorder = () => undefined,
 ): void {
   instance.addHook('onRequest', (request, reply, done) => {
+    // Fastify's own resolved template, so a percent-encoded spelling of a
+    // route takes the tier of the route it actually hits.
     const tier = requestTierOf(
       request.method,
       request.routeOptions.url ?? request.url,

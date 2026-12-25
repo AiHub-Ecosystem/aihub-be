@@ -5,7 +5,7 @@ import {
   quietPeriod,
   sendHeldRequest,
   settle,
-  withDownshiftedSheddingClient,
+  withDownshiftedClient,
   withHeldDownstreamClient,
 } from '../../../../../../test/support/gateway/held-downstream.spec-support';
 import {
@@ -69,105 +69,48 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
     }
   });
 
-  it('preserves fair share and avoids shedding while one Organization drains across a limit reduction', async () => {
-    await withDownshiftedSheddingClient(
+  it('refuses only what does not fit while one Organization drains across a limit reduction', async () => {
+    const refusals = async (kind: string): Promise<number> =>
+      Number(
+        new RegExp(
+          `^aihub_capacity_refusals_total\\{kind="${kind}",tier="best-effort"\\} (\\d+)$`,
+          'm',
+        ).exec(await getMetrics())?.[1],
+      );
+    await withDownshiftedClient(
       2,
-      async ({ server, client, pending, send: sendReq, level, scheduler }) => {
+      async ({ server, client, pending, send: sendReq }) => {
         // 2 completions step 20 -> 18.2 -> 16.58 (16), leaving 15 held by org_a
-        // (93.75% of 16, above ceiling 14).
+        // (above its ceiling of 14).
         expect(client.concurrencySnapshot()[0]).toMatchObject({
           limit: 16,
           inFlight: 15,
-          sheddingDenominator: 17,
         });
         expect(await getMetrics()).toContain(
           `aihub_downstream_concurrency_limit{origin="${server.origin}"} 16`,
         );
+        const overShareBefore = await refusals('fair_share');
+        const fullBefore = await refusals('ai_service_full');
 
-        scheduler.runPass();
-        expect(level.current()).toBe(0);
-
-        // Organization A is above its lowered ceiling (15 >= 14), so its own next
-        // dispatch cannot take the remaining 16th slot.
+        // Organization A is above its lowered ceiling, so its own next dispatch
+        // cannot take the remaining 16th slot.
         const overCeiling = await settle(sendReq('A_extra', 'org_a', 20));
         expect(overCeiling).toMatchObject({
           code: 'CONCURRENCY_LIMIT',
           diagnostic: 'dispatch:fair_share_exceeded',
         });
+        expect(await refusals('fair_share')).toBe(overShareBefore + 1);
 
-        // Organization B can still use the remaining 16th slot without shedding.
+        // Organization B can still use the remaining 16th slot.
         pending.push(sendReq('B0', 'org_b'));
         await server.arrived(28);
         expect(server.arrivals[27]).toBe('B0');
 
-        // Two Organizations hold 16/16 slots, but no wait failed: no shedding.
-        expect(client.concurrencySnapshot()[0]).toMatchObject({
-          limit: 16,
-          inFlight: 16,
-          sheddingDenominator: 16,
-        });
-        scheduler.runPass();
-        expect(level.current()).toBe(0);
-
-        // org_b holds one of its eight slots, so a wait it loses is real
-        // saturation, and that sheds.
-        const starved = await settle(sendReq('B1', 'org_b', 20));
-        expect(starved).toMatchObject({ code: 'AI_SERVICE_UNAVAILABLE' });
-        scheduler.runPass();
-        expect(level.current()).toBe(1);
-
-        // Even if a slow completion reduces the target again (15), two
-        // Organizations keep sheddingDenominator at the adaptive target (15/15).
-        server.answerNext();
-        await Promise.allSettled(pending.slice(2, 3));
-        expect(client.concurrencySnapshot()[0]).toMatchObject({
-          limit: 15,
-          inFlight: 15,
-          sheddingDenominator: 15,
-        });
-        scheduler.runPass();
-        expect(level.current()).toBe(1);
-      },
-    );
-  });
-
-  it('switches sheddingDenominator to target while a competing Organization queues against draining holds', async () => {
-    await withDownshiftedSheddingClient(
-      5,
-      async ({ client, send: sendReq, level, scheduler }) => {
-        // Five completions drop target 20 -> 12 while 12 of org_a remain in flight.
-        expect(client.concurrencySnapshot()[0]).toMatchObject({
-          limit: 12,
-          inFlight: 12,
-          sheddingDenominator: 14,
-        });
-        scheduler.runPass();
-        expect(level.current()).toBe(0);
-
-        // Competing org_b cannot take a slot (12 >= 12) and queues.
-        const competitorController = new AbortController();
-        const competitor = sendReq(
-          'B_queued',
-          'org_b',
-          30_000,
-          competitorController.signal,
-        );
-        expect(client.concurrencySnapshot()[0]).toMatchObject({
-          limit: 12,
-          inFlight: 12,
-          sheddingDenominator: 12,
-        });
-        scheduler.runPass();
-        expect(level.current()).toBe(0);
-
-        // When org_b departs without a slot, single-Organization denominator restores.
-        competitorController.abort();
-        await settle(competitor);
-        expect(client.concurrencySnapshot()[0]).toMatchObject({
-          limit: 12,
-          inFlight: 12,
-          sheddingDenominator: 14,
-        });
+        // org_b holds one of its eight slots, so the origin itself is full.
+        const full = await settle(sendReq('B1', 'org_b', 20));
+        expect(full).toMatchObject({ code: 'AI_SERVICE_UNAVAILABLE' });
+        expect(await refusals('ai_service_full')).toBe(fullBefore + 1);
+        expect(await refusals('fair_share')).toBe(overShareBefore + 1);
       },
     );
   });

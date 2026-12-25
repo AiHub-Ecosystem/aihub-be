@@ -259,16 +259,6 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       },
     ],
   },
-  'Redis / Gateway shared load-shedding level is down, slow, or unavailable': {
-    tests: [
-      {
-        file: `${FAULT}redis/redis-seam-fault.spec.ts`,
-        titles: [
-          'trusts a peer level for at most 15 s, keeps the local level, and never sheds for Redis alone',
-        ],
-      },
-    ],
-  },
   'Redis / Email-send rate limit is down or slow': {
     tests: [
       {

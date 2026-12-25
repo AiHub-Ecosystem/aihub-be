@@ -519,6 +519,10 @@ services:
       <<: *app-environment
       AIHUB_RUNTIME_DATABASE_SCOPE: production
       AIHUB_LISTEN_SOCKET: ${AIHUB_SOCKET_DIR:+/run/aihub-sock/app.sock}
+      # ADR-0280: Production only. Sandbox has no measured threshold, so its
+      # services leave process pressure off.
+      AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: ${AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS:-200}
+      AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS: ${AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS:-120}
     ports:
       - "127.0.0.1:${AIHUB_APP_PORT:-3021}:3000"
 
@@ -591,6 +595,8 @@ services:
       <<: *app-environment
       AIHUB_RUNTIME_DATABASE_SCOPE: production
       AIHUB_LISTEN_SOCKET: ${AIHUB_SOCKET_DIR:+/run/aihub-sock/app-slot-b.sock}
+      AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: ${AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS:-200}
+      AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS: ${AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS:-120}
     ports:
       - "127.0.0.1:3023:3000"
 

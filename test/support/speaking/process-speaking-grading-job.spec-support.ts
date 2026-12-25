@@ -1,5 +1,6 @@
 import { Blob } from 'node:buffer';
 import { readFileSync } from 'node:fs';
+import { AppError } from '@/common/errors/app-error';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
@@ -194,7 +195,12 @@ export function harness(
     }),
   } satisfies ConcurrencyLimiterPort;
   const execute = jest.fn(async (command: BaseGradingCommand) => {
-    if (options.dispatchError instanceof OperationSuspensionRefusalError) {
+    // Both refusals happen before the dispatcher authorizes the send.
+    if (
+      options.dispatchError instanceof OperationSuspensionRefusalError ||
+      (options.dispatchError instanceof AppError &&
+        options.dispatchError.code === 'SERVICE_OVERLOADED')
+    ) {
       throw options.dispatchError;
     }
     await command.onBeforeDownstreamSend?.();

@@ -15,6 +15,7 @@ import type {
   DownstreamRequest,
   InternalAIServiceResponse,
 } from '@/downstream/downstream.types';
+import { recordCapacityRefusal } from '@/modules/gateway/admission/infrastructure/process-pressure/capacity-refusal-metrics';
 import {
   DISPATCH_FAIR_SHARE_POLICY,
   DispatchFairShare,
@@ -176,6 +177,10 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     recordFairQueueWait(base.origin, environment, waitedMs / 1000);
     if (outcome !== 'admitted') {
       if (outcome === 'saturated') recordDownstreamLimitDropped(base.origin);
+      recordCapacityRefusal(
+        outcome === 'saturated' ? 'ai_service_full' : 'fair_share',
+        'best-effort',
+      );
       throw markNotDispatched(fairShareRefusal(outcome));
     }
     // The AI service is told only the time the wait left over.
@@ -282,20 +287,9 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     };
   }
 
-  /**
-   * The live adaptive capacity per origin. Read by the shedding governor: the
-   * adaptive `limit` remains the target, `starvedWaits` starts shedding, and
-   * `sheddingDenominator` judges its recovery across a downshift.
-   */
+  /** The live adaptive capacity per origin. */
   concurrencySnapshot(): readonly DownstreamConcurrencySample[] {
-    return this.concurrencyLimiter.snapshot().map((sample) => ({
-      ...sample,
-      sheddingDenominator: this.fairShare.sheddingDenominator(
-        sample.origin,
-        sample.limit,
-      ),
-      starvedWaits: this.fairShare.starvedWaits(sample.origin),
-    }));
+    return this.concurrencyLimiter.snapshot();
   }
 
   async close(): Promise<void> {
