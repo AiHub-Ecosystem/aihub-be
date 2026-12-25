@@ -301,7 +301,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "59f15573ac32bf2f20141ebc095d3c6ab9954006a5396119e4dd4b04bebaf185"
+          rules_sha256: "93cd6c8559d69c961288480bca88da288d180c48845a037e3d43bcaed32676dd"
 
   - name: aihub-speaking-grading-jobs
     rules:
