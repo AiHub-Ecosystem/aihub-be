@@ -1,13 +1,14 @@
 # ADR-0279: Shed grading only when the fair share cannot serve an Organization within its share
 
-- Status: Accepted
+- Status: Accepted; implementation pending (#2554)
 - Date: 2026-12-25
 - Approval: The AIHUB owner accepted this record on 2026-12-25, including the
-  equal split and the wait of up to 2 s. Implementation is pending in #2554.
+  equal split and the wait of up to 2 s.
 - Related issue: [#2554](https://github.com/AiHub-Ecosystem/aihub-be/issues/2554)
-- Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md)
-  (trigger and the tiers it sheds), [ADR-0218](0218-ai-service-dispatch-fair-share.md)
-  (per-Organization ceiling)
+- Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md) for the trigger
+  and the tiers it sheds
+- Amends: [ADR-0218](0218-ai-service-dispatch-fair-share.md) for the
+  per-Organization ceiling
 - Related: [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md),
   [ADR-0255](0255-shared-capacity-across-organizations.md),
   [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398),
