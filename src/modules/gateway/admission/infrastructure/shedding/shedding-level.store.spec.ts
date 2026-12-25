@@ -43,13 +43,13 @@ describe('SheddingLevelStore', () => {
     const redis = new FakeRedis();
     const store = new SheddingLevelStore(redis);
 
-    await store.setLocal(1);
+    await store.setLocal(0);
+    await store.refresh();
+    expect(store.current()).toBe(0);
+
+    await redis.eval('', 1, SHEDDING_LEVEL_KEY, 1, 15);
     await store.refresh();
     expect(store.current()).toBe(1);
-
-    await redis.eval('', 1, SHEDDING_LEVEL_KEY, 2, 15);
-    await store.refresh();
-    expect(store.current()).toBe(2);
   });
 
   it('never lowers the shared level from an instance that lagged behind', async () => {
@@ -76,10 +76,10 @@ describe('SheddingLevelStore', () => {
   it('applies its own level with no Redis at all', async () => {
     const store = new SheddingLevelStore(undefined);
 
-    await store.setLocal(2);
+    await store.setLocal(1);
     await store.refresh();
 
-    expect(store.current()).toBe(2);
+    expect(store.current()).toBe(1);
   });
 
   it('keeps the last known peer level while a refresh fails', async () => {

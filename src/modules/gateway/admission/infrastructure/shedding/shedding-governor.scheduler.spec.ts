@@ -34,13 +34,16 @@ function sample(
   origin: string,
   inFlight: number,
   limit: number,
-  sheddingDenominator?: number,
+  extra: Pick<
+    DownstreamConcurrencySample,
+    'sheddingDenominator' | 'starvedWaits'
+  > = {},
 ): DownstreamConcurrencySample {
   return {
     origin,
     inFlight,
     limit,
-    ...(sheddingDenominator === undefined ? {} : { sheddingDenominator }),
+    ...extra,
     rttMinMs: 10,
     rttAvgMs: 20,
   };
@@ -54,11 +57,14 @@ function settle(): Promise<void> {
 }
 
 describe('SheddingGovernorScheduler', () => {
-  it('sheds from the peak origin utilization and publishes it', async () => {
+  it('sheds when one origin leaves a wait within its share unserved, and publishes it', async () => {
     const redis = new FakeRedis();
     const level = new SheddingLevelStore(redis, noLogger);
     const scheduler = new SheddingGovernorScheduler(
-      () => [sample('ai-writing', 5, 10), sample('ai-speaking', 9, 10)],
+      () => [
+        sample('ai-writing', 5, 10),
+        sample('ai-speaking', 10, 10, { starvedWaits: 1 }),
+      ],
       level,
       () => 0,
     );
@@ -73,7 +79,7 @@ describe('SheddingGovernorScheduler', () => {
   it('reports the applied level, including a peer level it did not decide', async () => {
     const metrics = await import('@/common/observability/metrics/metrics');
     const redis = new FakeRedis();
-    redis.values.set(SHEDDING_LEVEL_KEY, '2');
+    redis.values.set(SHEDDING_LEVEL_KEY, '1');
     const level = new SheddingLevelStore(redis, noLogger);
     const scheduler = new SheddingGovernorScheduler(
       () => [sample('ai-writing', 0, 10)],
@@ -84,13 +90,13 @@ describe('SheddingGovernorScheduler', () => {
     scheduler.runPass();
     await settle();
 
-    expect(await metrics.getMetrics()).toContain('aihub_shed_level 2');
+    expect(await metrics.getMetrics()).toContain('aihub_shed_level 1');
   });
 
-  it('ignores an origin with no live limit instead of dividing by zero', () => {
+  it('does not shed because every slot is busy (ADR-0279)', () => {
     const level = new SheddingLevelStore(undefined, noLogger);
     const scheduler = new SheddingGovernorScheduler(
-      () => [sample('ai-writing', 7, 0, 8)],
+      () => [sample('ai-writing', 10, 10, { starvedWaits: 0 })],
       level,
       () => 0,
     );
@@ -100,38 +106,45 @@ describe('SheddingGovernorScheduler', () => {
     expect(level.current()).toBe(0);
   });
 
-  it('uses sheddingDenominator so single-Organization drain after a downshift does not shed', () => {
+  it('counts an unserved wait once, then recovers while the total stays', () => {
     const level = new SheddingLevelStore(undefined, noLogger);
+    let now = 0;
     const scheduler = new SheddingGovernorScheduler(
-      () => [sample('ai-writing', 15, 16, 17)],
+      // A limit of 0 is an origin with no live limit: no division by zero.
+      () => [
+        sample('ai-writing', 0, 10, { starvedWaits: 3 }),
+        sample('ai-speaking', 7, 0, { sheddingDenominator: 8 }),
+      ],
       level,
-      () => 0,
+      () => now,
     );
 
     scheduler.runPass();
-
+    expect(level.current()).toBe(1);
+    now = 1_000;
+    scheduler.runPass();
+    expect(level.current()).toBe(1);
+    now = 21_000;
+    scheduler.runPass();
     expect(level.current()).toBe(0);
   });
 
   it('does not start shedding recovery while legacy holds remain at or above 75% of sheddingDenominator', () => {
     const level = new SheddingLevelStore(undefined, noLogger);
-    let current = sample('ai-writing', 16, 16, 16);
+    let now = 0;
+    // 14 legacy holds drain at target 2 (14 / 16 = 87.5%).
     const scheduler = new SheddingGovernorScheduler(
-      () => [current],
+      () => [
+        sample('ai-writing', 14, 2, {
+          sheddingDenominator: 16,
+          starvedWaits: 1,
+        }),
+      ],
       level,
       () => now,
     );
-    let now = 0;
 
-    scheduler.runPass();
-    expect(level.current()).toBe(1);
-
-    // Competing holder leaves while 14 legacy holds drain at target 2 (14 / 16 = 87.5%).
-    current = sample('ai-writing', 14, 2, 16);
-    now = 1_000;
-    scheduler.runPass();
-    now = 30_000;
-    scheduler.runPass();
+    for (now of [0, 1_000, 30_000]) scheduler.runPass();
 
     expect(level.current()).toBe(1);
   });
