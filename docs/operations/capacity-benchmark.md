@@ -204,6 +204,8 @@ These arms run only by name, so the `isolation` profile does not include them.
 
 `pressureCandidates` compares both signals between stages that broke the victim and stages that did not. It leaves out stages with shed requests, because load shedding breaks the victim whatever the pressure is. One sample over a threshold starts a refusal that lasts at least the 20-second hold window, so a threshold must sit above the highest sample of every isolated stage. It must also sit below the p95 of the breached stages, or the refusal would not stay active. A candidate exists only when `separates` is true.
 
+[Run 51701602919](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51701602919) (2026-12-25, `58d9c580c`) supports entering at 200 ms event-loop delay and leaving below 120 ms. Isolated stages peaked at 107 ms, and every runner passed 400 ms at 0.2 cores, where the victim's p95 broke by 17% to 42%. The automatic check separated the signal on only one of three runners, because it uses the breached p95; the choice compares peaks, which is what the governor reacts to. Heap has no candidate: p95 held up to a ratio of 0.904. The evidence and its limits are in [#2423](https://github.com/AiHub-Ecosystem/aihub-be/issues/2423#issuecomment-8052962431).
+
 `BENCHMARK_ISOLATION_ARMS`, `BENCHMARK_ISOLATION_CONTROLS`, `BENCHMARK_ISOLATION_MINIMUM_SAMPLES`, `BENCHMARK_ISOLATION_VICTIM_RATE_RPS`, `BENCHMARK_ISOLATION_{WARMUP,CONTENTION,RECOVERY}_SECONDS`, `BENCHMARK_ISOLATION_AGGREGATION_IDS`, and `BENCHMARK_STUB_LONG_LATENCY_MS` change the run.
 
 ## JWKS key-set cardinality
