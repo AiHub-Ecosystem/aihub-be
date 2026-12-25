@@ -67,9 +67,10 @@ function selectedArms() {
   const names = process.env.BENCHMARK_ISOLATION_ARMS;
   const arms =
     names === undefined || names === ''
-      ? // The squeezed arms answer another question, so they run only by name.
-        Object.entries(isolationArms).flatMap(([arm, { squeeze }]) =>
-          squeeze === undefined ? [arm] : [],
+      ? // These arms answer another question, so they run only by name.
+        Object.entries(isolationArms).flatMap(
+          ([arm, { squeeze, identifiers }]) =>
+            squeeze === undefined && identifiers === undefined ? [arm] : [],
         )
       : names.split(',');
   return arms.map((arm) => {

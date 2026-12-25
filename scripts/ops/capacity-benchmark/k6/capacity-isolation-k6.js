@@ -62,9 +62,11 @@ const offenderOrganization =
 const task2 = /** @type {{essay: string}} */ (
   JSON.parse(open('/fixtures/ai-writing/grade-task2.request.json'))
 );
-// 256 KiB of identifiers: parsed once per VU, never per request.
+// Up to 256 KiB of identifiers: parsed once per VU, never per request.
 const offenderResponseIds = JSON.stringify(
-  armName === 'aggregation_max' ? offenderOrganization.responseIds : [],
+  armName === 'aggregation_max' || arm.identifiers !== undefined
+    ? offenderOrganization.responseIds.slice(0, arm.identifiers)
+    : [],
 );
 const victimResponseIds = JSON.stringify(organizations.victim.responseIds);
 
