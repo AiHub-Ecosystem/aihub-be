@@ -82,6 +82,7 @@ describe('metrics scrape endpoint', () => {
         'aihub_process_cpu_seconds_total',
         'aihub_process_resident_memory_bytes',
         'aihub_process_heap_used_bytes',
+        'aihub_event_loop_lag_max_seconds',
         'aihub_event_loop_lag_seconds',
         'aihub_postgres_pool_total',
         'aihub_postgres_pool_idle',
