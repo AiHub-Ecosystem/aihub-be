@@ -34,8 +34,6 @@ function intent(
   };
 }
 
-class FakeRepository extends InMemorySpeakingCleanup {}
-
 class FakeStorage implements SpeakingAudioAssetStoragePort {
   readonly deleted: string[] = [];
   readonly fail = new Set<string>();
@@ -71,7 +69,7 @@ class FakeStorage implements SpeakingAudioAssetStoragePort {
 
 function run(intents: readonly SpeakingAudioUploadIntent[], dryRun: boolean) {
   const repository = Object.assign(
-    new FakeRepository(intents.map(speakingIntentCleanupCandidate)),
+    new InMemorySpeakingCleanup(intents.map(speakingIntentCleanupCandidate)),
     {
       closed: false,
       close: async function close() {

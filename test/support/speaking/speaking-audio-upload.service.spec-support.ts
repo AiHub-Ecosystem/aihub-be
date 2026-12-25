@@ -10,6 +10,7 @@ import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/appli
 import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import type {
   SpeakingAudioAssetStoragePort,
+  SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { SpeakingAudioUploadService } from '@/modules/speaking/audio/application/speaking-audio-upload.service';
@@ -21,7 +22,7 @@ import {
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import { UploadSessionService } from '@/modules/uploads/public';
 
-import { unusedDurableCleanup } from './in-memory-speaking-cleanup';
+import { noopDurableCleanup } from './in-memory-speaking-cleanup';
 import { InMemorySpeakingPublication } from './in-memory-speaking-publication';
 
 export const ASSET_ID = 'aud_01J00000000000000000000001';
@@ -68,11 +69,11 @@ export class Repository implements SpeakingAudioUploadRepositoryPort {
     this.finalizePublication = this.publication.finalizePublication;
     this.releasePublication = this.publication.releasePublication;
     this.listDurableCleanupCandidates =
-      unusedDurableCleanup.listDurableCleanupCandidates;
+      noopDurableCleanup.listDurableCleanupCandidates;
     this.claimDurableCleanupCandidate =
-      unusedDurableCleanup.claimDurableCleanupCandidate;
+      noopDurableCleanup.claimDurableCleanupCandidate;
     this.removeDurableCleanupCandidate =
-      unusedDurableCleanup.removeDurableCleanupCandidate;
+      noopDurableCleanup.removeDurableCleanupCandidate;
   }
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {
@@ -89,20 +90,15 @@ export class Repository implements SpeakingAudioUploadRepositoryPort {
     this.intent = input.intent;
     return decision;
   }
-  async findUpload(owner: {
-    readonly assetId: string;
-    readonly organizationId: string;
-    readonly endUserId: string;
-    readonly environment: 'production' | 'sandbox';
-  }) {
+  async findUpload(owner: SpeakingAudioUploadOwner) {
     const matches = (
-      candidate:
-        | { readonly organizationId: string; readonly endUserId: string }
-        | undefined,
+      candidate: SpeakingAudioUploadOwner | undefined,
     ): boolean =>
       candidate === undefined ||
-      (candidate.organizationId === owner.organizationId &&
-        candidate.endUserId === owner.endUserId);
+      (candidate.assetId === owner.assetId &&
+        candidate.organizationId === owner.organizationId &&
+        candidate.endUserId === owner.endUserId &&
+        candidate.environment === owner.environment);
     if (this.asset !== undefined && matches(this.asset))
       return { kind: 'asset' as const, asset: this.asset };
     if (this.intent === undefined || !matches(this.intent))

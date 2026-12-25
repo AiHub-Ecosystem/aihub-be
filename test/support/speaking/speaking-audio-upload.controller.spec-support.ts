@@ -38,7 +38,7 @@ import {
 import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
-import { unusedDurableCleanup } from './in-memory-speaking-cleanup';
+import { noopDurableCleanup } from './in-memory-speaking-cleanup';
 import { InMemorySpeakingPublication } from './in-memory-speaking-publication';
 
 export function uploadUrlBody(response: { json(): unknown }) {
@@ -82,11 +82,11 @@ export class FakeAudioUploadRepository
     this.finalizePublication = this.publication.finalizePublication;
     this.releasePublication = this.publication.releasePublication;
     this.listDurableCleanupCandidates =
-      unusedDurableCleanup.listDurableCleanupCandidates;
+      noopDurableCleanup.listDurableCleanupCandidates;
     this.claimDurableCleanupCandidate =
-      unusedDurableCleanup.claimDurableCleanupCandidate;
+      noopDurableCleanup.claimDurableCleanupCandidate;
     this.removeDurableCleanupCandidate =
-      unusedDurableCleanup.removeDurableCleanupCandidate;
+      noopDurableCleanup.removeDurableCleanupCandidate;
   }
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {

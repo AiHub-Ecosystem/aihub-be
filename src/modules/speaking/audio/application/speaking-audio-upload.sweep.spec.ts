@@ -40,7 +40,10 @@ function intent(
 }
 
 class RecordingStorage implements SpeakingAudioAssetStoragePort {
-  readonly deleted = new Set<string>();
+  readonly deleted: Array<{
+    readonly environment: string;
+    readonly objectKey: string;
+  }> = [];
   readonly failing = new Set<string>();
 
   constructor(...initiallyFailing: string[]) {
@@ -63,11 +66,17 @@ class RecordingStorage implements SpeakingAudioAssetStoragePort {
     throw new Error('not used by sweep');
   }
 
-  async deleteObject(input: { readonly objectKey: string }): Promise<void> {
+  async deleteObject(input: {
+    readonly environment: string;
+    readonly objectKey: string;
+  }): Promise<void> {
     if (this.failing.has(input.objectKey)) {
       throw new Error('storage unavailable');
     }
-    this.deleted.add(input.objectKey);
+    this.deleted.push({
+      environment: input.environment,
+      objectKey: input.objectKey,
+    });
   }
 }
 
@@ -108,10 +117,17 @@ describe('SpeakingAudioUploadSweep', () => {
       },
     );
     expect(repository.rows).toEqual([]);
+    expect(storage.deleted).toHaveLength(2);
     expect(storage.deleted).toEqual(
-      new Set([
-        row.objectKey,
-        speakingAudioStagingObjectKey(row.organizationId, row.assetId),
+      expect.arrayContaining([
+        {
+          environment: 'sandbox',
+          objectKey: speakingAudioStagingObjectKey(
+            row.organizationId,
+            row.assetId,
+          ),
+        },
+        { environment: 'sandbox', objectKey: row.objectKey },
       ]),
     );
   });
@@ -140,7 +156,9 @@ describe('SpeakingAudioUploadSweep', () => {
         ceilingExceeded: false,
       });
       expect(repository.rows.map((r) => r.assetId)).toEqual([row.assetId]);
-      expect(storage.deleted.has(failedKey)).toBe(false);
+      expect(storage.deleted.some((item) => item.objectKey === failedKey)).toBe(
+        false,
+      );
 
       // Another worker reclaims interrupted cleanup only after the 60 s lease expires.
       repository.advanceTime(61_000);
@@ -153,8 +171,12 @@ describe('SpeakingAudioUploadSweep', () => {
         ceilingExceeded: false,
       });
       expect(repository.rows).toEqual([]);
-      expect(storage.deleted.has(row.objectKey)).toBe(true);
-      expect(storage.deleted.has(stagingKey)).toBe(true);
+      expect(
+        storage.deleted.some((item) => item.objectKey === row.objectKey),
+      ).toBe(true);
+      expect(
+        storage.deleted.some((item) => item.objectKey === stagingKey),
+      ).toBe(true);
     },
   );
 
@@ -171,7 +193,7 @@ describe('SpeakingAudioUploadSweep', () => {
       ceilingExceeded: false,
     });
     expect(repository.rows.map((r) => r.assetId)).toEqual([row.assetId]);
-    expect(storage.deleted.size).toBe(0);
+    expect(storage.deleted).toEqual([]);
   });
 
   it.each([
@@ -215,7 +237,7 @@ describe('SpeakingAudioUploadSweep', () => {
         dryRun: false,
         ceilingExceeded,
       });
-      expect(storage.deleted.size).toBe(expectedObjectDeletes);
+      expect(storage.deleted).toHaveLength(expectedObjectDeletes);
       expect(repository.rows).toHaveLength(candidateCount - expectedDeleted);
     },
   );

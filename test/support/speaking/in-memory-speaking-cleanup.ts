@@ -4,7 +4,7 @@ import type {
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import type { SpeakingAudioUploadIntent } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 
-export type SpeakingDurableCleanupMethods = Pick<
+export type SpeakingDurableCleanupPort = Pick<
   SpeakingAudioUploadRepositoryPort,
   | 'listDurableCleanupCandidates'
   | 'claimDurableCleanupCandidate'
@@ -12,7 +12,7 @@ export type SpeakingDurableCleanupMethods = Pick<
 >;
 
 /** Durable cleanup methods for fakes whose specs never run a sweep. */
-export const unusedDurableCleanup: SpeakingDurableCleanupMethods = {
+export const noopDurableCleanup: SpeakingDurableCleanupPort = {
   listDurableCleanupCandidates: async () => [],
   claimDurableCleanupCandidate: async () => false,
   removeDurableCleanupCandidate: async () => false,
@@ -41,7 +41,7 @@ export function speakingIntentCleanupCandidate(
  * Stateful durable sweep fake: 60 s claim leases are explicit and only expire
  * through advanceTime(), and removal requires a matching live claim.
  */
-export class InMemorySpeakingCleanup implements SpeakingDurableCleanupMethods {
+export class InMemorySpeakingCleanup implements SpeakingDurableCleanupPort {
   rows: readonly SpeakingAudioCleanupCandidate[];
   private readonly claims = new Map<
     string,
@@ -57,7 +57,7 @@ export class InMemorySpeakingCleanup implements SpeakingDurableCleanupMethods {
     this.nowMs += ms;
   }
 
-  readonly listDurableCleanupCandidates: SpeakingDurableCleanupMethods['listDurableCleanupCandidates'] =
+  readonly listDurableCleanupCandidates: SpeakingDurableCleanupPort['listDurableCleanupCandidates'] =
     async (input) =>
       this.rows
         .filter(
@@ -81,7 +81,7 @@ export class InMemorySpeakingCleanup implements SpeakingDurableCleanupMethods {
         )
         .slice(0, input.limit);
 
-  readonly claimDurableCleanupCandidate: SpeakingDurableCleanupMethods['claimDurableCleanupCandidate'] =
+  readonly claimDurableCleanupCandidate: SpeakingDurableCleanupPort['claimDurableCleanupCandidate'] =
     async (input) => {
       const row = this.findRow(input.candidate.candidateId);
       if (
@@ -98,7 +98,7 @@ export class InMemorySpeakingCleanup implements SpeakingDurableCleanupMethods {
       return true;
     };
 
-  readonly removeDurableCleanupCandidate: SpeakingDurableCleanupMethods['removeDurableCleanupCandidate'] =
+  readonly removeDurableCleanupCandidate: SpeakingDurableCleanupPort['removeDurableCleanupCandidate'] =
     async (input) => {
       const row = this.findRow(input.candidate.candidateId);
       const claim = this.claims.get(input.candidate.candidateId);
