@@ -128,10 +128,23 @@ rules. GitHub records the actor and revision in the environment's deployment
 history; whoever bypasses must record the reason on the incident issue
 before closing it. There is no automated record of the reason.
 
-**Rehearsal.** On the first planned release after the approval was enabled:
-confirm the deployment is pending before any host step, cancel it with
-`gh run cancel`, run a no-op rollback on the host to the running revision,
-and record the run id and deployment id on #2063.
+**Rehearsal.** Done on 2026-12-25; #2063 has the run and deployment ids. The
+helper has no no-op rollback: `rollback` always returns the tier to the release
+before its latest deployment. To repeat the rehearsal without changing
+Production:
+
+1. When both tiers run the current `main`, re-run its CD run
+   (`gh run rerun <run-id>`) and confirm it waits for approval.
+2. On the host, suspend the host jobs with
+   `APP_DIR="$PWD" ./scripts/ops/host-jobs/install-host-jobs.sh suspend`, then
+   [roll back Sandbox](#roll-back-a-blue-green-release). Do not approve the
+   waiting run while the rollback is running.
+3. Cancel the waiting run with `gh run cancel <run-id>`, re-run it, and approve
+   it. It skips Production, deploys Sandbox, and restores the host jobs.
+
+Nothing may merge to `main` until the last step has finished: the run would be
+superseded, and the host jobs, including the hourly backup, would stay suspended
+until the next release.
 
 ## Shared PostgreSQL connection budget (#560, #1589)
 
@@ -3473,6 +3486,10 @@ After rolling back one tier:
   host jobs stay suspended with a pending rollout, finish the recovery and run
   `./scripts/ops/host-jobs/install-host-jobs.sh restore` from the deployment
   directory. Deploying a new revision also works, and deploys both tiers.
+- CD refuses to replace a revision that its CI run did not test against. CI reads
+  both active revisions from the host when it runs, so a new revision whose CI
+  started before the rollback can be refused, even if it is already waiting for
+  approval. Release a revision whose CI started after the rollback instead.
 
 ### Legacy direct Compose rollback
 
