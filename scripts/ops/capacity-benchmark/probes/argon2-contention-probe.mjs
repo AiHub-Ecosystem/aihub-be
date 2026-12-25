@@ -15,8 +15,11 @@ const PROBE_INTERVAL_MS = 100;
 /** @typedef {{waits: number, refusals: number}} QueueMetrics */
 /** @typedef {{startedAt: string, completedAt: string, result: string}} ChartVerification */
 /** @typedef {{kind: string} | undefined} ChartVerificationResult */
-/** @typedef {{sanitizeWritingChartImage: (input: {readonly contentType: 'image/png', readonly bytes: Uint8Array}) => Promise<ChartVerificationResult>}} ChartVerifierModule */
-/** @typedef {{serializeWritingChartImageProcessing: (operation: () => Promise<ChartVerificationResult>) => Promise<ChartVerificationResult>}} ChartProcessingModule */
+// The app's own module types, so a changed signature fails the type check
+// instead of crashing the app in the middle of a run.
+/** @typedef {typeof import('../../../../src/modules/writing/chart-uploads/application/image/writing-chart-image-verifier.js')} ChartVerifierModule */
+/** @typedef {typeof import('../../../../src/modules/writing/chart-uploads/application/image/writing-chart-image-processing.js')} ChartProcessingModule */
+/** @typedef {typeof import('../../../../src/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy.js')} ChartPolicyModule */
 /** @typedef {{default: (input: {create: {width: number, height: number, channels: number, background: {r: number, g: number, b: number, alpha: number}}}) => {png: () => {toBuffer: () => Promise<Uint8Array>}}}} SharpModule */
 /** @type {Record<ProbePhase, ProbeSamples>} */
 const phaseSamples = { idle: emptySamples(), burst: emptySamples() };
@@ -152,14 +155,16 @@ async function startProbeServer() {
     .setExpirationTime('12h')
     .sign(signingKey);
 
-  const [{ default: sharp }, verifierModule, processingModule] =
+  const [{ default: sharp }, verifierModule, processingModule, policyModule] =
     await Promise.all([
       importSharpFromApp(),
       importChartVerifierFromApp(),
       importChartProcessingFromApp(),
+      importChartPolicyFromApp(),
     ]);
   const verifier = /** @type {ChartVerifierModule} */ (verifierModule);
   const processing = /** @type {ChartProcessingModule} */ (processingModule);
+  const policy = /** @type {ChartPolicyModule} */ (policyModule);
   const chartBytes = await sharp({
     create: {
       width: 32,
@@ -170,13 +175,22 @@ async function startProbeServer() {
   })
     .png()
     .toBuffer();
-  verifyChart = async () =>
-    processing.serializeWritingChartImageProcessing(async () =>
-      verifier.sanitizeWritingChartImage({
-        contentType: 'image/png',
-        bytes: chartBytes,
-      }),
-    );
+  verifyChart = async () => {
+    const admission = policy.reserveWritingChartRasterImageProcessing();
+    try {
+      return await processing.serializeWritingChartImageProcessing(
+        admission,
+        AbortSignal.timeout(60_000),
+        async () =>
+          verifier.sanitizeWritingChartImage({
+            contentType: 'image/png',
+            bytes: chartBytes,
+          }),
+      );
+    } finally {
+      admission.release();
+    }
+  };
 
   const interval = setInterval(() => {
     const samplePhase = phase;
@@ -259,6 +273,17 @@ async function importChartProcessingFromApp() {
   );
 }
 
+/** @returns {Promise<ChartPolicyModule>} */
+async function importChartPolicyFromApp() {
+  return /** @type {Promise<ChartPolicyModule>} */ (
+    import(
+      /** @type {any} */ (
+        '/app/dist/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy.js'
+      )
+    )
+  );
+}
+
 /** @param {import('node:http').IncomingMessage} request @param {import('node:http').ServerResponse} response */
 async function handleControlRequest(request, response) {
   if (request.method !== 'POST') {
@@ -312,11 +337,15 @@ async function handleControlRequest(request, response) {
     if (verifyChart === undefined) {
       throw new Error('chart verification is not available');
     }
-    chartVerification = verifyChart().then((result) => ({
-      startedAt,
-      completedAt: new Date().toISOString(),
-      result: result?.kind ?? 'rejected',
-    }));
+    chartVerification = verifyChart()
+      .then((result) => result?.kind ?? 'rejected')
+      // Nothing awaits this until `/stop`; an unhandled rejection would end the app.
+      .catch((error) => `failed: ${String(error)}`)
+      .then((result) => ({
+        startedAt,
+        completedAt: new Date().toISOString(),
+        result,
+      }));
     sendJson(response, 202, { accepted: true, queueWaitCount, startedAt });
     return;
   }
