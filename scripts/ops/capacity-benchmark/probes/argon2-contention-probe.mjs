@@ -19,7 +19,7 @@ const PROBE_INTERVAL_MS = 100;
 // instead of crashing the app in the middle of a run.
 /** @typedef {typeof import('../../../../src/modules/writing/chart-uploads/application/image/writing-chart-image-verifier.js')} ChartVerifierModule */
 /** @typedef {typeof import('../../../../src/modules/writing/chart-uploads/application/image/writing-chart-image-processing.js')} ChartProcessingModule */
-/** @typedef {typeof import('../../../../src/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy.js')} ChartPolicyModule */
+/** @typedef {{reserveWritingChartRasterImageProcessing: () => {isActive: () => boolean, release: () => void}}} ChartPolicyModule */
 /** @typedef {{default: (input: {create: {width: number, height: number, channels: number, background: {r: number, g: number, b: number, alpha: number}}}) => {png: () => {toBuffer: () => Promise<Uint8Array>}}}} SharpModule */
 /** @type {Record<ProbePhase, ProbeSamples>} */
 const phaseSamples = { idle: emptySamples(), burst: emptySamples() };
