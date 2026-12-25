@@ -1005,6 +1005,38 @@ async function waitForHealthyApp() {
   throw new Error('AIHUB did not become healthy within 120 seconds');
 }
 
+/**
+ * Waits until the app sheds nothing and queues nothing. Shedding outlasts the
+ * load that started it by at least 20 s, so the next stage would otherwise be
+ * refused for the previous stage's load.
+ * @param {string} containerId
+ */
+async function waitForQuietApp(containerId) {
+  const script = `
+    const values = (text, name) => text.split('\\n')
+      .filter((line) => line.startsWith(name + '{') || line.startsWith(name + ' '))
+      .map((line) => Number(line.slice(line.lastIndexOf(' ') + 1)));
+    const poll = async () => {
+      const deadline = Date.now() + 120000;
+      for (;;) {
+        const text = await (await fetch('http://127.0.0.1:3000/metrics')).text();
+        const shed = values(text, 'aihub_shed_level');
+        const queued = values(text, 'aihub_downstream_pool_queued');
+        if (shed.length > 0 && [...shed, ...queued].every((value) => value === 0)) return;
+        if (Date.now() > deadline) {
+          throw new Error('AIHUB did not go quiet: shed ' + shed + ', queued ' + queued);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+    poll().catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });`;
+  await runProcess(
+    'docker',
+    ['exec', '-e', 'NODE_OPTIONS=', containerId, 'node', '-e', script],
+    { env: benchmarkEnvironment },
+  );
+}
+
 /** @returns {Promise<DockerInfo>} */
 async function readDockerInfo() {
   const result = await runProcess(
@@ -1097,6 +1129,8 @@ async function runK6({
   isOverload = false,
   isRecovery = false,
 }) {
+  // Recovery measures the app straight after the overload stage.
+  if (!isRecovery) await waitForQuietApp(appContainerId);
   if (routeNames.includes('refresh')) {
     await dockerCompose(
       [

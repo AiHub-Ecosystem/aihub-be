@@ -80,6 +80,10 @@ repetitions in the Actions summary and artifact. Its runner is 4-vCPU; record
 that shape when comparing the measured 1.5-CPU AIHUB container with the shared
 2-vCPU Production host. The result is not an exact Production capacity claim.
 
+Each stage starts only after AIHUB sheds nothing and no downstream pool has a
+queue, so one stage's overload does not refuse the next stage's requests. The
+run fails if that takes more than two minutes. The recovery stage does not wait.
+
 During each stage, k6 scrapes `/metrics` once per second. The report includes
 offered and completed rates (completed rate uses the configured hold interval),
 route p50/p95/p99, response shares, and per-route error counts,
