@@ -593,6 +593,21 @@ response target is one business day for triage and a response to the reporter,
 not a promise that public access or every outside copy will be removed in that
 time.
 
+### Writing iframe bundle
+
+The Writing iframe bundle is built in `AiHub-Frontend` and stored at
+`embed/writing-micro/<version>/` in `SEAWEEDFS_WRITING_EMBED_BUCKET`. A published
+version is immutable: publish a change under a new version, never over an old
+one ([ADR-0254](../adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md)
+decision 26).
+
+`AIHUB_WRITING_EMBED_BUNDLE_VERSION` in `.env.production` pins both tiers. To try
+a version in Sandbox first, set `AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION` and
+leave the shared pin alone. After Sandbox acceptance, move the shared pin to that
+version and empty the Sandbox one, so Sandbox follows Production again. A changed
+pin applies when the app container is recreated. Roll back by restoring the
+previous value.
+
 ### Sweeping Speaking Audio upload orphans
 
 `speaking:audio-upload-sweep` removes rejected uploads and incomplete intents
