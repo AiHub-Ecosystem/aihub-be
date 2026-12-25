@@ -27,7 +27,7 @@ Pull requests continue to look up the deployed revisions from GitHub history.
 
 `scripts/ci/n-minus-one/previous/previous-deployed-release.ts` finds the deployed image
 for each tier, including when a Sandbox cutover fails after Production has
-advanced. If any main CD run is still active, the lookup fails closed. Rerun CI
+advanced. If any main CD run is still active, the lookup fails closed. A run that waits for its release approval has not contacted the host and does not count. Rerun CI
 after that deployment settles. The gate pulls the immutable Production digest
 from GHCR, migrates the isolated database with the candidate image, and runs
 both images concurrently against the same database and Redis endpoint. It fails if N-1
