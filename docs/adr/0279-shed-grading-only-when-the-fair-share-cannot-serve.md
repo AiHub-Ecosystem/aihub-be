@@ -146,5 +146,23 @@ to 0.428, not to 1.
   accepted share must be 1 in `same_operation`, `tenant_slow`,
   `aggregation_max` and `jwks_max`. If p95 exceeds the tolerance because
   requests wait for a slot, the owner accepts a bound here before #2554
-  closes.
+  closes. The next section records it.
 - `docs/integration-guide.md` describes when each code is returned.
+
+## Measured result and accepted p95 bound
+
+[Run 51704801390](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51704801390)
+(2026-12-25, three runners) measured this decision against the tolerance of
+1.05. The accepted share was 1 in all four required arms and no request was
+shed in them. It was 0.025 to 0.206 before.
+
+- `same_operation`, `aggregation_max` and `jwks_max` stayed within the p95
+  tolerance.
+- `tenant_slow` did not. When every offender request is slow, the victim's
+  Speaking p95 was 1.05 to 1.18 times the control, about 0.4 s at most, because
+  its requests wait for a slot. **The AIHUB owner accepted a p95 ratio of up to
+  1.20 for this arm on 2026-12-25.** The tolerance file and the other arms keep
+  1.05, so the benchmark still reports this arm as breached; compare it with
+  this bound.
+- `provider_slow` still breaches, with an accepted share of 0.047 to 0.058. A
+  provider that is slow for every Organization is #1884.
