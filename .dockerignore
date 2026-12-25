@@ -34,8 +34,8 @@ scripts/runtime/*
 scripts/ops/*
 !scripts/ops/monitoring/probe-runtime-dependencies.cjs
 !scripts/ops/monitoring/pgbouncer-exporter.mjs
-!scripts/ops/capacity-benchmark/capacity-benchmark-seed.mjs
-!scripts/ops/capacity-benchmark/capacity-benchmark-reset-refresh-tokens.mjs
+!scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs
+!scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs
 *.runtime-secrets.json
 runtime-secrets.json
 Dockerfile*

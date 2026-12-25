@@ -73,6 +73,7 @@
     // Compose invokes these through bind mounts and a separate k6 container,
     // so their runtime edges are outside Knip's JavaScript import graph.
     "scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js",
+    "scripts/ops/capacity-benchmark/k6/capacity-isolation-k6.js",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-start-app.mjs",
@@ -93,8 +94,9 @@
     "scripts/cli/load-cli-runner.d.cts",
     // The shell drift-check fixture invokes this generator; Knip does not follow that edge.
     "scripts/ops/monitoring/update-alert-rules-fingerprint.mjs",
-    // Direct `node --test` target in package.json, kept explicit because Knip
-    // does not treat this monitoring test target as an entry.
+    // Direct `node --test` targets in package.json, kept explicit because Knip
+    // does not treat them as entries.
+    "scripts/ops/capacity-benchmark/capacity-isolation.spec.mjs",
     "scripts/ops/monitoring/update-alert-rules-fingerprint.spec.mjs",
     // Hand-written types for scripts/checks/prisma-drift/prisma-drift.cjs — same reason.
     "scripts/checks/prisma-drift/prisma-drift.d.cts",

@@ -4,6 +4,7 @@ import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter, Gauge, Trend } from 'k6/metrics';
 import {
+  APPROVED_SPEAKING_AUDIO_URL,
   K6_GRACEFUL_STOP_SECONDS,
   authAndGradingWorkload,
   gradingRouteDeadlinesMs,
@@ -108,7 +109,7 @@ const stubUrl = 'http://benchmark-support:8080';
 const bffSecret = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const refreshCookieName = '__Host-aihub_refresh';
 const speakingJson = {
-  audio_url: 'https://s3.wispace.app/benchmark/audio.wav',
+  audio_url: APPROVED_SPEAKING_AUDIO_URL,
   part: 1,
   question_id: 'capacity_benchmark_p1',
   prompt_text: 'Describe a familiar place.',
@@ -144,7 +145,16 @@ const maxVUs = Number(
 const metricsScenarioVUs = 1;
 
 export const options = {
-  summaryTrendStats: ['min', 'med', 'avg', 'max', 'p(90)', 'p(95)', 'p(99)'],
+  summaryTrendStats: [
+    'count',
+    'min',
+    'med',
+    'avg',
+    'max',
+    'p(90)',
+    'p(95)',
+    'p(99)',
+  ],
   scenarios: {
     load: {
       executor: 'constant-arrival-rate',
@@ -190,8 +200,34 @@ export const options = {
       exec: 'probeReadiness',
     },
   },
-  thresholds: {},
+  thresholds: reportedSeries(),
 };
+
+/**
+ * k6 puts a tagged series in the end-of-test summary only when a threshold
+ * names it, so every series the report reads is declared with a bound that
+ * always holds.
+ *
+ * @returns {Record<string, string[]>}
+ */
+function reportedSeries() {
+  /** @type {Record<string, string[]>} */
+  const series = {};
+  for (const route of gradingRoutes) {
+    for (const { id } of credentials.organizations) {
+      const tags = `{organization:${id},route:${route}}`;
+      series[`benchmark_org_responses${tags}`] = ['count>=0'];
+      series[`benchmark_org_errors${tags}`] = ['count>=0'];
+      series[`benchmark_org_accepted_latency${tags}`] = ['max>=0'];
+    }
+    for (let second = 0; isRecovery && second < durationSeconds; second += 1) {
+      series[`benchmark_goodput_by_second{route:${route},second:${second}}`] = [
+        'count>=0',
+      ];
+    }
+  }
+  return series;
+}
 
 /** @type {GradingRouteName[]} */
 const grading = [
@@ -231,7 +267,7 @@ export function load(data) {
   if (user === undefined || organization === undefined) {
     throw new Error('benchmark credential seed is incomplete');
   }
-  refreshToken ??= user.refreshToken;
+  refreshToken = refreshToken ?? user.refreshToken;
 
   let selected = workload;
   if (workload === 'mixed_grading') {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 import test from 'node:test';
 
@@ -759,4 +759,30 @@ await test('does not wait for detached descendants to close timed-out pipes', as
 await test('bounds k6 stage processes after their duration and graceful stop', () => {
   assert.equal(k6ProcessTimeoutMs(84), 179_000);
   assert.equal(k6ProcessTimeoutMs(667), 762_000);
+});
+
+await test('every path the Compose stack and image build name still exists', () => {
+  // #2423: a folder split once left five mounts and two image exceptions
+  // pointing at moved files, and nothing failed until the stack was started.
+  const compose = readFileSync(
+    new URL('./capacity-benchmark.compose.yml', import.meta.url),
+    'utf8',
+  ).replaceAll('${BENCHMARK_HARNESS_PATH:-.}', '.');
+  const mounts = [...compose.matchAll(/^\s+- (\.{1,2}\/[^:\s]+):/gm)].map(
+    (match) => match[1],
+  );
+  assert.ok(mounts.length >= 7);
+  for (const mount of mounts) {
+    assert.ok(existsSync(new URL(mount, import.meta.url)), mount);
+  }
+  const root = new URL('../../../', import.meta.url);
+  const kept = readFileSync(new URL('.dockerignore', root), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('!scripts/ops/capacity-benchmark/'))
+    .map((line) => line.slice(1));
+  const seed =
+    'scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs';
+  assert.ok(compose.includes(seed));
+  assert.ok(kept.includes(seed));
+  for (const file of kept) assert.ok(existsSync(new URL(file, root)), file);
 });
