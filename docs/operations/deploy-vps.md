@@ -3269,48 +3269,30 @@ The Production handoff matrix is split by safety boundary:
 ### Activate coordinated Speaking audio publication
 
 [ADR-0198](../adr/0198-speaking-audio-publication-and-cleanup-coordinate-through-postgres.md)
-uses two releases. Deploy the bridge with the switch disabled. After a later
-release passes CD, run [the deployed state check](#checking-deployed-state)
-against that release's full SHA. Confirm the recorded rollback target for each
-enabled tier is the bridge or newer, the previous application slots have
-stopped, and CD drained the old host jobs. Confirm both migrations
-`0072_speaking_audio_publication_coordination.sql` and
-`0073_validate_speaking_audio_publication_coordination.sql` are present in
-`schema_migrations` on each enabled database.
+coordinated reservation publication is the only Speaking upload publication path;
+the pre-activation publication bridge is retired (#2383). Production and Sandbox
+activated the protocol on 2026-11-27. Migration
+`0118_speaking_audio_publication_activation` sets `activated_at` on every row where
+it is still `NULL`, so fresh and restored databases start on the coordinated
+protocol when migrations run. No manual SQL activation step is needed after this
+migration is deployed. Never clear `activated_at` or drop the
+`speaking_audio_publication_protocol` table, and leave rollback target selection to
+the blue-green release history.
 
-Activate Sandbox first if it is enabled. Set `db=aihub_sandbox` for Sandbox and
-`db=aihub` for Production. Run this as the approved database operator once per
-tier, after the release checks:
-
-```bash
-: "${db:?set db to aihub_sandbox or aihub}"
-case "$db" in aihub|aihub_sandbox) ;; *) exit 1 ;; esac
-sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -X -w -U postgres -d "$db" \
-  -v ON_ERROR_STOP=1 <<'SQL'
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '15s';
-UPDATE speaking_audio_publication_protocol
-SET activated_at = clock_timestamp()
-WHERE id = true AND activated_at IS NULL;
-SELECT activated_at FROM speaking_audio_publication_protocol WHERE id = true;
-COMMIT;
-SQL
-```
-
-Require one non-null timestamp. This switch is one-way. An application
-rollback must keep the timestamp and use the bridge or a newer revision.
-
-Use a dedicated test Organization, a tier-specific key with `speaking.grade`,
-and a non-customer audio fixture to follow the
+To confirm an enabled tier writes reservation keys after deploy, use a dedicated
+test Organization, a tier-specific key with `speaking.grade`, and a non-customer
+audio fixture to follow the
 [recording upload flow](../integration-guide.md#retaining-a-speaking-recording).
-Require completion to return `201` and replay to return `200` with the same
-asset ID. In the matching database, verify the test asset's
-`speaking_audio_assets.object_key` has the `/publication/pub_` segment and
-`accepted_at` is at or after the switch timestamp. Record the verdict without
-logging the API key, user assertion, or signed upload URL. This upload probe
-does not dispatch a grading request. Complete the Sandbox probe before turning
-on Production, then repeat the probe and deployed state check on Production.
+Require completion to return `201` and replay to return `200` with the same asset
+ID. In the matching database, verify the test asset's `speaking_audio_assets.object_key`
+has the `/publication/pub_` segment. Record the verdict without logging the API key,
+user assertion, or signed upload URL. This upload probe does not dispatch a grading
+request.
+
+Rolling back from the bridge-retiring release to the immediately preceding release
+is safe because `activated_at` remains set and the preceding release still runs the
+coordinated protocol. Rolling back to any release older than the ADR-0198 bridge
+remains unsupported.
 
 ## Rollback
 

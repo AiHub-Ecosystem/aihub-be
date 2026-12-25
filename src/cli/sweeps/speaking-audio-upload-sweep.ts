@@ -14,7 +14,9 @@ import { runUploadSessionSweepCli } from './upload-session-sweep-cli';
 
 type ClosableUploadRepository = Pick<
   SpeakingAudioUploadRepositoryPort,
-  'listCleanupCandidates' | 'removeCleanupCandidate'
+  | 'listDurableCleanupCandidates'
+  | 'claimDurableCleanupCandidate'
+  | 'removeDurableCleanupCandidate'
 > & {
   close(): Promise<void>;
 };
@@ -51,9 +53,7 @@ export async function runSpeakingAudioUploadSweepCommand(
   const storage = input.storage ?? createCliSpeakingAudioAssetStorage();
   const sweep = new SpeakingAudioUploadSweep(
     new UploadSessionSweep(
-      new SpeakingAudioCleanupSource(
-        repository as unknown as SpeakingAudioUploadRepositoryPort,
-      ),
+      new SpeakingAudioCleanupSource(repository),
       new SpeakingAudioCoreStorageAdapter(storage),
       { orphanGraceMs: SPEAKING_AUDIO_ORPHAN_GRACE_MS },
       DELETION_CEILING,

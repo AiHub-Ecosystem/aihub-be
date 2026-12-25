@@ -117,13 +117,6 @@ export const LOCK_INTENT_SQL = `
   FOR UPDATE
 `;
 
-export const LOCK_PUBLICATION_PROTOCOL_SQL = `
-  SELECT activated_at IS NOT NULL AS active
-  FROM speaking_audio_publication_protocol
-  WHERE id = true
-  FOR SHARE
-`;
-
 export class SpeakingAudioUploadRepositorySupport {
   constructor(protected readonly client: PrismaClient) {}
 

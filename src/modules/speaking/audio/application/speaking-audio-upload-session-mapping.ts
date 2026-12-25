@@ -4,7 +4,6 @@ import {
   type SpeakingAudioContentType,
   type SpeakingAudioEnvironment,
   type SpeakingAudioUploadIntent,
-  isSpeakingAudioContentType,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import {
@@ -109,35 +108,6 @@ export function coreAsset(
     retentionExpiresAt: asset.retentionExpiresAt,
     imageUrl: '',
     created,
-  };
-}
-
-export function speakingCleanupIntent(
-  candidate: CoreCandidate,
-): SpeakingAudioUploadIntent | undefined {
-  if (
-    candidate.kind !== 'intent' ||
-    candidate.organizationId === undefined ||
-    candidate.endUserId === undefined ||
-    candidate.contentType === undefined ||
-    !isSpeakingAudioContentType(candidate.contentType) ||
-    candidate.byteSize === undefined ||
-    candidate.expiresAt === undefined ||
-    (candidate.status !== 'open' && candidate.status !== 'rejected')
-  ) {
-    return undefined;
-  }
-  return {
-    assetId: candidate.assetId,
-    organizationId: candidate.organizationId,
-    endUserId: candidate.endUserId,
-    environment: candidate.environment,
-    objectKey: candidate.publishedKey,
-    contentType: candidate.contentType,
-    byteSize: candidate.byteSize,
-    createdAt: candidate.createdAt,
-    expiresAt: candidate.expiresAt,
-    status: candidate.status,
   };
 }
 

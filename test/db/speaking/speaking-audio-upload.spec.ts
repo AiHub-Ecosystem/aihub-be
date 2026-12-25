@@ -81,7 +81,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetIdentityTables(pool);
   await pool.query(
-    'UPDATE speaking_audio_publication_protocol SET activated_at = NULL WHERE id = true',
+    'UPDATE speaking_audio_publication_protocol SET activated_at = clock_timestamp() WHERE id = true',
   );
   organizationId = `org_${ulid()}`;
   await pool.query(
@@ -191,9 +191,6 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
     };
     const startedAt = new Date();
     await repository.createIntent(upload);
-    await pool.query(
-      'UPDATE speaking_audio_publication_protocol SET activated_at = clock_timestamp() WHERE id = true',
-    );
 
     const databaseUrl =
       (pool.options as { connectionString?: string }).connectionString ?? '';
@@ -236,27 +233,30 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
     expect(stored.kind).toBe('asset');
   });
 
-  it('uses one copy during overlap and keeps the recorded keys readable on bridge rollback', async () => {
-    const legacy = publicationIntent();
+  it('uses one copy during coordinated overlap from two instances and replays the winning key', async () => {
     const coordinated = publicationIntent();
-    await repository.createIntent(legacy);
     await repository.createIntent(coordinated);
     const url =
       (pool.options as { connectionString?: string }).connectionString ?? '';
-    const nextClient = createSpeakingAudioQueryClient(url);
-    const nextRepository = new PostgresSpeakingAudioUploadRepository(
-      nextClient,
+    const secondClient = createSpeakingAudioQueryClient(url);
+    const secondRepository = new PostgresSpeakingAudioUploadRepository(
+      secondClient,
     );
     const copying = Promise.withResolvers<void>();
     const contenderWaiting = Promise.withResolvers<void>();
     const allowCopy = Promise.withResolvers<void>();
+    const copiedObjects = new Map<string, string>();
+    let blockFirstCopy = true;
     const copyObject = jest.fn(
       async ({
         destinationObjectKey,
       }: Parameters<SpeakingAudioAssetStoragePort['copyObject']>[0]) => {
-        if (destinationObjectKey === legacy.objectKey) return;
-        copying.resolve();
-        await allowCopy.promise;
+        if (blockFirstCopy) {
+          blockFirstCopy = false;
+          copying.resolve();
+          await allowCopy.promise;
+        }
+        copiedObjects.set(destinationObjectKey, 'audio bytes');
       },
     );
     const makeCore = (repo: PostgresSpeakingAudioUploadRepository) =>
@@ -273,11 +273,11 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
         speakingAudioUploadSessionPolicy(),
         () => 'unused',
       );
-    const bridge = makeCore(repository);
-    const next = makeCore(nextRepository);
-    const begin = repository.beginPublication.bind(repository);
+    const first = makeCore(repository);
+    const second = makeCore(secondRepository);
+    const begin = secondRepository.beginPublication.bind(secondRepository);
     const trackedBegin = jest
-      .spyOn(repository, 'beginPublication')
+      .spyOn(secondRepository, 'beginPublication')
       .mockImplementation(async (input) => {
         const result = await begin(input);
         if (result === 'in_progress') contenderWaiting.resolve();
@@ -288,28 +288,24 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
       assetId: coordinated.assetId,
     };
     try {
-      await expect(
-        bridge.complete({ ...complete, assetId: legacy.assetId }),
-      ).resolves.toMatchObject({ publishedKey: legacy.objectKey });
-      await pool.query(
-        'UPDATE speaking_audio_publication_protocol SET activated_at = clock_timestamp() WHERE id = true',
-      );
-      const publication = next.complete(complete);
-      await Promise.race([copying.promise, publication]);
-      const contender = bridge.complete(complete);
-      await Promise.race([contenderWaiting.promise, contender]);
+      const publication = first.complete(complete);
+      await copying.promise;
+      const contender = second.complete(complete);
+      await contenderWaiting.promise;
       allowCopy.resolve();
       const [winner, duplicate] = await Promise.all([publication, contender]);
       expect(winner.publishedKey).toContain('/publication/pub_');
+      expect(winner.publishedKey).not.toBe(coordinated.objectKey);
       expect(duplicate.publishedKey).toBe(winner.publishedKey);
-      await expect(bridge.complete(complete)).resolves.toMatchObject({
+      await expect(first.complete(complete)).resolves.toMatchObject({
         publishedKey: winner.publishedKey,
       });
-      expect(copyObject).toHaveBeenCalledTimes(2);
+      expect(copyObject).toHaveBeenCalledTimes(1);
+      expect([...copiedObjects.keys()]).toEqual([winner.publishedKey]);
     } finally {
       allowCopy.resolve();
       trackedBegin.mockRestore();
-      await nextClient.close();
+      await secondClient.close();
     }
   });
 
@@ -322,9 +318,6 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
       environment: upload.environment,
     };
     await repository.createIntent(upload);
-    await pool.query(
-      'UPDATE speaking_audio_publication_protocol SET activated_at = clock_timestamp() WHERE id = true',
-    );
 
     const first = await repository.beginPublication({
       owner,
@@ -618,9 +611,6 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
       environment: upload.environment,
     };
     await repository.createIntent(upload);
-    await pool.query(
-      'UPDATE speaking_audio_publication_protocol SET activated_at = clock_timestamp() WHERE id = true',
-    );
     const reservation = await repository.beginPublication({
       owner,
       now: new Date(),
@@ -854,10 +844,11 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
     expect(rows.rows[0]).toEqual({ organizations: 0, intents: 0, assets: 1 });
   });
 
-  it('keeps a bridge intent open after a transient copy failure and completes once on retry', async () => {
+  it('keeps an intent open after a transient coordinated copy failure and completes on a fresh reservation key', async () => {
     const upload = publicationIntent();
     await repository.createIntent(upload);
     let copyAttempts = 0;
+    const copiedKeys: string[] = [];
     const complete = new UploadSessionService(
       new SpeakingAudioCoreRepositoryAdapter(repository),
       new SpeakingAudioCoreStorageAdapter({
@@ -866,7 +857,7 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
           contentType: 'audio/wav',
           byteSize: 1_024,
         }),
-        copyObject: async () => {
+        copyObject: async ({ destinationObjectKey }) => {
           copyAttempts += 1;
           if (copyAttempts === 1) {
             throw storageUnavailable(
@@ -874,6 +865,7 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
               'Speaking audio storage is unavailable',
             );
           }
+          copiedKeys.push(destinationObjectKey);
         },
       }),
       speakingAudioUploadSessionPolicy(),
@@ -889,32 +881,42 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
       retryable: true,
     });
     const afterFailure = await pool.query(
-      'SELECT status FROM speaking_audio_upload_intents WHERE id = $1',
+      `SELECT
+         (SELECT status FROM speaking_audio_upload_intents WHERE id = $1) AS intent_status,
+         (SELECT string_agg(status, ',') FROM speaking_audio_publication_reservations WHERE asset_id = $1) AS reservation_status`,
       [upload.assetId],
     );
-    expect(afterFailure.rows[0]).toEqual({ status: 'open' });
+    expect(afterFailure.rows[0]).toEqual({
+      intent_status: 'open',
+      reservation_status: 'abandoned',
+    });
 
     const completed = await complete.complete(input);
-    expect(completed).toMatchObject({
-      assetId: upload.assetId,
-      publishedKey: upload.objectKey,
-      created: true,
-    });
+    expect(completed.assetId).toBe(upload.assetId);
+    expect(completed.created).toBe(true);
+    expect(completed.publishedKey).toContain('/publication/pub_');
+    expect(completed.publishedKey).not.toBe(upload.objectKey);
     const replay = await complete.complete(input);
     expect(replay).toMatchObject({
       assetId: upload.assetId,
-      publishedKey: upload.objectKey,
+      publishedKey: completed.publishedKey,
       created: false,
     });
     expect(replay.publishedAt).toEqual(completed.publishedAt);
     expect(replay.retentionExpiresAt).toEqual(completed.retentionExpiresAt);
+    expect(copiedKeys).toEqual([completed.publishedKey]);
 
     const rows = await pool.query(
       `SELECT
          (SELECT count(*)::int FROM speaking_audio_upload_intents WHERE id = $1) AS intents,
-         (SELECT count(*)::int FROM speaking_audio_assets WHERE id = $1) AS assets`,
+         (SELECT count(*)::int FROM speaking_audio_assets WHERE id = $1) AS assets,
+         (SELECT count(*)::int FROM speaking_audio_publication_reservations WHERE asset_id = $1 AND status = 'active') AS active_reservations`,
       [upload.assetId],
     );
-    expect(rows.rows[0]).toEqual({ intents: 0, assets: 1 });
+    expect(rows.rows[0]).toEqual({
+      intents: 0,
+      assets: 1,
+      active_reservations: 0,
+    });
   });
 });

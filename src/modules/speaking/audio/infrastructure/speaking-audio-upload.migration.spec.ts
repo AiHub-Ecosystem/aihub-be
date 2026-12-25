@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 describe('Speaking Audio upload migration', () => {
@@ -40,5 +41,21 @@ describe('Speaking Audio upload migration', () => {
       'DROP CONSTRAINT IF EXISTS speaking_audio_assets_organization_id_fkey',
     );
     expect(sql).toContain('outside the control plane database');
+  });
+
+  it('activates every remaining inactive publication-protocol row without dropping the switch', async () => {
+    const sql = await readFile(
+      join(
+        __dirname,
+        '../../../../../prisma/migrations/0118_speaking_audio_publication_activation/migration.sql',
+      ),
+      'utf8',
+    );
+
+    expect(sql).toMatch(
+      /UPDATE speaking_audio_publication_protocol\s+SET activated_at = clock_timestamp\(\)\s+WHERE id = true AND activated_at IS NULL;/u,
+    );
+    expect(sql).not.toMatch(/\bDROP\b/iu);
+    expect(sql).not.toMatch(/\bSET\s+NOT\s+NULL\b/iu);
   });
 });
