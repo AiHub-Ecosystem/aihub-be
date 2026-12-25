@@ -10,8 +10,8 @@ export const LONG_REQUEST_MARKER = 'BENCHMARK_LONG';
 /** @typedef {'writing_task2' | 'speaking_json' | 'speaking_v2_part'} VictimRoute */
 /** @typedef {'warmup' | 'contention' | 'recovery'} IsolationPhase */
 /** @typedef {'short' | 'short_and_long' | 'long'} LatencyMix */
-/** @typedef {'control' | 'same_operation' | 'tenant_slow' | 'provider_slow' | 'aggregation_max' | 'aggregation_16' | 'aggregation_64' | 'aggregation_256' | 'aggregation_1024' | 'aggregation_4096' | 'jwks_max' | 'assertion_abuse' | 'login_storm' | 'cpu_50' | 'cpu_30' | 'cpu_20' | 'cpu_15' | 'cpu_10' | 'heap_60' | 'heap_75' | 'heap_85'} IsolationArm */
-/** @typedef {{offenderRateRps: number, offenderRoutes: string[], offenderMix: LatencyMix, victimMix: LatencyMix, squeeze?: ProcessSqueeze, identifiers?: number}} ArmWorkload */
+/** @typedef {'control' | 'same_operation' | 'tenant_slow' | 'provider_slow' | 'aggregation_max' | 'jwks_max' | 'assertion_abuse' | 'login_storm' | 'cpu_50' | 'cpu_30' | 'cpu_20' | 'cpu_15' | 'cpu_10' | 'heap_60' | 'heap_75' | 'heap_85'} IsolationArm */
+/** @typedef {{offenderRateRps: number, offenderRoutes: string[], offenderMix: LatencyMix, victimMix: LatencyMix, squeeze?: ProcessSqueeze}} ArmWorkload */
 /** @typedef {{cpus?: number, heapRatio?: number}} ProcessSqueeze */
 /** @typedef {{requests: number, accepted: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, goodputRps: number}} RouteOutcome */
 /** @typedef {Record<string, RouteOutcome>} RouteOutcomes */
@@ -36,17 +36,6 @@ function squeezed(squeeze) {
     offenderMix: 'short',
     victimMix: 'short',
     squeeze,
-  };
-}
-
-/** @param {number} identifiers @returns {ArmWorkload} */
-function aggregating(identifiers) {
-  return {
-    offenderRateRps: 12,
-    offenderRoutes: ['speaking_v2_part'],
-    offenderMix: 'short',
-    victimMix: 'short',
-    identifiers,
   };
 }
 
@@ -114,13 +103,6 @@ export const isolationArms = {
   heap_60: squeezed({ heapRatio: 0.6 }),
   heap_75: squeezed({ heapRatio: 0.75 }),
   heap_85: squeezed({ heapRatio: 0.85 }),
-  // `aggregation_max` with fewer identifiers per request, to choose the
-  // contract's maximum (#2420).
-  aggregation_16: aggregating(16),
-  aggregation_64: aggregating(64),
-  aggregation_256: aggregating(256),
-  aggregation_1024: aggregating(1024),
-  aggregation_4096: aggregating(4096),
 };
 
 /** @param {string} name @returns {name is IsolationArm} */

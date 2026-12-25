@@ -31,6 +31,14 @@ export const SpeakingV2QuestionGradeMultipartSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// Measured (#2420, ADR-0255 section 9): 1,024 identifiers in one request did not
+// slow the event loop, and 4,096 did. A Test can send both lists.
+export const SPEAKING_V2_MAX_RESULT_IDS = 512;
+
+const ResultIdsSchema = Type.Array(Type.String({ minLength: 1 }), {
+  maxItems: SPEAKING_V2_MAX_RESULT_IDS,
+});
+
 export const SpeakingV2PartGradeRequestSchema = Type.Object(
   {
     part_result_id: Type.String({ minLength: 1 }),
@@ -38,7 +46,7 @@ export const SpeakingV2PartGradeRequestSchema = Type.Object(
     test_id: Type.Optional(Type.String({ minLength: 1 })),
     test_type: Type.Optional(SpeakingV2TestTypeSchema),
     expected_question_count: Type.Optional(Type.Integer({ minimum: 1 })),
-    response_ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+    response_ids: Type.Optional(ResultIdsSchema),
   },
   { additionalProperties: false },
 );
@@ -48,8 +56,8 @@ export const SpeakingV2TestGradeRequestSchema = Type.Union([
     {
       test_id: Type.String({ minLength: 1 }),
       test_type: Type.Optional(SpeakingV2TestTypeSchema),
-      part_result_ids: Type.Array(Type.String({ minLength: 1 })),
-      response_ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+      part_result_ids: ResultIdsSchema,
+      response_ids: Type.Optional(ResultIdsSchema),
     },
     { additionalProperties: false },
   ),
@@ -57,8 +65,8 @@ export const SpeakingV2TestGradeRequestSchema = Type.Union([
     {
       test_id: Type.String({ minLength: 1 }),
       test_type: Type.Optional(SpeakingV2TestTypeSchema),
-      part_result_ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
-      response_ids: Type.Array(Type.String({ minLength: 1 })),
+      part_result_ids: Type.Optional(ResultIdsSchema),
+      response_ids: ResultIdsSchema,
     },
     { additionalProperties: false },
   ),

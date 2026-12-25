@@ -1,3 +1,5 @@
+import { SPEAKING_V2_MAX_RESULT_IDS } from '@/contracts/speaking/v2/requests';
+
 import {
   SpeakingV2Harness,
   headerOf,
@@ -76,6 +78,55 @@ describe('Speaking v2 HTTP flow', () => {
       expect(harness.meteringFinalized).toEqual([UNOWNED_RESULT_RECORD]);
     },
   );
+
+  describe('the identifier maximum (#2420)', () => {
+    const ids = (kind: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${kind}-max-${index}`);
+    const send = (url: string, payload: object) =>
+      harness.app.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': 'application/json' },
+        payload,
+      });
+
+    it.each([
+      ['parts', { part_result_id: 'part-max' }, ['response']],
+      ['tests', { test_id: 'test-max' }, ['response']],
+      ['tests', { test_id: 'test-max' }, ['part']],
+      ['tests', { test_id: 'test-max' }, ['response', 'part']],
+    ] as const)(
+      'accepts it on /%s/grade and refuses one more before any lookup: %j %j',
+      async (route, base, kinds) => {
+        const url = `/v2/ielts/speaking/${route}/grade`;
+        const findOwnedIds = jest.spyOn(harness.ownership, 'findOwnedIds');
+        const field = { response: 'response_ids', part: 'part_result_ids' };
+        const body = (count: number) => ({
+          ...base,
+          ...Object.fromEntries(
+            kinds.map((kind) => [field[kind], ids(kind, count)]),
+          ),
+        });
+        for (const kind of kinds)
+          for (const id of ids(kind, SPEAKING_V2_MAX_RESULT_IDS))
+            harness.ownership.seed(kind, id);
+
+        const refused = await send(url, body(SPEAKING_V2_MAX_RESULT_IDS + 1));
+        expect(refused.statusCode).toBe(400);
+        expect(payloadJson(refused)).toMatchObject({
+          error: { code: 'INVALID_REQUEST', retryable: false },
+        });
+        expect(findOwnedIds).not.toHaveBeenCalled();
+        expect(harness.providerCalls).toBe(0);
+
+        const accepted = await send(url, body(SPEAKING_V2_MAX_RESULT_IDS));
+        expect(accepted.statusCode).toBe(200);
+        expect(findOwnedIds).toHaveBeenCalledTimes(kinds.length);
+        expect(harness.providerCalls).toBe(1);
+        findOwnedIds.mockRestore();
+      },
+    );
+  });
 
   it('fails closed with retryable DATABASE_UNAVAILABLE when a successful grade cannot be recorded', async () => {
     harness.ownership.failWrites = true;
