@@ -43,10 +43,11 @@ describe('SheddingPolicy', () => {
     expect(policy.observe(busy(0.4), 2_000 + 2 * recoverAfterMs)).toBe(0);
   });
 
-  it('keeps its level on a non-finite utilization', () => {
+  it('never recovers on samples that are not a number', () => {
     const policy = new SheddingPolicy();
     expect(policy.observe(busy(Number.NaN), 0)).toBe(0);
     policy.observe(busy(1, true), 1_000);
+    policy.observe(busy(Number.NaN), 2_000);
     expect(policy.observe(busy(Number.NaN), 2_000 + recoverAfterMs)).toBe(1);
   });
 });

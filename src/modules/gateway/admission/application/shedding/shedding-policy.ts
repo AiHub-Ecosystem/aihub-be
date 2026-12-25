@@ -44,9 +44,9 @@ export class SheddingPolicy {
       this.belowSince = undefined;
       return this.level;
     }
-    if (this.level === 0 || !Number.isFinite(utilization)) return this.level;
 
-    if (utilization >= SHEDDING_POLICY.recoverBelow) {
+    // Negated so a sample that is not a number never counts as recovery.
+    if (!(utilization < SHEDDING_POLICY.recoverBelow)) {
       this.belowSince = undefined;
       return this.level;
     }
