@@ -156,12 +156,15 @@ also include requests still in flight during the run.
 }
 ```
 
-An organization whose durable count is strictly greater than its quota is
-reported with `over_quota: true` and `excess` set to the difference. The
-summary's `status` is `attention` when `drift_requests > 0` or
+An organization whose durable count has reached its quota is reported with
+`over_quota: true` and `excess` set to the difference, which is 0 at the exact
+boundary. An organization with no billable requests in the month is never over
+quota: a quota of 0 means it has no Production access yet
+([ADR-0271](../adr/0271-a-zero-production-quota-means-no-production-access.md)).
+The summary's `status` is `attention` when `drift_requests > 0` or
 `over_quota > 0`, otherwise `healthy`. Any nonzero repaired difference or any
-strict over-quota organization needs operator attention; over-quota policy is
-never changed automatically.
+over-quota organization needs operator attention; over-quota policy is never
+changed automatically.
 
 An over-quota organization is not necessarily over-billed. `billing:statement`
 caps an Organization with Hard stop and a non-null quota at that quota for the

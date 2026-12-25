@@ -276,6 +276,33 @@ describe('QuotaReconciliationService', () => {
     ]);
   });
 
+  // A quota of 0 means no Production access yet (ADR-0271), not a used-up one.
+  it.each([
+    { count: 0, overQuota: 0 },
+    { count: 1, overQuota: 1 },
+  ])(
+    'counts $overQuota over quota for a zero quota with $count billable requests',
+    async ({ count, overQuota }) => {
+      const source = new FakeSnapshotPort([
+        {
+          organizationId: 'org_no_access',
+          monthlyRequestQuota: 0,
+          billableRequestCount: count,
+        },
+      ]);
+      const service = new QuotaReconciliationService(
+        source,
+        new FakeCounter(),
+        now,
+      );
+
+      await expect(service.reconcile('2026-09')).resolves.toMatchObject({
+        reconciled: 1,
+        overQuota,
+      });
+    },
+  );
+
   describe('--never-lower (the restore path, ADR-0265)', () => {
     it('keeps a higher surviving Redis counter and writes nothing', async () => {
       const source = new FakeSnapshotPort([

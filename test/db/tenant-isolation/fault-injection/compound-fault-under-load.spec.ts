@@ -30,9 +30,9 @@ import { eventually, postgresThroughProxy, redisTarget } from './fault-targets';
 // The compound case of #2019: the AI Service hangs and PostgreSQL is slow
 // while one Organization sends far more gradings than its permits allow.
 const LOAD = 120;
+// Gradings already waiting on the hung AI Service when PostgreSQL slows down.
+const HELD = 5;
 const MAX_CONCURRENT = 20;
-// Gradings sent ahead of the rest, so the AI Service fault is always reached.
-const HUNG_FIRST = 5;
 const GRADING_TIMEOUT_MS = OPERATION_CATALOG['writing.task1.grade'].timeoutMs;
 // Every caller hears back by the operation deadline plus time to unwind.
 const ANSWER_BOUND_MS = GRADING_TIMEOUT_MS + 5_000;
@@ -177,14 +177,6 @@ describe('compound dependency fault under load in one app process', () => {
     );
 
     providerHangs = true;
-    await postgres.setMode('slow');
-    // Sent all at once, the whole load can be refused on the slow PostgreSQL
-    // before any grading reaches the hung AI Service (seen twice in CI). The
-    // rest starts once one hangs there, so both faults are active under load.
-    const hungFirst = Array.from({ length: HUNG_FIRST }, () =>
-      grade(app, tenant),
-    );
-    await eventually(async () => providerInFlight > 0, 10_000);
     let peakHeap = heapBefore;
     let peakDownstreamQueued = 0;
     let sampling = true;
@@ -211,9 +203,16 @@ describe('compound dependency fault under load in one app process', () => {
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
     })();
+    // Hold some gradings on the hung AI Service before PostgreSQL slows down.
+    // The burst can need more connections than the pool has; the pool's
+    // starvation breaker then opens and refuses every caller before the AI
+    // Service, so the compound fault never happens (seen twice in CI).
+    const held = Array.from({ length: HELD }, () => grade(app, tenant));
+    await eventually(async () => providerInFlight === HELD, 10_000);
+    await postgres.setMode('slow');
     const answers = await Promise.all([
-      ...hungFirst,
-      ...Array.from({ length: LOAD - HUNG_FIRST }, () => grade(app, tenant)),
+      ...held,
+      ...Array.from({ length: LOAD - HELD }, () => grade(app, tenant)),
     ]);
     sampling = false;
     await sampler;

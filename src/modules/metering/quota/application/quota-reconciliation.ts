@@ -200,8 +200,10 @@ function orderedSnapshots(
 
       // Graded admission refuses at `count >= quota`, so a count equal to the
       // quota is over the allowance here too (#1747): the report must agree
-      // with enforcement at the boundary.
+      // with enforcement at the boundary. A quota of 0 with no usage is an
+      // Organization without Production access (ADR-0271), not an overage.
       const overQuota =
+        snapshot.billableRequestCount > 0 &&
         snapshot.billableRequestCount >= snapshot.monthlyRequestQuota;
       return {
         organizationId: snapshot.organizationId,
