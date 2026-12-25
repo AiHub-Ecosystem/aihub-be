@@ -513,7 +513,16 @@ jobs:
             scripts/ops/logs/prune-deploy-log-snapshots.sh \
             "$target:$VPS_APP_DIR/scripts/ops/logs/"
           scp "${scp_opts[@]}" \
+            scripts/ops/backups/backup-shared.sh \
+            scripts/ops/backups/security-journal-select.sql \
+            scripts/ops/backups/security-journal-payload.sql \
+            scripts/ops/backups/security-journal-mark.sql \
+            scripts/ops/backups/security-journal-prune.sql \
+            scripts/ops/backups/security-journal-oldest.sql \
+            "$target:$VPS_APP_DIR/scripts/ops/backups/"
+          scp "${scp_opts[@]}" \
             scripts/ops/backups/backup-postgres.sh \
+            scripts/ops/backups/ship-security-journal.sh \
             scripts/ops/backups/restore-fence.sh \
             scripts/ops/backups/restore-point.sh \
             scripts/ops/backups/restore-postgres-rehearsal.sh \
@@ -561,18 +570,32 @@ jobs:
           chmod 755 "$APP_DIR/scripts/ops/logs/request-log-lookup.sh" \
             "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"
           chmod 755 "$APP_DIR/scripts/ops/backups/backup-postgres.sh" \
+            "$APP_DIR/scripts/ops/backups/ship-security-journal.sh" \
             "$APP_DIR/scripts/ops/backups/restore-fence.sh" \
             "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
           chmod 644 "$APP_DIR/scripts/ops/backups/restore-point.sh" \
+            "$APP_DIR/scripts/ops/backups/backup-shared.sh" \
             "$APP_DIR/scripts/ops/backups/backup-cadence.sh" \
             "$APP_DIR/scripts/ops/backups/backup-snapshot.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-select.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-payload.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-mark.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-prune.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-oldest.sql" \
             "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/docker-compose.production.yml"
           test -s "$APP_DIR/scripts/ops/backups/backup-postgres.sh"
+          test -s "$APP_DIR/scripts/ops/backups/ship-security-journal.sh"
+          test -s "$APP_DIR/scripts/ops/backups/backup-shared.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-fence.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-point.sh"
           test -s "$APP_DIR/scripts/ops/backups/backup-cadence.sh"
           test -s "$APP_DIR/scripts/ops/backups/backup-snapshot.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-select.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-payload.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-mark.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-prune.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-oldest.sql"
           test -s "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/scripts/ops/logs/request-log-lookup.sh"
           test -s "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"

@@ -8,17 +8,19 @@
 # catch-up (#2436, #2451). The shared Restore point helper is exercised
 # through the guard.
 set -uo pipefail
+umask 077
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 script="$repository_root/scripts/ops/backups/restore-fence.sh"
 test_root="$(mktemp -d)"
-trap 'rm -rf -- "$test_root"' EXIT
+trap '[[ -n "${KEEP:-}" ]] || rm -rf -- "$test_root"' EXIT
 
 bin_dir="$test_root/bin"
 home_dir="$test_root/home"
 app_dir="$test_root/app"
 mkdir -p "$bin_dir" "$home_dir" \
   "$app_dir/scripts/ops/host-jobs" "$app_dir/scripts/ops/backups"
+chmod 700 "$app_dir"
 : >"$app_dir/.env.production"
 
 assert_contains() {
@@ -38,6 +40,14 @@ expect_failure() {
 cat >"$bin_dir/sudo" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1" == -n ]] && shift
+exec "$@"
+STUB
+cat >"$bin_dir/timeout" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_TIMEOUT_CALLS"
+[[ "$1" == --signal=TERM ]] && shift
+[[ "${1:-}" == --kill-after=* ]] && shift
+[[ "${1:-}" == 120s ]] && shift
 exec "$@"
 STUB
 # docker compose ... ps --status running --services -> fake running services
@@ -97,8 +107,26 @@ if [[ -n "${FAKE_BACKUP_BUSY:-}" ]]; then
   esac
 fi
 STUB
+cat >"$app_dir/scripts/ops/backups/ship-security-journal.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_JOURNAL_CALLS"
+grep -q 'stop app app-sandbox' "$FAKE_DOCKER_CALLS" || exit 9
+if ! grep -q '^writers_stopped_epoch=' "$FAKE_MARKER" || ! grep -q '^writers_stopped_time=' "$FAKE_MARKER"; then
+  printf 'flush_before_writers_stopped\n' >>"$FAKE_JOURNAL_ORDER"
+  exit 10
+fi
+if ! grep -q '^security_journal_flush=failed$' "$FAKE_MARKER" || \
+  ! grep -q '^security_journal_flush_warning=acts from about the last minute may be missing$' "$FAKE_MARKER"; then
+  printf 'flush_started_without_interruption_warning\n' >>"$FAKE_JOURNAL_ORDER"
+  exit 11
+fi
+cp "$FAKE_MARKER" "$FAKE_JOURNAL_MARKER_SNAPSHOT"
+printf 'flush_after_writers_stopped\n' >>"$FAKE_JOURNAL_ORDER"
+[[ "${FAKE_JOURNAL_FLUSH_FAIL:-}" != 1 ]]
+STUB
 chmod 755 "$bin_dir"/* "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
-  "$app_dir/scripts/ops/backups/backup-postgres.sh"
+  "$app_dir/scripts/ops/backups/backup-postgres.sh" \
+  "$app_dir/scripts/ops/backups/ship-security-journal.sh"
 
 cat >"$test_root/running-services" <<'SERVICES'
 app
@@ -119,6 +147,10 @@ run_fence() {
     FAKE_CURL_CALLS="$test_root/curl.calls" \
     FAKE_INSTALLER_CALLS="$test_root/installer.calls" \
     FAKE_BACKUP_CALLS="$test_root/backup.calls" \
+    FAKE_JOURNAL_CALLS="$test_root/journal.calls" \
+    FAKE_JOURNAL_ORDER="$test_root/journal.order" \
+    FAKE_JOURNAL_MARKER_SNAPSHOT="$test_root/journal.marker.snapshot" \
+    FAKE_TIMEOUT_CALLS="$test_root/timeout.calls" \
     FAKE_MARKER="$marker" \
     FAKE_MARKER_MODE_DURING_RUN="$test_root/marker.mode" \
     FAKE_DOCKER_RUN_FAIL="${FAKE_DOCKER_RUN_FAIL:-}" \
@@ -160,13 +192,25 @@ assert_contains "$test_root/last.err" 'no restore fence'
 expect_failure 'lift without a fence' run_fence lift
 
 # Fence: marker written, schedule suspended, only running app slots stopped.
-run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
+FAKE_JOURNAL_FLUSH_FAIL=1 run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
 [[ -s "$marker" ]] || { echo 'fence wrote no marker' >&2; exit 1; }
 assert_marker_mode 600
 assert_contains "$marker" 'services=app app-sandbox'
 assert_contains "$marker" 'writers_stopped_epoch='
 assert_contains "$test_root/installer.calls" 'suspend'
 assert_contains "$test_root/docker.calls" ' stop app app-sandbox'
+assert_contains "$test_root/journal.calls" 'flush'
+assert_contains "$test_root/journal.order" 'flush_after_writers_stopped'
+assert_not_contains "$test_root/journal.order" 'flush_before_writers_stopped'
+assert_contains "$test_root/journal.marker.snapshot" 'writers_stopped_time='
+assert_contains "$test_root/journal.marker.snapshot" 'writers_stopped_epoch='
+assert_contains "$test_root/journal.marker.snapshot" 'security_journal_flush=failed'
+assert_contains "$test_root/journal.marker.snapshot" 'security_journal_flush_warning=acts from about the last minute may be missing'
+assert_contains "$test_root/timeout.calls" '--signal=TERM --kill-after=70s 120s bash '
+assert_contains "$marker" 'security_journal_flush=failed'
+assert_contains "$marker" 'security_journal_flush_warning=acts from about the last minute may be missing'
+assert_contains "$test_root/restore.log" 'security_journal_flush=failed possible_missing=last_minute'
+assert_contains "$test_root/last.out" 'acts from about the last minute may be missing'
 assert_not_contains "$test_root/docker.calls" 'vault-agent'
 assert_not_contains "$test_root/docker.calls" 'aihub-postgres'
 expect_failure 'fence twice' run_fence fence
@@ -192,6 +236,8 @@ assert_marker_mode 600
 # Status names the recorded services and every missing step.
 run_fence status >"$test_root/last.out" 2>&1
 assert_contains "$test_root/last.out" 'services=app app-sandbox'
+assert_contains "$test_root/last.out" 'security_journal_flush=failed'
+assert_contains "$test_root/last.out" 'warning=acts from about the last minute may be missing'
 assert_contains "$test_root/last.out" 'step session-token-reset: missing'
 assert_contains "$test_root/last.out" 'step restore-evidence: missing'
 
@@ -329,6 +375,17 @@ downtime=$(grep -o 'downtime_seconds=[0-9]*' "$test_root/restore.log" | tail -n 
 [[ "$downtime" == "$((pin_epoch - writers_epoch))" ]] || {
   echo "downtime=$downtime, expected $((pin_epoch - writers_epoch))" >&2; exit 1;
 }
+
+# A successful flush is recorded too, and runs only after the app slots stop.
+: >"$test_root/docker.calls"; : >"$test_root/journal.order"
+run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
+assert_contains "$marker" 'security_journal_flush=success'
+assert_contains "$test_root/restore.log" 'security_journal_flush=success'
+assert_contains "$test_root/journal.order" 'flush_after_writers_stopped'
+assert_not_contains "$test_root/journal.order" 'flush_before_writers_stopped'
+assert_contains "$test_root/journal.marker.snapshot" 'security_journal_flush=failed'
+assert_contains "$test_root/journal.marker.snapshot" 'writers_stopped_epoch='
+rm -f "$marker"
 
 # A failed stop undoes the host-job suspension too: no half-fenced host.
 : >"$test_root/installer.calls"

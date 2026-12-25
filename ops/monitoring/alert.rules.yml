@@ -295,7 +295,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "dfe151e21e3934d16cd90f4f7dc6a8e197c5ecb98d978da2fe860cf8ee6f51c5"
+          rules_sha256: "59f15573ac32bf2f20141ebc095d3c6ab9954006a5396119e4dd4b04bebaf185"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -723,6 +723,17 @@ groups:
           summary: "An AIHUB scheduled job has not succeeded within its window"
           description: "{{ $labels.task }} last succeeded {{ $value | humanizeDuration }} ago."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+      - alert: AIHUBSecurityJournalUnshippedOldest
+        expr: time() - aihub_security_journal_oldest_unshipped_timestamp_seconds > 300
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "Security journal rows are waiting to ship"
+          description: "The oldest unshipped Security journal row for {{ $labels.database }} is {{ $value | humanizeDuration }} old."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
 
       - alert: AIHUBHostJobsSuspended
         expr: aihub_host_jobs_suspended == 1

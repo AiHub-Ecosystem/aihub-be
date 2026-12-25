@@ -156,7 +156,7 @@ drain_host_jobs() {
     return 1
   }
   local app_dir_pattern="${APP_DIR//./\\.}"
-  local job_pattern="$app_dir_pattern/scripts/ops/host-jobs/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-jobs/container-watchdog\\.sh|$app_dir_pattern/scripts/ops/backups/backup-postgres\\.sh([[:space:]]|$)|(^|/)aihub-ops-job\\.sh([[:space:]]|$)|(^|/)aihub-avatar-sweep\\.sh([[:space:]]|$)"
+  local job_pattern="$app_dir_pattern/scripts/ops/host-jobs/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-jobs/container-watchdog\\.sh|$app_dir_pattern/scripts/ops/backups/backup-postgres\\.sh([[:space:]]|$)|$app_dir_pattern/scripts/ops/backups/ship-security-journal\\.sh([[:space:]]|$)|(^|/)aihub-ops-job\\.sh([[:space:]]|$)|(^|/)aihub-avatar-sweep\\.sh([[:space:]]|$)"
   local drain_deadline=$((SECONDS + 900))
   while pgrep -f "$job_pattern" >/dev/null; do
     if ((SECONDS >= drain_deadline)); then

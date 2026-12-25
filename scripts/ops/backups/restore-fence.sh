@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Restore fence (#2436, ADR-0263 decision 6): stop every AIHUB writer so a
 # Postgres restore cannot race traffic, then reopen only through `lift`.
+# A failed final Security journal flush remains visible and does not block it.
 #
 #   restore-fence.sh fence                 write the marker, suspend the
 #                                          host schedule, stop every running
@@ -12,8 +13,9 @@
 #                                          960 s JWT wait, and the slot check
 #
 # While the marker exists, the backup job, the host-scheduled wrapper, the
-# container watchdog, the host-job installer (install/restore) and the
-# blue-green host script refuse to run (restore-fence-guard.sh). Postgres,
+# container watchdog, the scheduled Security journal shipper (its flush mode
+# still runs), the host-job installer (install/restore) and the blue-green
+# host script refuse to run (restore-fence-guard.sh). Postgres,
 # Redis, the Vault agents, PgBouncer and nginx keep running; nginx answers
 # 502 because the app containers are stopped. App services use
 # `restart: unless-stopped`, so a stopped slot stays down across a host
@@ -223,6 +225,18 @@ cmd_fence() {
   fi
   marker_set writers_stopped_time "$(utc_now)"
   marker_set writers_stopped_epoch "$(epoch_now)"
+  marker_set security_journal_flush failed
+  marker_set security_journal_flush_warning 'acts from about the last minute may be missing'
+  if timeout --signal=TERM --kill-after=70s 120s \
+    bash "$APP_DIR/scripts/ops/backups/ship-security-journal.sh" flush; then
+    marker_set security_journal_flush success
+    log_line 'restore fence security_journal_flush=success'
+  else
+    marker_set security_journal_flush failed
+    marker_set security_journal_flush_warning 'acts from about the last minute may be missing'
+    log_line 'restore fence security_journal_flush=failed possible_missing=last_minute'
+    printf 'warning: final Security journal flush failed; acts from about the last minute may be missing (see status and restore log)\n' >&2
+  fi
   log_line "restore fence writers_stopped services=${joined:-none}"
   printf 'restore fence holds (%s): host jobs suspended, app slots stopped: %s\n' \
     "$MARKER" "${joined:-none}"
@@ -237,6 +251,10 @@ cmd_status() {
   printf 'fence_time=%s\n' "$(marker_get fence_time)"
   printf 'writers_stopped_time=%s\n' "$(marker_get writers_stopped_time)"
   printf 'services=%s\n' "$(marker_get services)"
+  printf 'security_journal_flush=%s\n' "$(marker_get security_journal_flush)"
+  if [[ "$(marker_get security_journal_flush)" == failed ]]; then
+    printf 'warning=%s\n' "$(marker_get security_journal_flush_warning)"
+  fi
   printf 'fence_elapsed_seconds=%s\n' "$(( $(epoch_now) - $(marker_get fence_epoch) ))"
   for step in "${MANDATORY_STEPS[@]}"; do
     state="$(step_state "$step")"

@@ -730,6 +730,7 @@ clears when attention is newer; infrastructure failures remain
 | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | `quota`, `prune`, `ttl-audit`, `avatar-sweep`, `speaking-upload-sweep`, `notification-sweep`, `registration-sweep`, `idempotency-cleanup` | 25 hours                                |
 | `report`, `postgres-backup`                                                                                                               | 2 hours 20 minutes                      |
+| `security-journal`                                                                                                                        | 5 minutes                               |
 | `chart-upload-sweep`                                                                                                                      | 50 minutes                              |
 | `sandbox-mint-probe` (monitoring host, below)                                                                                             | 5 minutes                               |
 | `alert-rule-drift` (monitoring host, below)                                                                                               | 2 hours 20 minutes                      |
@@ -737,6 +738,15 @@ clears when attention is newer; infrastructure failures remain
 `AIHUBScheduledJobFailed` fires as soon as a run's failure is newer than its last success, and clears on the next success. `AIHUBScheduledJobMissed` fires when no success arrived inside the window, which covers a stopped cron, a schedule CD left suspended, a deferred run (`deferred reason=host_job_active` is not a failure), and a host that is down. Faster jobs get two cadences so one run skipped during a deploy does not page. CD also records an unresolved host-job suspension as `aihub_host_jobs_suspended{reason}`; `AIHUBHostJobsSuspended` alerts immediately and names the reason, before the next scheduled job can be missed. Follow [the deployment runbook](deploy-vps.md#scheduled-operator-jobs) to resolve and clear it.
 
 The Postgres backup also exports per-cadence evidence (`aihub_backup_cadence_*`, bounded to two databases and three cadences) from `~/.aihub-backup-state/`. `AIHUBPostgresBackupCadenceMissed` compares each cadence's oldest covered Restore point across both databases against its window (hourly 8400 s, daily 26 h, monthly 32 days), falling back to activation time for a task that never succeeded; an hourly success cannot clear a stale daily or monthly one. `AIHUBPostgresBackupMissingPeriod` follows the count of unresolved periods per database and cadence, so it clears only when each gap is repaired or acknowledged with a reason. The per-period detail stays in the state directory for the operator (`backup-postgres.sh repair|acknowledge`); the deploy runbook's [Postgres backups](deploy-vps.md#postgres-backups) section explains both.
+
+The Security journal shipper keeps the last successfully queried oldest
+unshipped row timestamp per database. A successful empty query clears that
+database's series; a failed query, missing config, or restore fence preserves
+the previous value. Host jobs are suspended during deploys, so a deploy longer
+than five minutes can fire `AIHUBScheduledJobMissed` for `security-journal`;
+the alert clears on the next run. `AIHUBSecurityJournalUnshippedOldest` fires
+when the timestamp is more than five minutes old; no series means there are no
+unshipped rows after a successful query.
 
 Manual reruns with `--from`/`--to`, `--month`, or `--dry-run` write nothing. For either alert, read the newest lines of the job's log ([deploy-vps.md](deploy-vps.md#scheduled-operator-jobs)); the failure detail is there, never in the metric. A task that has never succeeded has no series and cannot alert as missed; after adding a job, check that its success series appears.
 

@@ -95,10 +95,9 @@ Lift entry, written in the act's own transaction
 The state holds identifiers only: ids, enum-like codes, roles, and the public
 Organization identity configuration. It never holds a credential, token,
 hash, email, username, actor id, or free text. The runtime role may insert
-only. The host shipper and its upload of unshipped rows as `age`-encrypted
-objects to R2 under the `journal/` prefix are pending in #2438. Shipped rows
-will be deleted from Postgres after 30 days, while R2 will retain them for 400
-days; unshipped rows will never be deleted.
+only. A host job ships unshipped rows every minute as `age`-encrypted objects
+to R2 under `journal/<database>/`. Shipped rows are deleted from Postgres after
+30 days, while R2 retains them for 400 days; unshipped rows are never deleted.
 An erasure does not redact a row needed to re-apply it after a restore.
 
 ### Writing Task 1 chart uploads
