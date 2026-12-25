@@ -1,7 +1,9 @@
 # ADR-0280: Full AI Service slots refuse only the excess, and process pressure protects AIHUB
 
-- Status: Proposed; awaiting the AIHUB owner (#2567)
+- Status: Accepted; implementation pending (#2567)
 - Date: 2026-12-25
+- Approval: The AIHUB owner accepted this record on 2026-12-25. Enabling process
+  pressure in Production and each release still need their own approval.
 - Related issue: [#2567](https://github.com/AiHub-Ecosystem/aihub-be/issues/2567)
 - Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md) by removing the
   AI Service saturation trigger, the shared level and its alert

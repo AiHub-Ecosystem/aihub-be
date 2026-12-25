@@ -1,6 +1,6 @@
 # ADR-0279: Shed grading only when the fair share cannot serve an Organization within its share
 
-- Status: Accepted; ADR-0280 (Proposed) would amend decisions 1 and 4 (#2567)
+- Status: Accepted; decisions 1 and 4 amended by ADR-0280, implementation pending (#2567)
 - Date: 2026-12-25
 - Approval: The AIHUB owner accepted this record on 2026-12-25, including the
   equal split and the wait of up to 2 s.
