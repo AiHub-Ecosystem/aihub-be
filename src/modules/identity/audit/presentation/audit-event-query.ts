@@ -108,6 +108,7 @@ function parseLimit(value: OrganizationAuditEventQuery['limit']): number {
 
 export function parseOrganizationAuditQuery(
   query: OrganizationAuditEventQuery,
+  organizationId: string,
 ): OrganizationAuditQuery {
   const actions = parseActions(query.action);
   const outcome = parseOutcome(query.outcome);
@@ -138,7 +139,7 @@ export function parseOrganizationAuditQuery(
     throw invalidRequest();
   }
 
-  const after = decodeAuditCursor(query.cursor, filter);
+  const after = decodeAuditCursor(query.cursor, filter, organizationId);
   if (after === undefined) {
     throw invalidRequest();
   }

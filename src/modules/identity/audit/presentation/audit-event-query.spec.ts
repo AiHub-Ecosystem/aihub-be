@@ -9,10 +9,12 @@ import { encodeAuditCursor } from './audit-cursor';
 import { parseOrganizationAuditQuery as parseValidatedOrganizationAuditQuery } from './audit-event-query';
 
 const VALID_ACTIONS = ['organization.created', 'organization.renamed'];
+const ORG = 'org_acme';
 
 function parseOrganizationAuditQuery(raw: unknown) {
   return parseValidatedOrganizationAuditQuery(
     parseRequestQuery(OrganizationAuditEventQuerySchema, raw),
+    ORG,
   );
 }
 
@@ -100,6 +102,7 @@ describe('parseOrganizationAuditQuery', () => {
         id: 'oae_01J00000000000000000000001',
       },
       filter,
+      ORG,
     );
 
     const result = parseOrganizationAuditQuery({ outcome: 'applied', cursor });
@@ -198,6 +201,7 @@ describe('parseOrganizationAuditQuery', () => {
           id: 'oae_01J00000000000000000000001',
         },
         {},
+        ORG,
       );
       expectRefused({ outcome: 'success', cursor });
     });
