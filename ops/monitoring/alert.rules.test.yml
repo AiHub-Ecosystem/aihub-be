@@ -323,6 +323,38 @@ tests:
         alertname: AIHUBScheduledJobAttention
         exp_alerts: []
 
+  # #2132: a failure that lasts 24 hours escalates; a job that recovered in
+  # between, or completed with findings, does not.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="public-ports-monitoring"}'
+        values: "60x1500"
+      - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="public-ports-monitoring"}'
+        values: "0x1500"
+      - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="prune"}'
+        values: "60x1500"
+      - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="prune"}'
+        values: "0x1000 60000x500"
+      - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "60x1500"
+      - series: 'aihub_host_job_last_attention_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "120x1500"
+    alert_rule_test:
+      - eval_time: 1439m
+        alertname: AIHUBScheduledJobStale
+        exp_alerts: []
+      - eval_time: 1441m
+        alertname: AIHUBScheduledJobStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-production-node
+              task: public-ports-monitoring
+            exp_annotations:
+              summary: "An AIHUB scheduled job has been failing for a day"
+              description: "public-ports-monitoring has reported failure for 24 hours without a newer healthy or attention outcome. Fix it, or open an issue with an owner."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
   # #396 container watchdog: an OOM kill at t=120 s, an exit at t=0, and an
   # unhealthy vault-agent from t=0. An empty exit_code label is dropped.
   - interval: 1m
