@@ -5,7 +5,6 @@ import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/applica
 import type { GradingOrchestratorPort } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import {
   type OperationSuspensionPort,
-  OperationSuspensionRefusalError,
   type OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
@@ -29,6 +28,7 @@ import {
 import {
   SpeakingAudioAssetExpiredError,
   SpeakingDispatchOwnershipLostError,
+  isPassingRefusal,
   jobError,
   meteringOutcome,
 } from './speaking-grading-job-errors';
@@ -247,10 +247,7 @@ export async function dispatchSpeakingGradingJob(
       );
       return;
     }
-    if (
-      error instanceof OperationSuspensionRefusalError &&
-      dispatchStartedAt === undefined
-    ) {
+    if (dispatchStartedAt === undefined && isPassingRefusal(error)) {
       await returnSpeakingJobToQueue(dependencies, job);
       return;
     }

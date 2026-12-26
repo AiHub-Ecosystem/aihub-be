@@ -144,6 +144,23 @@ describe('GuardedOperationDispatcher', () => {
       expect(release).not.toHaveBeenCalled();
     });
 
+    it('releases the Sandbox reservation when the hook before the send fails', async () => {
+      const { dispatcher, outcomes, release } = fixture();
+      const failure = new Error('ownership lost');
+
+      await expect(
+        dispatcher.dispatch('writing.task1.grade', input, {
+          ...context({ sandbox: true }),
+          onBeforeDownstreamSend: async () => {
+            throw failure;
+          },
+        }),
+      ).rejects.toBe(failure);
+
+      expect(outcomes).toEqual(['not_dispatched']);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps the Sandbox reservation when the outcome is unknown', async () => {
       const { dispatcher, transport, release } = fixture();
       transport.behavior = async () => {
