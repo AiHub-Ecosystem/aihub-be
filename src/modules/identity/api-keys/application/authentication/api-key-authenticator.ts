@@ -179,43 +179,81 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       }
     }
 
-    if (record?.status !== 'active') {
-      throw await this.invalidCredential(credentials.clientIp);
-    }
+    return await this.authenticatedRecord(
+      record,
+      credentials.environment,
+      credentials.clientIp,
+    );
+  }
 
+  async authenticateByHash(input: {
+    readonly hash: string;
+    readonly environment: string;
+    readonly clientIp: string;
+  }): Promise<AuthenticatedApiKey> {
+    const forceFresh = input.environment === 'sandbox';
+    let record = forceFresh
+      ? undefined
+      : await this.getCachedRecord(input.hash);
+    if (record === undefined) {
+      if (
+        forceFresh &&
+        !(await this.failureCounter
+          .consumeSandboxKeyLookup(input.hash)
+          .catch(() => false))
+      ) {
+        throw new AppError({
+          code: 'RATE_LIMITED',
+          message: 'Too many Sandbox API-key requests',
+          retryable: true,
+          retryAfterMs: 60_000,
+        });
+      }
+      await this.requireLookupBudget();
+      record = await this.repository.findByHash(input.hash);
+    }
+    return await this.authenticatedRecord(
+      record,
+      input.environment,
+      input.clientIp,
+    );
+  }
+
+  private async authenticatedRecord(
+    record: ApiKeyRecord | null | undefined,
+    environment: string,
+    clientIp: string,
+  ): Promise<AuthenticatedApiKey> {
+    if (record?.status !== 'active')
+      throw await this.invalidCredential(clientIp);
     const now = this.now();
     if (
       record.expiresAt !== null &&
       record.expiresAt.getTime() <= now.getTime()
     ) {
-      throw await this.invalidCredential(credentials.clientIp);
+      throw await this.invalidCredential(clientIp);
     }
-
     if (record.organizationStatus !== 'active') {
       recordRejected('auth');
       throw organizationSuspended();
     }
-
-    if (!record.allowedEnvironments.includes(credentials.environment)) {
-      await this.failureCounter
-        .recordFailure(credentials.clientIp)
-        .catch(() => 0);
+    if (!record.allowedEnvironments.includes(environment)) {
+      await this.failureCounter.recordFailure(clientIp).catch(() => 0);
       recordRejected('auth');
       this.logEnvironmentRefusal(record.apiKeyId);
       throw environmentNotAllowed();
     }
     this.touchLastUsedIfDue(record, now);
-
     return {
       organizationId: record.organizationId,
       apiKeyId: record.apiKeyId,
       ...(record.trialUserId === undefined
         ? {}
         : { trialUserId: record.trialUserId }),
-      environment: credentials.environment,
+      environment,
       scopes: effectiveScopes(record),
       rateLimitRpm: record.rateLimitRpm,
-      ...(credentials.environment === AIHUB_ENVIRONMENT.sandbox
+      ...(environment === AIHUB_ENVIRONMENT.sandbox
         ? {
             sandboxRateLimitRpm: Math.min(
               record.rateLimitRpm,

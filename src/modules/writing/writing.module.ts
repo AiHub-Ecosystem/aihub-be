@@ -29,6 +29,7 @@ import {
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
 } from '@/modules/persistence/persistence.module';
+import { PrivacyModule } from '@/modules/privacy/privacy.module';
 import { SEAWEEDFS_S3_CLIENT } from '@/modules/secrets/application/seaweedfs-s3-client.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import {
@@ -64,6 +65,11 @@ import {
 import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
+import {
+  WRITING_EMBED_SESSION_REPOSITORY,
+  type WritingEmbedSessionRepositoryPort,
+} from './grading/application/embed-session/writing-embed-session.port';
+import { WritingEmbedSessions } from './grading/application/embed-session/writing-embed-sessions';
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
 import { ListWritingPracticeAttempts } from './grading/application/list-writing-practice-attempts';
 import { RecordWritingPracticeGrade } from './grading/application/record-writing-practice-grade';
@@ -93,10 +99,14 @@ import {
   type WritingPracticeGradeRepositoryPort,
 } from './grading/application/writing-practice-grade.port';
 import { PostgresWritingEmbedConfigRepository } from './grading/infrastructure/postgres-writing-embed-config.repository';
+import { PostgresWritingEmbedSessionRepository } from './grading/infrastructure/postgres-writing-embed-session.repository';
 import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
+import { WritingEmbedSessionController } from './grading/presentation/writing-embed-session.controller';
+import { WritingEmbedSessionGuard } from './grading/presentation/writing-embed-session.guard';
+import { WritingEmbedSessionsController } from './grading/presentation/writing-embed-sessions.controller';
 import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
 import { WritingGradingController } from './grading/presentation/writing-grading.controller';
@@ -111,6 +121,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     IdempotencyModule,
     MeteringModule,
     PersistenceModule,
+    PrivacyModule,
     SecretsModule,
     UploadsModule,
   ],
@@ -120,6 +131,8 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingExerciseController,
     WritingPracticeExerciseController,
     WritingEmbedController,
+    WritingEmbedSessionsController,
+    WritingEmbedSessionController,
     WritingChartUploadController,
   ],
   providers: [
@@ -145,6 +158,35 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
       useFactory: (repository: WritingPracticeExerciseRepositoryPort) =>
         new WritingPracticeExerciseSnapshots(repository),
     },
+    {
+      provide: WRITING_EMBED_SESSION_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingEmbedSessionRepositoryPort =>
+        new PostgresWritingEmbedSessionRepository(runtime.prisma),
+    },
+    {
+      provide: WritingEmbedSessions,
+      inject: [
+        WRITING_EMBED_CONFIG_REPOSITORY,
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+        WRITING_EMBED_SESSION_REPOSITORY,
+        WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+        appConfig.KEY,
+      ],
+      useFactory: (
+        configs: WritingEmbedConfigRepositoryPort,
+        snapshots: WritingPracticeExerciseSnapshots,
+        sessions: WritingEmbedSessionRepositoryPort,
+        attempts: WritingPracticeAttemptRepositoryPort,
+        configuration: ConfigType<typeof appConfig>,
+      ) =>
+        new WritingEmbedSessions(configs, snapshots, sessions, attempts, {
+          enabled: configuration.AIHUB_WRITING_EMBED_SESSIONS_ENABLED,
+        }),
+    },
+    WritingEmbedSessionGuard,
     {
       provide: EraseWritingPracticeExercises,
       inject: [WRITING_PRACTICE_EXERCISE_REPOSITORY],

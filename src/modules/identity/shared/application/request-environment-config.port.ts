@@ -19,6 +19,7 @@ export type RequestEnvironmentConfig = Pick<
       RuntimeConfiguration,
       | 'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID'
       | 'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH'
+      | 'AIHUB_WRITING_EMBED_SESSIONS_ENABLED'
     >
   >;
 

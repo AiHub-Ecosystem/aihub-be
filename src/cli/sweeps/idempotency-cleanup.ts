@@ -4,6 +4,7 @@ import {
   IDEMPOTENCY_RETENTION_BATCH_SIZE,
   PostgresIdempotencyRepository,
 } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-session.repository';
 
 export interface IdempotencyCleanupCliInput {
   readonly databaseUrl: string;
@@ -18,15 +19,24 @@ async function cleanupExpired(
   databaseUrl: string,
   cutoff: Date,
   batchSize: number,
-): Promise<number> {
+): Promise<{
+  readonly idempotencyDeleted: number;
+  readonly writingEmbedSessionsDeleted: number;
+}> {
   const client = await createOperatorMeteringClient(databaseUrl);
   try {
     const repository = new PostgresIdempotencyRepository(client);
-    let deleted = 0;
+    const embedSessions = new PostgresWritingEmbedSessionRepository(client);
+    let idempotencyDeleted = 0;
+    let writingEmbedSessionsDeleted = 0;
     for (;;) {
       const batch = await repository.cleanupExpired(cutoff, batchSize);
-      deleted += batch;
-      if (batch < batchSize) return deleted;
+      const sessionBatch = await embedSessions.deleteExpired(cutoff, batchSize);
+      idempotencyDeleted += batch;
+      writingEmbedSessionsDeleted += sessionBatch;
+      if (batch < batchSize && sessionBatch < batchSize) {
+        return { idempotencyDeleted, writingEmbedSessionsDeleted };
+      }
     }
   } finally {
     await client.close();
@@ -43,20 +53,27 @@ export async function runIdempotencyCleanupCommand(
   const cutoff = input.now ?? new Date();
   const batchSize = input.batchSize ?? IDEMPOTENCY_RETENTION_BATCH_SIZE;
   const cleanup = input.cleanup;
-  const deleted =
+  const cleanupResult =
     cleanup === undefined
       ? await cleanupExpired(input.databaseUrl, cutoff, batchSize)
-      : await drainBatches(async (size) => cleanup(cutoff, size), batchSize);
+      : {
+          idempotencyDeleted: await drainBatches(
+            async (size) => cleanup(cutoff, size),
+            batchSize,
+          ),
+          writingEmbedSessionsDeleted: 0,
+        };
   const emit = input.emit ?? console.log;
   emit(
     JSON.stringify({
       event: 'idempotency_cleanup_completed',
       cutoff: cutoff.toISOString(),
       cutoff_source: input.cutoffSource ?? 'process',
-      deleted,
+      deleted: cleanupResult.idempotencyDeleted,
+      writing_embed_sessions_deleted: cleanupResult.writingEmbedSessionsDeleted,
     }),
   );
-  return deleted;
+  return cleanupResult.idempotencyDeleted;
 }
 
 async function drainBatches(

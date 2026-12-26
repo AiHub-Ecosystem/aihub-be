@@ -119,6 +119,7 @@ describe('runtime configuration', () => {
     expect(config.SEAWEEDFS_ENDPOINT_URL).toBe('https://s3.wispace.app');
     expect(config.SEAWEEDFS_REGION).toBe('us-east-1');
     expect(config.AIHUB_DATABASE_POOLER_ENABLED).toBe(false);
+    expect(config.AIHUB_WRITING_EMBED_SESSIONS_ENABLED).toBe(false);
   });
 
   it('decodes the optional identity-cache HMAC key at the configuration boundary', () => {

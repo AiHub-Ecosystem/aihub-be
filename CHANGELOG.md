@@ -27,6 +27,13 @@ out.
 
 ## [2.36.0] - Unreleased
 
+### Added
+
+- `POST /v2/ielts/writing/embed-sessions` opens an owned retained objective
+  exercise in the Writing iframe. It is Sandbox-only for the initial rollout,
+  disabled by default per tier, and returns a new URL when repeated (#2594,
+  ADR-0283).
+
 ### Changed
 
 - Speaking v2 Part and Test grading accept at most 512 identifiers in

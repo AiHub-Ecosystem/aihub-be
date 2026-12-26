@@ -1,3 +1,4 @@
+import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
   VALID_KEY,
   activeRecord,
@@ -42,6 +43,39 @@ describe('ApiKeyAuthenticator', () => {
     expect(repository.calls).toBe(1);
     expect(cache.setCalls).toBe(1);
     expect(await rejectedAuthCount()).toBe(before);
+  });
+
+  it('revalidates a stored session key through the existing Production cache and fresh Sandbox path', async () => {
+    const production = createAuthenticator();
+    const hash = hashApiKey(VALID_KEY);
+    const credential = {
+      hash,
+      environment: 'production',
+      clientIp: '203.0.113.10',
+    };
+    await production.authenticator.authenticate({
+      value: VALID_KEY,
+      environment: 'production',
+      clientIp: credential.clientIp,
+    });
+    await production.authenticator.authenticateByHash(credential);
+    await production.authenticator.authenticateByHash(credential);
+    expect(production.repository.calls).toBe(1);
+
+    const sandbox = createAuthenticator({
+      ...activeRecord,
+      allowedEnvironments: ['sandbox'],
+    });
+    await sandbox.authenticator.authenticateByHash({
+      ...credential,
+      environment: 'sandbox',
+    });
+    await sandbox.authenticator.authenticateByHash({
+      ...credential,
+      environment: 'sandbox',
+    });
+    expect(sandbox.repository.calls).toBe(2);
+    expect(sandbox.failures.sandboxLookups).toBe(2);
   });
 
   it('dispatches last-used touches once per minute, then resumes after the window', async () => {

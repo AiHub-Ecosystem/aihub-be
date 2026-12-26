@@ -97,7 +97,7 @@ export class WritingEmbedController {
     @Res() reply: FastifyReply,
     @Query() query: unknown,
   ): Promise<void> {
-    let parsed: { e?: string; parent?: string };
+    let parsed: { e?: string; parent?: string; mode?: string };
     try {
       parsed = parseRequestQuery(WritingEmbedEntryQuerySchema, query);
     } catch {
@@ -110,7 +110,7 @@ export class WritingEmbedController {
   private async serveEntry(
     request: AuthenticatedRequest,
     reply: FastifyReply,
-    parsed: { e?: string; parent?: string },
+    parsed: { e?: string; parent?: string; mode?: string },
   ): Promise<void> {
     const embedId = parsed.e;
     const parent = parsed.parent;
@@ -138,14 +138,20 @@ export class WritingEmbedController {
       this.deny(reply);
       return;
     }
+    const sessionMode =
+      parsed.mode === 'session' &&
+      this.config.AIHUB_WRITING_EMBED_SESSIONS_ENABLED === true;
     reply
       .status(200)
       .header('Content-Type', 'text/html; charset=utf-8')
       .header(
         'Content-Security-Policy',
-        `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors ${parent}; base-uri 'none'; form-action 'none'`,
+        `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ${sessionMode ? "'self'" : "'none'"}; frame-ancestors ${parent}; base-uri 'none'; form-action 'none'`,
       )
-      .header('Cache-Control', 'no-store')
+      .header(
+        'Cache-Control',
+        sessionMode ? 'no-store, no-transform' : 'no-store',
+      )
       .send(object.body);
   }
 
@@ -159,7 +165,7 @@ export class WritingEmbedController {
     if (key === undefined) {
       // The documented entry URL ends in a slash; that path lands here with
       // an empty key, so serve the entry instead of denying it.
-      let parsed: { e?: string; parent?: string };
+      let parsed: { e?: string; parent?: string; mode?: string };
       try {
         parsed = parseRequestQuery(WritingEmbedEntryQuerySchema, request.query);
       } catch {

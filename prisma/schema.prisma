@@ -1060,6 +1060,7 @@ model WritingPracticeExercise {
 
   attempts WritingPracticeAttempt[]
   grades   WritingPracticeGrade[]
+  embedSessions WritingEmbedSession[]
 }
 
 /// Immutable Writing practice-session attempt (#2412, ADR-0254 decisions 11
@@ -1129,6 +1130,27 @@ model WritingEmbedConfig {
 
   @@unique([organizationId, environment], map: "writing_embed_configs_org_env_key")
   @@map("writing_embed_configs")
+}
+
+/// Short-lived credential binding an iframe to one retained Writing exercise.
+/// Only the token hash is stored; the row is removed on learner erasure and expiry.
+/// @owner writing
+model WritingEmbedSession {
+  tokenHash      String   @id @map("token_hash")
+  apiKeyHash     String   @map("api_key_hash")
+  environment    String
+  organizationId String   @map("organization_id")
+  endUserId      String   @map("end_user_id")
+  exerciseId     String   @map("exercise_id")
+  exercise       WritingPracticeExercise @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction)
+  embedId        String   @map("embed_id")
+  parentOrigin   String   @map("parent_origin")
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "writing_embed_sessions_expiry_idx")
+  @@index([organizationId, endUserId], map: "writing_embed_sessions_subject_idx")
+  @@map("writing_embed_sessions")
 }
 
 /// The durable per-request usage record.

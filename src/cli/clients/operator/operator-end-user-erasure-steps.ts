@@ -22,6 +22,7 @@ import {
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-session.repository';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
@@ -84,6 +85,7 @@ export function operatorErasureSteps(
     dependencies.releaseSandboxDispatchReservations,
   );
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(runtime);
+  const embedSessions = new PostgresWritingEmbedSessionRepository(runtime);
   const attempts = (): EraseWritingPracticeAttempts =>
     new EraseWritingPracticeAttempts(
       new PostgresWritingPracticeAttemptRepository(runtime),
@@ -160,6 +162,11 @@ export function operatorErasureSteps(
     writingPracticeGrades: countedErasureStep(
       async (subject, limit) => await attempts().eraseGrades(subject, limit),
       async (subject) => await attempts().countGrades(subject),
+    ),
+    writingEmbedSessions: countedErasureStep(
+      async (subject, limit) =>
+        await embedSessions.eraseByEndUser(subject, limit),
+      async (subject) => await embedSessions.countByEndUser(subject),
     ),
     writingProvider: realWritingProvider(databaseNow),
     databaseNow,

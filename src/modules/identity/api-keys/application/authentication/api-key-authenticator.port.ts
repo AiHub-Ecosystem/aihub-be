@@ -156,6 +156,11 @@ export const AUTH_FAILURE_COUNTER = Symbol('AUTH_FAILURE_COUNTER');
 
 export interface ApiKeyAuthenticatorPort {
   authenticate(credentials: ApiKeyCredential): Promise<AuthenticatedApiKey>;
+  authenticateByHash?(input: {
+    readonly hash: string;
+    readonly environment: string;
+    readonly clientIp: string;
+  }): Promise<AuthenticatedApiKey>;
 }
 
 export const API_KEY_AUTHENTICATOR = Symbol('API_KEY_AUTHENTICATOR');
