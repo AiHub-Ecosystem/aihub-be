@@ -11,17 +11,34 @@ import {
 // act (a disable, or a recovery that reopened verification), so it is not an
 // abandoned registration, and its append-only audit would refuse the delete
 // and fail the whole batch (ADR-0272).
-// ponytail: a pending account referenced by a row this does not delete (a
-// session, a membership) fails the statement on its foreign key, and the run
-// reports it. Add those tables here if such an account ever turns up.
-const DELETE_EXPIRED_PENDING_SQL = `
-  WITH expired AS (
-    SELECT account.id FROM user_accounts account
-    WHERE account.status = 'pending_verification' AND account.updated_at <= $1
+// An account a row outside this statement still references through an
+// foreign key that this statement does not delete is skipped: the reference
+// keeps the account, so deleting it would fail the statement on the foreign
+// key and roll back the whole batch, and the oldest such account would then
+// be selected again on every run, starving the rest (ADR-0123, ADR-0045). A
+// pending account cannot sign in, so in practice the only reference it can
+// hold is the Organization Membership a first-owner attachment (ADR-0045)
+// created; that account and its ownership are retained, not expired.
+// Both statements share the predicate template below so the delete and the
+// retained count cannot drift apart (#1041).
+// shortcut: the membership exclusion is written for the single-column
+// `user_account_id` membership reference; if a migration adds another
+// RESTRICT reference a pending account can hold, extend the predicate.
+const PENDING_EXPIRED_PREDICATE = (retained: boolean) => `
+    account.status = 'pending_verification' AND account.updated_at <= $1
       AND NOT EXISTS (
         SELECT 1 FROM user_account_status_audits audit
         WHERE audit.user_account_id = account.id
       )
+      AND ${retained ? '' : 'NOT '}EXISTS (
+        SELECT 1 FROM organization_members member
+        WHERE member.user_account_id = account.id
+      )`;
+
+const DELETE_EXPIRED_PENDING_SQL = `
+  WITH expired AS (
+    SELECT account.id FROM user_accounts account
+    WHERE${PENDING_EXPIRED_PREDICATE(false)}
     ORDER BY account.updated_at, account.id
     LIMIT $2
     FOR UPDATE OF account SKIP LOCKED
@@ -35,6 +52,14 @@ const DELETE_EXPIRED_PENDING_SQL = `
   DELETE FROM user_accounts
   WHERE id IN (SELECT id FROM expired)
   RETURNING id
+`;
+
+// The count of expired pending accounts a Membership retains, for the run's
+// bounded, non-PII signal. The delete above excludes them, so this is the
+// only place their retention is reported (#1041).
+const COUNT_RETAINED_PENDING_SQL = `
+  SELECT count(*)::int AS retained FROM user_accounts account
+  WHERE${PENDING_EXPIRED_PREDICATE(true)}
 `;
 
 export class PostgresPendingRegistrationRecords
@@ -51,5 +76,16 @@ export class PostgresPendingRegistrationRecords
       input.limit,
     ]);
     return rows.length;
+  }
+
+  async countRetainedPending(input: {
+    readonly expiredAtOrBefore: Date;
+  }): Promise<number> {
+    const rows = await authQueryRows<{ retained: number }>(
+      this.client,
+      COUNT_RETAINED_PENDING_SQL,
+      [input.expiredAtOrBefore],
+    );
+    return rows[0]?.retained ?? 0;
   }
 }

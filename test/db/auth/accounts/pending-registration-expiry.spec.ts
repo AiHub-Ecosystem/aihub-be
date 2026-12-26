@@ -8,6 +8,7 @@ import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastru
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
+import { PostgresOrganizationFirstOwnerRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-first-owner.repository';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 
 import {
@@ -23,6 +24,7 @@ let pool: Pool;
 let client: ReturnType<typeof createPostgresAuthClient>;
 let accounts: PostgresUserAccountRepository;
 let records: PostgresPendingRegistrationRecords;
+let firstOwners: PostgresOrganizationFirstOwnerRepository;
 
 function newTokenHash(): string {
   return createHash('sha256')
@@ -69,11 +71,46 @@ function expire(limit = 100) {
   return records.deleteExpiredPending({ expiredAtOrBefore: CUTOFF, limit });
 }
 
+function retained() {
+  return records.countRetainedPending({ expiredAtOrBefore: CUTOFF });
+}
+
+/**
+ * Registers a pending `owner`, seeds an Organization and an active operator
+ * account, and attaches the pending account as the first owner through the
+ * real attach path (ADR-0045), so the sweep sees a Membership-retained
+ * pending account (#1041).
+ */
+async function attachPendingFirstOwner(ownerAgeMs: number): Promise<string> {
+  await register('owner', new Date(CUTOFF.getTime() - ownerAgeMs));
+  const organizationId = `org_${ulid()}`;
+  await pool.query(
+    `INSERT INTO organizations (id, name, entitlements) VALUES ($1, 'Acme', ARRAY['writing'])`,
+    [organizationId],
+  );
+  await pool.query(
+    `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+     VALUES ($1, 'ops', 'active', $2, $2)`,
+    [`usr_${ulid()}`, CUTOFF],
+  );
+  await expect(
+    firstOwners.attachFirstOwner({
+      organizationId,
+      ownerUsername: 'owner',
+      actorUsername: 'ops',
+      requestId: `req_${ulid()}`,
+      occurredAt: CUTOFF,
+    }),
+  ).resolves.toEqual({ kind: 'attached' });
+  return organizationId;
+}
+
 beforeAll(() => {
   pool = createTestPool();
   client = createPostgresAuthClient(testDatabaseUrl());
   accounts = new PostgresUserAccountRepository(client, UNUSED_EMAIL_OUTBOX);
   records = new PostgresPendingRegistrationRecords(client);
+  firstOwners = new PostgresOrganizationFirstOwnerRepository(client);
 });
 
 afterAll(async () => {
@@ -217,5 +254,48 @@ describe('expiring pending registrations against PostgreSQL', () => {
     // append-only audit; skipping it keeps the sweep working.
     await expect(expire()).resolves.toBe(1);
     await expect(usernames()).resolves.toEqual(['operator', 'recovered']);
+  });
+
+  it('retains a pending first owner and still deletes an unrelated expired registration', async () => {
+    // A pending account attached as an Organization's first owner (ADR-0045),
+    // made through the real attach path, then aged past the cutoff (#1041).
+    const organizationId = await attachPendingFirstOwner(DAY_MS);
+    await register('abandoned', new Date(CUTOFF.getTime() - DAY_MS));
+
+    // The owner's membership foreign key would fail the delete; the sweep must
+    // skip it and still remove the abandoned registration, even at limit one.
+    await expect(expire(1)).resolves.toBe(1);
+    await expect(retained()).resolves.toBe(1);
+
+    await expect(usernames()).resolves.toEqual(['ops', 'owner']);
+    await expect(counts()).resolves.toEqual({
+      accounts: 2,
+      identities: 1,
+      tokens: 1,
+    });
+    await expect(
+      pool.query<{ role: string; status: string }>(
+        `SELECT role, status FROM organization_members WHERE organization_id = $1`,
+        [organizationId],
+      ),
+    ).resolves.toEqual(
+      expect.objectContaining({ rows: [{ role: 'owner', status: 'active' }] }),
+    );
+  });
+
+  it('does not starve later eligible accounts when the oldest is a retained owner', async () => {
+    // The oldest pending account is protected, so a bounded run must not fail
+    // or repeatedly re-select it; the next eligible account is still removed.
+    await attachPendingFirstOwner(2 * DAY_MS);
+    await register('newer', new Date(CUTOFF.getTime() - DAY_MS));
+
+    // Batch limit one: the protected owner is the oldest, yet the sweep still
+    // reaches the newer account on the same or a following pass.
+    await expect(expire(1)).resolves.toBe(1);
+    await expect(retained()).resolves.toBe(1);
+    await expect(usernames()).resolves.toEqual(['ops', 'owner']);
+    // A repeat removes nothing more and stays green, so the sweep neither
+    // fails nor starves on repeated runs.
+    await expect(expire(1)).resolves.toBe(0);
   });
 });

@@ -10,7 +10,10 @@ const NOW = new Date('2026-10-30T00:00:00.000Z');
 
 class FakeRecords implements PendingRegistrationRecordPort {
   readonly calls: { expiredAtOrBefore: Date; limit: number }[] = [];
-  constructor(private readonly answers: number[]) {}
+  constructor(
+    private readonly answers: number[],
+    private readonly retained: number = 0,
+  ) {}
 
   async deleteExpiredPending(input: {
     readonly expiredAtOrBefore: Date;
@@ -18,6 +21,10 @@ class FakeRecords implements PendingRegistrationRecordPort {
   }): Promise<number> {
     this.calls.push({ ...input });
     return this.answers.shift() ?? 0;
+  }
+
+  async countRetainedPending(): Promise<number> {
+    return this.retained;
   }
 }
 
@@ -44,6 +51,7 @@ describe('ExpirePendingRegistrations', () => {
     ).resolves.toEqual({
       deleted: PENDING_REGISTRATION_BATCH_SIZE + 7,
       batches: 2,
+      retained: 0,
     });
     expect(records.calls).toHaveLength(2);
   });
@@ -53,7 +61,23 @@ describe('ExpirePendingRegistrations', () => {
 
     await expect(
       new ExpirePendingRegistrations(records).run(NOW),
-    ).resolves.toEqual({ deleted: 0, batches: 1 });
+    ).resolves.toEqual({
+      deleted: 0,
+      batches: 1,
+      retained: 0,
+    });
+  });
+
+  it('reports the pending accounts a membership retains, even as it deletes the rest', async () => {
+    const records = new FakeRecords([1], 2);
+
+    await expect(
+      new ExpirePendingRegistrations(records).run(NOW),
+    ).resolves.toEqual({
+      deleted: 1,
+      batches: 1,
+      retained: 2,
+    });
   });
 
   it('stops after the batch cap so one run stays bounded', async () => {

@@ -3045,16 +3045,19 @@ stops after 100 batches, so a larger backlog finishes on the next day.
 Each run prints one line of counts, with no address or username:
 
 ```text
-{"deleted":4,"batches":1}
+{"deleted":4,"batches":1,"retained":0}
 ```
+
+`deleted` is how many expired registrations went; `retained` counts expired
+pending accounts an Organization Membership keeps alive (a pending account
+attached as a first owner, ADR-0045) so their retention is visible without
+blocking the sweep. A nonzero `retained` is expected, not a failure: those
+accounts are skipped, and the rest of the batch is still deleted (#1041).
 
 To run it by hand, use the operator command form in
 [Incident response](incident-response.md) with `registrations:sweep` and no
-options. A run that fails because
-a pending account is still referenced by another table (a session or a
-membership, which a pending account should not have) reports the foreign-key
-error and `AIHUBScheduledJobFailed` fires; find that account before running
-again.
+options. A pending account a Membership retains is skipped, so it no longer
+fails the run on the foreign key and starve the rest of the batch.
 
 ### Checking deployed state
 
