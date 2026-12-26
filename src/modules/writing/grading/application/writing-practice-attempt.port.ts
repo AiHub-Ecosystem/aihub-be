@@ -8,7 +8,13 @@ import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/dom
 export type StoredPracticeAttempt = PracticeAttemptRecord &
   WritingPracticeExerciseOwner & {
     readonly answersFormat: 'by-question-number';
+    readonly fromEmbedSession?: boolean;
   };
+
+export interface SessionAttemptWindow {
+  readonly count: number;
+  readonly oldestInWindow: Date | null;
+}
 
 /** One keyset position in the newest-first attempt history. */
 export interface PracticeAttemptPosition {
@@ -50,6 +56,26 @@ export interface WritingPracticeAttemptRepositoryPort {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number>;
+  /**
+   * Locks the owning exercise row with `FOR NO KEY UPDATE` so concurrent
+   * embed-session attempts serialize without blocking API-key inserts.
+   * Returns false if the exercise no longer exists for the owner.
+   */
+  lockExerciseForSessionAttempt(
+    transaction: unknown,
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+  ): Promise<boolean>;
+  /**
+   * Counts up to `limit` newest embed-session attempts for one exercise
+   * strictly newer than `since`, returning the oldest timestamp among them.
+   */
+  countSessionAttemptsSince(
+    transaction: unknown,
+    exerciseId: string,
+    since: Date,
+    limit: number,
+  ): Promise<SessionAttemptWindow>;
   /**
    * The database clock, read inside the same transaction as the grade rows,
    * so the submission boundary and the grade commit times are comparable.

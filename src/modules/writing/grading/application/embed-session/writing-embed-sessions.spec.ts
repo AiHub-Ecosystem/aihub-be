@@ -46,6 +46,9 @@ function createService(
   const attempts = {
     listForExercise: jest.fn(async () => []),
   } as unknown as WritingPracticeAttemptRepositoryPort;
+  const attemptRecorder = {
+    execute: jest.fn(),
+  };
   const snapshots = {
     get: jest.fn(
       async () =>
@@ -69,8 +72,16 @@ function createService(
     sessions as never,
     attempts,
     { enabled: options.enabled ?? true },
+    attemptRecorder as never,
   );
-  return { service, inserted, attempts, snapshots, configs };
+  return {
+    service,
+    inserted,
+    attempts,
+    attemptRecorder,
+    snapshots,
+    configs,
+  };
 }
 
 describe('Writing embed session creation and learner view', () => {
@@ -254,6 +265,7 @@ describe('Writing embed session creation and learner view', () => {
       { insert: jest.fn(), find: jest.fn() } as never,
       attemptRepository,
       { enabled: true },
+      { execute: jest.fn() } as never,
     );
     const view = await serviceWithAttempts.learnerView({
       ...owner,
@@ -354,6 +366,7 @@ describe('Writing embed session creation and learner view', () => {
       { insert: jest.fn(), find: jest.fn() } as never,
       { listForExercise: jest.fn(async () => []) } as never,
       { enabled: true },
+      { execute: jest.fn() } as never,
     );
     const view = await serviceWithImage.learnerView({
       ...owner,
@@ -370,5 +383,84 @@ describe('Writing embed session creation and learner view', () => {
     );
     expect(view.exercise.exercise[1]).not.toHaveProperty('question_image');
     expect(view.exercise.exercise[2]).not.toHaveProperty('question_image');
+  });
+
+  it('submits through the session owner and exercise and returns totals only', async () => {
+    const { service, attemptRecorder } = createService();
+    const session = {
+      ...owner,
+      tokenHash: 'cd'.repeat(32),
+      apiKeyHash: 'ab'.repeat(32),
+      exerciseId,
+      embedId: embed.embedId,
+      parentOrigin: embed.origins[0]!,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const recorded = {
+      attempt_id: 'attempt-1',
+      exercise_id: exerciseId,
+      answers: { '1': 'right' },
+      reported_score: { correct_count: 1, total: 1 },
+      verified_score: { correct_count: 1, total: 1 },
+      duration_ms: 1200,
+      completed_at: '2026-12-15T06:00:00.000Z',
+      server_receipt_time: '2026-12-15T06:00:01.000Z',
+      status: 'verified' as const,
+      from_embed_session: true,
+    };
+    attemptRecorder.execute.mockResolvedValue(recorded);
+
+    const result = await service.submitAttempt(session, {
+      idempotencyKey: 'browser-key-1',
+      requestId: 'req_submit',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+      body: { answers: { '1': 'right' } },
+    });
+
+    expect(attemptRecorder.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner,
+        exerciseId,
+        idempotencyKey: 'browser-key-1',
+        embedSession: true,
+      }),
+    );
+    expect(Object.keys(result).sort()).toEqual([
+      'attempt_id',
+      'completed_at',
+      'exercise_id',
+      'score',
+      'server_receipt_time',
+      'status',
+    ]);
+    expect(result).toEqual({
+      attempt_id: 'attempt-1',
+      exercise_id: exerciseId,
+      completed_at: '2026-12-15T06:00:00.000Z',
+      server_receipt_time: '2026-12-15T06:00:01.000Z',
+      status: 'verified',
+      score: { correct_count: 1, total: 1 },
+    });
+    expect(result).not.toHaveProperty('answers');
+    expect(result).not.toHaveProperty('from_embed_session');
+
+    attemptRecorder.execute.mockRejectedValueOnce(
+      new AppError({ code: 'NOT_FOUND', message: 'missing', retryable: false }),
+    );
+    await expect(
+      service.submitAttempt(session, {
+        idempotencyKey: 'browser-key-2',
+        requestId: 'req_submit_missing',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: { '1': 'right' } },
+      }),
+    ).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+      message: 'Writing embed session is unavailable',
+    });
   });
 });

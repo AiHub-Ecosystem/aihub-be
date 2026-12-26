@@ -73,14 +73,17 @@ export function practiceAttemptResponse(
 export function practiceAttemptRecord(
   response: PracticeAttemptResponseData,
   owner: WritingPracticeExerciseOwner,
+  fromEmbedSession = false,
 ): PracticeAttemptRecord &
   WritingPracticeExerciseOwner & {
     readonly answersFormat: 'by-question-number';
+    readonly fromEmbedSession: boolean;
   } {
   const verified = response.verified_score;
   return {
     ...owner,
     answersFormat: 'by-question-number',
+    fromEmbedSession,
     attemptId: response.attempt_id,
     exerciseId: response.exercise_id,
     answers: response.answers,

@@ -1,4 +1,4 @@
-import type { PublicRouteDef } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
 
 /** Internal Writing iframe session endpoints stay outside the Public API contract. */
 export const WRITING_EMBED_SESSION_ROUTES = {
@@ -8,7 +8,17 @@ export const WRITING_EMBED_SESSION_ROUTES = {
     callerAuth: 'bearer',
     cacheControl: { value: 'no-store' },
   },
+  attempts: {
+    method: 'POST',
+    path: '/embed/writing-micro/v1/session/attempts',
+    callerAuth: 'bearer',
+    cacheControl: { value: 'no-store' },
+    timeoutMs:
+      PUBLIC_ROUTES['writing.practiceExercises.attempts.create'].timeoutMs,
+  },
 } as const satisfies Record<
   string,
-  Pick<PublicRouteDef, 'method' | 'path' | 'callerAuth' | 'cacheControl'>
+  Pick<PublicRouteDef, 'method' | 'path' | 'callerAuth' | 'cacheControl'> & {
+    readonly timeoutMs?: number;
+  }
 >;

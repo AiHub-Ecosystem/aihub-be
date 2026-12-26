@@ -1,21 +1,12 @@
-import type { Pool } from 'pg';
-
 import { runIdempotencyCleanupCommand } from '@/cli/sweeps/idempotency-cleanup';
 import { hashOpaqueToken } from '@/common/security/opaque-token-issuer';
-import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
-import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
-import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-session.repository';
-import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
-import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
-import type { PrismaClient } from '@prisma-client/client';
 import {
-  createSandboxTestPool,
-  createTestPool,
-  sandboxTestDatabaseUrl,
-  testDatabaseUrl,
-} from '../shared/database';
-import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+  type EmbedSessionDbHarness,
+  createEmbedSessionDbHarness,
+  rawEmbedToken,
+  seedGapFillingExercise,
+} from '../../support/writing/writing-embed-sessions-db.spec-support';
 
 const OWNERS = {
   production: {
@@ -39,89 +30,18 @@ const OTHER_OWNER = {
   endUserId: 'learner_embed_session_db_other',
 };
 
-let production: Pool;
-let sandbox: Pool;
-let productionClient: PrismaClient & { close(): Promise<void> };
-let sandboxClient: PrismaClient & { close(): Promise<void> };
+let harness: EmbedSessionDbHarness;
 
-function clientFor(environment: 'production' | 'sandbox'): PrismaClient {
-  return environment === 'production' ? productionClient : sandboxClient;
-}
-
-function poolFor(environment: 'production' | 'sandbox'): Pool {
-  return environment === 'production' ? production : sandbox;
-}
-
-function databaseUrlFor(environment: 'production' | 'sandbox'): string {
-  return environment === 'production'
-    ? testDatabaseUrl()
-    : sandboxTestDatabaseUrl();
-}
-
-function makeSessions(environment: 'production' | 'sandbox') {
-  const client = clientFor(environment);
-  const exercises = new PostgresWritingPracticeExerciseRepository(client);
-  const sessions = new PostgresWritingEmbedSessionRepository(client);
-  const attempts = new PostgresWritingPracticeAttemptRepository(client);
-  const embedConfig = {
-    embedId: `embed_${environment}_session_db`,
-    organizationId: OWNERS[environment].organizationId,
-    environment,
-    origins: ['https://parent.example'],
-  } as const;
-  const service = new WritingEmbedSessions(
-    {
-      findConfig: async () => embedConfig,
-    } as never,
-    new WritingPracticeExerciseSnapshots(exercises),
-    sessions,
-    attempts,
-    { enabled: true },
-  );
-  return { service, sessions, exercises };
-}
-
-async function seedExercise(
-  pool: Pool,
-  owner: {
-    readonly environment: string;
-    readonly organizationId: string;
-    readonly endUserId: string;
-  },
-  exerciseId: string,
-): Promise<void> {
-  await pool.query(
-    `INSERT INTO writing_practice_exercises (
-       exercise_id, environment, organization_id, end_user_id,
-       session_id, exercise_index, meta, exercise, planned_types
-     ) VALUES ($1, $2, $3, $4, NULL, NULL,
-       '{"type":"gap_filling","number_of_questions":1}'::jsonb,
-       '[{"questions_no":1,"question_text":"Complete the sentence.","question_image":null,"correct":["right"]}]'::jsonb,
-       '["gap_filling"]'::jsonb)`,
-    [exerciseId, owner.environment, owner.organizationId, owner.endUserId],
-  );
-}
-
-function rawToken(url: string): string {
-  const token = new URL(url).hash.slice('#token='.length);
-  if (token.length !== 43) throw new Error('session URL token is malformed');
-  return token;
-}
-
-beforeAll(async () => {
-  production = createTestPool();
-  sandbox = createSandboxTestPool();
-  productionClient = createFixturePrismaClient(testDatabaseUrl());
-  sandboxClient = createFixturePrismaClient(sandboxTestDatabaseUrl());
+beforeAll(() => {
+  harness = createEmbedSessionDbHarness();
 });
 
 afterAll(async () => {
-  await Promise.all([productionClient.close(), sandboxClient.close()]);
-  await Promise.all([production.end(), sandbox.end()]);
+  await harness.close();
 });
 
 beforeEach(async () => {
-  for (const pool of [production, sandbox]) {
+  for (const pool of [harness.production, harness.sandbox]) {
     await pool.query(
       'DELETE FROM writing_embed_sessions WHERE organization_id = ANY($1)',
       [[OWNERS.production.organizationId, OTHER_OWNER.organizationId]],
@@ -139,14 +59,18 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
     async (environment) => {
       const owner = OWNERS[environment];
       const exerciseId = EXERCISES[environment];
-      await seedExercise(poolFor(environment), owner, exerciseId);
-      const { service, sessions } = makeSessions(environment);
+      await seedGapFillingExercise(
+        harness.poolFor(environment),
+        owner,
+        exerciseId,
+      );
+      const { service, sessions } = harness.stack(environment);
       const opened = await service.create({
         owner,
         apiKeyHash: 'a'.repeat(64),
         exerciseId,
       });
-      const token = rawToken(opened.iframe_url);
+      const token = rawEmbedToken(opened.iframe_url);
 
       expect(new URL(opened.iframe_url).hostname).toBe(
         environment === 'sandbox'
@@ -161,18 +85,17 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
         tokenHash: hashOpaqueToken(token),
       });
       await expect(
-        makeSessions(
-          environment === 'sandbox' ? 'production' : 'sandbox',
-        ).service.find(token),
+        harness
+          .stack(environment === 'sandbox' ? 'production' : 'sandbox')
+          .service.find(token),
       ).resolves.toBeUndefined();
 
-      const rows = await poolFor(environment).query<{
-        token_hash: string;
-        api_key_hash: string;
-      }>(
-        'SELECT token_hash, api_key_hash FROM writing_embed_sessions WHERE exercise_id = $1',
-        [exerciseId],
-      );
+      const rows = await harness
+        .poolFor(environment)
+        .query<{ token_hash: string; api_key_hash: string }>(
+          'SELECT token_hash, api_key_hash FROM writing_embed_sessions WHERE exercise_id = $1',
+          [exerciseId],
+        );
       expect(rows.rows).toEqual([
         { token_hash: hashOpaqueToken(token), api_key_hash: 'a'.repeat(64) },
       ]);
@@ -183,16 +106,22 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
         exerciseId,
       });
       expect(repeated.exercise_id).toBe(opened.exercise_id);
-      expect(rawToken(repeated.iframe_url)).not.toBe(token);
+      expect(rawEmbedToken(repeated.iframe_url)).not.toBe(token);
       expect(
-        await sessions.find(hashOpaqueToken(rawToken(repeated.iframe_url))),
+        await sessions.find(
+          hashOpaqueToken(rawEmbedToken(repeated.iframe_url)),
+        ),
       ).toBeDefined();
     },
   );
 
   it('returns 404 for another Organization, Environment, End-User, or exercise', async () => {
-    await seedExercise(production, OWNERS.production, EXERCISES.production);
-    const { service } = makeSessions('production');
+    await seedGapFillingExercise(
+      harness.production,
+      OWNERS.production,
+      EXERCISES.production,
+    );
+    const { service } = harness.stack('production');
     const hidden = [
       {
         owner: {
@@ -228,16 +157,14 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
     async (environment) => {
       const owner = OWNERS[environment];
       const exerciseId = EXERCISES[environment];
-      await seedExercise(poolFor(environment), owner, exerciseId);
-      await seedExercise(
-        poolFor(environment),
-        {
-          environment,
-          ...OTHER_OWNER,
-        },
+      const pool = harness.poolFor(environment);
+      await seedGapFillingExercise(pool, owner, exerciseId);
+      await seedGapFillingExercise(
+        pool,
+        { environment, ...OTHER_OWNER },
         OTHER_EXERCISE,
       );
-      const { service, exercises } = makeSessions(environment);
+      const { service, exercises } = harness.stack(environment);
       const active = await service.create({
         owner,
         apiKeyHash: 'a'.repeat(64),
@@ -253,17 +180,17 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
         apiKeyHash: 'b'.repeat(64),
         exerciseId: OTHER_EXERCISE,
       });
-      const activeToken = rawToken(active.iframe_url);
-      const otherToken = rawToken(other.iframe_url);
-      const erasedOwnerExpiredToken = rawToken(expired.iframe_url);
-      await poolFor(environment).query(
+      const activeToken = rawEmbedToken(active.iframe_url);
+      const otherToken = rawEmbedToken(other.iframe_url);
+      const erasedOwnerExpiredToken = rawEmbedToken(expired.iframe_url);
+      await pool.query(
         "UPDATE writing_embed_sessions SET created_at = now() - interval '5 hours', expires_at = now() - interval '1 second' WHERE token_hash = $1",
         [hashOpaqueToken(erasedOwnerExpiredToken)],
       );
 
       const cleanupLogs: string[] = [];
       await runIdempotencyCleanupCommand({
-        databaseUrl: databaseUrlFor(environment),
+        databaseUrl: harness.databaseUrlFor(environment),
         now: new Date(),
         batchSize: 1,
         emit: (line) => cleanupLogs.push(line),

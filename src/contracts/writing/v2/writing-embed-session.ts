@@ -29,6 +29,53 @@ export type WritingEmbedSessionResponseEnvelope = Static<
   typeof WritingEmbedSessionResponseEnvelopeSchema
 >;
 
+const WritingEmbedAttemptSummaryFields = {
+  attempt_id: Type.String(),
+  completed_at: Type.Union([Type.String(), Type.Null()]),
+  server_receipt_time: Type.String(),
+  status: Type.Union([Type.Literal('verified'), Type.Literal('unverified')]),
+  score: Type.Object(
+    {
+      correct_count: Type.Integer({ minimum: 0 }),
+      total: Type.Integer({ minimum: 0 }),
+    },
+    { additionalProperties: false },
+  ),
+};
+
+export const WritingEmbedAttemptSummarySchema = Type.Object(
+  WritingEmbedAttemptSummaryFields,
+  { additionalProperties: false },
+);
+export type WritingEmbedAttemptSummary = Static<
+  typeof WritingEmbedAttemptSummarySchema
+>;
+
+export const WritingEmbedAttemptResponseDataSchema = Type.Object(
+  {
+    ...WritingEmbedAttemptSummaryFields,
+    exercise_id: Type.String(),
+  },
+  { additionalProperties: false },
+);
+export type WritingEmbedAttemptResponseData = Static<
+  typeof WritingEmbedAttemptResponseDataSchema
+>;
+
+export const WritingEmbedAttemptResponseEnvelopeSchema = Type.Object(
+  {
+    data: WritingEmbedAttemptResponseDataSchema,
+    meta: Type.Object(
+      { request_id: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+export type WritingEmbedAttemptResponseEnvelope = Static<
+  typeof WritingEmbedAttemptResponseEnvelopeSchema
+>;
+
 export const WritingEmbedLearnerViewSchema = Type.Object(
   {
     exercise: Type.Object(
@@ -76,28 +123,7 @@ export const WritingEmbedLearnerViewSchema = Type.Object(
       },
       { additionalProperties: false },
     ),
-    attempts: Type.Array(
-      Type.Object(
-        {
-          attempt_id: Type.String(),
-          completed_at: Type.Union([Type.String(), Type.Null()]),
-          server_receipt_time: Type.String(),
-          status: Type.Union([
-            Type.Literal('verified'),
-            Type.Literal('unverified'),
-          ]),
-          score: Type.Object(
-            {
-              correct_count: Type.Integer({ minimum: 0 }),
-              total: Type.Integer({ minimum: 0 }),
-            },
-            { additionalProperties: false },
-          ),
-        },
-        { additionalProperties: false },
-      ),
-      { maxItems: 20 },
-    ),
+    attempts: Type.Array(WritingEmbedAttemptSummarySchema, { maxItems: 20 }),
   },
   { additionalProperties: false },
 );

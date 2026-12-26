@@ -1,3 +1,4 @@
+import { AppError } from '@/common/errors/app-error';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   FakeRepository,
@@ -381,4 +382,52 @@ describe('IdempotencyService completion storage (#498)', () => {
         'background_retries_exhausted',
       );
     }));
+
+  it('releases the reservation and keeps a 4xx completion refusal without marking it failed', async () => {
+    const repository = new InMemoryIdempotencyRepository();
+    const logger = storageLogger();
+    const recorder = unstoredRecorder();
+    const service = new IdempotencyService(
+      repository,
+      Date.now,
+      Math.random,
+      logger,
+      recorder,
+    );
+    let refuse = true;
+
+    const run = async () =>
+      await service.execute(
+        {
+          ...input('req_limit_refusal', 5_000),
+          completionWrite: () => async () => {
+            if (refuse) {
+              throw new AppError({
+                code: 'RATE_LIMITED',
+                message: 'Attempt limit exceeded',
+                retryable: true,
+                retryAfterMs: 12_000,
+              });
+            }
+            return { stored: true };
+          },
+        },
+        async () => ({ stored: false }),
+        (value) => value as never,
+      );
+
+    await expect(run()).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryAfterMs: 12_000,
+    });
+    expect(logger.unstoredResult).not.toHaveBeenCalled();
+    expect(recorder.recordUnstoredResult).not.toHaveBeenCalled();
+
+    refuse = false;
+    await expect(run()).resolves.toEqual({
+      result: { stored: true },
+      replay: false,
+    });
+  });
 });

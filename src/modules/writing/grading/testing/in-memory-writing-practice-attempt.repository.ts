@@ -2,6 +2,7 @@ import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type {
   PracticeAttemptPosition,
+  SessionAttemptWindow,
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
@@ -14,9 +15,49 @@ export class InMemoryWritingPracticeAttemptRepository
 {
   private readonly byId = new Map<string, StoredPracticeAttempt>();
   private clock = new Date('2026-12-15T06:00:01.000Z');
+  private readonly missingSessionExercises = new Set<string>();
 
   setNow(now: Date): void {
     this.clock = now;
+  }
+
+  markSessionExerciseMissing(exerciseId: string): void {
+    this.missingSessionExercises.add(exerciseId);
+  }
+
+  lockExerciseForSessionAttempt(
+    _transaction: unknown,
+    _owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+  ): Promise<boolean> {
+    return Promise.resolve(!this.missingSessionExercises.has(exerciseId));
+  }
+
+  countSessionAttemptsSince(
+    _transaction: unknown,
+    exerciseId: string,
+    since: Date,
+    limit: number,
+  ): Promise<SessionAttemptWindow> {
+    const recent = [...this.byId.values()]
+      .filter(
+        (attempt) =>
+          attempt.exerciseId === exerciseId &&
+          attempt.fromEmbedSession === true &&
+          Date.parse(attempt.serverReceiptTime) > since.getTime(),
+      )
+      .sort(
+        (left, right) =>
+          Date.parse(right.serverReceiptTime) -
+          Date.parse(left.serverReceiptTime),
+      )
+      .slice(0, limit);
+    const oldest = recent[recent.length - 1];
+    return Promise.resolve({
+      count: recent.length,
+      oldestInWindow:
+        oldest === undefined ? null : new Date(oldest.serverReceiptTime),
+    });
   }
 
   now(): Promise<Date> {

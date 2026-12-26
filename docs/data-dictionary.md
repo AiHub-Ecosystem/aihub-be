@@ -53,7 +53,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingChartUpload                  | writing     | 18      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | WritingPracticeExercise             | writing     | 13      |
-| WritingPracticeAttempt              | writing     | 16      |
+| WritingPracticeAttempt              | writing     | 17      |
 | WritingPracticeGrade                | writing     | 14      |
 | WritingEmbedConfig                  | writing     | 6       |
 | WritingEmbedSession                 | writing     | 11      |
@@ -880,6 +880,7 @@ Owner: `writing`
 | completedAt       | String?                 | @map("completed_at")                                                                             |
 | serverReceiptTime | DateTime                | @map("server_receipt_time") @db.Timestamptz(6)                                                   |
 | status            | String                  |                                                                                                  |
+| fromEmbedSession  | Boolean                 | @default(false) @map("from_embed_session")                                                       |
 
 ## WritingPracticeGrade
 

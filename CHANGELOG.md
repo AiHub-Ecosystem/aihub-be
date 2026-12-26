@@ -17,6 +17,12 @@ out.
   exercise in the Writing iframe. It is Sandbox-only for the initial rollout,
   disabled by default per tier, and returns a new URL when repeated (#2594,
   ADR-0283).
+- Writing embed sessions can submit objective attempts through
+  `POST /embed/writing-micro/v1/session/attempts` with a totals-only result,
+  a limit of 20 session attempts per exercise in any 24 hours (`429` with
+  `Retry-After`), exercise- and session-scoped `Idempotency-Key` storage, and
+  an internal `from_embed_session` marker absent from public responses (#2594,
+  ADR-0283).
 
 ## [2.37.1] - Unreleased
 

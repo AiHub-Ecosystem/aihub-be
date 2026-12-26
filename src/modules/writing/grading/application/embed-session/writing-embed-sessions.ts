@@ -4,13 +4,22 @@ import { invalidRequest } from '@/common/errors/invalid-request';
 import { isRecord } from '@/common/is-record';
 import { opaqueTokenIssuer } from '@/common/security/opaque-token-issuer';
 import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
-import type { RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
-import type { WritingEmbedLearnerViewEnvelope } from '@/contracts/writing/v2/writing-embed-session';
+import type {
+  PracticeAttemptResponseData,
+  RetainedWritingExerciseResponse,
+  SubmitPracticeAttemptRequest,
+} from '@/contracts/writing/v2/exercises';
+import type {
+  WritingEmbedAttemptResponseData,
+  WritingEmbedAttemptSummary,
+  WritingEmbedLearnerViewEnvelope,
+} from '@/contracts/writing/v2/writing-embed-session';
 import type {
   WritingEmbedSession,
   WritingEmbedSessionRepositoryPort,
 } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
 import { type WritingEmbedConfigRepositoryPort } from '@/modules/writing/grading/application/writing-embed-config.port';
+import type { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { isWritingEmbedEnvironment } from '@/modules/writing/grading/domain/writing-embed-config';
@@ -31,6 +40,7 @@ export class WritingEmbedSessions {
     private readonly sessions: WritingEmbedSessionRepositoryPort,
     private readonly attempts: WritingPracticeAttemptRepositoryPort,
     private readonly runtime: WritingEmbedSessionRuntime,
+    private readonly attemptRecorder: WritingPracticeAttemptRecorder,
   ) {}
 
   async create(input: {
@@ -192,22 +202,66 @@ export class WritingEmbedSessions {
     ).slice(0, 20);
     return {
       exercise: { meta, exercise },
-      attempts: attempts.map((attempt) => {
-        if (attempt.verifiedScore === null)
-          throw internalError(
-            'objective Writing attempt has no verified total',
-          );
-        return {
-          attempt_id: attempt.attemptId,
-          completed_at: attempt.completedAt,
-          server_receipt_time: attempt.serverReceiptTime,
+      attempts: attempts.map((attempt) =>
+        sessionAttemptSummary({
+          attemptId: attempt.attemptId,
+          completedAt: attempt.completedAt,
+          serverReceiptTime: attempt.serverReceiptTime,
           status: attempt.status,
-          score: {
-            correct_count: attempt.verifiedScore.correctCount,
-            total: attempt.verifiedScore.total,
-          },
-        };
+          score: attempt.verifiedScore,
+        }),
+      ),
+    };
+  }
+
+  async submitAttempt(
+    session: WritingEmbedSession,
+    input: {
+      readonly idempotencyKey: string | undefined;
+      readonly requestId: string;
+      readonly signal: AbortSignal;
+      readonly deadlineAt: Date;
+      readonly timeoutMs: number;
+      readonly body: SubmitPracticeAttemptRequest;
+    },
+  ): Promise<WritingEmbedAttemptResponseData> {
+    const owner = {
+      environment: session.environment,
+      organizationId: session.organizationId,
+      endUserId: session.endUserId,
+    };
+    let response: PracticeAttemptResponseData;
+    try {
+      response = await this.attemptRecorder.execute({
+        owner,
+        exerciseId: session.exerciseId,
+        idempotencyKey: input.idempotencyKey,
+        requestId: input.requestId,
+        signal: input.signal,
+        deadlineAt: input.deadlineAt,
+        timeoutMs: input.timeoutMs,
+        body: input.body,
+        embedSession: true,
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') {
+        throw this.unauthorizedSession();
+      }
+      throw error;
+    }
+    const verified = response.verified_score;
+    return {
+      ...sessionAttemptSummary({
+        attemptId: response.attempt_id,
+        completedAt: response.completed_at,
+        serverReceiptTime: response.server_receipt_time,
+        status: response.status,
+        score:
+          verified !== null && 'correct_count' in verified
+            ? { correctCount: verified.correct_count, total: verified.total }
+            : null,
       }),
+      exercise_id: response.exercise_id,
     };
   }
 
@@ -218,6 +272,31 @@ export class WritingEmbedSessions {
       retryable: false,
     });
   }
+}
+
+export function sessionAttemptSummary(input: {
+  readonly attemptId: string;
+  readonly completedAt: string | null;
+  readonly serverReceiptTime: string;
+  readonly status: 'verified' | 'unverified';
+  readonly score: {
+    readonly correctCount: number;
+    readonly total: number;
+  } | null;
+}): WritingEmbedAttemptSummary {
+  if (input.score === null) {
+    throw internalError('objective Writing attempt has no verified total');
+  }
+  return {
+    attempt_id: input.attemptId,
+    completed_at: input.completedAt,
+    server_receipt_time: input.serverReceiptTime,
+    status: input.status,
+    score: {
+      correct_count: input.score.correctCount,
+      total: input.score.total,
+    },
+  };
 }
 
 function safeChartImage(value: string): boolean {

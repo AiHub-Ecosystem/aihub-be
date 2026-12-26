@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { internalError } from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
+import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import {
   type PracticeAttemptResponseData,
   PracticeAttemptResponseDataSchema,
@@ -10,6 +11,7 @@ import {
 } from '@/contracts/writing/v2/exercises';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
 import {
+  EMBED_SESSION_ATTEMPT_CREATE_OPERATION,
   PRACTICE_ATTEMPT_CREATE_OPERATION,
   idempotencyEnvironment,
   resolveIdempotencyKey,
@@ -34,6 +36,9 @@ import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/dom
 import { verifyWritingAttempt } from '@/modules/writing/grading/domain/writing-practice-verification';
 import { Value } from '@sinclair/typebox/value';
 
+export const EMBED_SESSION_ATTEMPT_LIMIT = 20;
+export const EMBED_SESSION_ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1_000;
+
 export interface SubmitPracticeAttemptInput {
   readonly owner: WritingPracticeExerciseOwner;
   readonly exerciseId: string;
@@ -43,6 +48,15 @@ export interface SubmitPracticeAttemptInput {
   readonly deadlineAt: Date;
   readonly timeoutMs: number;
   readonly body: SubmitPracticeAttemptRequest;
+  readonly embedSession?: boolean;
+}
+
+function scopeEmbedSessionIdempotencyKey(
+  exerciseId: string,
+  rawKey: string,
+): string {
+  const digest = createHash('sha256').update(rawKey, 'utf8').digest('hex');
+  return `embed:${exerciseId}:${digest}`;
 }
 
 /** The shared timestamp check for both attempt types. */
@@ -91,16 +105,31 @@ export class WritingPracticeAttemptRecorder {
     input: SubmitPracticeAttemptInput,
   ): Promise<PracticeAttemptResponseData> {
     const { owner, exerciseId, body } = input;
-    const idempotencyKey = resolveIdempotencyKey(
-      PRACTICE_ATTEMPT_CREATE_OPERATION,
+    const embedSession = input.embedSession === true;
+    const operation = embedSession
+      ? EMBED_SESSION_ATTEMPT_CREATE_OPERATION
+      : PRACTICE_ATTEMPT_CREATE_OPERATION;
+    const rawIdempotencyKey = resolveIdempotencyKey(
+      operation,
       input.idempotencyKey,
     );
+    const idempotencyKey =
+      embedSession && rawIdempotencyKey !== undefined
+        ? scopeEmbedSessionIdempotencyKey(exerciseId, rawIdempotencyKey)
+        : rawIdempotencyKey;
     const snapshot = await this.snapshots.get(owner, exerciseId);
+    if (embedSession && !isObjectiveExerciseType(snapshot.meta.type)) {
+      throw new AppError({
+        code: 'NOT_FOUND',
+        message: 'Writing practice exercise was not found',
+        retryable: false,
+      });
+    }
     const execution =
       await this.idempotency.execute<PracticeAttemptResponseDraft>(
         {
           organizationId: owner.organizationId,
-          operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+          operation,
           environment: idempotencyEnvironment(owner.environment),
           ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
           actorId: owner.endUserId,
@@ -110,6 +139,20 @@ export class WritingPracticeAttemptRecorder {
           signal: input.signal,
           deadlineAt: input.deadlineAt,
           completionWrite: (result) => async (transaction: unknown) => {
+            if (embedSession) {
+              const locked = await this.attempts.lockExerciseForSessionAttempt(
+                transaction,
+                owner,
+                exerciseId,
+              );
+              if (!locked) {
+                throw new AppError({
+                  code: 'NOT_FOUND',
+                  message: 'Writing practice exercise was not found',
+                  retryable: false,
+                });
+              }
+            }
             const verified = await this.verify(
               result,
               snapshot,
@@ -125,13 +168,43 @@ export class WritingPracticeAttemptRecorder {
             // every visible grade's commit precedes the boundary (ADR-0254
             // decision 16).
             const serverReceiptTime = await this.attempts.now(transaction);
+            if (embedSession) {
+              const window = await this.attempts.countSessionAttemptsSince(
+                transaction,
+                exerciseId,
+                new Date(
+                  serverReceiptTime.getTime() - EMBED_SESSION_ATTEMPT_WINDOW_MS,
+                ),
+                EMBED_SESSION_ATTEMPT_LIMIT,
+              );
+              if (window.count >= EMBED_SESSION_ATTEMPT_LIMIT) {
+                const retryAfterMs =
+                  window.oldestInWindow === null
+                    ? EMBED_SESSION_ATTEMPT_WINDOW_MS
+                    : Math.max(
+                        1,
+                        Math.ceil(
+                          window.oldestInWindow.getTime() +
+                            EMBED_SESSION_ATTEMPT_WINDOW_MS -
+                            serverReceiptTime.getTime(),
+                        ),
+                      );
+                recordRejected('rate_limit');
+                throw new AppError({
+                  code: 'RATE_LIMITED',
+                  message: 'Writing embed session attempt limit exceeded',
+                  retryable: true,
+                  retryAfterMs,
+                });
+              }
+            }
             const response: PracticeAttemptResponseData = {
               ...verified,
               server_receipt_time: serverReceiptTime.toISOString(),
             };
             await this.attempts.insertAttempt(
               transaction,
-              practiceAttemptRecord(response, owner),
+              practiceAttemptRecord(response, owner, embedSession),
             );
             return response;
           },
