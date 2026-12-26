@@ -579,6 +579,9 @@ services:
       AIHUB_DEPLOY_DIR_CONFIGURED: ${AIHUB_DEPLOY_DIR:+true}
       APP_DIR: /run/aihub-app
       AIHUB_RESTORE_FENCE_MARKER: /run/aihub-app/.aihub-restore-fence
+      # Replayed closures must use Sandbox Avatar storage, not the inherited Production bucket.
+      SEAWEEDFS_USER_ASSET_BUCKET: ${SEAWEEDFS_SANDBOX_USER_ASSET_BUCKET:-}
+      SEAWEEDFS_USER_ASSET_STAGING_BUCKET: ${SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET:-}
     volumes:
       - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
       - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock

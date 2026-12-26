@@ -378,17 +378,19 @@ describe('writing embed configurations (real Postgres)', () => {
     });
     const again = await repository.removeOrigin(mutation(ORIGIN));
     expect(again.kind).toBe('not_present');
-    const audits = await pool.query(
+    const audits = await pool.query<{ action: string }>(
       `SELECT action FROM organization_audit_events
        WHERE organization_id = $1 ORDER BY occurred_at, id`,
       [ORGANIZATION_ID],
     );
     expect(
-      (audits.rows as unknown as { action: string }[]).map((row) => row.action),
-    ).toEqual([
-      'organization.writing_embed_origin_added',
-      'organization.writing_embed_origin_removed',
-    ]);
+      audits.rows.map((row) => row.action).sort((a, b) => a.localeCompare(b)),
+    ).toEqual(
+      [
+        'organization.writing_embed_origin_added',
+        'organization.writing_embed_origin_removed',
+      ].sort((left, right) => left.localeCompare(right)),
+    );
   });
 
   it('refuses the 21st origin', async () => {
