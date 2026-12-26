@@ -6,6 +6,17 @@
 export { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/guards/api-key-user-identity.guard';
 export { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 export {
+  SandboxApiKeyGuard,
+  SandboxDemoKeyValidationGuard,
+} from '@/modules/identity/api-keys/public/api-key-guards';
+export { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
+export { SandboxTrialClientGuard } from '@/modules/identity/sandbox-trial/presentation/sandbox-trial-client.guard';
+export {
+  OptionalWebSessionClientGuard,
+  WebSessionClientGuard,
+} from '@/modules/auth/web-sessions/presentation/guards/web-session-client.guard';
+export { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
+export {
   PRACTICE_CONTENT_API_KEY_SCOPES,
   PracticeContentApiKeyGuard,
 } from '@/modules/identity/public/practice-content-api-key-guard';
