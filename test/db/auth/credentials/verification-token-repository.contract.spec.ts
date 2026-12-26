@@ -8,7 +8,10 @@ import {
   verificationTokenRepositoryContract,
 } from '@/modules/auth/testing/verification-token.contract';
 import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+import {
+  createPostgresAuthClient,
+  withAuthDatabaseClock,
+} from '../postgres-auth.client';
 
 import {
   createTestPool,
@@ -74,7 +77,10 @@ async function insertToken(options: {
 
 beforeAll(() => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => NOW,
+  );
 });
 
 afterAll(async () => {

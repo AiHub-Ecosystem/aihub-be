@@ -119,7 +119,9 @@ export function withAuthDatabaseClock(
         const value: unknown = Reflect.get(owner, property, owner);
         if (property === '$queryRawUnsafe' && typeof value === 'function') {
           return (text: string, ...values: unknown[]) => {
-            if (text.includes('clock_timestamp()')) {
+            if (
+              /^\s*SELECT\s+clock_timestamp\(\)\s+AS\s+now\s*$/iu.test(text)
+            ) {
               return Promise.resolve([{ now: readNow() }]);
             }
             const result: unknown = Reflect.apply(value, owner, [

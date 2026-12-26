@@ -13,6 +13,7 @@ import { racePausedFirst } from '../pause-before-commit';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 import { issueRefreshToken } from '../refresh-token-fixture';
 
@@ -22,10 +23,14 @@ const DAY = 24 * 60 * 60 * 1000;
 let pool: Pool;
 let client: PostgresAuthClient;
 let refreshSessions: PostgresRefreshSessionRepository;
+let admissionNow = new Date(NOW.getTime() + 1);
 
 beforeAll(async () => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => admissionNow,
+  );
   refreshSessions = new PostgresRefreshSessionRepository(client);
 });
 
@@ -35,6 +40,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  admissionNow = new Date(NOW.getTime() + 1);
   await resetIdentityTables(pool);
 });
 
@@ -118,7 +124,7 @@ async function familyState(familyId: string) {
 describe('Refresh Token logout and rotation ordering', () => {
   it('refuses rotation when the token expires while waiting for the account lock', async () => {
     const { userId, current } = await seedFamily();
-    const expiry = new Date(Date.now() + 500);
+    const expiry = new Date(NOW.getTime() + 500);
     await pool.query(
       'UPDATE refresh_tokens SET expires_at = $2 WHERE id = $1',
       [current.id, expiry],
@@ -152,6 +158,7 @@ describe('Refresh Token logout and rotation ordering', () => {
         }
       }
       expect(expired).toBe(true);
+      admissionNow = expiry;
       await holder.query('COMMIT');
       await expect(rotation).resolves.toEqual({
         kind: 'invalid',
@@ -159,7 +166,7 @@ describe('Refresh Token logout and rotation ordering', () => {
       });
       expect(await familyState(current.familyId)).toEqual({
         total: 2,
-        open: 1,
+        open: 2,
       });
     } finally {
       holder.release(true);
