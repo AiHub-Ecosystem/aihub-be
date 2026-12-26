@@ -17,6 +17,7 @@ import { authorizeMfaSession } from '@/modules/auth/shared/infrastructure/auth-m
 import { PostgresUserAccountStatusRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { RFC_TOTP_SECRET } from '../../../support/auth/auth-mfa.service.spec-support';
 import {
   type PostgresAuthClient,
@@ -309,6 +310,7 @@ async function performActs(live: LiveContext): Promise<void> {
     const disabled = requireCase('disabled');
     const disableResult = await new PostgresUserAccountStatusRepository(
       client,
+      invalidateAllInvitations,
     ).disableUserAccount({
       user: disabled.username,
       actorUsername: live.actor,

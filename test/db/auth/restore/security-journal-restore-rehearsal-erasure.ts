@@ -498,7 +498,7 @@ export const erasureRehearsalGroup: RehearsalGroup = {
     });
     await membership.disable({
       context: chainContext(chainB.id, '2026-12-20T09:03:00.000Z'),
-      userId: chainA.id,
+      userId: chainB.id,
       organizationId: state.nettingChainOrganizationId,
       username: chainA.username,
     });
