@@ -15,6 +15,7 @@ import {
   parseAiServiceRecoveryPhases,
 } from '@/config/ai-service-recovery-ramp';
 import { parseCustomerWebBaseUrl } from '@/config/customer-web-base-url';
+import { LEGAL_DOCUMENT_VERSION_PATTERN } from '@/modules/auth/public/legal-acceptance';
 
 type RuntimeMode = 'development' | 'test' | 'staging' | 'production';
 type RuntimeKind = 'string' | 'number' | 'boolean' | 'enum';
@@ -132,6 +133,18 @@ const fields = {
     values: ['production', 'sandbox'],
     defaultValue: 'production',
     requiredIn: PROD_MODES,
+  },
+  AIHUB_TERMS_VERSION: {
+    kind: 'string',
+    defaultValue: '2026-01-01-dev',
+    requiredIn: PROD_MODES,
+    pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+  },
+  AIHUB_PRIVACY_POLICY_VERSION: {
+    kind: 'string',
+    defaultValue: '2026-01-01-dev',
+    requiredIn: PROD_MODES,
+    pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
   },
   AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT: {
     kind: 'number',
@@ -563,6 +576,8 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE',
     'AIHUB_RUNTIME_DATABASE_SCOPE',
     'AIHUB_WRITING_EMBED_SESSIONS_ENABLED',
+    'AIHUB_TERMS_VERSION',
+    'AIHUB_PRIVACY_POLICY_VERSION',
     'AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',

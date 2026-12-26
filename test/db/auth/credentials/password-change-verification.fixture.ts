@@ -95,6 +95,7 @@ export async function passwordChangeVerificationFixture() {
       clock,
       requirePassword,
       securityEvents,
+      { termsOfService: '2026-01-01-dev', privacyPolicy: '2026-01-01-dev' },
     );
   }
 

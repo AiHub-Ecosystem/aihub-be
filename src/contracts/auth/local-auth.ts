@@ -1,5 +1,6 @@
 import { FormatRegistry, type Static, Type } from '@sinclair/typebox';
 
+import { LEGAL_DOCUMENT_VERSION_PATTERN } from '@/modules/auth/public/legal-acceptance';
 import {
   PASSWORD_MAX_CODE_POINTS,
   PASSWORD_MIN_CODE_POINTS,
@@ -74,6 +75,23 @@ export const RegisterRequestSchema = Type.Object(
     username: Type.String({ minLength: 1, maxLength: 64 }),
     password: PasswordSchema,
     browser_binding: Type.Optional(BrowserBindingSchema),
+    legal_acceptance: Type.Optional(
+      Type.Object(
+        {
+          terms_of_service_version: Type.String({
+            minLength: 1,
+            maxLength: 64,
+            pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+          }),
+          privacy_policy_version: Type.String({
+            minLength: 1,
+            maxLength: 64,
+            pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+          }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );
@@ -194,10 +212,34 @@ export const LoginResultResponseSchema = Type.Union([
 ]);
 export type LoginResultResponse = Static<typeof LoginResultResponseSchema>;
 
+const LegalAcceptanceStatusSchema = Type.Object(
+  {
+    current: Type.Object(
+      {
+        terms_of_service: Type.String(),
+        privacy_policy: Type.String(),
+      },
+      { additionalProperties: false },
+    ),
+    accepted: Type.Object(
+      {
+        terms_of_service: Type.Union([Type.String(), Type.Null()]),
+        privacy_policy: Type.Union([Type.String(), Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+    requires_acceptance: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
 export const ReadCurrentUserResponseSchema = Type.Object(
   {
     data: Type.Object(
-      { username: Type.String({ minLength: 1, maxLength: 64 }) },
+      {
+        username: Type.String({ minLength: 1, maxLength: 64 }),
+        legal_acceptance: LegalAcceptanceStatusSchema,
+      },
       { additionalProperties: false },
     ),
     meta: Type.Object(
@@ -210,6 +252,46 @@ export const ReadCurrentUserResponseSchema = Type.Object(
 
 export type ReadCurrentUserResponse = Static<
   typeof ReadCurrentUserResponseSchema
+>;
+
+export const LegalAcceptanceRequestSchema = Type.Object(
+  {
+    terms_of_service_version: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+      }),
+    ),
+    privacy_policy_version: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+      }),
+    ),
+  },
+  { additionalProperties: false, minProperties: 1 },
+);
+
+export const LegalAcceptanceResponseSchema = Type.Object(
+  {
+    data: Type.Object(
+      {
+        legal_acceptance: LegalAcceptanceStatusSchema,
+      },
+      { additionalProperties: false },
+    ),
+    meta: Type.Object(
+      { request_id: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export type LegalAcceptanceResponse = Static<
+  typeof LegalAcceptanceResponseSchema
 >;
 
 export const EmptyAuthRequestSchema = Type.Object(

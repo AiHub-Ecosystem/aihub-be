@@ -168,6 +168,33 @@ describe('Self-serve Organization creation against PostgreSQL', () => {
     ]);
   });
 
+  it('commits the organization-scoped legal acceptance with the organization, owner, and audit event', async () => {
+    const organizationId = await created(
+      repository.createOrganization(
+        input({ termsOfServiceVersion: 'terms-2026-01' }),
+      ),
+    );
+    const rows = await pool.query(
+      `SELECT user_account_id, organization_id, scope, document_kind, document_version
+       FROM legal_acceptances WHERE organization_id = $1`,
+      [organizationId],
+    );
+    expect(rows.rows).toEqual([
+      {
+        user_account_id: creatorId,
+        organization_id: organizationId,
+        scope: 'organization',
+        document_kind: 'terms_of_service',
+        document_version: 'terms-2026-01',
+      },
+    ]);
+    await expect(counts()).resolves.toMatchObject({
+      organizations: 1,
+      members: 1,
+      events: 1,
+    });
+  });
+
   it('leaves no Organization or membership behind when the audit write fails', async () => {
     const failingAudit = new PostgresOrganizationCreationRepository(
       interceptStatements(client, (statement) => {
@@ -180,14 +207,19 @@ describe('Self-serve Organization creation against PostgreSQL', () => {
       }),
     );
 
-    await expect(failingAudit.createOrganization(input())).rejects.toThrow(
-      'Identity store is unavailable',
-    );
+    await expect(
+      failingAudit.createOrganization(
+        input({ termsOfServiceVersion: 'terms-atomic' }),
+      ),
+    ).rejects.toThrow('Identity store is unavailable');
     await expect(counts()).resolves.toEqual({
       organizations: 0,
       members: 0,
       events: 0,
     });
+    await expect(
+      pool.query('SELECT count(*) FROM legal_acceptances'),
+    ).resolves.toMatchObject({ rows: [{ count: '0' }] });
   });
 
   it('refuses a creation at the limit without any durable side effect', async () => {
