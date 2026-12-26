@@ -483,8 +483,8 @@ jobs:
           path: temp/flaky-tests
           github-token: ${{ github.token }}
 
-      # Bun owns assertions; Jest/SWC still emits the branch coverage report
-      # consumed by the merged-coverage gate.
+      # Bun owns assertions; Jest/SWC emits the branch coverage report in the
+      # `unit-coverage` job.
       - name: Generate the runtime Prisma client
         run: node scripts/generate/generate-prisma-client.mjs --runtime
 
@@ -498,18 +498,6 @@ jobs:
         env:
           AIHUB_FLAKY_TEST_RETRIES: 2
           AIHUB_FLAKY_RATE_THRESHOLD: 0.05
-
-      - name: Generate the unit coverage report with Jest
-        run: bun run coverage:unit
-
-      - name: Upload the unit lane coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unit-coverage
-          path: coverage/unit/coverage-final.json
-          if-no-files-found: error
-          # Consumed by the `coverage` job in this same run and never after.
-          retention-days: 1
 
       - name: Test monitoring config checker
         run: bun run test:monitoring-config
@@ -527,6 +515,55 @@ jobs:
             temp/flaky-tests/report.json
           if-no-files-found: ignore
           retention-days: 90
+
+  # Beside the unit job, not inside it: the two runners share no output, and one
+  # after the other they were 330 of that job's 361 s (2026-12-26).
+  unit-coverage:
+    name: Unit coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: affected-jobs
+    if: ${{ needs.affected-jobs.outputs.test != 'false' }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: ./.github/actions/install-bun
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # The startup require-graph suite skips silently without `dist/` (#2341).
+      - name: Build application for startup probes
+        run: bun run build
+
+      - name: Generate the unit coverage report with Jest
+        run: bun run coverage:unit
+
+      - name: Upload the unit lane coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage
+          path: coverage/unit/coverage-final.json
+          if-no-files-found: error
+          # Consumed by the `coverage` job in this same run and never after.
+          retention-days: 1
 
   unit-repeatability:
     name: Unit repeatability (${{ matrix.max-workers }} workers × 10)
@@ -1239,12 +1276,12 @@ jobs:
     if: >-
       !cancelled() &&
       needs.affected-jobs.outputs.coverage != 'false' &&
-      needs.test.result == 'success' &&
+      needs.unit-coverage.result == 'success' &&
       needs.database.result == 'success' &&
       needs.tenant-isolation.result == 'success'
     needs:
       - affected-jobs
-      - test
+      - unit-coverage
       - database
       - tenant-isolation
     runs-on: ubuntu-latest
@@ -2029,6 +2066,7 @@ jobs:
       - static
       - api-compatibility-release
       - test
+      - unit-coverage
       - mutation-changed
       - unit-repeatability
       - shell-specs
@@ -2061,6 +2099,7 @@ jobs:
           STATIC_RESULT: ${{ needs.static.result }}
           API_COMPATIBILITY_RELEASE_RESULT: ${{ needs.api-compatibility-release.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          UNIT_COVERAGE_RESULT: ${{ needs.unit-coverage.result }}
           MUTATION_CHANGED_RESULT: ${{ needs.mutation-changed.result }}
           RUN_MUTATION_CHANGED: ${{ github.event_name == 'pull_request' }}
           UNIT_REPEATABILITY_RESULT: ${{ needs.unit-repeatability.result }}
@@ -2094,6 +2133,7 @@ jobs:
           test "$SECRET_SCAN_RESULT" = success
           require_lane "$STATIC_RESULT" "$AFFECTED_STATIC" static
           require_lane "$TEST_RESULT" "$AFFECTED_TEST" test
+          require_lane "$UNIT_COVERAGE_RESULT" "$AFFECTED_TEST" unit-coverage
           if [ "$RUN_MUTATION_CHANGED" = true ]; then
             test "$MUTATION_CHANGED_RESULT" = success
           else

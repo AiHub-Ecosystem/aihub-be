@@ -262,7 +262,19 @@ await test('the CI aggregate requires success from the selected unit lane', () =
     [PLAIN_DOC, 'skipped', 0],
     [PLAIN_DOC, 'failure', 1],
   ]);
-  for (const [path, unitResult, expectedStatus] of cases) {
+  const lanes = /** @type {const} */ ([
+    ['TEST_RESULT', 'test'],
+    ['UNIT_COVERAGE_RESULT', 'unit-coverage'],
+  ]);
+  for (const [
+    path,
+    unitResult,
+    expectedStatus,
+    variable,
+    lane,
+  ] of cases.flatMap((row) =>
+    lanes.map((names) => /** @type {const} */ ([...row, ...names])),
+  )) {
     const { jobs } = planMarkdownChange('pull_request', path);
     /** @type {NodeJS.ProcessEnv} */
     const env = {
@@ -287,7 +299,8 @@ await test('the CI aggregate requires success from the selected unit lane', () =
       env[`AFFECTED_${key}`] = String(jobs[job]);
       env[`${key}_RESULT`] = jobs[job] ? 'success' : 'skipped';
     }
-    env.TEST_RESULT = unitResult;
+    env.UNIT_COVERAGE_RESULT = env.TEST_RESULT;
+    env[variable] = unitResult;
 
     const result = spawnSync(bashExecutable(), ['-e', '-o', 'pipefail'], {
       input,
@@ -298,12 +311,12 @@ await test('the CI aggregate requires success from the selected unit lane', () =
     assert.equal(
       result.status,
       expectedStatus,
-      `${path}: ${unitResult}\n${result.stderr}`,
+      `${path}: ${lane} ${unitResult}\n${result.stderr}`,
     );
     if (expectedStatus !== 0)
       assert.match(
         result.stdout,
-        new RegExp(`lane test finished ${unitResult}`),
+        new RegExp(`lane ${lane} finished ${unitResult}`),
       );
   }
 });
@@ -329,6 +342,7 @@ await test('the CI aggregate requires mutation success on pull requests only', (
       SHELL_SPECS_RESULT: 'success',
       DEV_RESTART_BUDGET_RESULT: 'success',
       CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+      UNIT_COVERAGE_RESULT: 'success',
       RUN_MUTATION_CHANGED: String(event === 'pull_request'),
       MUTATION_CHANGED_RESULT: mutationResult,
       RUN_UNIT_REPEATABILITY: 'false',
@@ -380,6 +394,7 @@ await test('the CI aggregate requires release compatibility on main and a skip o
         SHELL_SPECS_RESULT: 'success',
         DEV_RESTART_BUDGET_RESULT: 'success',
         CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+        UNIT_COVERAGE_RESULT: 'success',
         RUN_MUTATION_CHANGED: 'false',
         MUTATION_CHANGED_RESULT: 'skipped',
         RUN_UNIT_REPEATABILITY: 'false',
@@ -456,11 +471,43 @@ await test('the workflow applies the plan through its outputs', () => {
     );
 });
 
+await test('the unit coverage job follows the unit lane and the gate requires it', () => {
+  const start = WORKFLOW.indexOf('\n  unit-coverage:');
+  const job = WORKFLOW.slice(
+    start,
+    WORKFLOW.indexOf('\n  unit-repeatability:', start),
+  );
+  assert.ok(start !== -1, 'the unit coverage job is missing');
+  assert.match(
+    job,
+    /^ {4}if: \$\{\{ needs\.affected-jobs\.outputs\.test != 'false' \}\}$/m,
+  );
+  const buildAt = job.indexOf('run: bun run build');
+  assert.ok(
+    buildAt !== -1 && buildAt < job.indexOf('run: bun run coverage:unit'),
+    'the startup probes need the build under Jest too (#2341)',
+  );
+
+  const merged = WORKFLOW.slice(
+    WORKFLOW.indexOf('\n  coverage:'),
+    WORKFLOW.indexOf('name: Download the unit lane coverage report'),
+  );
+  assert.match(merged, /^ {6}- unit-coverage$/m);
+  assert.match(merged, /needs\.unit-coverage\.result == 'success'/);
+
+  const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
+  assert.match(gate, /^ {6}- unit-coverage$/m);
+  assert.match(
+    gate,
+    /require_lane "\$UNIT_COVERAGE_RESULT" "\$AFFECTED_TEST" unit-coverage/,
+  );
+});
+
 await test('the unit job builds before running tests so startup probes execute (#2341)', () => {
   const testJobStart = WORKFLOW.indexOf('\n  test:');
   const testJob = WORKFLOW.slice(
     testJobStart,
-    WORKFLOW.indexOf('\n  unit-repeatability:', testJobStart),
+    WORKFLOW.indexOf('\n  unit-coverage:', testJobStart),
   );
   const buildAt = testJob.indexOf('run: bun run build');
   const testsAt = testJob.indexOf('flaky-tests/run.mjs');
