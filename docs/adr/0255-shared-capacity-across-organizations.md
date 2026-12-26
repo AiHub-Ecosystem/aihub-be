@@ -164,7 +164,7 @@ value is taken from measured ownership-query capacity (latency and pool wait
 at the maximum array size, per the #398 scenario). Over-limit input is
 rejected before the ownership query. No guessed interim cap is shipped.
 
-**Measured value (#2420, 2026-12-26; awaiting the owner's approval): 512
+**Measured value (#2420, accepted by the owner on 2026-12-26): 512
 identifiers in each list.** [Run 51819798366](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51819798366)
 compared 16 to 7,912 identifiers on three runners. Up to 1,024 per request the
 event loop was not slower and CPU rose 4% to 11% over 16; at 4,096 the event loop

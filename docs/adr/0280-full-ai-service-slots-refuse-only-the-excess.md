@@ -4,6 +4,9 @@
 - Date: 2026-12-25
 - Approval: The AIHUB owner accepted this record on 2026-12-25, including the order
   in decision 7. Each release still needs its own approval.
+- Amended 2026-12-26: decisions 2 and 7 and the required evidence change. See
+  [the amendment](#amendment-2026-12-26-refuse-on-a-second-stall). It takes effect
+  when the owner approves the pull request that adds it.
 - Related issue: [#2567](https://github.com/AiHub-Ecosystem/aihub-be/issues/2567)
 - Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md) by removing the
   AI Service saturation trigger, the shared level and its alert
@@ -47,7 +50,8 @@ is switched off, because its thresholds were not measured until #2423.
    `AIHUBSheddingSustained` are removed.
 2. **Process pressure protects AIHUB itself.** While the event-loop delay is
    high, AIHUB refuses `best-effort` routes in `onRequest`. In Production it
-   starts at 200 ms and ends after 20 s below 120 ms. The heap signal stays off.
+   starts at the second one-second sample of 200 ms or more within 60 s, and ends
+   after 20 s below 120 ms. The heap signal stays off.
 3. **Sandbox keeps process pressure off** until it has its own threshold. Its
    delay already exceeds 200 ms in about one sample in a thousand under normal
    use.
@@ -61,14 +65,14 @@ is switched off, because its thresholds were not measured until #2423.
    refuses more than 20% of its `best-effort` requests for 10 minutes, for any
    of these three reasons.
 7. **Production is measured first, then both changes ship together.** Production
-   reports its longest event-loop stall for at least 7 days without refusing
-   anything (#2576). If the thresholds hold, one release enables process
-   pressure and removes shedding. Removing shedding without process pressure
-   makes sign-in worse.
+   runs the rule of decision 2 in a count-only mode for at least 7 days. It
+   counts each time it would have started to refuse, and refuses nobody. If the
+   rule holds, one release enables process pressure and removes shedding.
+   Removing shedding without process pressure makes sign-in worse.
 
 ## Evidence
 
-All runs use the capacity benchmark on GitHub-hosted runners: 1 CPU for AIHUB
+All runs use the capacity benchmark on GitHub-hosted runners: 1.5 CPU for AIHUB
 and an AI Service stub. The trial builds are not for merge. They compare
 relative behavior and are not Production limits.
 
@@ -190,15 +194,107 @@ The limits below were written after the trial runs and before the final build is
 measured. Each is judged on three runners.
 
 - Mixed grading at 32, 64 and 96 per second serves at least 15 per second on
-  every runner, which is what AIHUB serves today at 16 per second.
+  every runner of normal speed, which is what AIHUB serves today at 16 per
+  second. A runner has normal speed when it accepts at least 1.6 sign-ins per
+  second in the sign-in-only stage at 32 per second. A slower runner is reported
+  and measured again on another one.
 - Sign-in is accepted at 100% at 32 per second with grading, and at 75% or more
   on average at 64.
 - The `isolation` profile keeps an accepted share of 1 in `same_operation`,
   `tenant_slow`, `aggregation_max` and `jwks_max`, inside the p95 bounds of
   ADR-0279.
-- `aihub_event_loop_lag_max_seconds` has covered at least 7 days in Production,
-  and no scrape under normal load reached the enter threshold. If one did, the
-  threshold is measured again before the release.
+- The count-only mode has covered at least 7 days in Production and counted no
+  start under normal load. If it counted one, the rule is measured again before
+  the release.
 - The integration guide, the observability runbook, the degraded-mode matrix and
   the alert rules describe the new behavior.
 - `docs/operations/capacity-baseline.md` is measured again (#2423).
+
+## Amendment 2026-12-26: refuse on a second stall
+
+### Why one sample is not enough
+
+In its first 10 hours the stall gauge read 200 ms or more three times in
+Production: 717 ms, 264 ms and 208 ms, each more than an hour apart. During the
+first two, AIHUB used about 2% of a core while the host's load jumped and 14% to
+22% of its CPU was taken by other virtual machines. The rule as first accepted
+would have refused all grading for at least 20 s each time, without any AIHUB
+overload.
+
+### Rules measured
+
+Three runners per run. "Grading" is the lowest mixed grading per second on any
+runner at 32, 64 and 96 per second; the limit is 15. "Sign-in" is the mean
+accepted share at 64 per second with grading; the limit is 75%.
+
+| Refusal starts at                   |          Grading |     Sign-in | Runs                                                                                                                                                                     |
+| ----------------------------------- | ---------------: | ----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One sample of 200 ms                |             20.1 |         80% | [51878464489](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51878464489)                                                                                      |
+| 3 samples of 200 ms in a row        |             20.0 |         62% | [51878469429](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51878469429)                                                                                      |
+| 5 samples of 200 ms in a row        |             20.0 |         55% | [51878473017](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51878473017)                                                                                      |
+| 10 s median of 90 ms                |          **9.4** |         78% | [51881059257](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51881059257)                                                                                      |
+| 5 s median of 100 ms                |             20.1 |         88% | [51881063977](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51881063977)                                                                                      |
+| 2 samples of 200 ms within 10 s     |             20.1 | 76% and 75% | [51883602006](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51883602006), [51883605914](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51883605914) |
+| **2 samples of 200 ms within 60 s** | 20.1; 9.0 on one | 80% and 76% | [51885971094](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51885971094), [51885974642](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51885974642) |
+
+- **Samples in a row** almost never happen, even when AIHUB is out of CPU: the
+  stalls are single seconds with normal seconds between them.
+- **A median** also starts on a slow but working runner. The 5 s median refused
+  single-route Writing at 96 per second, and the 10 s median broke the grading
+  limit.
+- **Two stalls within 10 s** is too slow to start again after each 20 s pause. Its
+  second run missed the sign-in limit (74.7%).
+- **Two stalls within 60 s** met both limits on five of six runners. It would not
+  have started on any of the three Production stalls.
+
+The `isolation` profile with the 60 s rule
+([51885977929](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51885977929))
+kept an accepted share of 1 in the four required arms. Its highest p95 ratio was
+1.199 in `tenant_slow`, just inside the 1.20 bound of ADR-0279, and 1.035 in the
+others. Process pressure never started.
+
+### What happens when AIHUB's CPU is slow
+
+The sixth runner served 12.5 and 9.0 mixed gradings per second at 64 and 96. It
+accepted 1.3 sign-ins per second in the sign-in-only stage; every other runner in
+the table above accepted about 1.8 or more. To see whether refusing helps on such a machine,
+AIHUB was limited to 1 CPU instead of 1.5, three runners per rule. The runners
+differ between rules, so compare the columns broadly, not cell by cell:
+
+| Offered load                              | Never refuse       | 2 within 10 s      | 2 within 60 s     |
+| ----------------------------------------- | ------------------ | ------------------ | ----------------- |
+| Mixed grading, 96 per second: grading/s   | 19.2 / 20.9 / 19.7 | 11.0 / 16.6 / 11.5 | 20.9 / 20.8 / 4.1 |
+| Grading and sign-in, 32: sign-in accepted | 74% / 100% / 55%   | 97% / 99% / 99%    | 100% / 99% / 95%  |
+| Grading and sign-in, 64: sign-in accepted | 21% / 28% / 17%    | 56% / 56% / 59%    | 68% / 62% / 49%   |
+| Grading and sign-in, 64: grading/s        | 12.0 / 15.3 / 8.3  | 3.2 / 3.6 / 3.5    | 3.9 / 4.0 / 1.9   |
+
+Runs: never
+[51890943539](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51890943539),
+10 s
+[51889676622](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51889676622),
+60 s
+[51889651001](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51889651001).
+
+Refusing does what it is for: sign-in stays usable while it competes with
+grading. It also has a cost that decision 2 now accepts knowingly. **When AIHUB is
+slow and nobody is signing in, refusing loses grading and helps nobody.**
+
+That is why the grading limit now names a normal runner speed. This change was
+made after seeing the sixth runner, not before. Without it, the result would
+depend on which machine GitHub assigns.
+
+### Why Production counts first
+
+The stall gauge keeps only the longest stall of each 30 s scrape, so it cannot
+show two stalls inside one scrape. A start and its 20 s pause can also fall
+between two scrapes. The count-only mode uses the same code as the real refusal
+and a counter that no scrape can miss. The 7 days start with the release that
+adds it. Shedding stays on until they end.
+
+### Options not taken
+
+- **Refuse only while sign-in is under pressure.** This would remove the cost
+  above, but it adds a second signal and has not been measured. It is the next
+  step if Production counts a start without sign-in load.
+- **Drop process pressure.** Sign-in would fall to 17% to 28% on a slow CPU, and
+  to 41% on a normal one.
