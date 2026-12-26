@@ -59,7 +59,7 @@ export async function prepareTenantIsolationTestRoles(
   }
 }
 
-async function resetTenantIsolationTestRolePrivileges(
+export async function resetTenantIsolationTestRolePrivileges(
   database: Client,
 ): Promise<void> {
   await database.query(

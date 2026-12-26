@@ -1543,6 +1543,8 @@ jobs:
           AIHUB_EMAIL_SEND_RATE_LIMIT: "1"
           AIHUB_EMAIL_SEND_RATE_DURATION_MS: "1000"
           AIHUB_EMAIL_DAILY_SEND_BUDGET: "80"
+          SEAWEEDFS_USER_ASSET_STAGING_BUCKET: aihub-user-assets-staging
+          SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET: aihub-sandbox-user-assets-staging
           # Existing production env files may predate the optional pooler role ID.
           AIHUB_PGBOUNCER_VAULT_ROLE_ID_FILE: ""
         run: |
