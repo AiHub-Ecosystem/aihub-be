@@ -9,6 +9,7 @@ import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
+import { membershipRetentionPredicate } from '@/modules/identity/membership/infrastructure/membership-retention-predicate';
 import { PostgresOrganizationFirstOwnerRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-first-owner.repository';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 
@@ -110,7 +111,10 @@ beforeAll(() => {
   pool = createTestPool();
   client = createPostgresAuthClient(testDatabaseUrl());
   accounts = new PostgresUserAccountRepository(client, UNUSED_EMAIL_OUTBOX);
-  records = new PostgresPendingRegistrationRecords(client);
+  records = new PostgresPendingRegistrationRecords(
+    client,
+    membershipRetentionPredicate,
+  );
   firstOwners = new PostgresOrganizationFirstOwnerRepository(client);
 });
 
