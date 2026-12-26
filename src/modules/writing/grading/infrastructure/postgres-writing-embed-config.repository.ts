@@ -36,6 +36,10 @@ function toConfig(row: EmbedConfigRow): WritingEmbedConfig {
 
 const nextEmbedId = prefixedIdGenerator('emb_');
 
+type ClosableClient = PrismaClient & {
+  readonly close?: () => Promise<void>;
+};
+
 /**
  * Control-plane storage for embed origin configurations (#2412). Writes run
  * in the Organization transaction with the audit event in the same commit;
@@ -47,7 +51,7 @@ export class PostgresWritingEmbedConfigRepository
   implements WritingEmbedConfigRepositoryPort
 {
   constructor(
-    private readonly client: PrismaClient,
+    private readonly client: ClosableClient,
     private readonly readClient: PrismaClient,
     private readonly auditRecorder: OrganizationAuditRecorderPort,
   ) {}
@@ -171,7 +175,9 @@ export class PostgresWritingEmbedConfigRepository
   }
 
   async close(): Promise<void> {
-    await this.client.$disconnect();
+    // `$disconnect` leaves the operator client's pg pool open, and the CLI
+    // process then never exits.
+    await this.client.close?.();
   }
 
   private async write<Result>(

@@ -49,6 +49,17 @@ function repositoryOver(prisma: ScriptedPrisma, client = prisma.client()) {
   );
 }
 
+describe('PostgresWritingEmbedConfigRepository close', () => {
+  it('closes the client through its own close, which also ends the pool', async () => {
+    const close = jest.fn(async () => undefined);
+    const client = { close } as unknown as ReturnType<ScriptedPrisma['client']>;
+
+    await repositoryOver(new ScriptedPrisma(), client).close();
+
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('PostgresWritingEmbedConfigRepository Security journal', () => {
   it('writes writing_embed_origin.added with the embed, environment and origin', async () => {
     const prisma = new ScriptedPrisma();
