@@ -126,6 +126,9 @@ describe('DPoP replay marker while Redis is down', () => {
 
 describe('shared shedding level while Redis is down', () => {
   it('trusts a peer level for at most 15 s, keeps the local level, and never sheds for Redis alone', async () => {
+    // The previous test cut this client off. The store fails open, so a publish
+    // sent before the client reconnects is lost without an error.
+    await redisAnswers(gatewayRedis);
     let now = Date.now();
     const clock = (): number => now;
     const publisher = new SheddingLevelStore(gatewayRedis, NOOP_LOGGER, clock);
