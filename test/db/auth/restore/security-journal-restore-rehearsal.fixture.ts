@@ -17,6 +17,7 @@ import {
   releaseTenantIsolationTestRoles,
   resetTenantIsolationTestRolePrivileges,
 } from '../../shared/tenant-isolation-test-roles';
+import { accountRehearsalGroup } from './security-journal-restore-rehearsal-account';
 import { identityRehearsalGroup } from './security-journal-restore-rehearsal-identity';
 import { organizationRehearsalGroup } from './security-journal-restore-rehearsal-organization';
 
@@ -71,47 +72,100 @@ async function resetRuntimePrivileges(databaseName: string): Promise<void> {
 }
 
 async function snapshot(database: OwnedDatabase) {
-  const [organizations, members, keys, audits, journal, identityConfigs] =
-    await Promise.all([
-      database.pool.query('SELECT id, status FROM organizations'),
-      database.pool.query(
-        'SELECT organization_id, user_account_id, role, status FROM organization_members',
-      ),
-      database.pool.query(
-        'SELECT id, organization_id, status, revoked_at, last_used_at FROM api_keys',
-      ),
-      database.pool.query(
-        'SELECT organization_id, action, detail FROM organization_audit_events',
-      ),
-      database.pool.query<{
-        id: string;
-        act: string;
-        organization_id: string;
-        user_account_id: string | null;
-        state: Record<string, unknown>;
-        shipped_at: Date | null;
-      }>(
-        `SELECT id, act, organization_id, user_account_id, state, shipped_at FROM security_journal
+  const [
+    organizations,
+    members,
+    keys,
+    audits,
+    journal,
+    identityConfigs,
+    accounts,
+    authIdentities,
+    mfaFactors,
+    recoveryCodes,
+    webSessions,
+    refreshTokens,
+    verificationTokens,
+    passwordResetTokens,
+    statusAudits,
+  ] = await Promise.all([
+    database.pool.query('SELECT id, status FROM organizations'),
+    database.pool.query(
+      'SELECT organization_id, user_account_id, role, status FROM organization_members',
+    ),
+    database.pool.query(
+      'SELECT id, organization_id, status, revoked_at, last_used_at FROM api_keys',
+    ),
+    database.pool.query(
+      'SELECT organization_id, action, detail FROM organization_audit_events',
+    ),
+    database.pool.query<{
+      id: string;
+      act: string;
+      organization_id: string;
+      user_account_id: string | null;
+      state: Record<string, unknown>;
+      shipped_at: Date | null;
+    }>(
+      `SELECT id, act, organization_id, user_account_id, state, shipped_at FROM security_journal
        `,
-      ),
-      database.pool.query<{
-        organization_id: string;
-        issuer: string;
-        jwks_url: string | null;
-        public_keys_jwks: unknown;
-        allowed_algorithms: string[];
-        max_assertion_ttl_seconds: number;
-        status: string;
-        revision: string;
-        jwks_cache_version: string;
-        issuer_claimed: boolean;
-      }>(
-        `SELECT organization_id, issuer, jwks_url, public_keys_jwks,
+    ),
+    database.pool.query<{
+      organization_id: string;
+      issuer: string;
+      jwks_url: string | null;
+      public_keys_jwks: unknown;
+      allowed_algorithms: string[];
+      max_assertion_ttl_seconds: number;
+      status: string;
+      revision: string;
+      jwks_cache_version: string;
+      issuer_claimed: boolean;
+    }>(
+      `SELECT organization_id, issuer, jwks_url, public_keys_jwks,
               allowed_algorithms, max_assertion_ttl_seconds, status,
               revision, jwks_cache_version, issuer_claimed
        FROM organization_identity_configs`,
-      ),
-    ]);
+    ),
+    database.pool.query(
+      'SELECT id, username, status, updated_at FROM user_accounts',
+    ),
+    database.pool.query(
+      `SELECT id, user_account_id, provider, canonical_email, password_hash,
+                created_at, updated_at FROM auth_identities`,
+    ),
+    database.pool.query(
+      `SELECT factor_id, user_account_id, secret_key_id, secret_ciphertext,
+                status, last_totp_step::text, recovery_codes_revision::text,
+                created_at, updated_at FROM user_mfa_factors`,
+    ),
+    database.pool.query(
+      `SELECT user_account_id, code_hash, created_at, consumed_at
+         FROM user_mfa_recovery_codes`,
+    ),
+    database.pool.query(
+      `SELECT id, user_account_id, token_hash, created_at, expires_at,
+                last_renewed_at, revoked_at, proof_key_jkt FROM web_sessions`,
+    ),
+    database.pool.query(
+      `SELECT id, family_id, user_account_id, token_hash, issued_at,
+                expires_at, used_at, revoked_at FROM refresh_tokens`,
+    ),
+    database.pool.query(
+      `SELECT id, user_account_id, token_hash, expires_at, consumed_at,
+                created_at, consumed_reason, browser_binding_hash, signed_in_at,
+                requires_password, password_failures FROM email_verification_tokens`,
+    ),
+    database.pool.query(
+      `SELECT id, user_account_id, token_hash, expires_at, consumed_at,
+                created_at FROM password_reset_tokens`,
+    ),
+    database.pool.query(
+      `SELECT id, user_account_id, actor_user_account_id, actor_source,
+                action, reason, from_status, to_status, request_id, occurred_at
+         FROM user_account_status_audits`,
+    ),
+  ]);
   const ordered = <T>(rows: T[]): T[] =>
     rows.sort((left, right) =>
       JSON.stringify(left).localeCompare(JSON.stringify(right)),
@@ -131,6 +185,15 @@ async function snapshot(database: OwnedDatabase) {
           issuer: row['issuer'],
         })),
     ),
+    accounts: ordered(accounts.rows),
+    authIdentities: ordered(authIdentities.rows),
+    mfaFactors: ordered(mfaFactors.rows),
+    recoveryCodes: ordered(recoveryCodes.rows),
+    webSessions: ordered(webSessions.rows),
+    refreshTokens: ordered(refreshTokens.rows),
+    verificationTokens: ordered(verificationTokens.rows),
+    passwordResetTokens: ordered(passwordResetTokens.rows),
+    statusAudits: ordered(statusAudits.rows),
   };
 }
 
@@ -173,6 +236,7 @@ export async function createSecurityJournalRestoreRehearsal(
   groups: readonly RehearsalGroup[] = [
     organizationRehearsalGroup,
     identityRehearsalGroup,
+    accountRehearsalGroup,
   ],
 ): Promise<SecurityJournalRestoreRehearsal> {
   const admin = new Client({ connectionString: adminDatabaseUrl() });
@@ -193,12 +257,50 @@ export async function createSecurityJournalRestoreRehearsal(
       throw new Error('failed to drop an owned rehearsal database');
   };
   const closeClients = async (): Promise<void> => {
-    await Promise.allSettled([
+    const clientResults = await Promise.allSettled([
       liveIdentity?.close(),
       restoredIdentity?.close(),
       restoredRuntime?.close(),
     ]);
-    await removeOwnedDatabases();
+    let firstError: unknown = clientResults.some(
+      (result) => result.status === 'rejected',
+    )
+      ? new Error('failed to close rehearsal clients')
+      : undefined;
+    try {
+      await removeOwnedDatabases();
+    } catch (error) {
+      firstError ??= error;
+    }
+    if (firstError !== undefined) throw firstError;
+  };
+  const cleanupResources = async (): Promise<void> => {
+    const errors: unknown[] = [];
+    for (const group of groups) {
+      try {
+        await group.cleanup?.();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (rolesPrepared) {
+      const releaseAdmin = new Client({
+        connectionString: adminDatabaseUrl(),
+      });
+      try {
+        await releaseTenantIsolationTestRoles(releaseAdmin, closeClients);
+      } catch (error) {
+        errors.push(error);
+      }
+    } else {
+      try {
+        await closeClients();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    const firstError = errors[0];
+    if (firstError !== undefined) throw firstError;
   };
 
   try {
@@ -328,11 +430,7 @@ export async function createSecurityJournalRestoreRehearsal(
         unresolvedSecondApply,
         cleanup: async () => {
           rmSync(markerDirectory, { recursive: true, force: true });
-          for (const group of groups) await group.cleanup?.();
-          const releaseAdmin = new Client({
-            connectionString: adminDatabaseUrl(),
-          });
-          await releaseTenantIsolationTestRoles(releaseAdmin, closeClients);
+          await cleanupResources();
         },
       };
     } catch (error) {
@@ -340,19 +438,13 @@ export async function createSecurityJournalRestoreRehearsal(
       throw error;
     }
   } catch (error) {
+    await admin.end().catch(() => undefined);
     await Promise.allSettled([
       liveIdentity?.close(),
       restoredIdentity?.close(),
       restoredRuntime?.close(),
     ]);
-    await Promise.allSettled(
-      groups.map(async (group) => await group.cleanup?.()),
-    );
-    await removeOwnedDatabases().catch(() => undefined);
-    if (rolesPrepared) {
-      const releaseAdmin = new Client({ connectionString: adminDatabaseUrl() });
-      await releaseTenantIsolationTestRoles(releaseAdmin, async () => {});
-    }
+    await cleanupResources().catch(() => undefined);
     throw error;
   }
 }

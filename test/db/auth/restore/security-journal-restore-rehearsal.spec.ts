@@ -73,6 +73,12 @@ function identityOutcome(name: string): void {
   expect(outcome(rehearsal.applyLines, id)['outcome']).toBe('applied');
 }
 
+function accountOutcome(name: string): void {
+  const id = entryId(name, 2);
+  expect(outcome(rehearsal.previewLines, id)['outcome']).toBe('would_apply');
+  expect(outcome(rehearsal.applyLines, id)['outcome']).toBe('applied');
+}
+
 function groupCase(
   source: Record<string, unknown>,
   name: string,
@@ -296,6 +302,7 @@ it('ignores surviving retired-key JWKS cache entries after the version-margin re
   });
   expect(after).toMatchObject({
     retired: 'INVALID_USER_IDENTITY',
+    replacement: 'accepted',
   });
   expect(groupCase(afterObservations(1), 'retired')).toEqual({
     oldKey: 'INVALID_USER_IDENTITY',
@@ -303,6 +310,82 @@ it('ignores surviving retired-key JWKS cache entries after the version-margin re
   });
   expect(after['version']).toBe('1000041');
   identityOutcome('retired');
+  identityOutcome('cache');
+});
+
+it('password reset: the old password and Web Session work before replay and are refused after', () => {
+  expect(groupCase(observations(2), 'passwordReset')).toEqual({
+    signIn: true,
+    webSession: true,
+  });
+  expect(groupCase(afterObservations(2), 'passwordReset')).toEqual({
+    signIn: 'AUTH_CREDENTIALS_INVALID',
+    webSession: false,
+  });
+  accountOutcome('passwordReset');
+});
+
+it('password change: the old password is refused after replay', () => {
+  expect(groupCase(observations(2), 'passwordChange')).toEqual({
+    signIn: true,
+  });
+  expect(groupCase(afterObservations(2), 'passwordChange')).toEqual({
+    signIn: 'AUTH_CREDENTIALS_INVALID',
+  });
+  accountOutcome('passwordChange');
+});
+
+it('second-factor removal: the old TOTP proves the second step before replay and is refused after', () => {
+  expect(groupCase(observations(2), 'factorChange')).toEqual({
+    signIn: true,
+    secondFactor: 'proved',
+  });
+  expect(groupCase(afterObservations(2), 'factorChange')).toEqual({
+    signIn: 'AUTH_CREDENTIALS_INVALID',
+    secondFactor: 'invalid',
+  });
+  accountOutcome('factorChange');
+});
+
+it('recovery-code use: every restored recovery code is refused after replay', () => {
+  expect(groupCase(observations(2), 'recoveryUse')).toEqual({
+    signIn: true,
+    secondFactor: 'proved',
+    usedCode: true,
+    otherCode: true,
+    webSession: true,
+  });
+  expect(groupCase(afterObservations(2), 'recoveryUse')).toEqual({
+    signIn: true,
+    secondFactor: 'proved',
+    usedCode: false,
+    otherCode: false,
+    webSession: true,
+  });
+  accountOutcome('recoveryUse');
+});
+
+it('account disablement: sign-in and a pre-clone Web Session are refused after replay', () => {
+  expect(groupCase(observations(2), 'disabled')).toEqual({
+    signIn: true,
+    webSession: true,
+  });
+  expect(groupCase(afterObservations(2), 'disabled')).toEqual({
+    signIn: 'AUTH_CREDENTIALS_INVALID',
+    webSession: false,
+  });
+  accountOutcome('disabled');
+});
+
+it('untouched account password and second factor keep working', () => {
+  expect(groupCase(observations(2), 'untouched')).toEqual({
+    signIn: true,
+    factor: 'proved',
+  });
+  expect(groupCase(afterObservations(2), 'untouched')).toEqual({
+    signIn: true,
+    factor: 'proved',
+  });
 });
 
 it('previews without changing snapshot rows and reports exact outcomes and summaries', () => {
@@ -314,7 +397,7 @@ it('previews without changing snapshot rows and reports exact outcomes and summa
     cancelled: 1,
     nothing_to_do: 1,
     applied: 0,
-    would_apply: 9,
+    would_apply: 15,
     already_satisfied: 0,
     absent: 0,
     unresolved: 1,
@@ -329,7 +412,7 @@ it('previews without changing snapshot rows and reports exact outcomes and summa
     held: 1,
     cancelled: 1,
     nothing_to_do: 1,
-    applied: 9,
+    applied: 15,
     would_apply: 0,
     already_satisfied: 0,
     absent: 0,
@@ -342,12 +425,20 @@ it('previews without changing snapshot rows and reports exact outcomes and summa
 it('holds every settled entry on the second run without changing rows', () => {
   expect(rehearsal.afterSecondApply).toEqual(rehearsal.afterApply);
   expect(rehearsal.unresolvedSecondApply).toBe(1);
+  expect(
+    outcome(rehearsal.secondApplyLines, entryId('withdrawnSuspension'))[
+      'outcome'
+    ],
+  ).toBe('held');
+  expect(
+    outcome(rehearsal.secondApplyLines, entryId('withdrawnRestore'))['outcome'],
+  ).toBe('held');
   expect(summary(rehearsal.secondApplyLines)).toEqual({
     event: 'security_journal_reapply',
     mode: 'apply',
-    held: 10,
-    cancelled: 1,
-    nothing_to_do: 1,
+    held: 18,
+    cancelled: 0,
+    nothing_to_do: 0,
     applied: 0,
     would_apply: 0,
     already_satisfied: 0,

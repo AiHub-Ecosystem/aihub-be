@@ -14,6 +14,7 @@ import { UserAssertionVerifier } from '@/modules/identity/user-assertions/applic
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';
 import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
+import { redisAnswers } from '../../tenant-isolation/fault-injection/fault-targets';
 import { createTenantIsolationRedisClients } from '../../tenant-isolation/fixtures';
 
 import type {
@@ -174,6 +175,7 @@ async function seedJwksCache(
   const store = new RedisIdentityStore('', clients.identity, CACHE_HMAC_KEY);
   const now = Date.now();
   try {
+    await redisAnswers(clients.raw);
     for (const version of versions) {
       const saved = await store.setJwks(organizationId, version, '0', {
         jwks,
@@ -181,6 +183,11 @@ async function seedJwksCache(
         staleUntil: now + JWKS_STALE_WINDOW_MS,
       });
       if (!saved) throw new Error('could not seed JWKS cache entry');
+      const cached = await clients.raw.get(
+        `aihub:v1:jwks:${organizationId}:${version}:0`,
+      );
+      if (cached === null)
+        throw new Error('seeded JWKS cache entry could not be read back');
     }
   } finally {
     await store.onModuleDestroy();
@@ -257,9 +264,21 @@ async function observeGroup(
     }
   };
   try {
+    await redisAnswers(clients.raw);
     const beforeCacheFetches = fetched.length;
     const retiredCache = await assertionResult(cacheCase, cacheCase.oldKey);
     const cacheFetchesForRetiredKey = fetched.length - beforeCacheFetches;
+    const cacheVersion = (
+      await new PostgresOrganizationIdentityConfigRepository(
+        restored.identity,
+      ).findByOrganizationId(cacheCase.id)
+    )?.jwksCacheVersion;
+    if (cacheVersion === undefined)
+      throw new Error('cache identity configuration is missing');
+    const replacement =
+      BigInt(cacheVersion) > 1_000_000n
+        ? await assertionResult(cacheCase, cacheCase.newKey)
+        : undefined;
     const result: Record<string, unknown> = {
       entryIds: state.entryIds,
       retired: await assertionPair(state.cases['retired']),
@@ -283,11 +302,8 @@ async function observeGroup(
       cache: {
         retired: retiredCache,
         cacheFetchesForRetiredKey,
-        version: (
-          await new PostgresOrganizationIdentityConfigRepository(
-            restored.identity,
-          ).findByOrganizationId(cacheCase.id)
-        )?.jwksCacheVersion,
+        version: cacheVersion,
+        ...(replacement === undefined ? {} : { replacement }),
       },
     };
     return result;
@@ -336,6 +352,7 @@ async function recordIds(live: LiveContext): Promise<void> {
     'organization.identity_config_set',
     requireCase('retired').id,
   );
+  take('cache', 'organization.identity_config_set', requireCase('cache').id);
   take(
     'disabled',
     'organization.identity_config_set',
@@ -358,7 +375,13 @@ async function performActs(live: LiveContext): Promise<void> {
     live,
     requireCase('retired'),
     requireCase('retired').newKey,
-    requireCase('retired').replacementUrl,
+    null,
+  );
+  await setConfig(
+    live,
+    requireCase('cache'),
+    requireCase('cache').newKey,
+    requireCase('cache').replacementUrl,
   );
   const disabled = requireCase('disabled');
   const disabledResult = await withOperator(live, async (repository) =>
@@ -392,7 +415,7 @@ async function performActs(live: LiveContext): Promise<void> {
   }
   const issuerB = requireCase('issuerB');
   await setConfig(live, issuerB, issuerB.oldKey, null, 300, issuerA.issuer);
-  const cache = requireCase('retired');
+  const cache = requireCase('cache');
 
   const cacheVersions = await live.database.pool.query<{
     jwks_cache_version: string;
@@ -411,11 +434,11 @@ async function performActs(live: LiveContext): Promise<void> {
   const versions = [String(baseVersion), journaledVersion];
   for (let increment = 1n; increment <= 5n; increment += 1n)
     versions.push(String(larger + increment));
-  state.cacheVersions['retired'] = [...new Set(versions)];
+  state.cacheVersions['cache'] = [...new Set(versions)];
   state.cacheVersions['disabled'] = ['70'];
   await seedJwksCache(
     cache.id,
-    state.cacheVersions['retired'] ?? [],
+    state.cacheVersions['cache'] ?? [],
     cache.oldKey.jwks,
   );
   await seedJwksCache(
@@ -429,8 +452,11 @@ async function performActs(live: LiveContext): Promise<void> {
 export const identityRehearsalGroup: RehearsalGroup = {
   async seed(live) {
     await seedCase(live, 'retired', 'https://retired.identity.rehearsal.test', {
-      jwksUrl: 'https://retired.identity.rehearsal.test/old-keys',
-      replacementUrl: 'https://retired.identity.rehearsal.test/new-keys',
+      version: '40',
+    });
+    await seedCase(live, 'cache', 'https://cache.identity.rehearsal.test', {
+      jwksUrl: 'https://cache.identity.rehearsal.test/old-keys',
+      replacementUrl: 'https://cache.identity.rehearsal.test/new-keys',
       version: '40',
     });
     await seedCase(
@@ -462,17 +488,19 @@ export const identityRehearsalGroup: RehearsalGroup = {
     return await observeGroup(restored);
   },
   async cleanup() {
-    const redis = createTenantIsolationRedisClients().raw;
+    const clients = createTenantIsolationRedisClients();
+    const redis = clients.raw;
     try {
+      await redisAnswers(redis);
       if (state.replayKeys.length > 0) await redis.del(...state.replayKeys);
-      for (const name of ['retired', 'disabled']) {
+      for (const name of ['cache', 'disabled']) {
         const value = state.cases[name];
         if (value === undefined) continue;
         const versions = state.cacheVersions[name] ?? [];
         const futureVersion =
-          name === 'retired'
+          name === 'cache'
             ? String(
-                BigInt(state.cacheVersions['retired']?.[1] ?? '0') + 1_000_000n,
+                BigInt(state.cacheVersions['cache']?.[1] ?? '0') + 1_000_000n,
               )
             : undefined;
         const keys = [
@@ -486,7 +514,7 @@ export const identityRehearsalGroup: RehearsalGroup = {
         if (keys.length > 0) await redis.del(...keys);
       }
     } finally {
-      await redis.quit();
+      await redis.quit().catch(() => redis.disconnect());
     }
   },
 };
