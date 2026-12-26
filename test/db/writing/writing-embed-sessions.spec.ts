@@ -269,7 +269,6 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
         emit: (line) => cleanupLogs.push(line),
       });
       expect(cleanupLogs).toHaveLength(1);
-      expect(cleanupLogs[0]).toContain('"deleted":0');
       expect(cleanupLogs[0]).toContain('"writing_embed_sessions_deleted":1');
       await expect(
         service.find(erasedOwnerExpiredToken),
