@@ -8,7 +8,7 @@
   },
   "info": {
     "title": "AIHUB API",
-    "version": "1.33.1"
+    "version": "1.34.0"
   },
   "servers": [
     {
@@ -290,7 +290,7 @@
         }
       },
       "Error409": {
-        "description": "IDEMPOTENCY_CONFLICT | END_USER_ERASURE_IN_PROGRESS | AUTH_IDENTITY_UNAVAILABLE | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED",
+        "description": "IDEMPOTENCY_CONFLICT | END_USER_ERASURE_IN_PROGRESS | AUTH_IDENTITY_UNAVAILABLE | LEGAL_ACCEPTANCE_REQUIRED | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED",
         "headers": {
           "Retry-After": {
             "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
@@ -317,6 +317,7 @@
                         "IDEMPOTENCY_CONFLICT",
                         "END_USER_ERASURE_IN_PROGRESS",
                         "AUTH_IDENTITY_UNAVAILABLE",
+                        "LEGAL_ACCEPTANCE_REQUIRED",
                         "AUTH_MFA_ALREADY_ENABLED",
                         "ORGANIZATION_MEMBER_EXISTS",
                         "ORGANIZATION_OWNER_REQUIRED",
@@ -5278,6 +5279,12 @@
                     "minLength": 1,
                     "description": "Trimmed, then 1–100 characters; not unique.",
                     "type": "string"
+                  },
+                  "terms_of_service_version": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                    "type": "string"
                   }
                 }
               }
@@ -9728,6 +9735,28 @@
                     "pattern": "^[A-Za-z0-9_-]{43}$",
                     "description": "Signup Browser Binding: 32 random bytes, base64url. Optional; binds the issued verification token to the requesting browser.",
                     "type": "string"
+                  },
+                  "legal_acceptance": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "terms_of_service_version",
+                      "privacy_policy_version"
+                    ],
+                    "properties": {
+                      "terms_of_service_version": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                        "type": "string"
+                      },
+                      "privacy_policy_version": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               }
@@ -11542,12 +11571,72 @@
                     "data": {
                       "additionalProperties": true,
                       "type": "object",
-                      "required": ["username"],
+                      "required": ["username", "legal_acceptance"],
                       "properties": {
                         "username": {
                           "minLength": 1,
                           "maxLength": 64,
                           "type": "string"
+                        },
+                        "legal_acceptance": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "current",
+                            "accepted",
+                            "requires_acceptance"
+                          ],
+                          "properties": {
+                            "current": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "type": "string"
+                                },
+                                "privacy_policy": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "accepted": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "privacy_policy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "requires_acceptance": {
+                              "type": "boolean"
+                            }
+                          }
                         }
                       }
                     },
@@ -11622,6 +11711,169 @@
         },
         "description": "Returns the same status and headers as GET without a response body.",
         "x-internal": true
+      }
+    },
+    "/v1/me/legal-acceptances": {
+      "post": {
+        "operationId": "me.legal-acceptances.create",
+        "summary": "Record current legal document acceptances",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "terms_of_service_version": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                    "type": "string"
+                  },
+                  "privacy_policy_version": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current legal acceptance status",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["legal_acceptance"],
+                      "properties": {
+                        "legal_acceptance": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "current",
+                            "accepted",
+                            "requires_acceptance"
+                          ],
+                          "properties": {
+                            "current": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "type": "string"
+                                },
+                                "privacy_policy": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "accepted": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "privacy_policy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "requires_acceptance": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
       }
     },
     "/v1/auth/web-sessions": {

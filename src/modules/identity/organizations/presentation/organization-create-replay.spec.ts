@@ -5,7 +5,9 @@ import {
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from '@/app.module';
+import { getMetrics } from '@/common/observability/metrics/metrics';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
+import { legalAcceptanceRequiredError } from '@/modules/auth/public/legal-acceptance';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
@@ -36,7 +38,7 @@ const storedOrganization = {
   name: 'Acme',
   status: 'active',
   role: 'owner',
-};
+} as const;
 
 describe('Organization create replay', () => {
   let app: NestFastifyApplication;
@@ -74,6 +76,11 @@ describe('Organization create replay', () => {
     await app.close();
   });
 
+  beforeEach(() => {
+    create.create.mockReset();
+    idempotency.execute.mockReset();
+  });
+
   function replayStored(stored: unknown): void {
     idempotency.execute.mockImplementationOnce(
       async (
@@ -84,16 +91,38 @@ describe('Organization create replay', () => {
     );
   }
 
-  function post() {
+  function post(
+    path: '/v1' | '/v2' = '/v1',
+    payload: object = { name: 'Acme' },
+  ) {
     return app.inject({
       method: 'POST',
-      url: '/v1/organizations',
+      url: `${path}/organizations`,
       headers: {
         authorization: 'Bearer valid.token.value',
         'idempotency-key': 'create-1',
       },
-      payload: { name: 'Acme' },
+      payload,
     });
+  }
+
+  function runCreateOnce(): void {
+    create.create.mockResolvedValue(storedOrganization);
+    idempotency.execute.mockImplementationOnce(async (input, work) => ({
+      result: await work({
+        signal: input.signal,
+        deadlineAt: input.deadlineAt,
+      }),
+      replay: false,
+    }));
+  }
+
+  function omissionCount(metrics: string): number {
+    return Number(
+      metrics.match(
+        /aihub_legal_acceptance_omitted_total\{route="organizations_create"\} ([0-9.]+)/,
+      )?.[1] ?? 0,
+    );
   }
 
   it('replays a stored body that carries members a newer release added', async () => {
@@ -125,4 +154,90 @@ describe('Organization create replay', () => {
     expect(response.statusCode).toBe(500);
     expect(create.create.mock.calls).toHaveLength(0);
   });
+
+  it.each(['/v1', '/v2'] as const)(
+    '%s forwards the matching terms version to creation and preserves the response shape',
+    async (path) => {
+      runCreateOnce();
+      const response = await post(path, {
+        name: 'Acme',
+        terms_of_service_version: '2026-01-01-dev',
+      });
+      expect(response.statusCode).toBe(201);
+      expect(response.json<unknown>()).toEqual({
+        data: {
+          organization: {
+            organization_id: 'org_acme',
+            name: 'Acme',
+            status: 'active',
+          },
+          role: 'owner',
+        },
+        meta: { request_id: REQUEST_ID },
+      });
+      expect(create.create.mock.calls[0]?.[0].termsOfServiceVersion).toBe(
+        '2026-01-01-dev',
+      );
+    },
+  );
+
+  it.each(['/v1', '/v2'] as const)(
+    '%s completed replay with supplied terms does not record a second acceptance',
+    async (path) => {
+      const acceptanceWrites: string[] = [];
+      runCreateOnce();
+      create.create.mockImplementation(async (input) => {
+        if (input.termsOfServiceVersion !== undefined) {
+          acceptanceWrites.push(input.termsOfServiceVersion);
+        }
+        return storedOrganization;
+      });
+      const payload = {
+        name: 'Acme',
+        terms_of_service_version: '2026-01-01-dev',
+      };
+      const first = await post(path, payload);
+      replayStored(storedOrganization);
+      const replay = await post(path, payload);
+
+      expect(first.statusCode).toBe(201);
+      expect(replay.statusCode).toBe(201);
+      expect(replay.headers['idempotent-replay']).toBe('true');
+      expect(create.create.mock.calls).toHaveLength(1);
+      expect(acceptanceWrites).toEqual(['2026-01-01-dev']);
+    },
+  );
+
+  it.each(['/v1', '/v2'] as const)(
+    '%s refuses stale terms and counts omitted terms while preserving completed replay behavior',
+    async (path) => {
+      runCreateOnce();
+      create.create.mockRejectedValueOnce(legalAcceptanceRequiredError());
+      const stale = await post(path, {
+        name: 'Acme',
+        terms_of_service_version: 'stale',
+      });
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json<unknown>()).toMatchObject({
+        error: { code: 'LEGAL_ACCEPTANCE_REQUIRED' },
+      });
+
+      const before = omissionCount(await getMetrics());
+      runCreateOnce();
+      const initial = await post(path, { name: 'Acme' });
+      expect(initial.statusCode).toBe(201);
+      replayStored(storedOrganization);
+      const replay = await post(path, { name: 'Acme' });
+      expect(replay.statusCode).toBe(201);
+      expect(replay.headers['idempotent-replay']).toBe('true');
+      expect(omissionCount(await getMetrics())).toBe(before + 2);
+      expect(idempotency.execute.mock.calls.at(-2)?.[0].requestBody).toEqual({
+        name: 'Acme',
+      });
+      expect(idempotency.execute.mock.calls.at(-1)?.[0].requestBody).toEqual({
+        name: 'Acme',
+      });
+      expect(create.create.mock.calls).toHaveLength(2);
+    },
+  );
 });

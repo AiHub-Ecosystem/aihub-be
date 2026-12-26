@@ -117,6 +117,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'auth.logout',
   'auth.user_access_tokens.revoke',
   'me.profile.read',
+  'me.legal-acceptances.create',
   'auth.web_sessions.create',
   'auth.web_sessions.verification',
   'auth.web_sessions.exchange',
@@ -132,7 +133,7 @@ describe('public route registry groups', () => {
     const v2 = buildOpenApiDocument();
     const paths = isRecord(v2) && isRecord(v2['paths']) ? v2['paths'] : {};
     const v1 = matrix.filter((entry) => entry.major === 1);
-    expect(v1).toHaveLength(57);
+    expect(v1).toHaveLength(58);
     expect(
       v1
         .filter((entry) => entry.successor === null)
