@@ -244,8 +244,9 @@ accepted share at 64 per second with grading; the limit is 75%.
   limit.
 - **Two stalls within 10 s** is too slow to start again after each 20 s pause. Its
   second run missed the sign-in limit (74.7%).
-- **Two stalls within 60 s** met both limits on five of six runners. It would not
-  have started on any of the three Production stalls.
+- **Two stalls within 60 s** met the sign-in limit in both runs and the grading
+  limit on five of six runners. It would not have started on any of the three
+  Production stalls.
 
 The `isolation` profile with the 60 s rule
 ([51885977929](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51885977929))
@@ -257,9 +258,9 @@ others. Process pressure never started.
 
 The sixth runner served 12.5 and 9.0 mixed gradings per second at 64 and 96. It
 accepted 1.3 sign-ins per second in the sign-in-only stage; every other runner in
-the table above accepted about 1.8 or more. To see whether refusing helps on such a machine,
-AIHUB was limited to 1 CPU instead of 1.5, three runners per rule. The runners
-differ between rules, so compare the columns broadly, not cell by cell:
+the table above accepted about 1.8 or more. To see whether refusing helps on such
+a machine, AIHUB was limited to 1 CPU instead of 1.5, three runners per rule. The
+runners differ between rules, so compare the columns broadly, not cell by cell:
 
 | Offered load                              | Never refuse       | 2 within 10 s      | 2 within 60 s     |
 | ----------------------------------------- | ------------------ | ------------------ | ----------------- |
