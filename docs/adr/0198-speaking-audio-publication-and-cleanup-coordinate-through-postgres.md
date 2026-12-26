@@ -64,35 +64,24 @@ candidate's Organization.
 
 ## Rollout and rollback
 
-The bridge release expands the schema compatibly and can read both object-key
-forms. It ships both sides of the new coordination protocol, controlled by
-activation state shared by request handlers and sweep workers in the same
-environment. It keeps writing the legacy form while its predecessor is a
-rollback target. The second release activates the new writes after confirming
-the bridge is deployed and pre-bridge writers and sweep workers have drained.
-Both releases honor the same activation state during blue-green overlap.
-Rolling back the application to the bridge keeps the protocol active and the
-schema expanded. With new writes enabled, the bridge is the oldest supported
-rollback target.
+Amended on 2026-12-25 by [#2383](https://github.com/AiHub-Ecosystem/aihub-be/issues/2383):
+the pre-activation publication bridge is retired. Coordinated reservation
+publication is the only publication path, and durable claim-and-lease cleanup is
+the only sweep path. Production and Sandbox were activated on 2026-11-27. Migration
+`0118_speaking_audio_publication_activation` sets `activated_at` on the
+`speaking_audio_publication_protocol` row wherever it is still `NULL`, so fresh,
+development, restored, and CI databases start on the coordinated protocol without
+a manual SQL step.
 
-Deploy the bridge with the migration defaults intact. A bridge sweep can
-claim legacy intents, which still have the same cleanup eligibility during
-overlap. Reservation destinations are eligible only after activation.
-For the second release, after draining all pre-bridge handlers and sweep
-processes, run the following on each database that serves Speaking uploads.
-
-```sql
-UPDATE speaking_audio_publication_protocol
-SET activated_at = clock_timestamp()
-WHERE id = true AND activated_at IS NULL;
-
-SELECT activated_at
-FROM speaking_audio_publication_protocol
-WHERE id = true;
-```
-
-Confirm the query returns a timestamp. This is a one-way switch. On rollback
-to the bridge, leave the timestamp and expanded schema in place.
+The `activated_at` switch remains a one-way guard for compatibility with bridge
+revisions. Never clear `activated_at` and never drop
+`speaking_audio_publication_protocol`, because a bridge revision deployed during a
+rollback still reads the timestamp and must find it set. Rolling back from the
+bridge-retiring release to the immediately preceding release is supported while
+`activated_at` stays set: the preceding release contains the coordinated protocol
+and routes every upload to it. Rolling back to any revision older than the ADR-0198
+bridge remains unsupported. Sweep reservation destinations are always eligible
+under their normal expiry and grace rules, independent of activation checks.
 
 ## Verification
 
@@ -106,7 +95,11 @@ to the bridge, leave the timestamp and expanded schema in place.
   late copy that appears after the first cleanup pass.
 - Exercise v1 with legacy and new Audio assets, foreign and expired assets, and
   sample URLs. Exercise v2 against both stored key forms.
-- Rehearse the bridge and second release against shared state through activation
-  and rollback. Verify legacy and new rows stay usable by both.
+- Exercise coordinated overlap from independent instances only, proving one
+  copy and one winning reservation key on retry and replay. Verify a database
+  built from migrations starts with `activated_at` set and never runs legacy
+  publication. Verify rollback from the bridge-retiring release to the
+  immediately preceding release keeps coordinated writes active. Legacy
+  `/original` assets already stored remain readable by both v1 and v2.
 - Keep the existing behavior assertions. Record any remaining process-local
   coordination and its upgrade trigger in the [marker ledger](https://github.com/AiHub-Ecosystem/aihub-be/issues/1732).

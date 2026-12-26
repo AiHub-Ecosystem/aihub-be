@@ -1,5 +1,6 @@
 import { publishedScopes } from '@/catalog/operations/operation-catalog';
 import { invalidRequest } from '@/common/errors/invalid-request';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import type {
@@ -86,7 +87,10 @@ function validatedEnvironments(
   }
 
   const environment = requested[0];
-  if (environment !== 'production' && environment !== 'sandbox') {
+  if (
+    environment !== AIHUB_ENVIRONMENT.production &&
+    environment !== AIHUB_ENVIRONMENT.sandbox
+  ) {
     throw invalidRequest();
   }
   return [environment];
@@ -201,8 +205,12 @@ export class CreateOrganizationApiKey {
       expiresAt,
       requiredEntitlements,
       activeKeyLimit: ACTIVE_API_KEY_LIMIT,
+      now: this.now,
     });
 
+    if (result.kind === 'expiry_elapsed') {
+      throw invalidRequest();
+    }
     if (result.kind === 'entitlements_missing') {
       throw forbidden('Organization is not entitled to the requested scopes');
     }

@@ -280,20 +280,13 @@ service_for_slot() {
 
 active_slot() {
   local tier="$1" config="$2"
-  local upstreams=()
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  if [[ "${#upstreams[@]}" -ne 1 ]]; then
+  if ! resolve_nginx_upstream "$config"; then
     printf '%s nginx config must have exactly one active upstream\n' "$tier" >&2
     return 1
   fi
-  case "${upstreams[0]}" in
-    unix:*) slot_for_socket "$tier" "${upstreams[0]#unix:}" ;;
-    *) slot_for_port "$tier" "${upstreams[0]##*:}" ;;
+  case "$nginx_upstream_address" in
+    unix:*) slot_for_socket "$tier" "${nginx_upstream_address#unix:}" ;;
+    *) slot_for_port "$tier" "${nginx_upstream_address##*:}" ;;
   esac
 }
 
@@ -757,28 +750,48 @@ probe_service_ingress() {
   fi
 }
 
+# The address the per-slot scrape upstream of a slot names (#2313). A slot with
+# a container follows that container, as slot_target does. With the socket on,
+# a slot with no container yet gets its socket, because the next container
+# Compose starts there listens on it.
+slot_scrape_target() {
+  local tier="$1" slot="$2" service
+  if [[ -n "$socket_dir" ]]; then
+    service="$(service_for_slot "$tier" "$slot")" || return 1
+    if [[ -z "$(container_id "$service")" ]] || slot_listens_on_socket "$tier" "$slot"; then
+      printf 'unix:%s/%s.sock\n' "$socket_dir" "$service"
+      return 0
+    fi
+  fi
+  printf '127.0.0.1:%s\n' "$(port_for_slot "$tier" "$slot")"
+}
+
+# Points each marked per-slot scrape upstream of a rendered config at its own
+# slot, whichever slot serves traffic (#2313). The lines keep their max_fails
+# parameter, which keeps them out of the active-upstream readers.
+render_slot_scrape_targets() {
+  local tier="$1" config="$2" slot target rendered expressions=()
+  for slot in a b; do
+    target="$(slot_scrape_target "$tier" "$slot")" || return 1
+    expressions+=(-e "s|^([[:space:]]*server[[:space:]]+)[^[:space:];]+([[:space:]]+max_fails=0;[[:space:]]*# aihub-slot-scrape ${slot})[[:space:]]*\$|\\1${target}\\2|")
+  done
+  rendered="$(mktemp "${config}.slots.XXXXXX")" || return 1
+  if sed -E "${expressions[@]}" "$config" >"$rendered" && cat "$rendered" >"$config"; then
+    rm -f "$rendered"
+    return 0
+  fi
+  rm -f "$rendered"
+  return 1
+}
+
 # An already rendered config with every upstream pointed at another slot. Used to
 # keep a policy that is not the current template: the live one, or the one a
 # release was serving with.
 retarget_config() {
-  local tier="$1" slot="$2" source="$3" output="$4" target separator=
-  if ! grep -Eq '^[[:space:]]*proxy_pass[[:space:]]+http://[^;[:space:]]+;' "$source"; then
-    printf 'retained %s nginx config %s has no upstream\n' "$tier" "$source" >&2
-    return 1
-  fi
+  local tier="$1" slot="$2" source="$3" output="$4" target
   target="$(slot_target "$tier" "$slot")" || return 1
-  # Keep the optional URI that a proxy_pass may carry, such as the fixed
-  # framework-error path. A Unix-socket target needs its colon before that URI.
-  if [[ "$target" == unix:* ]]; then
-    separator=:
-  fi
-  sed -E \
-    -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+(/[^;[:space:]]*);#\\1${target}${separator}\\2;#g" \
-    -e "s#(proxy_pass[[:space:]]+http://)unix:[^[:space:];:]+:(/[^;[:space:]]*);#\\1${target}${separator}\\2;#g" \
-    -e "s#(proxy_pass[[:space:]]+http://)(127\\.0\\.0\\.1:[0-9]+|unix:[^[:space:];:]+);#\\1${target};#g" \
-    -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-    -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-    "$source" >"$output"
+  rewrite_nginx_upstream "$tier" "$target" "$source" "$output" || return 1
+  render_slot_scrape_targets "$tier" "$output"
 }
 
 # Which nginx config a tier is rendered from: an override, else the live config
@@ -799,7 +812,7 @@ config_source() {
 }
 
 render_config() {
-  local tier="$1" slot="$2" output="$3" source="${4:-template}" template default_port target ports=()
+  local tier="$1" slot="$2" output="$3" source="${4:-template}" template default_port target
   if [[ "$source" != template ]]; then
     retarget_config "$tier" "$slot" "$source" "$output"
     return
@@ -810,29 +823,13 @@ render_config() {
     default_port=3022
     template=ops/nginx/sandbox.conf
   fi
-  mapfile -t ports < <(sed -nE \
-    -e 's#^[[:space:]]*server[[:space:]]+127\.0\.0\.1:([0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://127\.0\.0\.1:([0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    "$template" | sort -u)
-  if [[ "${#ports[@]}" -ne 1 || "${ports[0]}" != "$default_port" ]]; then
+  if ! resolve_nginx_upstream "$template" || [[ "$nginx_upstream_address" != "127.0.0.1:$default_port" ]]; then
     printf '%s nginx source must use its slot-A port %s\n' "$tier" "$default_port" >&2
     return 1
   fi
   target="$(slot_target "$tier" "$slot")" || return 1
-  if [[ "$target" == unix:* ]]; then
-    sed -E \
-      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+(/[^;[:space:]]*);#\\1${target}:\\2;#g" \
-      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-      "$template" >"$output"
-  else
-    sed -E \
-      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+#\\1${target}#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
-      -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
-      "$template" >"$output"
-  fi
+  rewrite_nginx_upstream "$tier" "$target" "$template" "$output" || return 1
+  render_slot_scrape_targets "$tier" "$output"
 }
 
 # ADR-0215 (#2208): an image that predates stored Writing practice-session
@@ -924,19 +921,26 @@ render_practice_policy() {
   printf 'false\n'
 }
 
-# Proves on the public edge that the reloaded policy answers the route itself.
+practice_block_answered() {
+  [[ "$1" =~ ^HTTP/[0-9.]+\ 503 ]] &&
+    grep -qi '^x-aihub-edge-block: writing-practice-session' <<<"$1"
+}
+
+# Proves on the public edge that the reloaded policy answers the route itself,
+# on the Sandbox hostname and for a Sandbox key on the Production one.
 # nginx returns before proxying, so the probe reaches neither AIHUB nor Writing.
 verify_practice_block() {
-  local headers=""
+  local headers="" shared_headers=""
+  local path=/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises
   if [[ -e "$STATE_DIR/rate-maintenance-sandbox" ]]; then verify_rate_maintenance sandbox; return $?; fi
   if route_withdrawn sandbox "$(active_slot sandbox "$SANDBOX_CONFIG")"; then verify_route_withdrawal sandbox; return $?; fi
   if grep -Fq "$PRACTICE_BLOCK_MARKER" "$SANDBOX_CONFIG"; then
     headers="$(curl --silent --max-time 4 --output /dev/null --dump-header - --request POST \
-      "https://${sandbox_host}/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises" \
-      2>/dev/null)" || headers=""
+      "https://${sandbox_host}${path}" 2>/dev/null)" || headers=""
+    shared_headers="$(curl_as_sandbox_key --output /dev/null --dump-header - --request POST \
+      "https://${production_host}${path}" 2>/dev/null)" || shared_headers=""
   fi
-  if [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] &&
-    grep -qi '^x-aihub-edge-block: writing-practice-session' <<<"$headers"; then
+  if practice_block_answered "$headers" && practice_block_answered "$shared_headers"; then
     return 0
   fi
   printf 'practice-session block not verified on sandbox: the practice-session route may reach a pre-assignment image. Block it per docs/operations/sandbox-provisioning.md#writing-practice-session-routing\n' >&2
@@ -969,11 +973,18 @@ apply_slots() {
       return 1
       }
     fi
+    render_sandbox_key_gates "$api_tmp" "$sandbox_tmp" || return 1
+    render_sandbox_key_route "$api_tmp" "$sandbox_tmp" || return 1
     # A policy this reload leaves as it is was proven when it went live; a
-    # Production deploy must not hinge on probing it again.
-    if [[ "$practice_block" == true ]] && cmp -s "$sandbox_tmp" "$SANDBOX_CONFIG"; then
+    # Production deploy must not hinge on probing it again. The first apply that
+    # adds the gate to the Production policy still has to prove it.
+    if [[ "$practice_block" == true ]] && cmp -s "$sandbox_tmp" "$SANDBOX_CONFIG" &&
+      [[ -n "$(sandbox_key_gate "$API_CONFIG")" ]]; then
       practice_block=false
     fi
+  else
+    render_sandbox_key_gates "$api_tmp" || return 1
+    render_sandbox_key_route "$api_tmp" || return 1
   fi
   install -o "$(id -u)" -g "$(id -g)" -m 0644 "$api_tmp" "$NGINX_STAGING/aihub-api.conf"
   if [[ "$include_sandbox" == true ]]; then
@@ -1122,20 +1133,79 @@ record_release() {
   fi
 }
 
+image_repo_digest() {
+  local image_id="$1" preferred_image="${2:-}" raw line seen=" " count=0 chosen=""
+  [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  if [[ -n "$preferred_image" ]]; then
+    [[ "$preferred_image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || return 1
+  fi
+  raw="$(sudo -n docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" 2>/dev/null)" || return 1
+  while IFS= read -r line; do
+    [[ "$line" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || continue
+    if [[ "$seen" != *" $line "* ]]; then
+      seen+="$line "
+      chosen="$line"
+      count=$((count + 1))
+    fi
+  done <<<"$raw"
+  if [[ -n "$preferred_image" ]]; then
+    [[ "$seen" == *" $preferred_image "* ]] || return 1
+    printf '%s\n' "$preferred_image"
+    return 0
+  fi
+  # Without a pinned digest reference, fail closed if zero or multiple distinct
+  # digests for this repository map to the same local image ID.
+  [[ "$count" -eq 1 ]] || return 1
+  printf '%s\n' "$chosen"
+}
+
+verify_container_release_identity() {
+  local id="$1" expected_sha="$2" expected_image="${3:-}"
+  local revision image_id image_revision configured_image preferred_image="" resolved_image
+  [[ -n "$id" ]] || return 1
+  [[ "$expected_sha" =~ ^[a-f0-9]{40}$ ]] || return 1
+  revision="$(container_revision "$id" 2>/dev/null)" || return 1
+  [[ "$revision" == "$expected_sha" ]] || return 1
+  image_id="$(sudo -n docker inspect --format '{{.Image}}' "$id" 2>/dev/null)" || return 1
+  [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  image_revision="$(sudo -n docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id" 2>/dev/null)" || return 1
+  [[ "$image_revision" == "$expected_sha" ]] || return 1
+  configured_image="$(sudo -n docker inspect --format '{{.Config.Image}}' "$id" 2>/dev/null)" || return 1
+  if [[ -n "$expected_image" ]]; then
+    [[ "$configured_image" != *@sha256:* || "$configured_image" == "$expected_image" ]] || return 1
+    preferred_image="$expected_image"
+  elif [[ "$configured_image" == *@sha256:* ]]; then
+    [[ "$configured_image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || return 1
+    preferred_image="$configured_image"
+  fi
+  resolved_image="$(image_repo_digest "$image_id" "$preferred_image")" || return 1
+  printf '%s\n' "$resolved_image"
+}
+
 # The image digest reference of the release a rollback restores. A release
-# recorded before digests were kept falls back to the digest of the image its
-# retained container ran. Never a tag: a tag can point somewhere else by now.
+# recorded before digests were kept falls back to the retained container's
+# verified revision and immutable image ID digest, never its mutable tag (#366).
 rollback_image() {
   local tier="$1" slot="$2" sha="$3" image service id
+  [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || {
+    printf 'invalid rollback revision for %s; refusing to roll back\n' "$tier" >&2
+    return 1
+  }
   image="$(awk -F '\t' -v tier="$tier" -v sha="$sha" '$3 == tier && $7 == sha && $8 != "" { image = $8 } END { print image }' "$HISTORY_FILE")"
   if [[ -z "$image" ]]; then
     service="$(service_for_slot "$tier" "$slot")" || return 1
-    id="$(container_id "$service")"
-    if [[ -n "$id" ]]; then
-      image="$(sudo -n docker inspect --format '{{.Config.Image}}' "$id" 2>/dev/null)" || image=
+    id="$(container_id "$service")" || {
+      printf 'could not inspect retained %s slot %s for release %s; refusing legacy rollback\n' "$tier" "$slot" "$sha" >&2
+      return 1
+    }
+    if [[ -z "$id" ]]; then
+      printf 'no retained %s container in slot %s for release %s; refusing to roll back by tag\n' "$tier" "$slot" "$sha" >&2
+      return 1
     fi
-    if [[ -n "$image" && "$image" != *@sha256:* ]]; then
-      image="$(sudo -n docker image inspect --format '{{index .RepoDigests 0}}' "$image" 2>/dev/null)" || image=
+    if ! image="$(verify_container_release_identity "$id" "$sha")"; then
+      printf 'retained %s container in slot %s does not match release %s or has no verifiable image digest; refusing legacy rollback\n' \
+        "$tier" "$slot" "$sha" >&2
+      return 1
     fi
   fi
   [[ "$image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || {
@@ -2041,7 +2111,7 @@ rollback() {
   rate_transition="$(rate_transition_required "$tier" "$active_id" "$AIHUB_IMAGE")" || return 1
   if [[ "$rate_transition" == true ]]; then
     write_image_env "$AIHUB_IMAGE"
-    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config"
+    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha"
     return $?
   fi
   write_image_env "$AIHUB_IMAGE"
@@ -2069,6 +2139,13 @@ rollback() {
   compose=("${rollback_compose[@]}")
   rm -f -- "$logging_override"
   candidate_id="$(container_id "$candidate_service")"
+  if ! verify_container_release_identity "$candidate_id" "$old_sha" "$AIHUB_IMAGE" >/dev/null; then
+    printf 'manual rollback candidate %s did not match release %s and digest %s; refusing to route or record rollback\n' \
+      "$candidate_service" "$old_sha" "$AIHUB_IMAGE" >&2
+    capture_resources "failed-rollback-identity-${tier}" || true
+    "${compose[@]}" stop "$candidate_service" >/dev/null 2>&1 || true
+    return 1
+  fi
   if [[ "$tier" == production ]]; then
     current_api="$old_slot"
   else
@@ -2126,6 +2203,17 @@ rollback() {
     fi
     return 1
   fi
+  if [[ "$(container_id "$candidate_service")" != "$candidate_id" ]] ||
+    ! verify_container_release_identity "$candidate_id" "$old_sha" "$AIHUB_IMAGE" >/dev/null; then
+    capture_resources "failed-rollback-identity-${tier}" || true
+    if restore_active_after_rollback_failure "$active_service" "$active_id" "$active_api" "$active_sandbox"; then
+      "${compose[@]}" stop "$candidate_service" || return 1
+      printf 'manual rollback candidate identity changed before completion; previous release restored\n' >&2
+    else
+      printf 'manual rollback candidate identity changed and recovery was not confirmed; preserve both slots for operator repair\n' >&2
+    fi
+    return 1
+  fi
   record_release rollback "$tier" "$new_slot" "$(container_revision "$active_id")" "$old_slot" "$old_sha" "$AIHUB_IMAGE"
   clear_pending
   capture_resources "rollback-confirmed-${tier}" || true
@@ -2140,7 +2228,10 @@ status_tier() {
     return 0
   fi
   service="$(service_for_slot "$tier" "$slot")"
-  id="$(container_id "$service" 2>/dev/null || true)"
+  if ! id="$(container_id "$service" 2>/dev/null)"; then
+    printf '%s active_slot=%s compose_error service=%s\n' "$tier" "$slot" "$service"
+    return 0
+  fi
   if [[ -z "$id" ]]; then
     printf '%s active_slot=%s sha=unavailable service=%s\n' "$tier" "$slot" "$service"
     return 0

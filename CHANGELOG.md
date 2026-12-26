@@ -9,6 +9,115 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.37.0] - Unreleased
+
+### Changed
+
+- **Breaking behavior change:** The five `/v2/ielts/...` Practice Content list
+  routes (`writing/task1/templates`, `writing/task2/templates`,
+  `speaking/library`, `listening/tests`, `reading/tests`) now return one
+  uniformly random item per call (or an empty array if the upstream bank is
+  empty) with `next_cursor: null` (#2608, ADR-0284). Calls are independent, so repeats
+  are possible and the full bank cannot be traversed. `limit` and `cursor` are
+  still accepted and validated (malformed `limit`, empty `cursor`, or undeclared
+  parameters still return `400 INVALID_REQUEST`), and their values are ignored;
+  `limit=500` and any non-empty `cursor` are now accepted. Response schemas and
+  the two detail routes do not change. The OpenAPI `limit` parameter removes
+  `maximum: 200` and `default: 20` to match the accepted input range.
+
+## [2.36.0] - Unreleased
+
+### Changed
+
+- Speaking v2 Part and Test grading accept at most 512 identifiers in
+  `response_ids` and 512 in `part_result_ids`. A longer list returns
+  `400 INVALID_REQUEST`. A full Speaking Test needs far fewer (#2420, ADR-0255).
+
+## [2.35.0] - Unreleased
+
+### Added
+
+- Organization audit events can name `organization.terms_changed`, for an
+  operator's change to an Organization's commercial terms (#146). `detail.terms`
+  lists the changed terms; it carries no values. This release only reads the
+  value; a later one starts recording it. The matching `/v1` change ships as
+  1.33.0.
+
+## [1.33.0] - Unreleased
+
+### Added
+
+- Organization audit events can name `organization.terms_changed`, for an
+  operator's change to an Organization's commercial terms (#146). `detail.terms`
+  lists the changed terms; it carries no values. This release only reads the
+  value; a later one starts recording it. The matching `/v2` change ships as
+  2.35.0.
+
+## [2.34.1] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/long-writing-exercises` retains the exercise and
+  returns `data.meta.exercise_id`, which the retained exercise read, grade,
+  attempt and attempt-history routes accept (#2503, ADR-0254).
+- Long Writing creation can return `409 WRITING_GENERATION_IN_PROGRESS` with
+  `retryable: true` and a `Retry-After` header.
+
+## [2.34.0] - Unreleased
+
+### Added
+
+- The `/v2/ielts/writing/practice-exercises/{exercise_id}` read, grade, attempt
+  and attempt-history routes support standalone Long Writing exercises, which
+  have no session ID or exercise index. `long_writing` is a new
+  `data.meta.type` value on the read, and that response has no `planned_types`.
+  Long Writing creation declares an optional `data.meta.exercise_id` but does
+  not return it yet; a later release starts retaining new exercises (#2503,
+  ADR-0254).
+
+### Changed
+
+- The retained grade and attempt routes accept Long Writing answers of up to
+  4,000 characters. Short Writing stays at 1,500 characters and objective text
+  answers stay at 2,000.
+
+## [2.33.0] - Unreleased
+
+### Changed
+
+- The standalone Writing micro-exercise endpoint ignores the v3-only
+  `exercise_index` and `reference` fields in `/v2` requests.
+
+## [2.32.1] - Unreleased
+
+### Changed
+
+- `https://api.aihubproduction.com` is now the one base URL for Sandbox and
+  Production, and the API key selects the environment: a key that starts with
+  `aihub_sandbox_` runs in Sandbox, and every other key runs in Production.
+  `https://sandbox.aihubproduction.com` still serves Sandbox, so existing Sandbox
+  integrations keep working without a change (#2508, ADR-0277).
+
+## [1.32.1] - Unreleased
+
+### Changed
+
+- `https://api.aihubproduction.com` is now the one base URL for Sandbox and
+  Production, and the API key selects the environment: a key that starts with
+  `aihub_sandbox_` runs in Sandbox, and every other key runs in Production.
+  `https://sandbox.aihubproduction.com` still serves Sandbox, so existing Sandbox
+  integrations keep working without a change (#2508, ADR-0277).
+
+## [2.32.0] - Unreleased
+
+### Added
+
+- A Writing practice-session generation lease conflict returns
+  `409 WRITING_GENERATION_IN_PROGRESS` with `retryable: true`; AIHUB forwards
+  a valid provider `Retry-After` value.
+
+- `WRITING_GENERATION_IN_PROGRESS`
+
 ## [2.31.0] - 2026-12-19
 
 ### Added

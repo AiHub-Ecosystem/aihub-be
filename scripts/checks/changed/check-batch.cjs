@@ -64,6 +64,7 @@ const BATCHED_GATES = [
   'test:tmp-scratch',
   'check:marker-ledger',
   'test:marker-ledger',
+  'test:provider-contract-refresh',
 ];
 
 const VERIFY_GATES = [

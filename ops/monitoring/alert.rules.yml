@@ -23,26 +23,15 @@ groups:
           description: "{{ $labels.host }} has less than 10% memory available for five minutes. Threshold is proposed pending #412 review."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#host-memory
 
-      - alert: AIHUBContainerOOM
-        expr: increase(container_oom_events_total{job="aihub-monitoring-containers",name=~"aihub.*"}[10m]) > 0
-        for: 0m
-        labels:
-          severity: critical
-          owner: aihub-operations
-        annotations:
-          summary: "An AIHUB container reported an OOM event"
-          description: "cAdvisor reports an OOM event for {{ $labels.name }} on the monitoring host. Production containers are covered by AIHUBContainerOOMKilled. Stopped-container history is not covered."
-          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
-
       - alert: AIHUBContainerRestartLoop
-        expr: changes(container_start_time_seconds{job=~"aihub-(production|monitoring)-containers",name=~"aihub.*"}[10m]) > 2
+        expr: changes(container_start_time_seconds{job="aihub-production-containers",name=~"aihub.*"}[10m]) > 2
         for: 0m
         labels:
           severity: warning
           owner: aihub-operations
         annotations:
           summary: "An AIHUB container restarted more than twice in ten minutes"
-          description: "Candidate rule: verify the deployed cAdvisor labels and restart behavior before enabling."
+          description: "{{ $labels.name }} on the Production host restarted {{ $value }} times in ten minutes. Read its logs and exit code before restarting it by hand."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
 
   - name: aihub-sandbox
@@ -306,7 +295,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "9db45e5f1a64968d1c75c3e27de39069e82c3ff7bbd42b1c31732836948404d8"
+          rules_sha256: "014652d7efe7d9f516c65a7e721c3811fbe805066648e9407b9721d87b88804f"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -323,6 +312,19 @@ groups:
 
   - name: aihub-metering
     rules:
+      # #646: any increase means a usage row was not confirmed. No report built
+      # on usage_records can see a row that never reached the table.
+      - alert: AIHUBMeteringWriteFailed
+        expr: sum by (job, reason) (increase(aihub_metering_write_failed_total{job=~"aihub-(production|sandbox)-app"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "A usage record write was not confirmed"
+          description: "{{ $labels.job }} had Metering writes fail with reason={{ $labels.reason }} in the last five minutes. Find the metering_write_failed log lines and confirm each request has a usage row, per the runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#metering-write-failures
       # #510 (ADR-0257): the gauge is computed at scrape time from stored
       # results whose original usage row is missing and unrecoverable, so a
       # firing alert means real charges need an operator billing adjustment.
@@ -337,6 +339,20 @@ groups:
           summary: "Unmetered results cannot be recovered automatically"
           description: "{{ $labels.job }} reports {{ $value }} unmetered result(s) for reason={{ $labels.reason }} for over fifteen minutes. The recovery sweep cannot write these rows; resolve each with a billing adjustment per the runbook."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#unmetered-results
+      # #1971 (ADR-0026): Organizations with hard stop fail closed and their bill
+      # is capped (ADR-0260), so only the others alert. The gauge looks back
+      # fifteen minutes, so one short burst leaves it before `for` elapses.
+      - alert: AIHUBQuotaUnverifiedSustained
+        expr: max without(instance) (aihub_quota_unverified_records{hard_stop="false"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "Billable usage keeps being recorded without a verified quota"
+          description: "{{ $labels.job }} has kept recording {{ $labels.operation }} usage without a verified quota for over fifteen minutes ({{ $value }} record(s) in the last fifteen). These Organizations have no hard stop, so successful requests are billed even past their quota. A record counted here may also have lost its usage: metering_status keeps one value by precedence (ADR-0016); check aihub_metering_incomplete_total and usage:report for the same window."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/quota-reconciliation.md#sustained-unverified-quota
 
   - name: aihub-email-outbox
     rules:
@@ -684,6 +700,19 @@ groups:
           description: "The latest {{ $labels.task }} run failed; a newer healthy or attention outcome clears this alert."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
 
+      # Same condition as AIHUBScheduledJobFailed: a warning nobody owns escalates
+      # after a day (#2132).
+      - alert: AIHUBScheduledJobStale
+        expr: (aihub_host_job_last_failure_timestamp_seconds > aihub_host_job_last_success_timestamp_seconds or (aihub_host_job_last_failure_timestamp_seconds unless aihub_host_job_last_success_timestamp_seconds)) unless aihub_host_job_last_attention_timestamp_seconds > aihub_host_job_last_failure_timestamp_seconds
+        for: 24h
+        labels:
+          severity: critical
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB scheduled job has been failing for a day"
+          description: "{{ $labels.task }} has reported failure for 24 hours without a newer healthy or attention outcome. Fix it, or open an issue with an owner."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
       - alert: AIHUBScheduledJobAttention
         expr: (aihub_host_job_last_attention_timestamp_seconds > aihub_host_job_last_success_timestamp_seconds or (aihub_host_job_last_attention_timestamp_seconds unless aihub_host_job_last_success_timestamp_seconds)) unless aihub_host_job_last_failure_timestamp_seconds > aihub_host_job_last_attention_timestamp_seconds
         for: 0m
@@ -708,6 +737,17 @@ groups:
           description: "{{ $labels.task }} last succeeded {{ $value | humanizeDuration }} ago."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
 
+      - alert: AIHUBSecurityJournalUnshippedOldest
+        expr: time() - aihub_security_journal_oldest_unshipped_timestamp_seconds > 300
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "Security journal rows are waiting to ship"
+          description: "The oldest unshipped Security journal row for {{ $labels.database }} is {{ $value | humanizeDuration }} old."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
       - alert: AIHUBHostJobsSuspended
         expr: aihub_host_jobs_suspended == 1
         for: 0m
@@ -718,6 +758,45 @@ groups:
           summary: "AIHUB host-job schedule remains suspended"
           description: "The host-job schedule suspension remains active (reason={{ $labels.reason }}); see the deployment runbook."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#scheduled-operator-jobs
+
+  # #2451: the backup job records hourly, daily and monthly outcomes
+  # separately, so an hourly success cannot clear a missing long-retention
+  # copy. Freshness uses the older covered Restore point across both
+  # databases; a task that never succeeded is covered by its activation time.
+  - name: aihub-postgres-backup-cadences
+    rules:
+      - alert: AIHUBPostgresBackupCadenceMissed
+        expr: |
+          (
+            max by (cadence) (
+              (time() - aihub_backup_cadence_covered_restore_point_seconds)
+              or
+              ((time() - aihub_backup_cadence_activated_timestamp_seconds)
+                unless on (cadence, database) aihub_backup_cadence_covered_restore_point_seconds)
+            )
+            or
+            max by (cadence) (time() - aihub_backup_cadence_activated_timestamp_seconds)
+              unless on (cadence) max by (cadence) (aihub_backup_cadence_covered_restore_point_seconds)
+          ) > on (cadence) group_left aihub_backup_cadence_max_age_seconds
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+          description: "The {{ $labels.cadence }} backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+      - alert: AIHUBPostgresBackupMissingPeriod
+        expr: aihub_backup_cadence_missing_periods > 0
+        for: 10m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB Postgres backup period is missing"
+          description: "{{ $value }} {{ $labels.cadence }} period(s) for {{ $labels.database }} have no complete dump/manifest pair. Repair each from its original hourly pair or acknowledge it with a reason; a later dump cannot relabel them."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
 
   # Written every minute by scripts/ops/host-jobs/container-watchdog.sh (#396).
   # Each event alert stays active for 15 minutes after the event.

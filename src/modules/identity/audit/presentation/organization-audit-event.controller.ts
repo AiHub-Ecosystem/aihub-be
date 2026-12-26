@@ -51,7 +51,10 @@ export class OrganizationAuditEventController {
       OrganizationAuditEventQuerySchema,
       request.query,
     );
-    const { filter, after, limit } = parseOrganizationAuditQuery(query);
+    const { filter, after, limit } = parseOrganizationAuditQuery(
+      query,
+      organizationId,
+    );
 
     const page = await this.auditEvents.read({
       context,
@@ -79,7 +82,9 @@ export class OrganizationAuditEventController {
           occurred_at: event.occurredAt.toISOString(),
         })),
         next_cursor:
-          page.next === undefined ? null : encodeAuditCursor(page.next, filter),
+          page.next === undefined
+            ? null
+            : encodeAuditCursor(page.next, filter, organizationId),
       },
       meta: { request_id: requestId },
     };

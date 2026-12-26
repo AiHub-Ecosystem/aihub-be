@@ -1323,7 +1323,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     });
     expect(first).toEqual({ created: true });
 
-    const duplicateJob = makeJob({ organizationId, idempotencyKey });
+    const duplicateJob = makeJob({ ...firstJob, jobId: makeJob().jobId });
     const second = await repository.createWithAdmission({
       job: duplicateJob,
       monthlyQuota: 10,
@@ -1342,6 +1342,63 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       }),
     ).resolves.toMatchObject({ jobId: firstJob.jobId });
   });
+
+  it.each([
+    { environment: 'production' as const, monthlyQuota: 10 },
+    { environment: 'sandbox' as const, monthlyQuota: null },
+  ])(
+    'refuses a changed body after shared expiry while the $environment job binding remains live',
+    async ({ environment, monthlyQuota }) => {
+      const organizationId = 'org_' + ulid();
+      const idempotencyKey = 'key_' + ulid();
+      const firstCreatedAt = new Date('2026-11-01T00:00:00.000Z');
+      const firstJob = makeJob({
+        organizationId,
+        environment,
+        quotaTracked: monthlyQuota !== null,
+        idempotencyKey,
+        createdAt: firstCreatedAt,
+      });
+      let admissions = 0;
+      const submit = (job: ReturnType<typeof makeJob>) =>
+        repository.createWithAdmission({
+          job,
+          monthlyQuota,
+          backlogRefusal: () => undefined,
+          hasQuotaRoom: roomFor(monthlyQuota),
+          admit: async () => {
+            admissions += 1;
+            return { admitted: true };
+          },
+        });
+
+      await expect(submit(firstJob)).resolves.toEqual({ created: true });
+      const replayAt = new Date(
+        firstCreatedAt.getTime() + 24 * 60 * 60 * 1000 - 30_000,
+      );
+      const changedJob = makeJob({
+        organizationId,
+        environment,
+        quotaTracked: monthlyQuota !== null,
+        idempotencyKey,
+        createdAt: replayAt,
+        audioAssetId: 'aud_01J00000000000000000000002',
+      });
+      await expect(submit(changedJob)).rejects.toMatchObject({
+        code: 'IDEMPOTENCY_CONFLICT',
+        httpStatus: 409,
+      });
+      expect(admissions).toBe(1);
+      await expect(
+        repository.findByIdempotencyKey({
+          organizationId,
+          environment: firstJob.environment,
+          endUserId: firstJob.endUserId,
+          idempotencyKey,
+        }),
+      ).resolves.toMatchObject({ jobId: firstJob.jobId });
+    },
+  );
 
   it('keeps the same end-user idempotency key independent across Sandbox and Production in PostgreSQL (#2402)', async () => {
     const organizationId = 'org_' + ulid();
@@ -1542,7 +1599,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         quotaTracked: monthlyQuota !== null,
       };
       const winnerJob = makeJob(jobOverrides);
-      const duplicateJob = makeJob(jobOverrides);
+      const duplicateJob = makeJob({ ...winnerJob, jobId: makeJob().jobId });
       const outcome = await repository.createWithAdmission({
         backlogRefusal: () => undefined,
         job: duplicateJob,

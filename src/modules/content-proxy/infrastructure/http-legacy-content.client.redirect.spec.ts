@@ -34,7 +34,7 @@ describe('HttpLegacyContentClient /v2', () => {
       const baseUrl = `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
       const client = new HttpLegacyContentClient(baseUrl);
       const error: unknown = await client
-        .fetchReadingTests(5, 1, REQ_ID)
+        .fetchReadingTests(REQ_ID)
         .catch((caught: unknown) => caught);
 
       expect(error).toMatchObject({

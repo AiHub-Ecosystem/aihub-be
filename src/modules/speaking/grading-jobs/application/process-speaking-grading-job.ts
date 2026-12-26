@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 
 import { AppError } from '@/common/errors/app-error';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
@@ -69,7 +70,7 @@ export class ProcessSpeakingGradingJob {
         this.dependencies.recordOutcome,
         'failed',
       );
-      if (job.environment === 'sandbox') {
+      if (job.environment === AIHUB_ENVIRONMENT.sandbox) {
         await this.dependencies.sandboxBudget
           .release(job.organizationId, job.jobId)
           .catch(() => undefined);

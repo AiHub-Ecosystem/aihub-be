@@ -44,7 +44,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | SpeakingAudioAsset                  | speaking    | 10      |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
-| SpeakingGradingJob                  | speaking    | 28      |
+| SpeakingGradingJob                  | speaking    | 29      |
 | SpeakingV2ResultOwnership           | speaking    | 7       |
 | SpeakingAudioUploadIntent           | speaking    | 12      |
 | WritingPracticeSessionAssignment    | gateway     | 4       |
@@ -66,6 +66,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | UserMfaFactor                       | auth        | 10      |
 | UserMfaRecoveryCode                 | auth        | 5       |
 | WebSession                          | auth        | 9       |
+| SecurityJournal                     | persistence | 7       |
 | BillingAdjustment                   | metering    | 11      |
 | BillingMonthClosure                 | metering    | 10      |
 
@@ -720,6 +721,7 @@ Owner: `speaking`
 | testCode               | String?   | @map("test_code")                                     |
 | partResultId           | String?   | @map("part_result_id")                                |
 | idempotencyKey         | String?   | @map("idempotency_key")                               |
+| idempotencyFingerprint | Bytes?    | @map("idempotency_fingerprint")                       |
 | status                 | String    | @default("queued")                                    |
 | leaseExpiresAt         | DateTime? | @map("lease_expires_at") @db.Timestamptz(6)           |
 | dispatchStartedAt      | DateTime? | @map("dispatch_started_at") @db.Timestamptz(6)        |
@@ -845,8 +847,8 @@ Owner: `writing`
 | environment    | String                   |                                                       |
 | organizationId | String                   | @map("organization_id")                               |
 | endUserId      | String                   | @map("end_user_id")                                   |
-| sessionId      | String                   | @map("session_id")                                    |
-| exerciseIndex  | Int                      | @map("exercise_index")                                |
+| sessionId      | String?                  | @map("session_id")                                    |
+| exerciseIndex  | Int?                     | @map("exercise_index")                                |
 | meta           | Json                     |                                                       |
 | exercise       | Json                     |                                                       |
 | plannedTypes   | Json                     | @map("planned_types")                                 |
@@ -1081,6 +1083,20 @@ Owner: `auth`
 | revokedAt     | DateTime?   | @map("revoked_at") @db.Timestamptz(6)                                    |
 | proofKeyJkt   | String?     | @map("proof_key_jkt")                                                    |
 | userAccount   | UserAccount | @relation(fields: [userAccountId], references: [id], onUpdate: NoAction) |
+
+## SecurityJournal
+
+Owner: `persistence`
+
+| Column         | Type      | Attributes                                                                        |
+| -------------- | --------- | --------------------------------------------------------------------------------- |
+| id             | String    | @id                                                                               |
+| act            | String    |                                                                                   |
+| organizationId | String?   | @map("organization_id")                                                           |
+| userAccountId  | String?   | @map("user_account_id")                                                           |
+| recordedAt     | DateTime  | @default(dbgenerated("clock_timestamp()")) @map("recorded_at") @db.Timestamptz(6) |
+| state          | Json      |                                                                                   |
+| shippedAt      | DateTime? | @map("shipped_at") @db.Timestamptz(6)                                             |
 
 ## BillingAdjustment
 

@@ -73,7 +73,7 @@ async function catchException(
       getResponse: () => response,
     }),
   } as unknown as ArgumentsHost;
-  const finalize = jest.fn().mockResolvedValue(undefined);
+  const finalize = jest.fn().mockResolvedValue('landed');
   const filter = new HttpExceptionFilter(
     {
       finalize,

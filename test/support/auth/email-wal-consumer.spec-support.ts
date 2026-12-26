@@ -182,6 +182,13 @@ class FakeReplicationClient {
     this.errorHandlers.push(handler);
   }
 
+  // pg-logical-replication 2.7 detaches its setup error listener once the
+  // connection is ready, before attaching the long-lived one.
+  off(_event: string, handler: (error: Error) => void): void {
+    const index = this.errorHandlers.indexOf(handler);
+    if (index !== -1) this.errorHandlers.splice(index, 1);
+  }
+
   removeAllListeners(): void {
     this.errorHandlers.length = 0;
   }
@@ -248,10 +255,9 @@ class FakeReplicationClient {
       });
     }
     const harness = FakeReplicationClient.harness;
-    if (harness?.rejectSubscription === true) {
-      harness.rejectSubscription = false;
-      return Promise.reject(new Error('could not start WAL streaming'));
-    }
+    const subscriptionError = harness?.subscriptionErrors.shift();
+    if (subscriptionError !== undefined)
+      return Promise.reject(subscriptionError);
     return new Promise<void>((resolve, reject) => {
       this.subscription = { resolve, reject };
       this.started = true;
@@ -313,7 +319,7 @@ export class WalHarness {
   hangingAuthenticationAttempts = 0;
   hangingSenderTimeoutQueryAttempts = 0;
   readonly senderTimeoutQueryTimeouts: Array<number | undefined> = [];
-  rejectSubscription = false;
+  readonly subscriptionErrors: Error[] = [];
   /** How many upcoming standby status writes throw instead of sending. */
   ackThrows = 0;
 

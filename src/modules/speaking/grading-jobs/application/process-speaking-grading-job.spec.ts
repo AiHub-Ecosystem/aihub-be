@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import type { ErrorCode } from '@/common/errors/error-code';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { OperationSuspensionRefusalError } from '@/modules/gateway/public/graded-pipeline';
 import {
@@ -44,25 +45,34 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.finalize).not.toHaveBeenCalled();
   });
 
-  it('returns a final-gate suspension refusal to the queue without metering', async () => {
-    const subject = harness({
-      dispatchError: new OperationSuspensionRefusalError('suspended'),
-    });
+  const refused = (code: ErrorCode) =>
+    new AppError({ code, message: 'refused', retryable: true });
 
-    await subject.processor.execute({
-      environment: job.environment,
-    });
+  it.each<[string, AppError]>([
+    ['a suspended operation', new OperationSuspensionRefusalError('suspended')],
+    ['a full AI Service', refused('AI_SERVICE_UNAVAILABLE')],
+    ['an exceeded fair share', refused('CONCURRENCY_LIMIT')],
+    ['an overloaded process', refused('SERVICE_OVERLOADED')],
+  ])(
+    'returns a job refused for %s to the queue without metering',
+    async (_reason, refusal) => {
+      const subject = harness({ refusal });
 
-    expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
-    expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
-    expect(subject.queue.enqueue).toHaveBeenCalledWith({
-      jobId: job.jobId,
-      environment: job.environment,
-      delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
-    });
-    expect(subject.repository.fail).not.toHaveBeenCalled();
-    expect(subject.finalize).not.toHaveBeenCalled();
-  });
+      await subject.processor.execute({
+        environment: job.environment,
+      });
+
+      expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
+      expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
+      expect(subject.queue.enqueue).toHaveBeenCalledWith({
+        jobId: job.jobId,
+        environment: job.environment,
+        delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+      });
+      expect(subject.repository.fail).not.toHaveBeenCalled();
+      expect(subject.finalize).not.toHaveBeenCalled();
+    },
+  );
   it('exports both worker dispatch outcomes and the latency count at zero before a job runs', async () => {
     const metrics = await getMetrics();
     for (const outcome of ['success', 'downstream_error']) {

@@ -3,6 +3,10 @@ import type { StoredOrganizationIdentityConfig } from '@/modules/identity/organi
 import type { PreparedIdentityConfigChange } from '@/modules/identity/organization-identity-configuration/application/prepare-identity-config-change';
 import { SetOrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config';
 import { SetOrganizationIdentityConfigForOperator } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config-for-operator';
+import {
+  TEST_RSA_1024_MODULUS,
+  TEST_RSA_2048_MODULUS,
+} from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { fetchRemoteJwks } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-remote-fetch';
 
@@ -12,11 +16,11 @@ const ISSUER = 'https://acme.edu';
 const JWKS_URL = 'https://acme.edu:443/jwks.json';
 const NOW = new Date('2026-12-09T00:00:00.000Z');
 
-function fixture(count: number) {
+function fixture(count: number, modulus = TEST_RSA_2048_MODULUS) {
   const jwks = {
     keys: Array.from({ length: count }, (_unused, index) => ({
       kty: 'RSA',
-      n: 'AQAB',
+      n: modulus,
       e: 'AQAB',
       kid: `key-${index}`,
     })),
@@ -143,6 +147,24 @@ describe('identity configuration input boundary (#503)', () => {
     },
   );
 
+  it.each(['owner', 'operator'] as const)(
+    '%s refuses a remote 1024-bit RSA key through the config-save path',
+    async (actor) => {
+      const { owner, operator, save, cache } = fixture(
+        1,
+        TEST_RSA_1024_MODULUS,
+      );
+
+      await expect(
+        actor === 'owner'
+          ? owner.set(ownerInput())
+          : operator.set({ ...operatorInput, jwksUrl: JWKS_URL }),
+      ).rejects.toMatchObject({ code: 'IDENTITY_JWKS_INVALID' });
+      expect(save).not.toHaveBeenCalled();
+      expect(cache.deleteJwks).not.toHaveBeenCalled();
+    },
+  );
+
   it('the operator saves 16 inline keys without DNS or a remote fetch', async () => {
     const { operator, jwks, save, cache, resolverFactory, fetcher } =
       fixture(16);
@@ -172,6 +194,21 @@ describe('identity configuration input boundary (#503)', () => {
     expect(save).not.toHaveBeenCalled();
     expect(cache.deleteJwks).not.toHaveBeenCalled();
     expect(resolverFactory).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('the operator refuses a 1024-bit inline RSA key without saving', async () => {
+    const { operator, jwks, save, cache, fetcher } = fixture(1);
+    await expect(
+      operator.set({
+        ...operatorInput,
+        publicKeysJwks: {
+          keys: [{ ...jwks.keys[0], n: TEST_RSA_1024_MODULUS }],
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'IDENTITY_JWKS_INVALID' });
+    expect(save).not.toHaveBeenCalled();
+    expect(cache.deleteJwks).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
   });
 

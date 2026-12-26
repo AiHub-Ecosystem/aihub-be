@@ -16,7 +16,7 @@ describe('ApiKeyAuthenticator', () => {
     const error = await authenticator
       .authenticate({
         value: 'not-a-key',
-        environment: 'development',
+        environment: 'development' as const,
         clientIp: '203.0.113.10',
       })
       .catch((caught: unknown) => caught);
@@ -39,7 +39,7 @@ describe('ApiKeyAuthenticator', () => {
     const error = await authenticator
       .authenticate({
         value: VALID_KEY,
-        environment: 'development',
+        environment: 'development' as const,
         clientIp: '203.0.113.10',
       })
       .catch((caught: unknown) => caught);
@@ -54,7 +54,7 @@ describe('ApiKeyAuthenticator', () => {
   it.each([
     ['sandbox key on production', ['sandbox'], 'production'],
     ['production key on sandbox', ['production'], 'sandbox'],
-  ])(
+  ] as const)(
     'rejects a %s and records the authentication failure',
     async (_label, allowedEnvironments, requestEnvironment) => {
       const { authenticator, failures } = createAuthenticator({
@@ -79,7 +79,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       revoked.authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       }),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -97,7 +97,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       expiredAuthenticator.authenticate({
         value: VALID_KEY,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       }),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -114,7 +114,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -126,7 +126,7 @@ describe('ApiKeyAuthenticator', () => {
     const { authenticator, repository, cache } = createAuthenticator(null);
     const credentials = {
       value: VALID_KEY,
-      environment: 'development',
+      environment: 'development' as const,
       clientIp: '203.0.113.10',
     };
 
@@ -162,7 +162,7 @@ describe('ApiKeyAuthenticator', () => {
     };
     const credentials = {
       value: VALID_KEY,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     };
 

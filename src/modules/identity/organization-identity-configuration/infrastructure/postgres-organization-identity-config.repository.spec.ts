@@ -1,4 +1,13 @@
+import { createRequestContext } from '@/common/request-context/request-context.factory';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
+import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import {
+  securityJournalWrites,
+  withFailingSecurityJournal,
+} from '../../../../../test/support/security-journal';
+import { PostgresOperatorOrganizationIdentityConfigRepository } from './postgres-operator-organization-identity-config.repository';
+import {
+  PostgresOrganizationIdentityConfigRepository,
   identityConfigFromRow,
   storedIdentityConfigFromRow,
 } from './postgres-organization-identity-config.repository';
@@ -53,12 +62,16 @@ describe('identityConfigFromRow', () => {
       identityConfigFromRow({
         ...row,
         jwksUrl: null,
-        publicKeysJwks: { keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }] },
+        publicKeysJwks: {
+          keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+        },
         status: 'disabled',
       }),
     ).toMatchObject({
       jwksUrl: null,
-      publicKeysJwks: { keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }] },
+      publicKeysJwks: {
+        keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+      },
       status: 'disabled',
     });
   });
@@ -66,7 +79,7 @@ describe('identityConfigFromRow', () => {
   it('keeps an inline key set at the 16-key ceiling', () => {
     const keys = Array.from({ length: 16 }, (_unused, index) => ({
       kty: 'RSA',
-      n: 'AQAB',
+      n: TEST_RSA_2048_MODULUS,
       e: 'AQAB',
       kid: `key-${index}`,
     }));
@@ -96,7 +109,7 @@ describe('identityConfigFromRow', () => {
         publicKeysJwks: {
           keys: Array.from({ length: 17 }, (_, index) => ({
             kty: 'RSA',
-            n: 'AQAB',
+            n: TEST_RSA_2048_MODULUS,
             e: 'AQAB',
             kid: `key-${index}`,
           })),
@@ -119,7 +132,14 @@ describe('identityConfigFromRow', () => {
       identityConfigFromRow({
         ...row,
         publicKeysJwks: {
-          keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB', d: 'private-material' }],
+          keys: [
+            {
+              kty: 'RSA',
+              n: TEST_RSA_2048_MODULUS,
+              e: 'AQAB',
+              d: 'private-material',
+            },
+          ],
         },
       }),
     ).toBeUndefined();
@@ -162,5 +182,286 @@ describe('storedIdentityConfigFromRow', () => {
     expect(
       storedIdentityConfigFromRow({ ...row, updatedAt: 'yesterday' }),
     ).toBeUndefined();
+  });
+});
+
+const NOW = new Date('2026-09-22T12:34:56.000Z');
+const OWNER_CONTEXT = createRequestContext({
+  requestId: 'req_01J00000000000000000000000',
+  receivedAt: NOW,
+  deadlineMs: 5_000,
+  userId: 'usr_owner',
+  organizationId: 'org_acme',
+  scopes: [],
+});
+
+function ownerSaveInput() {
+  return {
+    context: OWNER_CONTEXT,
+    userId: 'usr_owner',
+    organizationId: 'org_acme',
+    issuer: 'https://acme.edu',
+    jwksUrl: 'https://acme.edu/.well-known/jwks.json',
+    publicKeysJwks: null,
+    allowedAlgorithms: ['RS256', 'ES256'] as const,
+    maxAssertionTtlSeconds: 300,
+    sourceKind: 'url' as const,
+    keyThumbprints: [],
+  };
+}
+
+function operatorDisableInput() {
+  return {
+    requestId: 'req_01J00000000000000000000000',
+    occurredAt: NOW,
+    actorUsername: 'operator_alice',
+    organizationId: 'org_acme',
+  };
+}
+
+type OperatorConfigClient = ConstructorParameters<
+  typeof PostgresOperatorOrganizationIdentityConfigRepository
+>[0];
+
+describe('Organization identity configuration Security journal', () => {
+  it('writes organization.identity_config_set with the stored public configuration', async () => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ status: 'active' }],
+      [{ role: 'owner', status: 'active' }],
+      [{ ...row }],
+    ];
+
+    await expect(
+      new PostgresOrganizationIdentityConfigRepository(
+        prisma.client(),
+      ).saveForOwner(ownerSaveInput()),
+    ).resolves.toMatchObject({ kind: 'saved' });
+
+    expect(securityJournalWrites(prisma)).toEqual([
+      expect.objectContaining({
+        act: 'organization.identity_config_set',
+        organizationId: 'org_acme',
+        userAccountId: null,
+        state: {
+          issuer: 'https://acme.edu',
+          jwksUrl: 'https://acme.edu/.well-known/jwks.json',
+          publicKeysJwks: null,
+          allowedAlgorithms: ['RS256', 'ES256'],
+          maxAssertionTtlSeconds: 300,
+          status: 'active',
+          revision: '7',
+          jwksCacheVersion: '1',
+        },
+      }),
+    ]);
+  });
+
+  it('saves and journals an issuer of 2,048 bytes', async () => {
+    const issuer = `https://acme.edu/${'a'.repeat(2_048 - 'https://acme.edu/'.length)}`;
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ status: 'active' }],
+      [{ role: 'owner', status: 'active' }],
+      [{ ...row, issuer }],
+    ];
+
+    await expect(
+      new PostgresOrganizationIdentityConfigRepository(
+        prisma.client(),
+      ).saveForOwner({ ...ownerSaveInput(), issuer }),
+    ).resolves.toMatchObject({ kind: 'saved' });
+
+    const journal = securityJournalWrites(prisma)[0];
+    expect(journal?.act).toBe('organization.identity_config_set');
+    expect((journal?.state as { issuer?: string } | undefined)?.issuer).toBe(
+      issuer,
+    );
+  });
+
+  it('saves and journals an issuer containing a space', async () => {
+    const issuer = 'https://acme.example/issuer with space';
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ status: 'active' }],
+      [{ role: 'owner', status: 'active' }],
+      [{ ...row, issuer }],
+    ];
+
+    await expect(
+      new PostgresOrganizationIdentityConfigRepository(
+        prisma.client(),
+      ).saveForOwner({
+        ...ownerSaveInput(),
+        issuer,
+      }),
+    ).resolves.toMatchObject({ kind: 'saved' });
+    expect(securityJournalWrites(prisma)[0]?.state).toMatchObject({ issuer });
+  });
+
+  it.each<[string, string]>([
+    ['an issuer containing a space', 'https://acme.example/issuer with space'],
+    [
+      'an issuer of 2,048 bytes',
+      `https://acme.edu/${'a'.repeat(2_048 - 'https://acme.edu/'.length)}`,
+    ],
+  ])('disables and journals %s', async (_description, issuer) => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ id: 'usr_operator' }],
+      [{ id: 'org_acme' }],
+      [{ ...row, issuer }],
+      [{ ...row, issuer, status: 'disabled' }],
+    ];
+
+    await expect(
+      new PostgresOperatorOrganizationIdentityConfigRepository(
+        prisma.client() as unknown as OperatorConfigClient,
+      ).disableForOperator(operatorDisableInput()),
+    ).resolves.toMatchObject({ kind: 'disabled' });
+    expect(securityJournalWrites(prisma)[0]?.state).toMatchObject({
+      issuer,
+      status: 'disabled',
+    });
+  });
+
+  it('projects inline public keys to the allowed members in the journal state', async () => {
+    const publicKey = {
+      kty: 'RSA',
+      n: TEST_RSA_2048_MODULUS,
+      e: 'AQAB',
+      kid: 'key-1',
+      contact: 'ops@example.test',
+    };
+    const stored = {
+      ...row,
+      jwksUrl: null,
+      publicKeysJwks: { keys: [publicKey] },
+    };
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ status: 'active' }],
+      [{ role: 'owner', status: 'active' }],
+      [{ ...stored }],
+    ];
+
+    const result = await new PostgresOrganizationIdentityConfigRepository(
+      prisma.client(),
+    ).saveForOwner({
+      ...ownerSaveInput(),
+      jwksUrl: null,
+      publicKeysJwks: { keys: [publicKey] },
+    });
+
+    expect(result.kind).toBe('saved');
+    const writes = securityJournalWrites(prisma);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.state).toMatchObject({
+      publicKeysJwks: {
+        keys: [
+          { kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB', kid: 'key-1' },
+        ],
+      },
+    });
+    const entry = writes[0];
+    if (entry === undefined) {
+      throw new Error('identity configuration journal entry is missing');
+    }
+    const keys = (
+      entry.state as { publicKeysJwks: { keys: Record<string, unknown>[] } }
+    ).publicKeysJwks.keys;
+    expect(keys[0]).not.toHaveProperty('contact');
+    if (result.kind !== 'saved') {
+      throw new Error('identity configuration save did not succeed');
+    }
+    expect(result.config.publicKeysJwks?.keys[0]).toMatchObject({
+      contact: 'ops@example.test',
+    });
+  });
+
+  it('writes nothing when the owner saves an unchanged configuration', async () => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ status: 'active' }],
+      [{ role: 'owner', status: 'active' }],
+      [],
+      [{ ...row }],
+    ];
+
+    await expect(
+      new PostgresOrganizationIdentityConfigRepository(
+        prisma.client(),
+      ).saveForOwner(ownerSaveInput()),
+    ).resolves.toMatchObject({ kind: 'unchanged' });
+    expect(securityJournalWrites(prisma)).toHaveLength(0);
+  });
+
+  it('writes organization.identity_config_set when the operator disables the configuration', async () => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ id: 'usr_operator' }],
+      [{ id: 'org_acme' }],
+      [{ ...row }],
+      [{ ...row, status: 'disabled' }],
+    ];
+
+    await expect(
+      new PostgresOperatorOrganizationIdentityConfigRepository(
+        prisma.client() as unknown as OperatorConfigClient,
+      ).disableForOperator(operatorDisableInput()),
+    ).resolves.toMatchObject({ kind: 'disabled' });
+
+    const writes = securityJournalWrites(prisma);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      act: 'organization.identity_config_set',
+      organizationId: 'org_acme',
+      userAccountId: null,
+    });
+    expect(writes[0]?.state).toMatchObject({
+      status: 'disabled',
+      revision: '7',
+      jwksCacheVersion: '1',
+    });
+  });
+
+  it('fails an identity configuration save when the journal insert fails', async () => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ status: 'active' }],
+      [{ role: 'owner', status: 'active' }],
+      [{ ...row }],
+    ];
+
+    await expect(
+      new PostgresOrganizationIdentityConfigRepository(
+        withFailingSecurityJournal(prisma),
+      ).saveForOwner(ownerSaveInput()),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('fails an operator disable when the journal insert fails', async () => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      undefined,
+      [{ id: 'usr_operator' }],
+      [{ id: 'org_acme' }],
+      [{ ...row }],
+      [{ ...row, status: 'disabled' }],
+    ];
+
+    await expect(
+      new PostgresOperatorOrganizationIdentityConfigRepository(
+        withFailingSecurityJournal(prisma) as unknown as OperatorConfigClient,
+      ).disableForOperator(operatorDisableInput()),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
   });
 });

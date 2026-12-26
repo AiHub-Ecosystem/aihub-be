@@ -46,7 +46,7 @@ run_route_command() {
 }
 
 watchdog_route_step() {
-  local tier="$1" config="$2"
+  local tier="$1" config="$2" production_config="$3"
   local probe_status outcome previous= count=0 flag
   acquire_deploy_lock "$APP_DIR/.aihub-deploy.lock" || return $?
   mkdir -p "$APP_DIR/.aihub-deploy-state" || return 1
@@ -58,7 +58,7 @@ watchdog_route_step() {
   if [[ "$tier" == sandbox && ! -f "$config" ]] &&
     [[ "$(sed -n 's/^AIHUB_SANDBOX_ENABLED=//p' "$APP_DIR/.env.production" | tail -n 1 | tr -d '\r')" != true ]]; then return 0; fi
   [[ -f "$config" ]] || { log_line "route_probe_failed tier=$tier reason=config_missing"; return 1; }
-  if route_state_mismatch "$APP_DIR/.aihub-deploy-state" "$tier" "$config"; then
+  if route_state_mismatch "$APP_DIR/.aihub-deploy-state" "$tier" "$config" "$production_config"; then
     log_line "route_state_mismatch tier=$tier"
     run_route_command reconcile "$tier" ||
       { log_line "route_reconcile_failed tier=$tier"; return 1; }
@@ -105,7 +105,7 @@ watchdog_routes() {
     config="$production_config"
     [[ "$tier" != sandbox ]] || config="$sandbox_config"
     result=0
-    (watchdog_route_step "$tier" "$config") || result=$?
+    (watchdog_route_step "$tier" "$config" "$production_config") || result=$?
     if [[ "$result" != 0 && "$result" != 75 ]]; then
       log_line "route_probe_failed tier=$tier reason=route_step status=$result"
       status=1

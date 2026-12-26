@@ -14,7 +14,7 @@ import { ApiKeyRedisCache } from './api-key-redis-cache';
 describe('ApiKeyAuthenticator over the elapsed-bound cache', () => {
   const credentials = {
     value: `aihub_sk_${'C'.repeat(43)}`,
-    environment: 'production',
+    environment: 'production' as const,
     clientIp: '203.0.113.9',
   };
 

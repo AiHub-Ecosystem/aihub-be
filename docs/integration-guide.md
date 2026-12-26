@@ -32,6 +32,10 @@ changes by contract version.
 
 Use a Customer Sandbox API key with `writing.grade` to try Writing or
 `speaking.grade` to try Speaking. A key with both scopes can run both examples.
+Every call uses the base URL `https://api.aihubproduction.com`, and
+[the key selects the environment](#one-base-url-for-sandbox-and-production). Test
+with a Sandbox key only: **a Production key always runs in Production and uses
+your Production quota**, even when you meant to test.
 The examples supply `X-User-Identity: student_456` for Organizations with no
 active Identity Configuration. If your Organization has enabled verification,
 follow the [Signed User Assertion guide](#3-optional-verify-end-users-with-a-signed-user-assertion).
@@ -54,7 +58,7 @@ IDEMPOTENCY_KEY=$(uuidgen)
 Send the sample essay.
 
 ```bash
-curl -sS --max-time 160 -X POST 'https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade' \
+curl -sS --max-time 160 -X POST 'https://api.aihubproduction.com/v2/ielts/writing/task2/grade' \
   -H "X-API-Key: $SANDBOX_API_KEY" \
   -H 'X-User-Identity: student_456' \
   -H "Idempotency-Key: $IDEMPOTENCY_KEY" \
@@ -80,7 +84,7 @@ as `aihub-speaking-sample.webm` and submits it with the matching Part 1 prompt.
 ```bash
 curl -fsS --max-time 30 -o aihub-speaking-sample.webm \
   'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm' &&
-curl -sS --max-time 330 -X POST 'https://sandbox.aihubproduction.com/v2/ielts/speaking/questions/grade' \
+curl -sS --max-time 330 -X POST 'https://api.aihubproduction.com/v2/ielts/speaking/questions/grade' \
   -H "X-API-Key: $SANDBOX_API_KEY" \
   -H 'X-User-Identity: student_456' \
   -F 'audio=@aihub-speaking-sample.webm;type=audio/webm' \
@@ -121,17 +125,23 @@ The following list routes use the Organization bound to `X-API-Key`:
 
 Use a key with `practice.read`, `writing.grade`, `speaking.grade`, or
 `writing.exercise`. The caller's key is consumed at AIHUB; the request to the
-Legacy Content Backend uses AIHUB's internal credential. Practice Content
-responses carry `Cache-Control: no-store`. All list and detail routes share a budget of
-120 requests per 60 seconds per Organization. If an application needs to reuse
-these lists, fetch and cache them on its own server according to its own
-freshness policy; do not store the AIHUB response in a browser or shared HTTP
-cache.
+Legacy Content Backend uses AIHUB's internal credential. Each call returns one
+uniformly random item, or an empty array if the upstream bank is empty, with
+`next_cursor` always `null`. Calls are independent, so repeats are possible and
+these routes cannot be traversed to retrieve the full bank. `limit` and `cursor`
+are still accepted and validated (a positive decimal integer `limit`, a
+non-empty `cursor`, and no undeclared parameters, or `400 INVALID_REQUEST`), and
+their values are ignored: `limit=500` and any non-empty `cursor` are accepted.
+Practice Content responses carry `Cache-Control: no-store`. All list and detail
+routes share a budget of 120 requests per 60 seconds per Organization. Do not
+store AIHUB responses in a browser or shared HTTP cache, and do not treat a list
+response as a cacheable full bank; if your application needs to keep the
+selected item for an active session, store that item on your own server.
 
 For example:
 
 ```bash
-curl -sS 'https://api.aihubproduction.com/v2/ielts/speaking/library?limit=20' \
+curl -sS 'https://api.aihubproduction.com/v2/ielts/speaking/library' \
   -H "X-API-Key: $AIHUB_API_KEY"
 ```
 
@@ -160,7 +170,8 @@ must sanitize this markup before rendering it, including after inserting gap
 controls. Option `key` values are labels, not correct answers. Detail responses
 publish an allowlist of fields and do not publish answer keys, explanations,
 transcripts, per-user attempt counts, or upstream test references and passage
-foreign keys. Cache details on your own server under the same policy as lists.
+foreign keys. Cache details on your own server according to your own freshness
+policy; do not store AIHUB responses in a browser or shared HTTP cache.
 
 ## Compatibility promise
 
@@ -591,7 +602,7 @@ AIHUB and your team complete these steps in order:
    `/v1/organizations/{organization_id}/api-keys`; the request body must name
    the environments the key may call in `allowed_environments`, and the key is
    shown only once, so save it in your server-side secret manager immediately.
-   Keep each environment's key and base URL paired. Inviting teammates and recovering
+   Keep each environment's key in its own secret entry. Inviting teammates and recovering
    access are self-serve too, so you only need an AIHUB administrator when
    you want commercial limits or an entitlement changed on an existing
    Organization.
@@ -625,7 +636,7 @@ is sent to AIHUB by email. These are the values you supply to those endpoints.
 | --------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Organization name           | Every integration    | Your display or legal name                                                                                      |
 | Capabilities                | Every integration    | Granted automatically to a new Organization; ask an operator to change them on an existing one                  |
-| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key and base URL                                        |
+| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key                                                     |
 | Issuer (`iss`)              | Signed mode only     | Exact string; it must match the assertion character for character                                               |
 | JWKS source                 | Signed mode only     | Configure exactly one: a publicly reachable HTTPS URL on port 443, or a public JWKS document of at most 16 keys |
 | Signing algorithm and `kid` | First signed request | Use a supported algorithm (`RS256` or `ES256`) and a `kid` identifying exactly one matching public key          |
@@ -701,8 +712,9 @@ breaking change. Send one `If-Match` with one quoted value, or
 ### What AIHUB gives you
 
 - an organization id (`org_...`)
-- an API key (`aihub_sk_...`), shown **once** at creation time
-- the base URL for your environment
+- an API key (`aihub_prod_...` or `aihub_sandbox_...`), shown **once** at creation
+  time
+- the base URL, `https://api.aihubproduction.com`
 - the enabled capabilities, scopes, and environment binding for the key
 
 **Declared mode:** your backend sends a stable user ID in `X-User-Identity`
@@ -716,22 +728,46 @@ Sandbox mint route creates assertions only for the dedicated demo Organization.
 A JWKS URL lets you rotate keys without updating the saved document; with an
 inline JWKS, update the saved configuration before signing with a new key.
 
+### One base URL for Sandbox and Production
+
+Send every request to `https://api.aihubproduction.com`. The start of the API key
+selects the environment:
+
+| API key             | Environment on `https://api.aihubproduction.com` |
+| ------------------- | ------------------------------------------------ |
+| `aihub_sandbox_...` | Sandbox                                          |
+| `aihub_prod_...`    | Production                                       |
+| `aihub_sk_...`      | Production                                       |
+| No API key          | Production                                       |
+
+- **A Production key always runs in Production**, uses Production quota, and can
+  be billed. The URL does not protect you from using the wrong key, so give your
+  test setup only a Sandbox key.
+- Do not edit the start of a key. AIHUB checks the whole key and refuses an
+  altered one.
+- `aihub_sk_...` is an older key format that names no environment. If you use
+  such a key for Sandbox, create an `aihub_sandbox_...` key and revoke the old
+  one, or keep sending its Sandbox calls to
+  `https://sandbox.aihubproduction.com`. On the shared base URL, an older key that
+  allows only Sandbox is refused with `403 ENVIRONMENT_NOT_ALLOWED`.
+- `https://sandbox.aihubproduction.com` still serves Sandbox, so existing
+  integrations keep working. AIHUB will announce any retirement in advance.
+
 ### Staging and production rules
 
 The API key determines the organization. A new key is restricted to one
 environment, `production` or `sandbox`, specified in the required
 `allowed_environments` array. There is no default environment. Legacy keys
-can be restricted to more than one environment. The hostname determines the
-environment; clients do not select it with a request header. Keep staging and
-production credentials in
-separate secret-manager entries and configure the base URL alongside the
-matching key.
+can be restricted to more than one environment. The key selects between Sandbox
+and Production as described above; no other request header does. Keep staging and
+production credentials in separate secret-manager entries. If AIHUB gave you a
+staging base URL, configure it alongside the staging key.
 
 Identity configuration is Organization-owned and applies to all of that
 Organization's environments. If using Signed User Assertions, use a compatible
 issuer and key set across environments. Set the audience to `aihub` for
 Production and `aihub:sandbox` for Sandbox; select it alongside the
-environment-specific API key and base URL. Sandbox already accepts
+environment-specific API key. Sandbox already accepts
 `aihub:sandbox`, so deploy this audience change to Sandbox callers before the
 server cutover. After the cutover, Sandbox rejects assertions with the old
 `aihub` audience, while Production continues to accept only `aihub`. If your
@@ -939,9 +975,9 @@ this route. This route is for the dedicated demo Organization and its
 server-held Sandbox API key. Customer Sandbox API keys use their own
 Organization Identity Configuration and cannot call this mint route.
 
-It runs only on the sandbox hostname when the application process also has
-Sandbox runtime scope. Requests to the production hostname and requests handled
-by a Production process return `404` before API-key authentication. The mint
+It runs only in Sandbox, so it needs an `aihub_sandbox_...` key on the shared base
+URL. A request that reaches Production, with any other key or none, returns `404`
+before API-key authentication. The mint
 route is limited to 5 requests per minute per key. Its assertions use the
 `aihub:sandbox` audience, which the identity verifier accepts only in Sandbox.
 Customer assertions use the same environment-specific audiences, so a Sandbox
@@ -950,7 +986,7 @@ assertion is rejected by Production.
 ### Minting
 
 ```bash
-curl -sS -X POST 'https://sandbox.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY"   -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}'
+curl -sS -X POST 'https://api.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY"   -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}'
 ```
 
 ```json
@@ -976,13 +1012,13 @@ refused, and a deployment with no sandbox configured answers `404`.
 
 ### Using it
 
-The assertion goes into `X-User-Identity` on a normal grading call, against the
-sandbox hostname:
+The assertion goes into `X-User-Identity` on a normal grading call with the same
+Sandbox key:
 
 ```bash
-ASSERTION=$(curl -sS -X POST 'https://sandbox.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY" -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}' | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["assertion"])')
+ASSERTION=$(curl -sS -X POST 'https://api.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY" -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}' | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["assertion"])')
 
-curl -sS -X POST 'https://sandbox.aihubproduction.com/v1/ielts/speaking/grading'   -H "X-API-Key: $SANDBOX_API_KEY"   -H "X-User-Identity: $ASSERTION"   -F 'audio=@/path/to/sample.wav'   -F 'part=1'   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown'   -F 'prompt_text=Do you enjoy living in your city or hometown?'   -F 'test_type=Practice'
+curl -sS -X POST 'https://api.aihubproduction.com/v1/ielts/speaking/grading'   -H "X-API-Key: $SANDBOX_API_KEY"   -H "X-User-Identity: $ASSERTION"   -F 'audio=@/path/to/sample.wav'   -F 'part=1'   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown'   -F 'prompt_text=Do you enjoy living in your city or hometown?'   -F 'test_type=Practice'
 ```
 
 Note the path. Grading operations live under `/v1/ielts/...`, not `/v1/...`;
@@ -1012,8 +1048,9 @@ Environment with the scopes needed for the routes being tested, such as
 `writing.grade`, `writing.exercise`, or `speaking.grade`. A Sandbox key works
 only in Sandbox.
 
-Use `https://sandbox.aihubproduction.com` as the base URL when Sandbox is
-enabled for your deployment. The request uses the same Organization Identity
+Use the same base URL as Production, `https://api.aihubproduction.com`; the
+`aihub_sandbox_...` key [selects Sandbox](#one-base-url-for-sandbox-and-production).
+The request uses the same Organization Identity
 Configuration as production: send a Declared User ID when no active
 configuration exists, or a Signed User Assertion when it does. Customer
 Organization keys cannot call `POST /v1/sandbox/assertions`; that route remains
@@ -1391,11 +1428,16 @@ After completing an Audio upload, submit its `audio_asset_id` with the same
 question fields used by v2 question grading. `POST /v2/ielts/speaking/grading-jobs`
 answers `202` with `{ "job_id", "status": "queued" }` without calling the AI
 Service. You may send an `Idempotency-Key` to replay that acceptance after a
-lost response; reusing it with a different body answers `409`.
+lost response. For 24 hours from the first accepted request, the same key and
+body replay the original acceptance; a different body answers `409
+IDEMPOTENCY_CONFLICT`. After that window, the key may be reused for a new job,
+including with a different body.
 
 A `202` confirms durable acceptance; it does not guarantee success or completion
 within 15 minutes. A job expires with `JOB_EXPIRED` while still queued for 15
-minutes. A running job has no 15-minute completion deadline.
+minutes. A running job has no 15-minute completion deadline. When the AI Service
+is full or paused before AIHUB sends the job, the job returns to `queued` and
+AIHUB tries again; you do not resubmit it.
 
 The Speaking job backlog counts `queued + running` jobs, initially allowing
 **6 per Organization** and **12 across each Environment**, separately in
@@ -1446,7 +1488,7 @@ AIHUB ownership record, so their `/v2` GETs and aggregation references now
 return `NOT_FOUND`; grade them again to create owned results.
 
 If AIHUB cannot record ownership after the provider has graded a request, the
-call answers `503 DATABASE_UNAVAILABLE` (retryable) and is not metered. The
+call answers `503 DATABASE_UNAVAILABLE` (retryable) and is not billed. The
 graded result is not returned and no ownership is recorded. The `/v2` Speaking
 routes keep no replay, so a retry sends the request to the provider again and is
 graded and metered as a new call.
@@ -1455,7 +1497,8 @@ For a Part or Test, grade questions first, aggregate the question results into
 a Part, then aggregate Part results into a Test. The question response returns
 `response_id` and `part_result_id`; the Part request uses `part_result_id` and
 can select questions with `response_ids`. A Test request uses `test_id` and
-selects its results with `part_result_ids`, `response_ids`, or both. Use the
+selects its results with `part_result_ids`, `response_ids`, or both. Each list
+accepts at most 512 identifiers; a longer one returns `400 INVALID_REQUEST`. Use the
 three GET routes to read the stored question, Part, or Test result back.
 
 The v2 `test_type` values are the lowercase `practice` and `full_test`.
@@ -1752,6 +1795,13 @@ choose, or set to one of `multiple_choice_single`,
 `multiple_choice_multiple`, `choose_from_list`, `gap_filling`, `annotation`,
 `reorder`, or `short_writing`.
 
+Use the standalone micro-exercise route when your application owns session
+grouping and exercise history. Each call creates one independent exercise and
+has no practice-session path parameter. It accepts but ignores the v3-only
+`exercise_index` and `reference` fields; the v2 top-level `prompt`,
+`question_type`, and `comments` remain required, and other extra fields are
+rejected. Use the practice-session route below for a persisted exercise plan.
+
 For practice-session exercises, create and retain one UUID per session as
 `session_id`. Send `exercise_index` (a positive integer), `topic`,
 `writing_task`, `criterion`, and `error_code`. Keep `writing_task` and
@@ -1763,6 +1813,11 @@ limits. Writing selects the exercise type.
 start with any of indices 1–3. To extend an existing plan, request the next
 index after the end of the plan. Skipping past that index or changing the task
 or error code returns `409 WRITING_SESSION_CONFLICT`.
+
+If Writing is already generating the requested index, AIHUB returns
+`409 WRITING_GENERATION_IN_PROGRESS` with `retryable: true`. Honor
+`Retry-After` when present, then retry the same session, idempotency key and
+body.
 
 Use a new `Idempotency-Key` for each new request. Retry with the same session
 UUID, key, and body, and honor `Retry-After`. A replay returns the plan snapshot
@@ -1790,6 +1845,19 @@ no quota. A completed replay recorded before `exercise_id` existed carries
 none and cannot be read this way; repeat the create with a new key to obtain
 one. `data.meta.id` remains the provider identifier and grants no access.
 
+Standalone Long Writing creation uses
+`POST /v2/ielts/writing/long-writing-exercises`; it has no `session_id` or
+`exercise_index`. New responses include `data.meta.exercise_id`, which can be
+read through the same owner-scoped exercise GET, graded through the retained
+grade route, and submitted to the attempt and history routes. The GET returns
+the stored Long Writing response without `planned_types`. Existing completed
+replays from before retained IDs were added remain unchanged and cannot be
+reopened; repeat creation with a new key to receive a retained ID. After AIHUB
+completes creation, repeating the same owner, key, and body replays the same
+exercise. If a failure is ambiguous before AIHUB records completion, a retry
+may generate a different exercise until provider replay is enabled and
+verified.
+
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
 required `Idempotency-Key`. The body carries `answers` keyed by
@@ -1810,6 +1878,11 @@ stay in the denominator. An answer for a question that is not in the
 exercise, a value of the wrong type, a letter or option text that is not
 offered, or an annotation span that is out of range, splits a surrogate
 pair or overlaps another is `400 INVALID_REQUEST` with a field path.
+Long Writing answers are strings up to 4,000 characters; short-writing
+answers are limited to 1,500. A Long Writing attempt is verified only after
+every question has a successful grade for the exact submitted answer. Its
+verified score is the mean of those question scores rounded half-up to one
+decimal.
 Repeating the same key and body replays the original attempt; reusing the
 key with a changed body is `409 IDEMPOTENCY_CONFLICT`, and an intentional
 resubmission uses a new key. Submission spends no provider quota. Attempts
@@ -2054,14 +2127,14 @@ call to the AI Service and bills nothing. The AI Speaking service, however,
 has no idempotency key, so AIHUB cannot tell whether it had already finished
 the work. Never assume a retry leaves the AI Service untouched.
 
-| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                               |
-| ----------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body with the same key answers `409 IDEMPOTENCY_CONFLICT` |
-| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`       |
-| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                            |
-| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                           |
-| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                |
-| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                              |
+| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                                                                            |
+| ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Within 24 hours, resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body answers `409 IDEMPOTENCY_CONFLICT`. After 24 hours, the key can create a new job |
+| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`                                                    |
+| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                                                                         |
+| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                                                                        |
+| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                                                             |
+| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                                                                           |
 
 Look a Part or Test result up only after your first request has ended: your
 client timed out or closed the connection. A `GET` is never billed.
@@ -2199,6 +2272,7 @@ come back at the same instant:
 | `CONCURRENCY_LIMIT`                                                                      | 500–999 ms                                                                                                                                                     |
 | `CONCURRENCY_LIMIT` (Speaking upload ceiling)                                            | 1000–1999 ms                                                                                                                                                   |
 | `IDEMPOTENCY_CONFLICT` (request in flight)                                               | 2000–2999 ms                                                                                                                                                   |
+| `WRITING_GENERATION_IN_PROGRESS`                                                         | Writing's `Retry-After` when valid; absent when missing or malformed                                                                                           |
 | `QUOTA_EXCEEDED`                                                                         | Until the next UTC month starts (can be weeks), plus a fixed 0–10 minute offset                                                                                |
 | `REDIS_UNAVAILABLE`                                                                      | 1000–1999 ms                                                                                                                                                   |
 | `DATABASE_UNAVAILABLE`                                                                   | 1000–1999 ms                                                                                                                                                   |
@@ -2255,6 +2329,7 @@ separate table below.
 |  404 | `NOT_FOUND`                        | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                                                                                        | Check path and method; for v2 reads, verify the ID and User Identity                                               |
 |  409 | `IDEMPOTENCY_CONFLICT`             | Writing reused a key with a different body, or an identical Writing request is still running                                                                                                                 | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
 |  409 | `WRITING_SESSION_CONFLICT`         | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                                                                                           | Use the session's original task and error code and request an index within the plan or the next index              |
+|  409 | `WRITING_GENERATION_IN_PROGRESS`   | Writing is generating the requested practice-session exercise (`retryable: true`)                                                                                                                            | Honor `Retry-After` when present, then retry the same session, key and body                                        |
 |  409 | `WRITING_SESSION_RESTART_REQUIRED` | A Sandbox practice session is assigned to Writing Dev while Dev dispatch is paused                                                                                                                           | Start a new session with a new UUID and idempotency key                                                            |
 |  410 | `API_VERSION_RETIRED`              | The URI names a retired Public API major (`retryable: false`); a known route names `details.successor` or a null successor with `client_impact`, and an unknown method or path names the major documentation | Follow the published successor or client impact                                                                    |
 |  413 | `PAYLOAD_TOO_LARGE`                | Request body exceeded the operation's limit                                                                                                                                                                  | Reduce the essay or audio size to fit the route limit                                                              |
@@ -2274,6 +2349,14 @@ separate table below.
 |  503 | `RETRY_BUDGET_UNAVAILABLE`         | Reserved: AIHUB no longer returns this code; a Redis failure while checking graded admission is `REDIS_UNAVAILABLE`                                                                                          | If you handle it, treat it as `REDIS_UNAVAILABLE`: retry after `retry_after_ms`                                    |
 |  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                  | Writing: same `Idempotency-Key`; Speaking: see [Retrying Speaking safely](#retrying-speaking-safely)               |
 |  500 | `INTERNAL_ERROR`                   | Fault on our side; always `retryable: false`                                                                                                                                                                 | Do not retry automatically. Report it with the `request_id`                                                        |
+
+When an authenticated request fails body validation, `error.details` maps the
+JSON Pointer of each invalid field to a reason, for example
+`{ "/essay": "Expected string" }`. It lists at most 50 fields and 8 KiB. When
+more fields failed, `details` also has the key `truncated`: fix the listed
+fields and send the request again. A pointer longer than 512 characters is
+returned with `*` in place of names the contract does not declare. Read these
+reasons while debugging; do not match on their text.
 
 ### Signed identity configuration errors
 
@@ -2323,6 +2406,31 @@ through restart, restore, or flush, a still-valid assertion may be accepted
 again during its remaining validity window. An attacker holding both an
 assertion and a matching API key may also win its first-use race.
 
+### When you cannot connect at all
+
+If a connection to AIHUB times out before you receive any HTTP response, the
+request may never have reached us. One known cause is your outbound IP address.
+The network protection in front of AIHUB drops all traffic from addresses that
+have a poor abuse reputation. AIHUB cannot switch it off or exempt an address.
+Shared addresses, such as those of hosted CI runners and some cloud egress
+ranges, are the most likely to be affected, because other users of the same
+address shape its reputation.
+
+Typical signs are a TCP connection timeout on port 443, with no TLS handshake
+and no `request_id`, while the same call works from another network.
+
+1. Find the public IP address your servers use for outbound traffic.
+2. Look it up on [AbuseIPDB](https://www.abuseipdb.com/). Addresses with an
+   abuse confidence score above 15% are currently blocked.
+3. If it is above that, send AIHUB traffic from a different address, preferably
+   a static one used only by you, or ask AbuseIPDB to review the score. A block
+   can also end by itself once the score falls, but there is no fixed time.
+4. If the score is low, or you cannot change the address, contact AIHUB support
+   with the address, the hostname, and the UTC time of a failed attempt. There
+   is no `request_id` for a connection that never arrived.
+
+Retrying from the same address does not help while it is blocked.
+
 ### Rate-limit header fields
 
 Responses from a rate-limited route, `429` refusals included, describe your
@@ -2371,22 +2479,29 @@ parallelism**. Your total per minute may be well within limits while thirty
 essays grade simultaneously. The fix is a queue with a bounded worker pool,
 not a longer delay.
 
+You can also get `CONCURRENCY_LIMIT` below your own concurrency limit. While
+several Organizations use the same AI Service, AIHUB divides its capacity
+equally between them. A request over your share waits up to 2 seconds for a slot
+and is then refused. Another Organization's burst therefore cannot use up your
+share.
+
 ### Prioritized load shedding
 
-When the AI Services cannot keep up, AIHUB refuses some requests immediately
-instead of queueing them all and grading none. The refusal is `503
+When an AI Service cannot serve even an Organization that is within its share,
+AIHUB refuses new grading requests immediately instead of queueing them all and
+grading none. The refusal is `503
 SERVICE_OVERLOADED`, `retryable: true`, with `Retry-After` and
 `retry_after_ms`. It is decided from the route alone, before AIHUB reads the
 request body, so it arrives in milliseconds and you can retry it safely: a
 refused request created nothing and used no quota.
 
-Routes fall into three tiers, and AIHUB sheds from the lowest one upward:
+Routes fall into three tiers, and AIHUB sheds only the lowest one:
 
-| Tier          | Routes                                                                                                                                                 | When it is refused                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                                          |
-| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Only when the AI Services stay fully saturated |
-| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | First                                          |
+| Tier          | Routes                                                                                                                                                 | When it is refused                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                              |
+| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Never                              |
+| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | When the AI Services are saturated |
 
 `critical` covers the calls you need in order to keep operating, so a
 saturation never stops you from authenticating, rotating a key, or reading your
@@ -2416,6 +2531,7 @@ next one to flood.
 - [ ] Signed only: signing private key never leaves your infrastructure
 - [ ] Signed only: active Organization owner configured the exact issuer and one public JWKS source on HTTPS port 443
 - [ ] Signed only: current `kid` and signing algorithm match exactly one usable JWKS key
+- [ ] Production servers can [open a connection](#when-you-cannot-connect-at-all) to `https://api.aihubproduction.com`, tested from the address they will use
 - [ ] At least one successful staging request verified before production access
 
 ### Every request

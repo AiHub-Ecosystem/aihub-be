@@ -10,6 +10,7 @@ import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
   MeteringStatus,
+  MeteringWriteResult,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
 import type {
@@ -41,9 +42,6 @@ export const METERING_WRITE_TIMEOUT_MS = 100;
 
 const NOOP_LOGGER: MeteringFailureLoggerPort = {
   writeFailed: () => undefined,
-};
-const NOOP_QUOTA_COUNTER: Pick<QuotaCounterPort, 'increment'> = {
-  increment: async () => undefined,
 };
 const NOOP_TELEMETRY: MeteringTelemetryPort = {
   recordWorkerDispatch: () => undefined,
@@ -176,8 +174,8 @@ export class MeteringService implements MeteringFinalizerPort {
     private readonly logger: MeteringFailureLoggerPort = NOOP_LOGGER,
     private readonly quotaCounter: Pick<
       QuotaCounterPort,
-      'increment'
-    > = NOOP_QUOTA_COUNTER,
+      'increment' | 'release'
+    >,
     private readonly catalog: Readonly<
       Record<string, Pick<OperationDef, 'meteringMode' | 'downstream'>>
     > = OPERATION_CATALOG,
@@ -185,26 +183,37 @@ export class MeteringService implements MeteringFinalizerPort {
     private readonly undeliveredRepository: UndeliveredResponseRepositoryPort = NOOP_UNDELIVERED_REPOSITORY,
   ) {}
 
-  async finalize(input: MeteringFinalizeInput): Promise<void> {
+  async finalize(input: MeteringFinalizeInput): Promise<MeteringWriteResult> {
     let record = buildUsageRecord(input, this.catalog);
+    const spend = {
+      organizationId: input.organizationId,
+      requestId: input.requestId,
+      ...(input.occurredAt === undefined
+        ? {}
+        : { occurredAt: input.occurredAt }),
+    };
+    let counted = false;
     if (input.quotaTracked === true && record.billableRequests === 1) {
       try {
-        await this.quotaCounter.increment({
-          organizationId: input.organizationId,
-          ...(input.occurredAt === undefined
-            ? {}
-            : { occurredAt: input.occurredAt }),
-        });
+        counted = (await this.quotaCounter.increment(spend)) === 'counted';
       } catch {
         record = { ...record, meteringStatus: 'quota_unverified' };
       }
     }
-    // Announced only once the record is final, after the quota mutation that
-    // can still change the status. A reader that learns the status earlier
-    // would report `missing_usage` for a record persisted as
-    // `quota_unverified`.
-    input.onStatusWritten?.(record.meteringStatus);
+    input.onRecordResolved?.(record.meteringStatus);
     const outcome = await this.writeBounded(record);
+    // Announced only for a row the insert confirmed (#646), and so also after
+    // the quota mutation that can still change the status.
+    if (outcome === 'landed') {
+      input.onStatusWritten?.(record.meteringStatus);
+    }
+    if (outcome === 'failed' && counted) {
+      try {
+        await this.quotaCounter.release(spend);
+      } catch {
+        // Compensation failure is visible as quota drift; the scrubber heals it.
+      }
+    }
     // Stamped only once the write outcome is known: an abort landing during
     // the write must not record an Undelivered response beside a record that
     // definitively failed to land (ADR-0258). A timed-out write may still
@@ -229,6 +238,7 @@ export class MeteringService implements MeteringFinalizerPort {
         operation: input.operation,
       });
     }
+    return outcome;
   }
 
   async recordUndeliveredResponse(
@@ -265,7 +275,7 @@ export class MeteringService implements MeteringFinalizerPort {
 
   private async writeBounded(
     record: UsageRecord,
-  ): Promise<'landed' | 'failed' | 'timeout'> {
+  ): Promise<MeteringWriteResult> {
     const startedAt = performance.now();
     const outcome = await this.runBounded(async () =>
       this.repository.insert(record),
@@ -288,14 +298,14 @@ export class MeteringService implements MeteringFinalizerPort {
 
   private async runBounded(
     run: () => Promise<void>,
-  ): Promise<'landed' | 'failed' | 'timeout'> {
+  ): Promise<MeteringWriteResult> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = Symbol('timedOut');
     const timeout = new Promise<typeof timedOut>((resolve) => {
       timer = setTimeout(() => resolve(timedOut), METERING_WRITE_TIMEOUT_MS);
     });
-    // The insert that outlives the race still lands when it lands; nothing
-    // retries it, so it cannot duplicate a record another attempt wrote.
+    // The insert that outlives the race still lands when it lands. A retry of
+    // it cannot duplicate the record: the insert keeps one row per request ID.
     const landed = Promise.resolve()
       .then(run)
       .then(() => ({ kind: 'landed' as const }))

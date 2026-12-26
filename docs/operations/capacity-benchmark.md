@@ -80,6 +80,10 @@ repetitions in the Actions summary and artifact. Its runner is 4-vCPU; record
 that shape when comparing the measured 1.5-CPU AIHUB container with the shared
 2-vCPU Production host. The result is not an exact Production capacity claim.
 
+Each stage starts only after AIHUB sheds nothing and no downstream pool has a
+queue, so one stage's overload does not refuse the next stage's requests. The
+run fails if that takes more than two minutes. The recovery stage does not wait.
+
 During each stage, k6 scrapes `/metrics` once per second. The report includes
 offered and completed rates (completed rate uses the configured hold interval),
 route p50/p95/p99, response shares, and per-route error counts,
@@ -151,6 +155,79 @@ host details with any baseline shared with issues #268, #273, #328, #398, or
 #224 (#114 is closed and superseded). A result describes only this workload
 and its recorded runner; it is not an exact capacity claim for the shared
 2-vCPU Production host.
+
+## Offender/victim isolation
+
+`BENCHMARK_PROFILE=isolation bun run capacity:benchmark`, or the workflow's `isolation` profile, runs the ADR-0255 section 11 scenario on the same disposable stack. It never targets Production or Sandbox. It measures relative isolation on one runner and is never quoted as host capacity.
+
+One victim Organization sends 3 requests per second in every stage, split evenly over Writing Task 2, Speaking JSON, and Speaking v2 Part grading. A stage has a 20-second warm-up, 120 seconds of contention, and 30 seconds of recovery. Only the offender changes between stages:
+
+| Arm               | Offender during contention                                                      |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `control`         | None.                                                                           |
+| `same_operation`  | One Organization, three API keys, 12 requests per second, half of them slow.    |
+| `tenant_slow`     | The same, all slow. The provider still answers the victim normally.             |
+| `provider_slow`   | The same, all slow, and the victim's requests are slow too.                     |
+| `aggregation_max` | Speaking v2 Part grading with 512 owned `response_ids`, the contract's maximum. |
+| `jwks_max`        | Valid Signed User Assertions checked against an inline set of 16 keys.          |
+| `assertion_abuse` | 50 assertions per second with a known key ID and a wrong signature.             |
+| `login_storm`     | 16 password logins per second.                                                  |
+
+A slow request takes 8 seconds in the stub instead of 2. The offender's rates exceed its allowance on purpose, so `max_concurrent=20` decides what it holds. Before each stage the runner restarts AIHUB and empties Redis, so an adaptive limit or a rate window cannot leak into the next stage. Three controls run at the start, middle, and end. The run stops after the first control when AIHUB accepts no request on one of the victim's routes.
+
+Each stage in `isolation-results.json` records, for both Organizations, requests, goodput, accepted p50/p95/p99, refusals by HTTP status and error code, and mean and peak held concurrency. It also records fair-share queue depth, downstream pool queueing, Postgres pool wait, ownership-query and usage-insert latency from `pg_stat_statements`, async Speaking queue age, CPU time, RSS, heap, external memory, and event-loop delay. The event-loop and heap samples come from the application's own process-pressure sampler, so they compare directly with the `AIHUB_PROCESS_PRESSURE_*` settings. Refusals are also counted as each caller sees them, beside the shedding level and the number of shed requests, because a request shed before authentication is logged without its Organization.
+
+These limits apply to the evidence:
+
+- `429 CONCURRENCY_LIMIT` covers both the Organization's concurrency permit and its dispatch fair share. The report cannot split them; the fair-share queue depth shows when the second one was in play.
+- The profile submits no asynchronous Speaking job, so its queue age only shows that nothing else queued one.
+- `login_storm` measures a cost that ADR-0255 section 6 accepts. A breach there is recorded, not treated as a broken bound.
+
+### Tolerance and verdicts
+
+A victim route is `isolated` when its p95 stays within the recorded ratio of the median control p95 and its accepted share stays at or above the recorded minimum. Both must hold, because refusing the victim lowers its accepted p95. Fewer than 100 victim requests on a route makes the verdict `inconclusive`.
+
+The tolerance comes from controls, before the validation run it judges:
+
+1. Run the `isolation` profile. Every verdict is `uncalibrated`, and the summary prints the tolerance its controls support: the worst control p95 over the median of its own repetition, rounded up to 0.05 and never below 1.05, and the lowest control accepted share.
+2. Commit that value as `isolation-tolerance.json` beside the benchmark's Compose file, with `calibratedFrom` naming the run.
+3. Run the profile again. This is the validation run. Do not change the tolerance to fit its result.
+
+A tolerance applies only to the victim workload it names. Changing the victim rate, the phase lengths, the stub latency, or the Redis delay makes verdicts `uncalibrated` again.
+
+### Process pressure
+
+#### Speaking v2 identifier maximum
+
+[Run 51819798366](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51819798366) (`260a17317`, three runners) chose the maximum of 512 identifiers per list (#2420). One Organization sent Part grading at 12 requests per second with a growing `response_ids` list, beside a normal second Organization:
+
+| Identifiers | Body    | Ownership read, mean (ms) | Ownership read, highest (ms) | Event loop p50 (ms) | CPU (s)   | Highest p95 ratio of the other Organization |
+| ----------: | ------- | ------------------------- | ---------------------------: | ------------------- | --------- | ------------------------------------------: |
+|          16 | 0.5 KiB | 0.07-0.10                 |                         0.61 | 21.4-21.5           | 23.5-29.7 |                                       1.005 |
+|          64 | 2.1 KiB | 0.20-0.27                 |                         2.98 | 21.5-21.6           | 26.5-28.2 |                                       1.007 |
+|         256 | 8.2 KiB | 1.30-1.61                 |                         5.97 | 21.4-21.6           | 22.9-29.4 |                                       1.006 |
+|       1,024 | 33 KiB  | 1.56-1.97                 |                         6.74 | 21.6-21.7           | 24.4-32.9 |                                       1.008 |
+|       4,096 | 132 KiB | 2.14-2.83                 |                        14.30 | 22.3-23.5           | 31.6-44.0 |                                       1.018 |
+|       7,912 | 255 KiB | 2.80-3.71                 |                        27.21 | 25.5-28.9           | 44.2-57.1 |                                       1.038 |
+
+Up to 1,024 identifiers the event loop stays where the controls have it (21.3 to 21.5 ms), and CPU time is 4% to 11% above 16 identifiers on the same runner. At 4,096 the event loop slows and CPU time is 34% to 55% higher. No request waited for a PostgreSQL connection at any size, the offender was held at its `max_concurrent` of 20, and the other Organization lost no request. A Test can send two lists, so 512 each keeps one request within 1,024.
+
+Measure again when the ownership table, its query or Speaking admission changes, or before raising the maximum. A larger list needs a build with a higher `SPEAKING_V2_MAX_RESULT_IDS`; commit `260a17317` holds the workflow profile.
+
+The workflow's `pressure` profile looks for the `AIHUB_PROCESS_PRESSURE_*` thresholds (#2424). It sends only the victim's traffic, judged against the same tolerance, while AIHUB itself runs short of a resource:
+
+| Arm                                              | Shortage                                                                          |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `cpu_50`, `cpu_30`, `cpu_20`, `cpu_15`, `cpu_10` | The container's CPU limit drops from 1.5 to 0.5, 0.3, 0.2, 0.15, or 0.1 cores.    |
+| `heap_60`, `heap_75`, `heap_85`                  | Live objects fill the V8 heap to that share of its limit before the stage starts. |
+
+These arms run only by name, so the `isolation` profile does not include them.
+
+`pressureCandidates` compares both signals between stages that broke the victim and stages that did not. It leaves out stages with shed requests, because load shedding breaks the victim whatever the pressure is. One sample over a threshold starts a refusal that lasts at least the 20-second hold window, so a threshold must sit above the highest sample of every isolated stage. It must also sit below the p95 of the breached stages, or the refusal would not stay active. A candidate exists only when `separates` is true.
+
+[Run 51701602919](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51701602919) (2026-12-25, `58d9c580c`) supports entering at 200 ms event-loop delay and leaving below 120 ms. Isolated stages peaked at 107 ms, and every runner passed 400 ms at 0.2 cores, where the victim's p95 broke by 17% to 42%. The automatic check separated the signal on only one of three runners, because it uses the breached p95; the choice compares peaks, which is what the governor reacts to. Heap has no candidate: p95 held up to a ratio of 0.904. The evidence and its limits are in [#2423](https://github.com/AiHub-Ecosystem/aihub-be/issues/2423#issuecomment-8052962431).
+
+`BENCHMARK_ISOLATION_ARMS`, `BENCHMARK_ISOLATION_CONTROLS`, `BENCHMARK_ISOLATION_MINIMUM_SAMPLES`, `BENCHMARK_ISOLATION_VICTIM_RATE_RPS`, `BENCHMARK_ISOLATION_{WARMUP,CONTENTION,RECOVERY}_SECONDS`, `BENCHMARK_ISOLATION_AGGREGATION_IDS`, and `BENCHMARK_STUB_LONG_LATENCY_MS` change the run.
 
 ## JWKS key-set cardinality
 

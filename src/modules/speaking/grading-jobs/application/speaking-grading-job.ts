@@ -76,6 +76,7 @@ export interface SpeakingGradingJob extends SpeakingGradingJobOwner {
    */
   readonly quotaUnverified: boolean;
   readonly idempotencyKey?: string;
+  readonly idempotencyFingerprint?: string;
   readonly audioAssetId: string;
   readonly request: SpeakingGradingJobRequest;
   readonly status: SpeakingGradingJobStatus;

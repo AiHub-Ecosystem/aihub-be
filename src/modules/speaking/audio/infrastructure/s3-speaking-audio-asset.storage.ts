@@ -1,5 +1,6 @@
 import { Blob } from 'node:buffer';
 import { Readable } from 'node:stream';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
@@ -381,7 +382,7 @@ export class S3SpeakingAudioAssetStorage
     }
 
     const bucket =
-      environment === 'production'
+      environment === AIHUB_ENVIRONMENT.production
         ? this.configured.productionBucket
         : this.configured.sandboxBucket;
     if (bucket === undefined) {

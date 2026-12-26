@@ -1,44 +1,19 @@
 import { Blob } from 'node:buffer';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import type { UserIdentityMode } from '@/common/request-context/request-context';
-import { createRequestContext } from '@/common/request-context/request-context.factory';
+import {
+  captureIdentityError,
+  createIdentityContext,
+} from '../../../test/support/downstream/identity-context.spec-support';
 import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { speakingGradingJsonAdapter } from './speaking-grading-json.adapter';
 import {
   parseSpeakingGradingError,
-  requiredSpeakingIdentityHeaders,
-  requiredSpeakingUserId,
   speakingGradingAdapter,
 } from './speaking-grading.adapter';
 
-function captureError(action: () => unknown): unknown {
-  try {
-    action();
-  } catch (error) {
-    return error;
-  }
-  throw new Error('Expected the action to throw');
-}
-
 function capture(name: string): unknown {
   return fixtureJson('ai-speaking', name);
-}
-
-function context(
-  userId?: string,
-  organizationId: string | null = 'org_acme',
-  identityMode: UserIdentityMode | null = 'declared_id',
-) {
-  return createRequestContext({
-    requestId: 'req_01M2MNRPCGCT96P54KDBE82MH7',
-    receivedAt: new Date(),
-    deadlineMs: 5_000,
-    ...(organizationId === null ? {} : { organizationId }),
-    ...(userId === undefined ? {} : { userId }),
-    ...(identityMode === null ? {} : { identityMode }),
-    scopes: [],
-  });
 }
 
 const audio = {
@@ -48,7 +23,7 @@ const audio = {
 };
 
 function expectBothTransportsToReject(
-  identity: ReturnType<typeof context>,
+  identity: ReturnType<typeof createIdentityContext>,
   code: string,
 ): void {
   const actions = [
@@ -68,70 +43,25 @@ function expectBothTransportsToReject(
       ),
   ];
   for (const action of actions) {
-    expect(captureError(action)).toMatchObject({ code });
+    expect(captureIdentityError(action)).toMatchObject({ code });
   }
 }
 
-describe('requiredSpeakingUserId', () => {
-  it('returns the End-User ID exactly as resolved', () => {
-    expect(requiredSpeakingUserId(context('Student@Example.COM'))).toBe(
-      'Student@Example.COM',
-    );
-  });
-
-  // ADR-0053: visible ASCII only, at most 256 characters, so neither a
-  // control character nor an over-long value reaches a header or form field.
-  it.each([
-    ['a missing', undefined, 'USER_IDENTITY_REQUIRED'],
-    ['a blank', '  ', 'USER_IDENTITY_REQUIRED'],
-    ['a control-character', 'student\u0001id', 'INVALID_USER_IDENTITY'],
-    ['a newline', 'student\nid', 'INVALID_USER_IDENTITY'],
-    ['a spaced', 'student id', 'INVALID_USER_IDENTITY'],
-    ['an over-length', 's'.repeat(257), 'INVALID_USER_IDENTITY'],
-  ])(
-    'refuses %s End-User ID before a downstream request exists',
-    (_name, userId, code) => {
-      expect(
-        captureError(() => requiredSpeakingUserId(context(userId))),
-      ).toMatchObject({ code });
-    },
-  );
-});
-
 describe('Speaking identity headers', () => {
-  it('changes only the Organization header when the same End-User belongs to another Organization', () => {
-    const first = requiredSpeakingIdentityHeaders(
-      context('same-user', 'org_first'),
-    );
-    const second = requiredSpeakingIdentityHeaders(
-      context('same-user', 'org_second'),
-    );
-
-    expect(second).toEqual({
-      ...first,
-      'x-aihub-organization-id': 'org_second',
-    });
-  });
-
-  it.each(['declared_id', 'signed_assertion'] satisfies UserIdentityMode[])(
-    'forwards the resolved %s identity mode',
-    (identityMode) => {
-      expect(
-        requiredSpeakingIdentityHeaders(
-          context('same-user', 'org_first', identityMode),
-        )['x-aihub-user-identity-mode'],
-      ).toBe(identityMode);
-    },
-  );
-
   it('fails closed for a missing Organization on both transports', () => {
     expect.assertions(2);
-    expectBothTransportsToReject(context('same-user', null), 'INTERNAL_ERROR');
+    expectBothTransportsToReject(
+      createIdentityContext('same-user', null),
+      'INTERNAL_ERROR',
+    );
   });
 
   it('fails closed for a blank Organization on both transports', () => {
     expect.assertions(2);
-    expectBothTransportsToReject(context('same-user', '  '), 'INTERNAL_ERROR');
+    expectBothTransportsToReject(
+      createIdentityContext('same-user', '  '),
+      'INTERNAL_ERROR',
+    );
   });
 
   it.each([
@@ -143,7 +73,7 @@ describe('Speaking identity headers', () => {
     (_name, organizationId) => {
       expect.assertions(2);
       expectBothTransportsToReject(
-        context('same-user', organizationId),
+        createIdentityContext('same-user', organizationId),
         'INTERNAL_ERROR',
       );
     },
@@ -151,7 +81,7 @@ describe('Speaking identity headers', () => {
   it('fails closed for a missing End-User ID on both transports', () => {
     expect.assertions(2);
     expectBothTransportsToReject(
-      context(undefined, 'org_first'),
+      createIdentityContext(undefined, 'org_first'),
       'USER_IDENTITY_REQUIRED',
     );
   });
@@ -159,7 +89,7 @@ describe('Speaking identity headers', () => {
   it('fails closed for a blank End-User ID on both transports', () => {
     expect.assertions(2);
     expectBothTransportsToReject(
-      context('  ', 'org_first'),
+      createIdentityContext('  ', 'org_first'),
       'USER_IDENTITY_REQUIRED',
     );
   });
@@ -167,7 +97,7 @@ describe('Speaking identity headers', () => {
   it('fails closed for a missing identity mode on both transports', () => {
     expect.assertions(2);
     expectBothTransportsToReject(
-      context('same-user', 'org_first', null),
+      createIdentityContext('same-user', 'org_first', null),
       'INTERNAL_ERROR',
     );
   });

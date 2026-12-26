@@ -53,6 +53,13 @@ interface ProvisionResult {
   readonly poolerSecretMode: number | null;
 }
 
+interface ProvisionOptions {
+  readonly existingPoolerSecretIdFile?: boolean;
+  readonly missingPolicy?: 'runtime' | 'pgbouncer';
+  readonly poolerSecretDestinationConfigured?: boolean;
+  readonly poolerRuntimePoolMax?: string;
+}
+
 function applicationBudget(application: string) {
   return {
     application,
@@ -148,6 +155,7 @@ function runProvision(
   environment = 'development',
   bundles: Record<string, unknown> = credentials(),
   productionBundles?: Record<string, Record<string, string>>,
+  options: ProvisionOptions = {},
 ): ProvisionResult {
   mkdirSync(temporaryRoot, { recursive: true });
   const workspace = mkdtempSync(join(temporaryRoot, 'vault-provision-'));
@@ -163,8 +171,30 @@ function runProvision(
 
     const runtimeSecretFile = join(workspace, 'runtime-secret-id');
     const poolerSecretFile = join(workspace, 'pooler-secret-id');
+    const policyDirectory = join(workspace, 'ops', 'vault', 'policies');
+    mkdirSync(policyDirectory, { recursive: true });
+    for (const role of ['runtime', 'pgbouncer'] as const) {
+      if (options.missingPolicy === role) continue;
+      const policyName = `aihub-${environment}-${role}`;
+      const policySource = join(
+        repositoryRoot,
+        'ops',
+        'vault',
+        'policies',
+        `${policyName}.hcl`,
+      );
+      if (existsSync(policySource)) {
+        writeFileSync(
+          join(policyDirectory, `${policyName}.hcl`),
+          readFileSync(policySource, 'utf8'),
+        );
+      }
+    }
     if (existingRuntimeSecret) {
       writeFileSync(runtimeSecretFile, 'existing-secret-id');
+    }
+    if (options.existingPoolerSecretIdFile === true) {
+      writeFileSync(poolerSecretFile, 'existing-pooler-secret-id');
     }
 
     const captureFile = join(workspace, 'captured-vault-calls.json');
@@ -178,7 +208,7 @@ function runProvision(
         pathToFileURL(provisioner).href,
       ],
       {
-        cwd: repositoryRoot,
+        cwd: workspace,
         encoding: 'utf8',
         env: {
           ...process.env,
@@ -187,8 +217,11 @@ function runProvision(
           AIHUB_VAULT_CREDENTIALS_DIR: credentialsDirectory,
           AIHUB_VAULT_AGENT_CIDR: '172.16.2.1/32',
           AIHUB_VAULT_SECRET_ID_FILE: runtimeSecretFile,
-          AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE: poolerSecretFile,
-          AIHUB_POSTGRES_POOL_MAX_RUNTIME: '1',
+          AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE:
+            options.poolerSecretDestinationConfigured === false
+              ? ''
+              : poolerSecretFile,
+          AIHUB_POSTGRES_POOL_MAX_RUNTIME: options.poolerRuntimePoolMax ?? '1',
           AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE: '1',
           AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ: '1',
           AIHUB_POSTGRES_POOL_MAX_EMAIL_DAILY_BUDGET: '1',
@@ -280,6 +313,121 @@ function kvPutPaths(result: ProvisionResult): string[] {
     .filter((call) => call.args[0] === 'kv' && call.args[1] === 'put')
     .map((call) => call.args[2] ?? '');
 }
+
+function mutatingVaultCalls(result: ProvisionResult): CapturedVaultCall[] {
+  return result.calls.filter(
+    (call) =>
+      call.args[0] === 'policy' ||
+      call.args[0] === 'write' ||
+      (call.args[0] === 'kv' && call.args[1] === 'put'),
+  );
+}
+
+it.each([
+  ['auth-mfa.json', 'development'],
+  ['email-limits.json', 'production'],
+] as const)(
+  'preflights missing late bundle %s before changing Vault or Secret ID state',
+  (fileName, environment) => {
+    const bundles: Record<string, unknown> = credentials();
+    delete bundles[fileName];
+
+    const result = runProvision(
+      'success',
+      true,
+      environment,
+      bundles,
+      undefined,
+      {
+        existingPoolerSecretIdFile: true,
+      },
+    );
+
+    expect(result.status).toBe(1);
+    expect(mutatingVaultCalls(result)).toEqual([]);
+    expect(result.runtimeSecretContents).toBe('existing-secret-id');
+    expect(result.poolerSecretContents).toBe('existing-pooler-secret-id');
+  },
+);
+
+it.each([
+  [
+    'missing Secret ID destination',
+    { poolerSecretDestinationConfigured: false },
+    'AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE is required',
+  ],
+  [
+    'invalid pool-size setting',
+    { poolerRuntimePoolMax: '0' },
+    'AIHUB_POSTGRES_POOL_MAX_RUNTIME is required',
+  ],
+  [
+    'missing PgBouncer policy input',
+    { missingPolicy: 'pgbouncer' as const },
+    'policy file cannot be read: aihub-development-pgbouncer',
+  ],
+  [
+    'missing runtime policy input',
+    { missingPolicy: 'runtime' as const },
+    'policy file cannot be read: aihub-development-runtime',
+  ],
+] as const)(
+  'preflights %s before changing Vault or Secret ID state',
+  (_case, options, message) => {
+    const result = runProvision(
+      'success',
+      true,
+      'development',
+      credentials(),
+      undefined,
+      { ...options, existingPoolerSecretIdFile: true },
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(mutatingVaultCalls(result)).toEqual([]);
+    expect(result.runtimeSecretContents).toBe('existing-secret-id');
+    expect(result.poolerSecretContents).toBe('existing-pooler-secret-id');
+  },
+);
+
+it('preflights an invalid PgBouncer budget before changing Vault state', () => {
+  const bundles: Record<string, unknown> = credentials();
+  bundles['database-pooler.json'] = { max_connections: 100 };
+
+  const result = runProvision(
+    'success',
+    true,
+    'development',
+    bundles,
+    undefined,
+    {
+      existingPoolerSecretIdFile: true,
+    },
+  );
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    'credential bundle has an invalid schema: database-pooler.json',
+  );
+  expect(mutatingVaultCalls(result)).toEqual([]);
+  expect(result.runtimeSecretContents).toBe('existing-secret-id');
+  expect(result.poolerSecretContents).toBe('existing-pooler-secret-id');
+});
+
+it('does not provision optional PgBouncer when its bundle is absent', () => {
+  const bundles: Record<string, unknown> = credentials();
+  delete bundles['database-pooler.json'];
+
+  const result = runProvision('success', false, 'development', bundles);
+
+  expect(result.status).toBe(0);
+  expect(result.runtimeSecretExists).toBe(true);
+  expect(result.poolerSecretExists).toBe(false);
+  expect(kvPutPaths(result)).not.toContain(
+    'secret/aihub/development/database-pooler',
+  );
+});
 
 describe('Vault runtime realm provisioning (ADR-0244)', () => {
   it('writes the Sandbox signer only to the Sandbox realm and leaves shared paths alone', () => {
@@ -432,6 +580,9 @@ describe('Sandbox provisioning refuses Production copies (#2374)', () => {
       );
       expect(result.stdout + result.stderr).not.toContain('carried-over-value');
       expect(sandboxKvPuts(result)).toEqual([]);
+      expect(mutatingVaultCalls(result)).toEqual([]);
+      expect(result.runtimeSecretExists).toBe(false);
+      expect(result.poolerSecretExists).toBe(false);
     },
   );
 
@@ -492,6 +643,9 @@ describe('Sandbox provisioning refuses Production copies (#2374)', () => {
       'Vault command failed: Production bundle read (resend)',
     );
     expect(sandboxKvPuts(result)).toEqual([]);
+    expect(mutatingVaultCalls(result)).toEqual([]);
+    expect(result.runtimeSecretExists).toBe(false);
+    expect(result.poolerSecretExists).toBe(false);
   });
 
   it('never reads Production bundles for a Production run', () => {
@@ -559,6 +713,9 @@ describe('Vault runtime Secret ID provisioning', () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr.includes(message)).toBe(true);
+    expect(result.stderr).toContain(
+      'prior Vault or Secret ID changes may already be partially applied',
+    );
     expect(result.runtimeSecretExists).toBe(false);
     expect(result.poolerSecretExists).toBe(false);
     expectNoSecretSentinels(result.stdout + result.stderr);

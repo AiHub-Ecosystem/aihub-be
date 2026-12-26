@@ -27,7 +27,7 @@ other monitoring. Route checks run after the unhealthy-only restart loop, so a
 slow or hung route command cannot delay those restarts. Blue-green commands wait
 at most 180 seconds for the lock. Each route command has a 150-second deadline
 and a five-second forced-stop grace, covering the worst withdrawal smoke
-(three attempts over four five-second requests, plus pauses) and rollback apply.
+(three attempts over five five-second requests, plus pauses) and rollback apply.
 Its child blue-green command
 inherits that same locked descriptor, so cron needs neither `AIHUB_IMAGE` nor
 deployment-only environment. It probes the active nginx upstream's `/health`
@@ -99,6 +99,29 @@ Every path on the withdrawn public HTTPS host, including `/health`, returns
   }
 }
 ```
+
+### Sandbox keys on the Production hostname
+
+[ADR-0277](../adr/0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
+lets a Sandbox key arrive on the Production hostname, so a gate on Sandbox also
+covers that traffic (#2507). When the rendered Sandbox policy carries a
+withdrawal, rate-format maintenance or the practice-session block, the same
+render adds one `aihub-sandbox-key-gate` block to the Production policy. It
+answers a request whose `X-API-Key` starts with `aihub_sandbox_` exactly as the
+Sandbox hostname does, and leaves every other request alone. Both policies go
+live in one nginx reload, and removing the Sandbox gate removes both.
+
+- After a Sandbox route change the script proves the gate on both hostnames. It
+  sends `X-API-Key: aihub_sandbox_edge-gate-probe` to the Production one, which
+  is a prefix and not a key. A gate that is not proven there undoes the change.
+- The watchdog also compares the Sandbox flag with the Production policy, so a
+  missing or leftover withdrawal gate there is reconciled like any other drift.
+- The gate does not count as a Production withdrawal in the gauge or the alert.
+- **Withdrawing Production, or placing it in maintenance, stops everything on the
+  Production hostname, Sandbox-key traffic included.** Sandbox stays reachable on
+  its own hostname.
+
+### Precedence and signals
 
 Planned rate-format maintenance takes precedence: only its 503 handler renders,
 and its existing `/health` and `/ready` exceptions remain. Removing maintenance

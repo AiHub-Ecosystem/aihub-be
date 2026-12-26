@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type {
   GradedAdmissionDecision,
   GradedAdmissionPort,
@@ -85,7 +86,10 @@ describe('admitGradedRequest', () => {
   it('does not track a monthly quota for a sandbox key', async () => {
     const { port, calls } = portReturning({ stage: 'admitted' });
 
-    await admitGradedRequest(port, { ...input, environment: 'sandbox' });
+    await admitGradedRequest(port, {
+      ...input,
+      environment: AIHUB_ENVIRONMENT.sandbox,
+    });
 
     expect(calls[0]?.monthlyRequestQuota).toBeNull();
   });

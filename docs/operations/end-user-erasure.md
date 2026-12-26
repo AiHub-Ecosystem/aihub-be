@@ -6,8 +6,7 @@ This runbook covers erasure of one `(organization_id, end_user_id)` subject acro
 
 - Confirm the customer's support reference and the exact Organization and End-User ID. Both are required for every subject operation.
 - The workflow fences the subject in `UserIdentityGuard` as soon as it starts. New requests for that subject receive `409 END_USER_ERASURE_IN_PROGRESS` with `retryable: false`.
-- Run every command against the tier whose runtime data is being erased. `--target production` and `--target sandbox` must name the database's actual deployment.
-- The Production tier also runs the control-plane steps. A Sandbox invocation executes only Sandbox steps.
+- Run every command from the Production tier, with `--target production` on `erase`, `erase-resume` and `erase-abandon`. The workflow lives in the control-plane database and one operation covers both tiers, so there is no Sandbox-only erasure; `--target sandbox` is refused.
 
 ## Start
 
@@ -22,7 +21,7 @@ After reviewing it, repeat the same command without `--dry-run true`. `--reviewe
 ## Status
 
 ```sh
-bun run cli end-user:erasure-status --organization <org_id> --end-user <end_user_id> --target production
+bun run cli end-user:erasure-status --organization <org_id> --end-user <end_user_id>
 ```
 
 The output has one coarse workflow line (`in_progress`, `action_required`, `completed`, or `abandoned`) and one row per step with its environment, status, attempts, safe error code, and update time. It never prints request bodies, tokens, object keys, or provider responses.
@@ -30,7 +29,7 @@ The output has one coarse workflow line (`in_progress`, `action_required`, `comp
 ## Resume
 
 ```sh
-bun run cli end-user:erase-resume --organization <org_id> --end-user <end_user_id> --actor <operator> --target production
+bun run cli end-user:erase-resume --organization <org_id> --end-user <end_user_id> --reason <support_reference> --actor <operator> --target production
 ```
 
 Resume re-arms `unresolved` and `action_required` steps. It cannot turn an unresolved provider boundary into a completed one.
@@ -45,7 +44,7 @@ Abandon stops automatic retries and releases the admission fence, but keeps the 
 
 ## Scheduled sweep
 
-The host crontab runs `end-user-erase-sweep` every five minutes on each tier. The sweep claims leased steps for its own environment, executes them, and records the outcome. Leases use the Postgres clock, so a stale worker cannot overwrite a replacement claim.
+The host crontab runs `end-user-erase-sweep` every five minutes on each tier. The sweep claims leased steps for its own environment, executes them, and records the outcome. The Sandbox sweep records its progress in the Production control plane through the `aihub_sandbox_reader` login, which can change Sandbox steps only. Leases use the Postgres clock, so a stale worker cannot overwrite a replacement claim.
 
 ## Writing provider credentials
 

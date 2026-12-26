@@ -22,10 +22,12 @@ describe('background-completed grading billing', () => {
       records.push(record);
     },
   };
-  const quota: Pick<QuotaCounterPort, 'increment'> = {
+  const quota: Pick<QuotaCounterPort, 'increment' | 'release'> = {
     increment: async ({ organizationId }) => {
       increments.push(organizationId);
+      return 'counted';
     },
+    release: async () => undefined,
   };
   const metering = new MeteringService(usage, undefined, quota);
   const idempotency = new IdempotencyService(
@@ -40,6 +42,7 @@ describe('background-completed grading billing', () => {
       environment: 'production',
       actorId: 'student_1',
       quotaTracked: true,
+      quotaUnverified: true,
       settled: false,
     };
   }
@@ -120,27 +123,38 @@ describe('background-completed grading billing', () => {
     }
 
     expect(
-      records.map(({ requestId, billableRequests, billingBasis }) => ({
-        requestId,
-        billableRequests,
-        billingBasis,
-      })),
+      records.map(
+        ({ requestId, billableRequests, billingBasis, meteringStatus }) => ({
+          requestId,
+          billableRequests,
+          billingBasis,
+          meteringStatus,
+        }),
+      ),
     ).toEqual([
-      { requestId: 'req_first', billableRequests: 0, billingBasis: 'response' },
+      {
+        requestId: 'req_first',
+        billableRequests: 0,
+        billingBasis: 'response',
+        meteringStatus: 'quota_unverified',
+      },
       {
         requestId: 'req_first:background',
         billableRequests: 1,
         billingBasis: 'background_completion',
+        meteringStatus: 'quota_unverified',
       },
       {
         requestId: 'req_retry_1',
         billableRequests: 0,
         billingBasis: 'response',
+        meteringStatus: 'quota_unverified',
       },
       {
         requestId: 'req_retry_2',
         billableRequests: 0,
         billingBasis: 'response',
+        meteringStatus: 'quota_unverified',
       },
     ]);
     expect(increments).toEqual(['org_acme']);

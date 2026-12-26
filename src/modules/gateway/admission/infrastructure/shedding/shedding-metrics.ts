@@ -6,7 +6,7 @@ let shedLevelValue = 0;
 
 new Gauge({
   name: 'aihub_shed_level',
-  help: 'Prioritized load-shedding level: 0 none, 1 best-effort, 2 standard as well.',
+  help: 'Prioritized load-shedding level: 0 none, 1 best-effort.',
   registers: [registry],
   collect() {
     this.set(shedLevelValue);

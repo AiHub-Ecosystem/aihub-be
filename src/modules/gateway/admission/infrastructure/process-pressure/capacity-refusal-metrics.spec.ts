@@ -3,6 +3,7 @@ import { Registry } from '@prometheus-io/client';
 import {
   recordCapacityRefusal,
   recordPressureSignal,
+  recordPressureStart,
 } from './capacity-refusal-metrics';
 
 describe('capacity refusal metrics', () => {
@@ -17,6 +18,20 @@ describe('capacity refusal metrics', () => {
       /aihub_process_pressure_active\{signal="event_loop"\} 1/,
     );
     expect(payload).toMatch(/aihub_process_pressure_active\{signal="heap"\} 0/);
+  });
+
+  it('counts pressure starts from a zero sample', async () => {
+    const registry = new Registry();
+
+    recordPressureStart('event_loop', registry);
+
+    const payload = await registry.metrics();
+    expect(payload).toMatch(
+      /aihub_process_pressure_starts_total\{signal="event_loop"\} 1/,
+    );
+    expect(payload).toMatch(
+      /aihub_process_pressure_starts_total\{signal="heap"\} 0/,
+    );
   });
 
   it('counts one refusal once and stays stable across concurrent scrapes', async () => {

@@ -118,6 +118,14 @@ function shape(draft: OrganizationAuditDraft): Shape {
         detail: { entitlement: draft.entitlement },
         outcome: 'applied',
       };
+    case 'organization.terms_changed':
+      return {
+        targetType: 'organization',
+        targetId: draft.organizationId,
+        targetLabel: draft.name,
+        detail: { terms: [...draft.terms] },
+        outcome: 'applied',
+      };
     case 'organization.renamed':
       return {
         targetType: 'organization',

@@ -76,14 +76,17 @@ $env:AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE = 'C:\secure\aihub-vault\staging\secre
 bun run vault:provision
 ```
 
-The helper validates every bundle before its first KV write. A `sandbox` run
-also reads `secret/aihub/production/<name>` for each bundle it writes, so the
-operator token needs read access to the Production realm. It refuses the run
-when a Sandbox value appears anywhere in the Production bundle of the same
-name, whatever the field is called and including single keys inside an encoded
-key set; key identifiers (`key_id`, `current_key_id`) may match. The error names
-the bundle and field, never the value, and an unreadable Production bundle
-fails the run too. `sandbox-assertion` has no Production counterpart. The
+The helper preflights every selected credential bundle, required Secret ID
+destination setting, and policy file before its first Vault write or Secret ID
+replacement.
+
+A `sandbox` run also reads `secret/aihub/production/<name>` for each bundle it
+writes, so the operator token needs read access to the Production realm. It
+refuses the run when a Sandbox value appears anywhere in the Production bundle
+of the same name, whatever the field is called and including single keys inside
+an encoded key set; key identifiers (`key_id`, `current_key_id`) may match. The
+error names the bundle and field, never the value, and an unreadable Production
+bundle fails the run too. `sandbox-assertion` has no Production counterpart. The
 copies [ADR-0244](../../docs/adr/0244-sandbox-is-its-own-deployment-secret-realm.md)
 decision 6 still names are exempt: `ai-speaking`, `ai-writing`,
 `legacy-content-backend` and `web-session`. Each leaves the exemption list in
@@ -211,7 +214,9 @@ field.
 Postgres login for the Sandbox process that can select the Organization,
 API-key, and identity-configuration columns used for request authentication,
 including `organizations.created_by_user_account_id` for the Sandbox account cap,
-and update only `api_keys.last_used_at`. It cannot change control-plane data.
+and update `api_keys.last_used_at`. It also reads the End-User erasure fence and
+records progress on Sandbox erasure steps, which row policies enforce
+(ADR-0231). It cannot change any other control-plane data.
 
 `email-limits.json` holds `email_send_budget_url`, a dedicated login on the
 Production database with access only to `email_daily_send_budgets`, and

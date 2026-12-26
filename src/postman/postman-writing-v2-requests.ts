@@ -337,7 +337,8 @@ export function writingV2Folder(): Record<string, unknown> {
           method: 'GET',
           header: [{ key: 'Accept', value: 'application/json' }],
           url: '{{baseUrl}}/v2/ielts/writing/task1/templates',
-          description: 'Lists Task 1 writing templates with cursor pagination.',
+          description:
+            'Returns one uniformly random Task 1 writing template, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored.',
         },
         event: [
           {
@@ -355,7 +356,8 @@ export function writingV2Folder(): Record<string, unknown> {
           method: 'GET',
           header: [{ key: 'Accept', value: 'application/json' }],
           url: '{{baseUrl}}/v2/ielts/writing/task2/templates',
-          description: 'Lists Task 2 writing templates with cursor pagination.',
+          description:
+            'Returns one uniformly random Task 2 writing template, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored.',
         },
         event: [
           {

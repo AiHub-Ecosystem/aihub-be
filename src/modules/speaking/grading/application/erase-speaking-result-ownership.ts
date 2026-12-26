@@ -4,7 +4,7 @@ export class EraseSpeakingResultOwnership {
   constructor(
     private readonly repository: Pick<
       SpeakingV2ResultOwnershipPort,
-      'eraseByEndUser'
+      'countByEndUser' | 'eraseByEndUser'
     >,
   ) {}
 
@@ -16,5 +16,13 @@ export class EraseSpeakingResultOwnership {
     limit: number,
   ): Promise<number> {
     return this.repository.eraseByEndUser(input, limit);
+  }
+
+  /** Ownership rows left for a later batch. */
+  async countRemaining(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return this.repository.countByEndUser(input);
   }
 }

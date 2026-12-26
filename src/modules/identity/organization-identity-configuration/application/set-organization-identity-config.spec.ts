@@ -8,6 +8,7 @@ import type {
   SaveOrganizationIdentityConfigResult,
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import type { JwksCachePort } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { jsonWebKeyThumbprint } from './jwk-thumbprint';
@@ -21,7 +22,9 @@ const saved: StoredOrganizationIdentityConfig = {
   jwksCacheVersion: '4',
   issuer: 'https://acme.edu',
   jwksUrl: null,
-  publicKeysJwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+  publicKeysJwks: {
+    keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+  },
   allowedAlgorithms: ['RS256'],
   maxAssertionTtlSeconds: 300,
   status: 'active',
@@ -321,7 +324,9 @@ describe('SetOrganizationIdentityConfig issuer control', () => {
       setter.set({
         ...setInput(),
         jwksUrl: null,
-        publicKeysJwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+        publicKeysJwks: {
+          keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+        },
       }),
     ).rejects.toMatchObject({ code: 'IDENTITY_JWKS_INVALID' });
 

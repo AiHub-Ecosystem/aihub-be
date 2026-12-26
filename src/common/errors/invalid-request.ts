@@ -9,7 +9,8 @@ import { AppError } from './app-error';
  * caller tells them what to try next. Authenticated callers (API key or User
  * Access JWT) receive the failing paths and reasons in `details`.
  *
- * Failing paths are always recorded in `diagnostic` for the operator log.
+ * `diagnostic` goes to the plaintext operator log, so it may hold schema-owned
+ * names and fixed reasons but never a name or value the caller sent (#1213).
  */
 export function invalidRequest(
   cause?: unknown,

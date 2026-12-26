@@ -5,7 +5,7 @@ export class EraseSpeakingGradingJobs {
   constructor(
     private readonly repository: Pick<
       SpeakingGradingJobRepositoryPort,
-      'countLiveByEndUser' | 'eraseByEndUser'
+      'countByEndUser' | 'countLiveByEndUser' | 'eraseByEndUser'
     >,
   ) {}
 
@@ -17,6 +17,11 @@ export class EraseSpeakingGradingJobs {
     limit: number,
   ): Promise<number> {
     return this.repository.eraseByEndUser(input, limit);
+  }
+
+  /** Jobs left for a later batch. */
+  async countRemaining(input: ErasureSubject): Promise<number> {
+    return this.repository.countByEndUser(input);
   }
 
   async countLive(input: ErasureSubject): Promise<number> {

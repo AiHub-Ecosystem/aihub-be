@@ -4,6 +4,7 @@ import {
   parseQuotaMonth,
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
+import type { QuotaCounterRestorePort } from './quota-counter.port';
 import type {
   QuotaCounterOverwritePort,
   QuotaOrganizationSnapshot,
@@ -31,6 +32,15 @@ export interface QuotaReconciliationSummary {
 export type QuotaReconciliationEvent =
   | { readonly type: 'reconciled'; readonly result: QuotaReconciledResult }
   | { readonly type: 'preview'; readonly result: QuotaReconciledResult }
+  | {
+      readonly type: 'never_lower';
+      readonly organizationId: string;
+      readonly month: string;
+      readonly postgresCount: number;
+      readonly redisCount: number | null;
+      /** `preserved` kept a higher surviving counter; `raised` wrote the durable count. */
+      readonly outcome: 'preserved' | 'raised';
+    }
   | {
       readonly type: 'drift_corrected';
       readonly organizationId: string;
@@ -190,8 +200,10 @@ function orderedSnapshots(
 
       // Graded admission refuses at `count >= quota`, so a count equal to the
       // quota is over the allowance here too (#1747): the report must agree
-      // with enforcement at the boundary.
+      // with enforcement at the boundary. A quota of 0 with no usage is an
+      // Organization without Production access (ADR-0271), not an overage.
       const overQuota =
+        snapshot.billableRequestCount > 0 &&
         snapshot.billableRequestCount >= snapshot.monthlyRequestQuota;
       return {
         organizationId: snapshot.organizationId,
@@ -291,6 +303,8 @@ export class QuotaReconciliationService {
       readonly dryRun?: boolean;
       readonly driftThresholdAbs?: number;
       readonly driftThresholdFraction?: number;
+      /** The restore path's compare-and-set counter; required with neverLower. */
+      readonly restoreCounter?: QuotaCounterRestorePort;
     } = {},
   ): Promise<QuotaReconciliationSummary> {
     const target = parseTargetMonth(requestedMonth, this.now());
@@ -320,6 +334,53 @@ export class QuotaReconciliationService {
     }
 
     for (const snapshot of snapshots) {
+      if (options.restoreCounter !== undefined) {
+        // A restore leaves the database older than Redis: only raise a
+        // counter, never lower a surviving one, and never read a missing key
+        // as zero usage (ADR-0265, ADR-0275).
+        const restore = options.restoreCounter;
+        let redisCount: number | null;
+        try {
+          redisCount = await restore.readNullable({
+            organizationId: snapshot.organizationId,
+            month: target.month,
+          });
+        } catch {
+          failRun(snapshot.organizationId);
+        }
+        let outcome: 'preserved' | 'raised' =
+          redisCount !== null && redisCount > snapshot.billableCount
+            ? 'preserved'
+            : 'raised';
+        if (
+          outcome === 'raised' &&
+          (redisCount === null || redisCount < snapshot.billableCount) &&
+          options.dryRun !== true
+        ) {
+          try {
+            outcome = await restore.raiseOnly({
+              organizationId: snapshot.organizationId,
+              month: target.month,
+              count: snapshot.billableCount,
+            });
+          } catch {
+            failRun(snapshot.organizationId);
+          }
+        }
+        emit({
+          type: 'never_lower',
+          organizationId: snapshot.organizationId,
+          month: target.month,
+          postgresCount: snapshot.billableCount,
+          redisCount,
+          outcome,
+        });
+        if (snapshot.overQuota) {
+          overQuota += 1;
+        }
+        reconciled += 1;
+        continue;
+      }
       let currentCount: number;
       try {
         currentCount = await this.counterPort.read({

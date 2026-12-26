@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -28,6 +28,7 @@ import {
   taggedMetricValues,
 } from '../support/capacity-benchmark-utils.mjs';
 import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
+import { runIsolationProfile } from './capacity-isolation.mjs';
 
 /** @typedef {'writing_task1' | 'writing_task2' | 'speaking_multipart' | 'speaking_json'} GradingRouteName */
 /** @typedef {'login' | 'refresh' | 'web_session_exchange'} AuthRouteName */
@@ -78,6 +79,10 @@ const stubLatencyMs = positiveInteger(
 );
 const stubErrorRate = Number(process.env.BENCHMARK_STUB_ERROR_RATE ?? '0');
 const maxVUs = positiveInteger(process.env.BENCHMARK_MAX_VUS ?? '256');
+const profile = process.env.BENCHMARK_PROFILE ?? 'baseline';
+const stubLongLatencyMs = positiveInteger(
+  process.env.BENCHMARK_STUB_LONG_LATENCY_MS ?? '8000',
+);
 const argon2MaxConcurrency = positiveInteger(
   process.env.BENCHMARK_ARGON2_MAX_CONCURRENCY ?? '2',
 );
@@ -111,7 +116,7 @@ const artifactDirectory = path.join(
 
 if (process.argv.includes('--help')) {
   process.stdout.write(
-    'Run the isolated capacity benchmark. Configure BENCHMARK_STAGE_RATES_RPS, BENCHMARK_DURATION, BENCHMARK_MINIMUM_GRADING_SAMPLES, BENCHMARK_REPETITION, BENCHMARK_REDIS_RTT_MS, BENCHMARK_STUB_LATENCY_MS, BENCHMARK_STUB_ERROR_RATE, BENCHMARK_MAX_VUS, BENCHMARK_ARGON2_MAX_CONCURRENCY, BENCHMARK_ARGON2_THREADPOOL_SIZE, and BENCHMARK_ARGON2_BURST_RATE_RPS.\n',
+    'Run the isolated capacity benchmark. BENCHMARK_PROFILE=isolation runs the offender/victim profile instead of the baseline; see docs/operations/capacity-benchmark.md for its settings. Configure BENCHMARK_STAGE_RATES_RPS, BENCHMARK_DURATION, BENCHMARK_MINIMUM_GRADING_SAMPLES, BENCHMARK_REPETITION, BENCHMARK_REDIS_RTT_MS, BENCHMARK_STUB_LATENCY_MS, BENCHMARK_STUB_ERROR_RATE, BENCHMARK_MAX_VUS, BENCHMARK_ARGON2_MAX_CONCURRENCY, BENCHMARK_ARGON2_THREADPOOL_SIZE, and BENCHMARK_ARGON2_BURST_RATE_RPS.\n',
   );
   process.exit(0);
 }
@@ -123,6 +128,7 @@ if (
     return index > 0 && (previousRate === undefined || rate <= previousRate);
   }) ||
   !/^\d+s$/.test(duration) ||
+  !['baseline', 'isolation'].includes(profile) ||
   redisRttMs % 2 !== 0 ||
   !Number.isFinite(stubErrorRate) ||
   stubErrorRate < 0 ||
@@ -140,42 +146,16 @@ if (maxVUs > maxLoadVUs) {
 const benchmarkRevision = gitRevision();
 await mkdir(artifactDirectory, { recursive: true });
 const harnessSnapshotDirectory = path.join(artifactDirectory, 'harness');
-await mkdir(harnessSnapshotDirectory, { recursive: true });
-const k6ScriptSnapshot = path.join(
-  harnessSnapshotDirectory,
-  'capacity-benchmark-k6.js',
-);
-const utilsScriptSnapshot = path.join(
-  harnessSnapshotDirectory,
-  'capacity-benchmark-utils.mjs',
-);
-const argon2ProbeScriptSnapshot = path.join(
-  harnessSnapshotDirectory,
-  'argon2-contention-probe.mjs',
-);
-await Promise.all([
-  copyFile(
-    path.join(
-      repositoryRoot,
-      'scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js',
+const harnessSnapshots = ['k6', 'probes', 'support'];
+await Promise.all(
+  harnessSnapshots.map(async (folder) =>
+    cp(
+      path.join(path.dirname(composeFile), folder),
+      path.join(harnessSnapshotDirectory, folder),
+      { recursive: true },
     ),
-    k6ScriptSnapshot,
   ),
-  copyFile(
-    path.join(
-      repositoryRoot,
-      'scripts/ops/capacity-benchmark/support/capacity-benchmark-utils.mjs',
-    ),
-    utilsScriptSnapshot,
-  ),
-  copyFile(
-    path.join(
-      repositoryRoot,
-      'scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs',
-    ),
-    argon2ProbeScriptSnapshot,
-  ),
-]);
+);
 if (gitRevision() !== benchmarkRevision) {
   throw new Error(
     'Git checkout changed while benchmark harness was snapshotted',
@@ -186,19 +166,17 @@ const benchmarkEnvironment = {
   ...process.env,
   BENCHMARK_USER_COUNT: String(seededUserCount),
   BENCHMARK_VCS_REF: benchmarkRevision,
-  BENCHMARK_K6_SCRIPT_PATH: path
-    .relative(path.dirname(composeFile), k6ScriptSnapshot)
-    .split(path.sep)
-    .join('/'),
-  BENCHMARK_UTILS_SCRIPT_PATH: path
-    .relative(path.dirname(composeFile), utilsScriptSnapshot)
+  BENCHMARK_HARNESS_PATH: path
+    .relative(path.dirname(composeFile), harnessSnapshotDirectory)
     .split(path.sep)
     .join('/'),
   BENCHMARK_JWT_PRIVATE_KEY_B64: Buffer.from(
     appKey.export({ type: 'pkcs8', format: 'pem' }),
   ).toString('base64'),
   BENCHMARK_REDIS_ONE_WAY_DELAY_MS: String(redisRttMs / 2),
+  BENCHMARK_PROFILE: profile,
   BENCHMARK_STUB_LATENCY_MS: String(stubLatencyMs),
+  BENCHMARK_STUB_LONG_LATENCY_MS: String(stubLongLatencyMs),
   BENCHMARK_STUB_ERROR_RATE: String(stubErrorRate),
 };
 const composePrefix = [
@@ -215,7 +193,11 @@ const runs = [];
 let statsWatcher;
 /** @type {ReturnType<typeof watchHostResources> | undefined} */
 let hostWatcher;
+/** @type {unknown[]} */
+const isolationStages = [];
+/** @type {Awaited<ReturnType<typeof runK6>> | undefined} */
 let recovery;
+/** @type {Awaited<ReturnType<typeof runJobContention>> | undefined} */
 let contention;
 let argon2Contention;
 
@@ -245,6 +227,106 @@ try {
   statsWatcher = watchDockerStats(appContainerId);
   hostWatcher = watchHostResources();
 
+  if (profile === 'isolation') await runIsolation(appContainerId, dockerInfo);
+  else await runBaseline(appContainerId, dockerInfo);
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`Capacity benchmark failed: ${message}\n`);
+  process.exitCode = 1;
+  // Keep the stages that did complete for diagnosis. The repetitions summary
+  // reads only results.json, so a failed run never counts as a repetition.
+  await writeFile(
+    path.join(artifactDirectory, 'partial-results.json'),
+    `${JSON.stringify(
+      {
+        benchmark: {
+          startedAt: startedAt.toISOString(),
+          failedAt: new Date().toISOString(),
+          repetition,
+          runtimeCommit: benchmarkRevision,
+          error: message,
+        },
+        runs,
+        isolationStages,
+        sampledResources: {
+          appContainer: statsWatcher?.samples ?? [],
+          host: hostWatcher?.samples ?? [],
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  ).catch(() => undefined);
+} finally {
+  statsWatcher?.stop();
+  hostWatcher?.stop();
+  process.stdout.write('Cleaning up benchmark Compose project...\n');
+  await dockerCompose(['down', '--volumes', '--remove-orphans'], {
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+    killProcessGroup: true,
+    stdio: 'ignore',
+  }).catch((error) => {
+    process.stderr.write(
+      `Benchmark cleanup warning: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    // GitHub discards its hosted runner after the already-written report uploads.
+    if (process.env.GITHUB_ACTIONS !== 'true') process.exitCode = 1;
+  });
+}
+
+/** @param {string} appContainerId @param {DockerInfo} dockerInfo */
+async function runIsolation(appContainerId, dockerInfo) {
+  const report = {
+    benchmark: { ...runProvenance(dockerInfo), completedAt: '' },
+    ...(await runIsolationProfile({
+      appContainerId,
+      appCpus: await dockerCpuLimit(appContainerId),
+      dockerCompose,
+      environment: benchmarkEnvironment,
+      waitForHealthyApp,
+      restartCount: async () => dockerRestartCount(appContainerId),
+      watchResources: () => watchDockerStats(appContainerId),
+      stubLatencyMs,
+      stubLongLatencyMs,
+      redisRttMs,
+      onStage: (stage) => isolationStages.push(stage),
+    })),
+    note: 'Relative isolation on this runner only. It is not host capacity (ADR-0255 section 11).',
+  };
+  report.benchmark.completedAt = new Date().toISOString();
+  const resultPath = path.join(artifactDirectory, 'isolation-results.json');
+  await writeFile(resultPath, `${JSON.stringify(report, null, 2)}\n`);
+  process.stdout.write(`Isolation report written to ${resultPath}\n`);
+}
+
+/** @param {DockerInfo} dockerInfo */
+function runProvenance(dockerInfo) {
+  return {
+    startedAt: startedAt.toISOString(),
+    repetition,
+    runtimeCommit: benchmarkRevision,
+    runnerDescription,
+    host: {
+      operatingSystem: `${os.type()} ${os.release()}`,
+      architecture: os.arch(),
+      cpuModel: os.cpus()[0]?.model ?? null,
+      logicalCpuCount: os.cpus().length,
+      totalMemoryBytes: os.totalmem(),
+      dockerEngineCpuCount: dockerInfo.NCPU,
+      dockerEngineMemoryBytes: dockerInfo.MemTotal,
+      dockerEngineVersion: dockerInfo.ServerVersion,
+    },
+    target: {
+      nodeEnvironment: 'test',
+      cpuLimit: appCpuLimit,
+      memoryLimitBytes: appMemoryLimitBytes,
+    },
+  };
+}
+
+/** @param {string} appContainerId @param {DockerInfo} dockerInfo */
+async function runBaseline(appContainerId, dockerInfo) {
   const gradingRoutes = gradingRouteNames;
   /** @type {AuthRouteName[]} */
   const authRoutes = ['login', 'refresh', 'web_session_exchange'];
@@ -482,32 +564,14 @@ try {
   }
 
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  statsWatcher.stop();
-  hostWatcher.stop();
+  statsWatcher?.stop();
+  hostWatcher?.stop();
 
   const containerImages = await dockerImageIdentities();
   const report = {
     benchmark: {
-      startedAt: startedAt.toISOString(),
+      ...runProvenance(dockerInfo),
       completedAt: new Date().toISOString(),
-      repetition,
-      runtimeCommit: benchmarkRevision,
-      runnerDescription,
-      host: {
-        operatingSystem: `${os.type()} ${os.release()}`,
-        architecture: os.arch(),
-        cpuModel: os.cpus()[0]?.model ?? null,
-        logicalCpuCount: os.cpus().length,
-        totalMemoryBytes: os.totalmem(),
-        dockerEngineCpuCount: dockerInfo.NCPU,
-        dockerEngineMemoryBytes: dockerInfo.MemTotal,
-        dockerEngineVersion: dockerInfo.ServerVersion,
-      },
-      target: {
-        nodeEnvironment: 'test',
-        cpuLimit: appCpuLimit,
-        memoryLimitBytes: appMemoryLimitBytes,
-      },
       redis: {
         configuredRoundTripLatencyMs: redisRttMs,
         oneWayDelayMs: redisRttMs / 2,
@@ -529,11 +593,12 @@ try {
         placement:
           'separate Docker container on the isolated benchmark network',
         maxVUs,
-        harnessSnapshots: [
-          k6ScriptSnapshot,
-          utilsScriptSnapshot,
-          argon2ProbeScriptSnapshot,
-        ].map((filePath) => path.relative(repositoryRoot, filePath)),
+        harnessSnapshots: harnessSnapshots.map((folder) =>
+          path.relative(
+            repositoryRoot,
+            path.join(harnessSnapshotDirectory, folder),
+          ),
+        ),
       },
       configuration: {
         stageRatesRps: stageRates,
@@ -616,10 +681,10 @@ try {
     argon2Contention,
     runs,
     sampledResources: {
-      appContainer: statsWatcher.samples,
-      host: hostWatcher.samples,
-      appContainerPeak: peak(statsWatcher.samples),
-      hostPeak: peak(hostWatcher.samples),
+      appContainer: statsWatcher?.samples ?? [],
+      host: hostWatcher?.samples ?? [],
+      appContainerPeak: peak(statsWatcher?.samples ?? []),
+      hostPeak: peak(hostWatcher?.samples ?? []),
     },
     note: 'Isolated workload only. It is not an exact capacity claim for the shared 2-vCPU Production host.',
   };
@@ -657,49 +722,6 @@ try {
     process.stderr.write(`${acceptanceErrors.join('; ')}\n`);
     process.exitCode = 1;
   }
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`Capacity benchmark failed: ${message}\n`);
-  process.exitCode = 1;
-  // Keep the stages that did complete for diagnosis. The repetitions summary
-  // reads only results.json, so a failed run never counts as a repetition.
-  await writeFile(
-    path.join(artifactDirectory, 'partial-results.json'),
-    `${JSON.stringify(
-      {
-        benchmark: {
-          startedAt: startedAt.toISOString(),
-          failedAt: new Date().toISOString(),
-          repetition,
-          runtimeCommit: benchmarkRevision,
-          error: message,
-        },
-        runs,
-        sampledResources: {
-          appContainer: statsWatcher?.samples ?? [],
-          host: hostWatcher?.samples ?? [],
-        },
-      },
-      null,
-      2,
-    )}\n`,
-  ).catch(() => undefined);
-} finally {
-  statsWatcher?.stop();
-  hostWatcher?.stop();
-  process.stdout.write('Cleaning up benchmark Compose project...\n');
-  await dockerCompose(['down', '--volumes', '--remove-orphans'], {
-    timeout: 60_000,
-    killSignal: 'SIGKILL',
-    killProcessGroup: true,
-    stdio: 'ignore',
-  }).catch((error) => {
-    process.stderr.write(
-      `Benchmark cleanup warning: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
-    // GitHub discards its hosted runner after the already-written report uploads.
-    if (process.env.GITHUB_ACTIONS !== 'true') process.exitCode = 1;
-  });
 }
 
 /** @param {string} value @returns {number} */
@@ -983,6 +1005,38 @@ async function waitForHealthyApp() {
   throw new Error('AIHUB did not become healthy within 120 seconds');
 }
 
+/**
+ * Waits until the app sheds nothing and queues nothing. Shedding outlasts the
+ * load that started it by at least 20 s, so the next stage would otherwise be
+ * refused for the previous stage's load.
+ * @param {string} containerId
+ */
+async function waitForQuietApp(containerId) {
+  const script = `
+    const values = (text, name) => text.split('\\n')
+      .filter((line) => line.startsWith(name + '{') || line.startsWith(name + ' '))
+      .map((line) => Number(line.slice(line.lastIndexOf(' ') + 1)));
+    const poll = async () => {
+      const deadline = Date.now() + 120000;
+      for (;;) {
+        const text = await (await fetch('http://127.0.0.1:3000/metrics')).text();
+        const shed = values(text, 'aihub_shed_level');
+        const queued = values(text, 'aihub_downstream_pool_queued');
+        if (shed.length > 0 && [...shed, ...queued].every((value) => value === 0)) return;
+        if (Date.now() > deadline) {
+          throw new Error('AIHUB did not go quiet: shed ' + shed + ', queued ' + queued);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+    poll().catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });`;
+  await runProcess(
+    'docker',
+    ['exec', '-e', 'NODE_OPTIONS=', containerId, 'node', '-e', script],
+    { env: benchmarkEnvironment },
+  );
+}
+
 /** @returns {Promise<DockerInfo>} */
 async function readDockerInfo() {
   const result = await runProcess(
@@ -1006,7 +1060,18 @@ async function readDockerInfo() {
   };
 }
 
-/** @param {string} containerId */
+/** @param {string} containerId @returns {Promise<number>} */
+async function dockerCpuLimit(containerId) {
+  const result = await runProcess(
+    'docker',
+    ['inspect', '--format', '{{.HostConfig.NanoCpus}}', containerId],
+    { timeout: 30_000, env: benchmarkEnvironment },
+  );
+  const cpus = Number(result.stdout.trim()) / 1e9;
+  if (!(cpus > 0)) throw new Error('the AIHUB container has no CPU limit');
+  return cpus;
+}
+
 /** @param {string} containerId @returns {Promise<number>} */
 async function dockerRestartCount(containerId) {
   const result = await runProcess(
@@ -1064,6 +1129,8 @@ async function runK6({
   isOverload = false,
   isRecovery = false,
 }) {
+  // Recovery measures the app straight after the overload stage.
+  if (!isRecovery) await waitForQuietApp(appContainerId);
   if (routeNames.includes('refresh')) {
     await dockerCompose(
       [
@@ -1118,7 +1185,7 @@ async function runK6({
       `IS_RECOVERY=${isRecovery}`,
       'k6',
       'run',
-      '/scripts/capacity-benchmark-k6.js',
+      '/harness/k6/capacity-benchmark-k6.js',
     ],
     {
       timeout: k6ProcessTimeoutMs(Number.parseInt(runDuration, 10)),
@@ -1332,9 +1399,16 @@ function organizationLatencies(metrics) {
   )) {
     const entry = entryFor(sample.labels);
     const p99 = sample.values['p(99)'];
-    if (entry !== undefined && typeof p99 === 'number') entry.p99Ms = p99;
+    // k6 reports 0 for a declared series that never took a sample.
+    if (
+      entry !== undefined &&
+      typeof p99 === 'number' &&
+      sample.values.count !== 0
+    ) {
+      entry.p99Ms = p99;
+    }
   }
-  return [...totals.values()];
+  return [...totals.values()].filter(({ count }) => count > 0);
 }
 
 /** @param {MetricSet} metrics @param {BenchmarkRouteName} name @param {RequestTiming | undefined} logTiming @param {number} durationSeconds @param {boolean} [isRecovery] @returns {RouteResult} */

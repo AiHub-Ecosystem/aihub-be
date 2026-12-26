@@ -82,7 +82,8 @@ describe('Writing chart erasure', () => {
 
     await expect(erasure(bucket).execute(subject, 2)).resolves.toEqual({
       erased: 2,
-      pending: 0,
+      // The third upload is past the limit, and the count still reports it.
+      pending: 1,
     });
     const remaining = await Promise.all(
       uploads.map((upload) => rowExists(upload.assetId)),
@@ -144,6 +145,7 @@ describe('Writing chart erasure', () => {
     await expect(erasure(bucket).execute(subject, 500)).resolves.toEqual({
       erased: 0,
       pending: 1,
+      reason_code: 'chart_store_unavailable',
     });
     expect(await rowExists(stuck.assetId)).toBe(true);
     expect(bucket.published.has(stuck.publishedKey)).toBe(true);

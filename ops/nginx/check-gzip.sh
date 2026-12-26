@@ -16,7 +16,10 @@ cleanup() {
 trap cleanup EXIT
 
 for config in aihub-api.conf sandbox.conf; do
-  if ! grep -Fq 'proxy_set_header X-Forwarded-Host $host;' "$repo_root/ops/nginx/$config"; then
+  forwarded_host='$host'
+  # The API host also serves Sandbox keys, so it names the tier's host (ADR-0277).
+  [[ "$config" != aihub-api.conf ]] || forwarded_host='$aihub_api_host'
+  if ! grep -Fq "proxy_set_header X-Forwarded-Host $forwarded_host;" "$repo_root/ops/nginx/$config"; then
     printf '%s must overwrite X-Forwarded-Host from the routed Host.\n' "$config" >&2
     exit 1
   fi
@@ -453,6 +456,27 @@ if curl --silent --show-error -o /dev/null -w '%{http_code}' \
   printf 'The private Sandbox scrape listener unexpectedly proxied a non-metrics path.\n' >&2
   exit 1
 fi
+
+# Per-slot scrape paths (#2313). Slot A of each tier reaches the test backend on
+# its slot-A port; nothing listens on slot B, which answers 200 with only the
+# unavailable gauge, so an expected stopped slot stays a healthy scrape.
+for listener in 18082 18085; do
+  curl --silent --show-error --fail "http://127.0.0.1:${listener}/metrics/slot-a" > "$tmp/slot-a.prom"
+  grep -Fxq 'aihub_test_metric 1' "$tmp/slot-a.prom"
+  if grep -Fq aihub_scrape_slot_process_unavailable "$tmp/slot-a.prom"; then
+    printf 'Listener %s reported a running slot A as unavailable.\n' "$listener" >&2
+    exit 1
+  fi
+  curl --silent --show-error --fail --dump-header "$tmp/slot-b.headers" \
+    "http://127.0.0.1:${listener}/metrics/slot-b" > "$tmp/slot-b.prom"
+  grep -Fxq 'aihub_scrape_slot_process_unavailable 1' "$tmp/slot-b.prom"
+  grep -Fxq '# TYPE aihub_scrape_slot_process_unavailable gauge' "$tmp/slot-b.prom"
+  grep -iq '^content-type: text/plain; version=0.0.4' "$tmp/slot-b.headers"
+  if grep -Fq aihub_test_metric "$tmp/slot-b.prom"; then
+    printf 'Listener %s served another slot on slot B.\n' "$listener" >&2
+    exit 1
+  fi
+done
 
 # A CF-Connecting-IP from a peer outside Cloudflare's ranges is ignored by both
 # hosts. From an edge peer it becomes the caller nginx logs and appends, so the

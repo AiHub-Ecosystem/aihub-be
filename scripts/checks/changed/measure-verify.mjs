@@ -40,7 +40,6 @@ const VERIFY_STEPS = [
   ['lint:verify'],
   ['check:batch', '--verify'],
   ['type-check:verify'],
-  ['test:verify'],
   ['check:duplication'],
   ['test:duplication'],
   ['test:duplication-register'],
@@ -49,6 +48,7 @@ const VERIFY_STEPS = [
   ['check:build-output'],
   ['type-check:scripts'],
   ['check:imports:dist'],
+  ['test:verify'],
 ];
 
 /**

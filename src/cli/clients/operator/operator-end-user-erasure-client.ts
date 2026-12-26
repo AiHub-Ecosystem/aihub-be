@@ -7,9 +7,9 @@ import {
   type EndUserErasureStoreSteps,
   endUserErasureStepExecutors,
 } from '@/modules/privacy/public/end-user-erasure';
+import { createOperatorSpeakingAudioErasureRepository } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 import { operatorErasureSteps } from './operator-end-user-erasure-steps';
 import { operatorPostgresApplicationName } from './operator-postgres-application-name';
-import { createOperatorSpeakingAudioClient } from './operator-speaking-audio-client';
 
 export interface OperatorEndUserErasureClientInput {
   readonly controlPlaneDatabaseUrl: string;
@@ -31,14 +31,12 @@ export interface OperatorEndUserErasureClient {
 export async function createOperatorEndUserErasureClient(
   input: OperatorEndUserErasureClientInput,
 ): Promise<OperatorEndUserErasureClient> {
-  const [{ createOperatorPrismaClient }, repositoryModule, audioClient] =
-    await Promise.all([
-      import('@/modules/persistence/infrastructure/prisma-client'),
-      import(
-        '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository'
-      ),
-      createOperatorSpeakingAudioClient(input.runtimeDatabaseUrl),
-    ]);
+  const [{ createOperatorPrismaClient }, repositoryModule] = await Promise.all([
+    import('@/modules/persistence/infrastructure/prisma-client'),
+    import(
+      '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository'
+    ),
+  ]);
   const controlPlane = createOperatorPrismaClient(
     'control-plane',
     input.controlPlaneDatabaseUrl,
@@ -56,10 +54,10 @@ export async function createOperatorEndUserErasureClient(
   const { releaseSandboxDispatchReservations } = await import(
     '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget'
   );
-  const steps: EndUserErasureStoreSteps = operatorErasureSteps({
+  const erasureStepSet = operatorErasureSteps({
     runtime: runtime.prisma,
     chartStorage: () => createCliWritingChartStorage(input.runtimeScope),
-    audioClient,
+    audioClient: createOperatorSpeakingAudioErasureRepository(runtime.prisma),
     audioStorage: () => createCliSpeakingAudioAssetStorage(),
     releaseSandboxDispatchReservations,
     databaseNow,
@@ -70,13 +68,13 @@ export async function createOperatorEndUserErasureClient(
       controlPlane.prisma,
       async () => await controlPlane.close(),
     ),
-    steps,
-    executors: endUserErasureStepExecutors(steps),
+    steps: erasureStepSet.steps,
+    executors: endUserErasureStepExecutors(erasureStepSet.steps),
     close: async () => {
       await Promise.all([
         controlPlane.close(),
         runtime.close(),
-        audioClient.close(),
+        erasureStepSet.close(),
       ]);
     },
   };

@@ -10,6 +10,7 @@ import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import { DISPATCH_FAIR_SHARE_POLICY } from '@/modules/gateway/dispatch/application/policy/dispatch-fair-share';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import {
   type RedisGatewayClient,
@@ -250,6 +251,7 @@ describe('a slow AI Service under grading load and client retries', () => {
     readonly code: string;
     readonly ms: number;
     readonly retryAfterMs: number | undefined;
+    readonly diagnostic: string | undefined;
   }
 
   async function offer(
@@ -269,12 +271,14 @@ describe('a slow AI Service under grading load and client retries', () => {
                 readonly code?: string;
                 readonly retryable?: boolean;
                 readonly retryAfterMs?: number;
+                readonly diagnostic?: string;
               })
             : undefined;
         outcomes.push({
           code: error?.code ?? 'OK',
           ms: call.ms,
           retryAfterMs: error?.retryAfterMs,
+          diagnostic: error?.diagnostic,
         });
         if (error?.retryable !== true) return;
         // real-timer-ok: the tenant fault-injection lane exercises real retry and rate intervals
@@ -321,8 +325,17 @@ describe('a slow AI Service under grading load and client retries', () => {
         ].includes(code),
       ),
     ).toBe(true);
-    expect(Math.max(...refusals.map(({ ms }) => ms))).toBeLessThan(
-      REFUSAL_BOUND_MS,
+    // Without a permit the refusal is immediate. With one, work over the
+    // Organization's equal share first waits for a slot (ADR-0279).
+    for (const { diagnostic, ms } of refusals) {
+      expect(ms).toBeLessThan(
+        diagnostic === 'dispatch:fair_share_exceeded'
+          ? DISPATCH_FAIR_SHARE_POLICY.maxWaitMs + REFUSAL_BOUND_MS
+          : REFUSAL_BOUND_MS,
+      );
+    }
+    expect(refusals.some(({ diagnostic }) => diagnostic === undefined)).toBe(
+      true,
     );
     // The hint is jittered (#403), between the base wait and twice it.
     for (const { retryAfterMs } of refusals) {

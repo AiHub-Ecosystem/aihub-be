@@ -1,3 +1,6 @@
+# By this file's own location: cron starts the watchdog outside APP_DIR.
+source "$(dirname -- "${BASH_SOURCE[0]}")/nginx-upstream.sh" || return 1
+
 acquire_deploy_lock() {
   [[ "$1" -ef /proc/self/fd/8 ]] || { exec 8>"$1" || return 2; }
   flock -E 75 -w "${2:-0}" 8
@@ -13,15 +16,9 @@ route_config_withdrawn() {
 }
 
 route_config_slot() {
-  local tier="$1" config="$2" upstreams=() upstream port
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  [[ "${#upstreams[@]}" == 1 ]] || return 1
-  upstream="${upstreams[0]}"
+  local tier="$1" config="$2" upstream port
+  resolve_nginx_upstream "$config" || return 1
+  upstream="$nginx_upstream_address"
   case "$tier:$upstream" in
     production:unix:*/app.sock | sandbox:unix:*/app-sandbox.sock) printf a ;;
     production:unix:*/app-slot-b.sock | sandbox:unix:*/app-sandbox-slot-b.sock) printf b ;;
@@ -42,10 +39,16 @@ route_flag_stale() {
   [[ "$(cat "$state/route-withdrawn-$tier")" != "$current" ]]
 }
 
+# API_CONFIG is given for Sandbox, whose withdrawal also gates Sandbox keys on
+# the Production hostname.
 route_state_mismatch() {
-  local state="$1" tier="$2" config="$3" flag=false live=false
+  local state="$1" tier="$2" config="$3" api_config="${4:-}" flag=false live=false
   [[ ! -e "$state/route-withdrawn-$tier" || -e "$state/rate-maintenance-$tier" ]] || flag=true
   route_config_withdrawn "$config" && live=true
+  [[ "$flag" == "$live" ]] || return 0
+  [[ "$tier" == sandbox && -f "$api_config" ]] || return 1
+  live=false
+  [[ "$(sandbox_key_gate "$api_config")" != withdrawn ]] || live=true
   [[ "$flag" != "$live" ]]
 }
 
@@ -88,19 +91,14 @@ record_route_metrics() {
 }
 
 probe_slot_health() {
-  local tier="$1" config="$2" service id upstreams=() code status
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  if [[ "${#upstreams[@]}" != 1 ]]; then
+  local tier="$1" config="$2" service id code status upstream
+  if ! resolve_nginx_upstream "$config"; then
     printf 'unknown\n'
     return 2
   fi
-  if [[ "${upstreams[0]}" != unix:* ]]; then
-    code="$(curl --silent --show-error --max-time 5 -o /dev/null -w '%{http_code}' "http://${upstreams[0]}/health" 2>/dev/null)"
+  upstream="$nginx_upstream_address"
+  if [[ "$upstream" != unix:* ]]; then
+    code="$(curl --silent --show-error --max-time 5 -o /dev/null -w '%{http_code}' "http://${upstream}/health" 2>/dev/null)"
     status=$?
     if ((status == 126 || status == 127)); then
       printf 'unknown\n'
@@ -113,7 +111,7 @@ probe_slot_health() {
     printf 'failed\n'
     return 1
   fi
-  service="${upstreams[0]##*/}"
+  service="${upstream##*/}"
   service="${service%.sock}"
   case "$tier:$service" in
     production:app | production:app-slot-b | sandbox:app-sandbox | sandbox:app-sandbox-slot-b) ;;
@@ -157,28 +155,16 @@ probe_slot_health() {
   esac
 }
 
-render_route_withdrawal() {
-  local tier="$1" slot="$2" file="$3" rendered hsts gate=0
-  if route_withdrawn "$tier" "$slot" && [[ ! -e "$STATE_DIR/rate-maintenance-$tier" ]]; then gate=1; fi
+# Replaces the managed block NAME in every public HTTPS server of FILE with
+# BLOCK, or only removes it when BLOCK is empty. Private listeners and the
+# HTTP redirect are left alone.
+render_public_server_block() {
+  local file="$1" name="$2" block="$3" rendered status
   rendered="$(mktemp)" || return 1
-  hsts="$(awk '/^[[:space:]]*add_header[[:space:]]+Strict-Transport-Security[[:space:]]/ { sub(/^[[:space:]]+/, ""); print; exit }' "$file")"
-  awk -v gate="$gate" -v hsts="$hsts" '
-    /# aihub-route-withdrawn-begin/ { skipping=1; next }
-    /# aihub-route-withdrawn-end/ { skipping=0; next }
+  MANAGED_BLOCK="$block" awk -v begin="# $name-begin" -v end="# $name-end" '
+    index($0, begin) { skipping=1; next }
+    index($0, end) { skipping=0; next }
     skipping { next }
-    function withdrawal() {
-      print "    # aihub-route-withdrawn-begin"
-      print "    return 503;"
-      print "    error_page 503 = @aihub_route_withdrawn;"
-      print "    location @aihub_route_withdrawn {"
-      print "        default_type application/json;"
-      if (hsts != "") print "        " hsts
-      print "        add_header Retry-After 120 always;"
-      print "        add_header X-AIHUB-Route-Withdrawn true always;"
-      print "        return 503 '\''{\"error\":{\"code\":\"AI_SERVICE_UNAVAILABLE\",\"message\":\"Runtime slot temporarily unavailable\",\"request_id\":\"$request_id\",\"retryable\":true,\"retry_after_ms\":120000}}'\'';"
-      print "    }"
-      print "    # aihub-route-withdrawn-end"
-    }
     function server(    line_number, public_host, private_listener, redirect) {
       for (line_number = 1; line_number <= count; line_number++) {
         if (lines[line_number] ~ /server_name[[:space:]]+[^_[:space:]]/) public_host=1
@@ -187,7 +173,8 @@ render_route_withdrawal() {
       }
       for (line_number = 1; line_number <= count; line_number++) {
         print lines[line_number]
-        if (gate && public_host && !private_listener && !redirect && lines[line_number] ~ /server_name /) withdrawal()
+        if (ENVIRON["MANAGED_BLOCK"] != "" && public_host && !private_listener && !redirect &&
+          lines[line_number] ~ /server_name /) print ENVIRON["MANAGED_BLOCK"]
       }
       delete lines
       count=0
@@ -202,9 +189,123 @@ render_route_withdrawal() {
     }
     { print }
   ' "$file" >"$rendered" && cat "$rendered" >"$file"
-  local status=$?
+  status=$?
   rm -f "$rendered"
   return "$status"
+}
+
+# The server's own HSTS directive, repeated in a managed location because a
+# location's add_header stops nginx inheriting the server's.
+server_hsts() {
+  awk '/^[[:space:]]*add_header[[:space:]]+Strict-Transport-Security[[:space:]]/ { sub(/^[[:space:]]+/, ""); print "        " $0; exit }' "$1"
+}
+
+# The managed named location NAME answering a retryable 503.
+unavailable_location() {
+  local name="$1" hsts="$2" header="$3" retry_after="$4" message="$5"
+  printf '%s\n' "    location $name {" '        default_type application/json;'
+  [[ -z "$hsts" ]] || printf '%s\n' "$hsts"
+  printf '%s\n' \
+    "        add_header Retry-After $retry_after always;" \
+    "        add_header $header always;" \
+    "        return 503 '{\"error\":{\"code\":\"AI_SERVICE_UNAVAILABLE\",\"message\":\"$message\",\"request_id\":\"\$request_id\",\"retryable\":true,\"retry_after_ms\":${retry_after}000}}';" \
+    '    }'
+}
+
+render_route_withdrawal() {
+  local tier="$1" slot="$2" file="$3" block=
+  if route_withdrawn "$tier" "$slot" && [[ ! -e "$STATE_DIR/rate-maintenance-$tier" ]]; then
+    block="$(
+      printf '%s\n' \
+        '    # aihub-route-withdrawn-begin' \
+        '    return 503;' \
+        '    error_page 503 = @aihub_route_withdrawn;'
+      unavailable_location @aihub_route_withdrawn "$(server_hsts "$file")" \
+        'X-AIHUB-Route-Withdrawn true' 120 'Runtime slot temporarily unavailable'
+      printf '    # aihub-route-withdrawn-end\n'
+    )"
+  fi
+  render_public_server_block "$file" aihub-route-withdrawn "$block"
+}
+
+# What the edge matches and its probe sends; key issuance owns the prefix.
+SANDBOX_KEY_PREFIX=aihub_sandbox_
+
+# The Sandbox gate the Production policy FILE carries for Sandbox-key requests:
+# withdrawn, maintenance, practice, or nothing.
+sandbox_key_gate() {
+  sed -nE '/^[[:space:]]*# aihub-sandbox-key-gate-begin [a-z]+$/{s/.* //p;q;}' "$1" 2>/dev/null
+}
+
+# A Sandbox key may arrive on the Production hostname (ADR-0277), so whatever
+# gates the rendered Sandbox policy also gates those requests there. The gate is
+# read from that policy, so the two hostnames cannot disagree. Without a Sandbox
+# policy, or without a gate in it, the Production policy carries no block.
+#
+# Render it after the Production tier's own gates: it goes first in the server,
+# so a Sandbox-key request always gets the Sandbox answer. Status 460 is internal
+# and keeps this gate apart from Production's own error_page 503.
+render_sandbox_key_gates() {
+  local file="$1" sandbox_policy="${2:-}" gate= pattern header retry_after=120 message block=
+  if [[ -n "$sandbox_policy" ]]; then
+    if route_config_withdrawn "$sandbox_policy"; then
+      gate=withdrawn
+      pattern='^sandbox:'
+      header='X-AIHUB-Route-Withdrawn true'
+      message='Runtime slot temporarily unavailable'
+    elif grep -Fq '# aihub-rate-maintenance-begin' "$sandbox_policy"; then
+      gate=maintenance
+      pattern='^sandbox:(?!/(health|ready)$)'
+      header='X-AIHUB-Rate-Maintenance true'
+      message='Planned maintenance'
+    elif grep -Fq 'X-AIHUB-Edge-Block writing-practice-session' "$sandbox_policy"; then
+      gate=practice
+      pattern='^sandbox:/v2/ielts/writing/practice-sessions/'
+      header='X-AIHUB-Edge-Block writing-practice-session'
+      retry_after=300
+      message='Writing practice sessions are temporarily unavailable.'
+    fi
+  fi
+  if [[ -n "$gate" ]]; then
+    block="$(
+      printf '%s\n' \
+        "    # aihub-sandbox-key-gate-begin $gate" \
+        '    set $aihub_sandbox_key_request "";' \
+        "    if (\$http_x_api_key ~ \"^$SANDBOX_KEY_PREFIX\") { set \$aihub_sandbox_key_request \"sandbox:\$uri\"; }" \
+        "    if (\$aihub_sandbox_key_request ~ \"$pattern\") { return 460; }" \
+        '    error_page 460 = @aihub_sandbox_key_gate;'
+      unavailable_location @aihub_sandbox_key_gate "$(server_hsts "$file")" \
+        "$header" "$retry_after" "$message"
+      printf '    # aihub-sandbox-key-gate-end\n'
+    )"
+  fi
+  render_public_server_block "$file" aihub-sandbox-key-gate "$block"
+}
+
+# Sends Sandbox keys on the Production hostname to Sandbox (ADR-0277), but only
+# while SANDBOX_POLICY defines the upstream they need. Otherwise the line goes
+# and those keys reach Production, which refuses them. A retained policy older
+# than the routing has no map to fill and stays as it was.
+render_sandbox_key_route() {
+  local file="$1" sandbox_policy="${2:-}" line="    ~^$SANDBOX_KEY_PREFIX sandbox;" routed=false
+  [[ -z "$sandbox_policy" ]] || ! grep -Eq '^upstream aihub_sandbox_app \{' "$sandbox_policy" || routed=true
+  sed -i -e "/^[[:space:]]*~^$SANDBOX_KEY_PREFIX sandbox;\$/d" "$file" || return 1
+  [[ "$routed" == true ]] || return 0
+  sed -i -e "/^map \$http_x_api_key \$aihub_api_tier {\$/a\\$line" "$file"
+}
+
+# Requests URL on the Production hostname as a Sandbox key would. The value is
+# not a key: it only carries the prefix the edge matches.
+curl_as_sandbox_key() {
+  curl --silent --show-error --max-time 5 -H "X-API-Key: ${SANDBOX_KEY_PREFIX}edge-gate-probe" "$@"
+}
+
+response_withdrawn() {
+  [[ "$1" =~ ^HTTP/[0-9.]+\ 503 ]] &&
+    grep -qi '^x-aihub-route-withdrawn: true' <<<"$1" &&
+    grep -qi '^retry-after: 120' <<<"$1" &&
+    grep -Fq '"code":"AI_SERVICE_UNAVAILABLE"' <<<"$1" &&
+    grep -Fq '"retryable":true' <<<"$1"
 }
 
 verify_route_withdrawal() {
@@ -212,12 +313,13 @@ verify_route_withdrawal() {
   [[ "$1" != sandbox ]] || host="$sandbox_host"
   for path in /health /ready /metrics /v1/auth/session; do
     response="$(curl --silent --show-error --max-time 5 -i "https://$host$path")" || return 1
-    [[ "$response" =~ ^HTTP/[0-9.]+\ 503 ]] &&
-      grep -qi '^x-aihub-route-withdrawn: true' <<<"$response" &&
-      grep -qi '^retry-after: 120' <<<"$response" &&
-      grep -Fq '"code":"AI_SERVICE_UNAVAILABLE"' <<<"$response" &&
-      grep -Fq '"retryable":true' <<<"$response" || return 1
+    response_withdrawn "$response" || return 1
   done
+  [[ "$1" == sandbox ]] || return 0
+  # One path is enough: the gate matches every path, and each extra request
+  # spends the 150-second route-command deadline three times over.
+  response="$(curl_as_sandbox_key -i "https://$production_host/health")" || return 1
+  response_withdrawn "$response"
 }
 
 route_command() {

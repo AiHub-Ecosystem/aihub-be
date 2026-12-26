@@ -33,6 +33,11 @@ class FakeUsageRetentionPort implements UsageRetentionPort {
   }
 }
 
+/** A cursor instant as PostgreSQL returns it: UTC with microseconds. */
+function cursorInstant(at: Date): string {
+  return at.toISOString().replace('Z', '000Z');
+}
+
 class InMemoryUsageRetentionPort implements UsageRetentionPort {
   constructor(
     readonly rows: UsageRetentionCursor[],
@@ -43,23 +48,22 @@ class InMemoryUsageRetentionPort implements UsageRetentionPort {
     request: UsageRetentionBatchRequest,
   ): Promise<UsageRetentionBatch> {
     // Mirrors the database function: the cutoff is computed inside the prune.
-    const cutoff = calculateUsageRetentionCutoff(this.now());
+    const cutoff = cursorInstant(calculateUsageRetentionCutoff(this.now()));
     const candidates = this.rows
       .filter((row) => row.createdAt < cutoff)
       .filter(
         (row) =>
           request.after === undefined ||
           row.createdAt > request.after.createdAt ||
-          (row.createdAt.getTime() === request.after.createdAt.getTime() &&
+          (row.createdAt === request.after.createdAt &&
             row.requestId > request.after.requestId),
       )
-      .sort((left, right) => {
-        const timeDifference =
-          left.createdAt.getTime() - right.createdAt.getTime();
-        return timeDifference === 0
-          ? left.requestId.localeCompare(right.requestId)
-          : timeDifference;
-      })
+      .sort((left, right) =>
+        `${left.createdAt}${left.requestId}` <
+        `${right.createdAt}${right.requestId}`
+          ? -1
+          : 1,
+      )
       .slice(0, request.batchSize);
 
     for (const candidate of candidates) {
@@ -91,14 +95,14 @@ describe('UsageRetentionService', () => {
       {
         deleted: 2,
         nextCursor: {
-          createdAt: new Date('2025-02-28T02:29:59.000Z'),
+          createdAt: '2025-02-28T02:29:59.000000Z',
           requestId: 'req_oldest',
         },
       },
       {
         deleted: 1,
         nextCursor: {
-          createdAt: new Date('2025-02-28T02:30:00.000Z'),
+          createdAt: '2025-02-28T02:30:00.000000Z',
           requestId: 'req_newer',
         },
       },
@@ -126,14 +130,14 @@ describe('UsageRetentionService', () => {
       {
         batchSize: 1000,
         after: {
-          createdAt: new Date('2025-02-28T02:29:59.000Z'),
+          createdAt: '2025-02-28T02:29:59.000000Z',
           requestId: 'req_oldest',
         },
       },
       {
         batchSize: 1000,
         after: {
-          createdAt: new Date('2025-02-28T02:30:00.000Z'),
+          createdAt: '2025-02-28T02:30:00.000000Z',
           requestId: 'req_newer',
         },
       },
@@ -195,13 +199,52 @@ describe('UsageRetentionService', () => {
     });
   });
 
+  it('counts the attempts that left with their usage rows', async () => {
+    const port = new FakeUsageRetentionPort();
+    port.dispatchAttemptBatches = [2, 0];
+    port.batches = [
+      {
+        deleted: 3,
+        dispatchAttemptsDeleted: 1,
+        nextCursor: {
+          createdAt: '2025-08-18T02:29:59.000000Z',
+          requestId: 'req_oldest',
+        },
+      },
+    ];
+
+    await expect(
+      new UsageRetentionService(
+        port,
+        () => new Date('2026-09-19T02:30:00.000Z'),
+      ).prune(),
+    ).resolves.toMatchObject({ deleted: 3, dispatchAttemptsDeleted: 3 });
+  });
+
+  it('keeps expired usage rows when the dispatch-attempt phase fails', async () => {
+    const now = () => new Date('2026-09-19T02:30:00.000Z');
+    const expired = {
+      createdAt: '2025-08-18T02:29:59.000000Z',
+      requestId: 'req_expired',
+    };
+    const port = new InMemoryUsageRetentionPort([expired], now);
+    port.pruneDispatchAttempts = async () => {
+      throw new Error('database unavailable');
+    };
+
+    await expect(
+      new UsageRetentionService(port, now).prune(),
+    ).rejects.toMatchObject({ code: 'DATABASE_FAILURE' });
+    expect(port.rows).toEqual([expired]);
+  });
+
   it('prunes undelivered responses on the same run, in cursor batches', async () => {
     const port = new FakeUsageRetentionPort();
     port.undeliveredBatches = [
       {
         deleted: 2,
         nextCursor: {
-          createdAt: new Date('2025-02-28T02:29:59.000Z'),
+          createdAt: '2025-02-28T02:29:59.000000Z',
           requestId: 'req_undelivered_oldest',
         },
       },
@@ -219,7 +262,7 @@ describe('UsageRetentionService', () => {
       {
         batchSize: 1000,
         after: {
-          createdAt: new Date('2025-02-28T02:29:59.000Z'),
+          createdAt: '2025-02-28T02:29:59.000000Z',
           requestId: 'req_undelivered_oldest',
         },
       },
@@ -227,16 +270,16 @@ describe('UsageRetentionService', () => {
   });
 
   it('retains cutoff and future rows and makes reruns idempotent', async () => {
-    const cutoff = new Date('2025-08-19T02:30:00.000Z');
+    const cutoff = '2025-08-19T02:30:00.000000Z';
     const port = new InMemoryUsageRetentionPort(
       [
         {
-          createdAt: new Date('2025-08-19T02:29:59.999Z'),
+          createdAt: '2025-08-19T02:29:59.999000Z',
           requestId: 'req_expired',
         },
         { createdAt: cutoff, requestId: 'req_exact' },
         {
-          createdAt: new Date('2026-09-19T02:30:00.000Z'),
+          createdAt: '2026-09-19T02:30:00.000000Z',
           requestId: 'req_future',
         },
       ],
@@ -258,7 +301,7 @@ describe('UsageRetentionService', () => {
     expect(port.rows).toEqual([
       { createdAt: cutoff, requestId: 'req_exact' },
       {
-        createdAt: new Date('2026-09-19T02:30:00.000Z'),
+        createdAt: '2026-09-19T02:30:00.000000Z',
         requestId: 'req_future',
       },
     ]);
@@ -270,7 +313,7 @@ describe('UsageRetentionService', () => {
       {
         deleted: 1000,
         nextCursor: {
-          createdAt: new Date('2025-08-18T02:29:59.000Z'),
+          createdAt: '2025-08-18T02:29:59.000000Z',
           requestId: 'req_1000',
         },
       },
@@ -303,4 +346,44 @@ describe('UsageRetentionService', () => {
       errorCode: 'DATABASE_FAILURE',
     });
   });
+
+  it.each([
+    {
+      label: 'moves back in time',
+      nextCursor: { createdAt: '2024-01-01T00:00:00.123099Z', requestId: 'b' },
+    },
+    {
+      label: 'repeats the same row',
+      nextCursor: { createdAt: '2024-01-01T00:00:00.123100Z', requestId: 'a' },
+    },
+    {
+      label: 'is not a microsecond instant',
+      nextCursor: { createdAt: '2024-01-01T00:00:00.124Z', requestId: 'b' },
+    },
+  ])(
+    'stops when the cursor $label and still counts the committed batch',
+    async ({ nextCursor }) => {
+      const port = new FakeUsageRetentionPort();
+      port.batches = [
+        {
+          deleted: 1000,
+          nextCursor: {
+            createdAt: '2024-01-01T00:00:00.123100Z',
+            requestId: 'a',
+          },
+        },
+        { deleted: 1, nextCursor },
+      ];
+      const events: unknown[] = [];
+
+      await expect(
+        new UsageRetentionService(port).prune((event) => events.push(event)),
+      ).rejects.toMatchObject({ code: 'DATABASE_FAILURE' });
+      expect(events.at(-1)).toMatchObject({
+        type: 'failed',
+        batches: 2,
+        deleted: 1001,
+      });
+    },
+  );
 });

@@ -3,18 +3,13 @@ import { AppError } from '@/common/errors/app-error';
 import type { ErrorEnvelope } from '@/common/errors/error-envelope';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
-import { SpeakingGradingController } from '@/modules/speaking/grading/presentation/speaking-grading.controller';
-import { SpeakingV2Controller } from '@/modules/speaking/grading/presentation/speaking-v2.controller';
 import type { WritingPracticeExerciseSnapshot } from '@/modules/writing/grading/application/writing-practice-exercise.port';
-import {
-  WritingExerciseController,
-  WritingGradingController,
-  WritingV2GradingController,
-} from '@/modules/writing/public/grading';
+import * as writingGradingControllers from '@/modules/writing/public/grading';
 import {
   GUARDS_METADATA,
   INTERCEPTORS_METADATA,
 } from '@nestjs/common/constants';
+import { registeredControllers } from '../../../test/support/fixtures/route-handler-statuses';
 import {
   GRADED_REQUEST_GUARDS,
   GRADED_REQUEST_INTERCEPTORS,
@@ -313,6 +308,14 @@ describe('graded request chain', () => {
     };
   }
 
+  interface PublicDownstreamErrorBody {
+    readonly error: {
+      readonly code: string;
+      readonly retryable: boolean;
+      readonly retry_after_ms?: number;
+    };
+  }
+
   const practiceCreate = (sessionId: string, idempotencyKey: string) => ({
     method: 'POST' as const,
     url: `/v2/ielts/writing/practice-sessions/${sessionId}/micro-exercises`,
@@ -329,6 +332,244 @@ describe('graded request chain', () => {
   const gapFillingReply = () => ({
     ...fixture('micro-gap_filling.response.json'),
     planned_types: ['gap_filling', 'short_writing', 'reorder'],
+  });
+
+  it('retains and replays standalone Long Writing through the public API', async () => {
+    const key = 'standalone-long-writing-create';
+    let providerCalls = 0;
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({
+        method: 'POST',
+        path: '/v2/create-longwriting-exercise',
+      })
+      .reply(() => {
+        providerCalls += 1;
+        return { statusCode: 200, data: fixture('longwriting.response.json') };
+      });
+
+    const create = (topic: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/long-writing-exercises',
+        headers: { 'idempotency-key': key },
+        payload: { ...longWritingExerciseRequest, topic },
+      });
+    const first = await create(longWritingExerciseRequest.topic);
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json<PracticeCreateBody>();
+    const exerciseId = firstBody.data.meta.exercise_id;
+
+    const replay = await create(longWritingExerciseRequest.topic);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<PracticeCreateBody>().data).toEqual(firstBody.data);
+    expect(providerCalls).toBe(1);
+    expect(harness.practiceExercises.snapshotById(exerciseId)).toMatchObject({
+      exerciseId,
+      plannedTypes: [],
+    });
+
+    harness.retryBudgetCounts.clear();
+    const conflict = await create('a different topic');
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT' },
+    });
+    expect(providerCalls).toBe(1);
+
+    const reopened = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}`,
+    });
+    expect(reopened.statusCode).toBe(200);
+    expect(reopened.json()).toMatchObject({
+      data: {
+        meta: { exercise_id: exerciseId },
+        exercise: firstBody.data.exercise,
+      },
+    });
+    expect(
+      reopened.json<{ data: Record<string, unknown> }>().data,
+    ).not.toHaveProperty('planned_types');
+
+    const answer = 'A considered Long Writing response.';
+    const submit = (key: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: { 'idempotency-key': key },
+        payload: { answers: { '1': answer } },
+      });
+    const beforeGrade = await submit('standalone-attempt-before-grade');
+    expect(beforeGrade.statusCode).toBe(200);
+    expect(beforeGrade.json()).toMatchObject({
+      data: { status: 'unverified', verified_score: null },
+    });
+
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/grading-micro-exercise' })
+      .reply(200, fixture('micro-grade-short-writing.response.json'));
+    const grade = await harness.app.inject({
+      method: 'POST',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}/grades`,
+      headers: { 'idempotency-key': 'standalone-long-writing-grade' },
+      payload: { question_no: 1, user_answer: answer },
+    });
+    expect(grade.statusCode).toBe(200);
+
+    const afterGrade = await submit('standalone-attempt-after-grade');
+    expect(afterGrade.statusCode).toBe(200);
+    expect(afterGrade.json()).toMatchObject({
+      data: {
+        status: 'verified',
+        verified_score: { aggregate: 10 },
+      },
+    });
+    const history = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+    });
+    expect(history.statusCode).toBe(200);
+    expect(
+      history.json<{ data: { attempts: { status: string }[] } }>().data
+        .attempts,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'unverified' }),
+        expect.objectContaining({ status: 'verified' }),
+      ]),
+    );
+  });
+
+  it('maps both Long Writing provider replay conflicts at the public API', async () => {
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+      .reply(409, {
+        error_code: 'idempotency_conflict',
+        message: 'This key was used with a different request.',
+      });
+
+    const conflict = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/writing/long-writing-exercises',
+      headers: { 'idempotency-key': 'long-writing-provider-conflict' },
+      payload: longWritingExerciseRequest,
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT', retryable: false },
+    });
+
+    harness.retryBudgetCounts.clear();
+    const key = 'long-writing-provider-in-progress';
+    const provider = harness.mockAgent.get('https://ai-writing.test');
+    provider
+      .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+      .reply(
+        409,
+        { error_code: 'generation_in_progress', message: 'In progress.' },
+        { headers: { 'retry-after': '5' } },
+      );
+    provider
+      .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+      .reply(200, fixture('longwriting.response.json'));
+    const create = () =>
+      harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/long-writing-exercises',
+        headers: { 'idempotency-key': key },
+        payload: longWritingExerciseRequest,
+      });
+    const inProgress = await create();
+    expect(inProgress.statusCode).toBe(409);
+    expect(inProgress.headers['retry-after']).toBe('5');
+    expect(inProgress.json()).toMatchObject({
+      error: {
+        code: 'WRITING_GENERATION_IN_PROGRESS',
+        retryable: true,
+        retry_after_ms: 5_000,
+      },
+    });
+
+    harness.retryBudgetCounts.clear();
+    const recovered = await create();
+    expect(recovered.statusCode).toBe(200);
+  });
+
+  it('enforces objective and Short Writing limits on the public grade and attempt routes', async () => {
+    const gradeTooLong = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/writing/micro-exercises/grade',
+      headers: { 'idempotency-key': 'short-grade-answer-limit' },
+      payload: { ...microGradeRequest, user_answer: 'x'.repeat(1_501) },
+    });
+    expect(gradeTooLong.statusCode).toBe(400);
+    expect(gradeTooLong.json()).toMatchObject({
+      error: { code: 'INVALID_REQUEST' },
+    });
+
+    const objectiveSessionId = '12121212-1212-4212-8212-121212121212';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const objectiveCreate = await harness.app.inject(
+      practiceCreate(objectiveSessionId, 'objective-answer-limit-create'),
+    );
+    expect(objectiveCreate.statusCode).toBe(200);
+    const objectiveId =
+      objectiveCreate.json<PracticeCreateBody>().data.meta.exercise_id;
+    const objectiveAttempt = (answer: string, key: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${objectiveId}/attempts`,
+        headers: { 'idempotency-key': key },
+        payload: { answers: { '1': answer } },
+      });
+    const accepted = await objectiveAttempt(
+      'x'.repeat(2_000),
+      'objective-answer-2000',
+    );
+    expect(accepted.statusCode).toBe(200);
+    const refused = await objectiveAttempt(
+      'x'.repeat(2_001),
+      'objective-answer-2001',
+    );
+    expect(refused.statusCode).toBe(400);
+    const refusedBody = refused.json<{
+      error: { code: string; details: Record<string, string> };
+    }>();
+    expect(refusedBody.error.code).toBe('INVALID_REQUEST');
+    expect(typeof refusedBody.error.details['answers.1']).toBe('string');
+
+    const shortSessionId = '13131313-1313-4313-8313-131313131313';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, {
+        ...fixture('micro-short_writing.response.json'),
+        planned_types: ['short_writing', 'gap_filling', 'reorder'],
+      });
+    const shortCreate = await harness.app.inject(
+      practiceCreate(shortSessionId, 'short-attempt-answer-limit-create'),
+    );
+    expect(shortCreate.statusCode).toBe(200);
+    const shortId =
+      shortCreate.json<PracticeCreateBody>().data.meta.exercise_id;
+    const shortAttempt = await harness.app.inject({
+      method: 'POST',
+      url: `/v2/ielts/writing/practice-exercises/${shortId}/attempts`,
+      headers: { 'idempotency-key': 'short-attempt-answer-limit' },
+      payload: { answers: { '1': 'x'.repeat(1_501) } },
+    });
+    expect(shortAttempt.statusCode).toBe(400);
+    const shortAttemptBody = shortAttempt.json<{
+      error: { code: string; details: Record<string, string> };
+    }>();
+    expect(shortAttemptBody.error.code).toBe('INVALID_REQUEST');
+    expect(typeof shortAttemptBody.error.details['answers.1']).toBe('string');
   });
 
   it('assigns a stable exercise_id, stores its snapshot descriptor, and reopens it under a new key', async () => {
@@ -900,7 +1141,7 @@ describe('graded request chain', () => {
       expect(harness.practiceAttempts.attemptCount).toBe(0);
     });
 
-    it('refuses over-limit answers, keys and strings at the schema', async () => {
+    it('refuses over-limit answers, keys and strings at the request boundary', async () => {
       await createExercise();
       const tooManyKeys = Object.fromEntries(
         Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
@@ -908,10 +1149,10 @@ describe('graded request chain', () => {
       const tooManyItems = {
         '1': Array.from({ length: 201 }, () => 'A'),
       };
-      const tooLongString = { '1': 'x'.repeat(2_001) };
+      const tooLongString = { '1': 'x'.repeat(4_001) };
 
-      // The schema path, asserted so the case fails if a limit is removed
-      // rather than being rejected later by the domain.
+      // The key and item limits are schema-level; the string limit exceeds
+      // the request schema's 4,000-character ceiling.
       for (const [index, answers, keyPath] of [
         [0, tooManyKeys, 'answers'],
         [1, tooManyItems, '/answers/1'],
@@ -1318,6 +1559,199 @@ describe('graded request chain', () => {
     }
   });
 
+  it.each([
+    {
+      fixture: 'longwriting-timeout-504.capture.json',
+      providerPath: '/v2/create-longwriting-exercise',
+      publicPath: '/v2/ielts/writing/long-writing-exercises',
+      payload: longWritingExerciseRequest,
+      key: 'live-longwriting-timeout',
+      status: 504,
+      code: 'AI_SERVICE_TIMEOUT',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'micro-grade-timeout-504.capture.json',
+      providerPath: '/v2/grading-micro-exercise',
+      publicPath: '/v2/ielts/writing/micro-exercises/grade',
+      payload: microGradeRequest,
+      key: 'live-micro-grade-timeout',
+      status: 504,
+      code: 'AI_SERVICE_TIMEOUT',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'micro-v3-bad-gateway-502.capture.json',
+      providerPath: '/v3/create-micro-exercise',
+      publicPath:
+        '/v2/ielts/writing/practice-sessions/66666666-6666-4666-8666-666666666666/micro-exercises',
+      payload: {
+        exercise_index: 1,
+        topic: 'Environment',
+        writing_task: 2,
+        criterion: 'coherence_cohesion',
+        error_code: 'CC03',
+      },
+      key: 'live-practice-bad-gateway',
+      status: 502,
+      code: 'AI_SERVICE_ERROR',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'longwriting-internal-error-500.capture.json',
+      providerPath: '/v2/create-longwriting-exercise',
+      publicPath: '/v2/ielts/writing/long-writing-exercises',
+      payload: longWritingExerciseRequest,
+      key: 'live-longwriting-internal-error',
+      status: 502,
+      code: 'AI_SERVICE_ERROR',
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'micro-grade-rate-limited-429.capture.json',
+      providerPath: '/v2/grading-micro-exercise',
+      publicPath: '/v2/ielts/writing/micro-exercises/grade',
+      payload: microGradeRequest,
+      key: 'live-micro-grade-rate-limited',
+      status: 503,
+      code: 'AI_SERVICE_THROTTLED',
+      retryAfter: '30',
+    },
+    {
+      fixture: 'micro-v3-timeout-504.capture.json',
+      providerPath: '/v3/create-micro-exercise',
+      publicPath:
+        '/v2/ielts/writing/practice-sessions/77777777-7777-4777-8777-777777777777/micro-exercises',
+      payload: {
+        exercise_index: 1,
+        topic: 'Environment',
+        writing_task: 2,
+        criterion: 'coherence_cohesion',
+        error_code: 'CC03',
+      },
+      key: 'live-practice-v3-timeout',
+      status: 504,
+      code: 'AI_SERVICE_TIMEOUT',
+      retryAfter: undefined,
+    },
+  ])(
+    'maps live provider capture $fixture to a sanitized public error',
+    async ({
+      fixture: name,
+      providerPath,
+      publicPath,
+      payload,
+      key,
+      status,
+      code,
+      retryAfter,
+    }) => {
+      const capture = providerFailureSample(name);
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: providerPath })
+        .reply(capture.status, capture.body, {
+          headers: capture.headers,
+        });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: publicPath,
+        headers: { 'idempotency-key': key },
+        payload,
+      });
+
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toMatchObject({
+        error: { code, retryable: true },
+      });
+      expect(response.body).not.toContain(String(capture.body['message']));
+      expect(response.headers['retry-after']).toBe(retryAfter);
+    },
+  );
+
+  it.each([
+    {
+      fixture: 'practice-session-conflict-409.capture.json',
+      code: 'WRITING_SESSION_CONFLICT',
+      retryable: false,
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'practice-exercise-index-out-of-range-409.capture.json',
+      code: 'WRITING_SESSION_CONFLICT',
+      retryable: false,
+      retryAfter: undefined,
+    },
+    {
+      fixture: 'practice-generation-in-progress-409.capture.json',
+      code: 'WRITING_GENERATION_IN_PROGRESS',
+      retryable: true,
+      retryAfter: '5',
+    },
+  ])(
+    'maps live practice-session capture $fixture to a sanitized public error',
+    async ({ fixture: name, code, retryable, retryAfter }) => {
+      const capture = providerFailureSample(name);
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(capture.status, capture.body, {
+          headers: capture.headers,
+        });
+
+      const response = await harness.app.inject(
+        practiceCreate('88888888-8888-4888-8888-888888888888', 'live-' + name),
+      );
+
+      expect(response.statusCode).toBe(409);
+      const body = response.json<PublicDownstreamErrorBody>();
+      expect(body).toMatchObject({
+        error: { code, retryable },
+      });
+      expect(response.body).not.toContain(String(capture.body['message']));
+      expect(response.headers['retry-after']).toBe(retryAfter);
+      expect(body.error.retry_after_ms).toBe(
+        retryAfter === undefined ? undefined : 5_000,
+      );
+    },
+  );
+
+  it.each([undefined, 'invalid', '1.5'])(
+    'keeps generation-in-progress retryable when provider Retry-After is %s',
+    async (retryAfter) => {
+      const capture = providerFailureSample(
+        'practice-generation-in-progress-409.capture.json',
+      );
+      const headers = { ...capture.headers };
+      if (retryAfter === undefined) delete headers['retry-after'];
+      else headers['retry-after'] = retryAfter;
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(capture.status, capture.body, { headers });
+
+      const response = await harness.app.inject(
+        practiceCreate(
+          '99999999-9999-4999-8999-999999999999',
+          'missing-provider-retry-after-' + (retryAfter ?? 'missing'),
+        ),
+      );
+
+      expect(response.statusCode).toBe(409);
+      const body = response.json<PublicDownstreamErrorBody>();
+      expect(body).toMatchObject({
+        error: {
+          code: 'WRITING_GENERATION_IN_PROGRESS',
+          retryable: true,
+        },
+      });
+      expect(body.error.retry_after_ms).toBeUndefined();
+      expect(response.headers['retry-after']).toBeUndefined();
+      expect(response.body).not.toContain(String(capture.body['message']));
+    },
+  );
+
   it('returns the public timeout error when exercise creation exceeds its deadline', async () => {
     const operation = OPERATION_CATALOG['writing.v2.micro-exercises.create'];
     const timeoutDescriptor = Object.getOwnPropertyDescriptor(
@@ -1424,13 +1858,26 @@ describe('graded request chain', () => {
   });
 
   it('wires every graded route to the declared chain, not a private copy', () => {
-    for (const controller of [
-      WritingExerciseController,
-      WritingGradingController,
-      WritingV2GradingController,
-      SpeakingGradingController,
-      SpeakingV2Controller,
-    ]) {
+    const registered = registeredControllers();
+    expect(
+      Object.values(writingGradingControllers)
+        .filter(
+          (controller) =>
+            typeof controller === 'function' &&
+            operationsServedBy(controller).length > 0,
+        )
+        .every((controller) => registered.has(controller)),
+    ).toBe(true);
+    for (const controller of registered) {
+      if (
+        !operationsServedBy(controller).some((operation) =>
+          GRADED_REQUEST_OPERATIONS.includes(operation as never),
+        ) ||
+        !GRADED_REQUEST_INTERCEPTORS.every((interceptor) =>
+          metadataList(controller, INTERCEPTORS_METADATA).includes(interceptor),
+        )
+      )
+        continue;
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         ...GRADED_REQUEST_GUARDS,
       ]);
@@ -1441,16 +1888,25 @@ describe('graded request chain', () => {
   });
 
   it('serves exactly the declared graded operations from routes that use the chain', () => {
-    const served = [
-      ...operationsServedBy(WritingExerciseController),
-      ...operationsServedBy(WritingGradingController),
-      ...operationsServedBy(WritingV2GradingController),
-      ...operationsServedBy(SpeakingGradingController),
-      ...operationsServedBy(SpeakingV2Controller),
-    ].sort();
+    const served = [...registeredControllers()]
+      .filter((controller) =>
+        GRADED_REQUEST_INTERCEPTORS.every((interceptor) =>
+          metadataList(controller, INTERCEPTORS_METADATA).includes(interceptor),
+        ),
+      )
+      .flatMap(operationsServedBy)
+      .filter((operation) =>
+        GRADED_REQUEST_OPERATIONS.includes(operation as never),
+      )
+      .sort();
     // Reads the real @RequireOperation from both controllers rather than
     // restating a literal, so a graded operation added to (or dropped from) a
     // controller without updating GRADED_REQUEST_OPERATIONS fails here.
     expect(served).toEqual([...GRADED_REQUEST_OPERATIONS].sort());
   });
 });
+
+function metadataList(target: object, key: string): unknown[] {
+  const value: unknown = Reflect.getMetadata(key, target);
+  return Array.isArray(value) ? value : [];
+}

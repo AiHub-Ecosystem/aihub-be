@@ -1,6 +1,7 @@
 import type { FactoryProvider } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { appConfig } from '@/config/runtime-configuration';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
@@ -81,7 +82,7 @@ function context(
   options: {
     apiKeyId?: string;
     userId?: string;
-    environment?: string;
+    environment?: AihubEnvironment;
     organizationId?: string;
   } = {},
 ) {
@@ -92,7 +93,7 @@ function context(
     organizationId: 'org_trial',
     apiKeyId: 'ak_trial',
     userId: 'user_trial',
-    environment: 'sandbox',
+    environment: 'sandbox' as const,
     scopes: [],
     ...options,
   });
@@ -232,7 +233,7 @@ describe('Sandbox trial dispatch source of truth', () => {
         'pg_is_in_recovery()',
       );
       expect(
-        setup.authorize(context({ environment: 'production' })),
+        setup.authorize(context({ environment: 'production' as const })),
       ).toBeUndefined();
       expect(
         setup.authorize(context({ organizationId: 'org_other' })),

@@ -17,6 +17,8 @@ import {
 } from '@/modules/persistence/persistence.module';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 
+import { INERT_QUOTA_COUNTER } from '../../../../support/metering/metering.service.spec-support';
+
 import { createTestPool } from '../../../shared/database';
 import {
   ORGANIZATION_A,
@@ -73,7 +75,7 @@ async function finalizeSuccess(): Promise<string> {
     organizationId: ORGANIZATION_A,
     apiKeyId: fixture.organizationA.apiKey.id,
     operation: 'writing.task2.grade',
-    environment: 'production',
+    environment: 'production' as const,
     outcome: 'success',
     httpStatus: 200,
     totalMs: 5,
@@ -100,7 +102,7 @@ beforeAll(async () => {
   metering = new MeteringService(
     new PostgresUsageRepository(holder.prisma),
     NOOP_LOGGER,
-    undefined,
+    INERT_QUOTA_COUNTER,
     undefined,
     new PrometheusMeteringTelemetryAdapter(),
   );
@@ -165,7 +167,7 @@ describe('Speaking result-ownership write while PostgreSQL fails', () => {
   function owner() {
     return {
       organizationId: ORGANIZATION_A,
-      environment: 'production',
+      environment: 'production' as const,
       endUserId: `user_${randomUUID()}`,
     };
   }

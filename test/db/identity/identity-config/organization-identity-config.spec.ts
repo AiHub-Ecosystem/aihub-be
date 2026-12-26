@@ -7,6 +7,7 @@ import { jsonWebKeyThumbprint } from '@/modules/identity/organization-identity-c
 import type { SaveOrganizationIdentityConfigInput } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
 import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 
 import {
   createTestPool,
@@ -68,7 +69,12 @@ async function seedMember(
   return id;
 }
 
-const DEFAULT_KEY = { kty: 'RSA', n: 'AQAB', e: 'AQAB', kid: 'rsa-1' };
+const DEFAULT_KEY = {
+  kty: 'RSA',
+  n: TEST_RSA_2048_MODULUS,
+  e: 'AQAB',
+  kid: 'rsa-1',
+};
 const rawThumbprint = jsonWebKeyThumbprint(DEFAULT_KEY);
 if (rawThumbprint === undefined) {
   throw new Error('default test key cannot be thumbprinted');

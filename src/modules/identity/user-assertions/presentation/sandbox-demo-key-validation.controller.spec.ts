@@ -22,6 +22,7 @@ import {
   ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
   type OrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 
 const DEMO_ORG = 'org_demo';
 
@@ -29,7 +30,9 @@ const identityConfig: OrganizationIdentityConfig = {
   organizationId: DEMO_ORG,
   issuer: 'https://sandbox.aihub.example.com',
   jwksUrl: null,
-  publicKeysJwks: { keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }] },
+  publicKeysJwks: {
+    keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+  },
   allowedAlgorithms: ['RS256'],
   maxAssertionTtlSeconds: 3_600,
   status: 'active',

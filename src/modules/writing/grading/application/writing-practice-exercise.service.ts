@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import type { PracticeSessionExerciseResponse } from '@/contracts/writing/v2/exercises';
+import { type RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
 import {
   type WritingPracticeExerciseOwner,
   isWritingPracticeExerciseId,
@@ -17,6 +17,11 @@ export interface PracticeExerciseData {
   readonly meta: Record<string, unknown>;
   readonly exercise: readonly unknown[];
   readonly planned_types: readonly unknown[];
+}
+
+interface LongWritingExerciseData {
+  readonly meta: Record<string, unknown>;
+  readonly exercise: readonly unknown[];
 }
 
 function practiceExerciseData(result: unknown): PracticeExerciseData {
@@ -39,6 +44,17 @@ function practiceExerciseData(result: unknown): PracticeExerciseData {
     exercise,
     planned_types: plannedTypes,
   };
+}
+
+function longWritingExerciseData(result: unknown): LongWritingExerciseData {
+  if (!isRecord(result) || !isRecord(result['data'])) {
+    throw internalError('long Writing exercise result is malformed');
+  }
+  const { meta, exercise } = result['data'];
+  if (!isRecord(meta) || !Array.isArray(exercise)) {
+    throw internalError('long Writing exercise result is malformed');
+  }
+  return { meta, exercise };
 }
 
 /**
@@ -128,10 +144,41 @@ export class WritingPracticeExerciseSnapshots {
     };
   }
 
+  hooksForStandalone(
+    owner: WritingPracticeExerciseOwner,
+  ): WritingPracticeExerciseHooks {
+    let exerciseId: string | undefined;
+    return {
+      beforeResultStored: async (result: unknown): Promise<void> => {
+        exerciseId = randomUUID();
+        longWritingExerciseData(result).meta['exercise_id'] = exerciseId;
+      },
+      completionWrite:
+        (result: unknown) =>
+        async (transaction: unknown): Promise<unknown> => {
+          if (exerciseId === undefined) {
+            throw internalError(
+              'standalone Writing exercise id was not assigned',
+            );
+          }
+          const data = longWritingExerciseData(result);
+          const storedId = await this.repository.insertSnapshot(transaction, {
+            ...owner,
+            exerciseId,
+            meta: data.meta,
+            exercise: data.exercise,
+            plannedTypes: [],
+          });
+          data.meta['exercise_id'] = storedId;
+          return result;
+        },
+    };
+  }
+
   async get(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-  ): Promise<PracticeSessionExerciseResponse> {
+  ): Promise<RetainedWritingExerciseResponse> {
     const snapshot = isWritingPracticeExerciseId(exerciseId)
       ? await this.repository.findByIdForOwner(owner, exerciseId)
       : undefined;
@@ -142,13 +189,21 @@ export class WritingPracticeExerciseSnapshots {
         retryable: false,
       });
     }
-    // The snapshot was validated by the creation adapter before it was
-    // stored; the JSONB columns only ever hold that validated shape.
-    return {
-      meta: snapshot.meta,
-      exercise: snapshot.exercise,
-      planned_types: snapshot.plannedTypes,
-    } as unknown as PracticeSessionExerciseResponse;
+    const storedExerciseId = snapshot.meta['exercise_id'];
+    if (storedExerciseId !== undefined && storedExerciseId !== exerciseId) {
+      throw internalError('stored Writing exercise identity is malformed');
+    }
+    const meta = { ...snapshot.meta, exercise_id: exerciseId };
+    const data =
+      snapshot.meta['type'] === 'long_writing'
+        ? { meta, exercise: snapshot.exercise }
+        : {
+            meta,
+            exercise: snapshot.exercise,
+            planned_types: snapshot.plannedTypes,
+          };
+    // Creation validates provider JSON before it reaches the durable snapshot.
+    return data as RetainedWritingExerciseResponse;
   }
 }
 

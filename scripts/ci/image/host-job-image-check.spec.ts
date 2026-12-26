@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const { collectHostJobImagePaths } = require('./host-job-image-check.cjs') as {
-  collectHostJobImagePaths: (repositoryRoot: string) => string[];
-};
+const { assertNoSourceImports, collectHostJobImagePaths } =
+  require('./host-job-image-check.cjs') as {
+    assertNoSourceImports: (cliSource: string) => void;
+    collectHostJobImagePaths: (repositoryRoot: string) => string[];
+  };
 
 describe('host scheduled job image paths', () => {
   it('checks the container entrypoint and CLI paths used by the wrapper', () => {
@@ -14,6 +16,17 @@ describe('host scheduled job image paths', () => {
       '/app/scripts/cli/operator-safety.cjs',
       '/app/scripts/cli/avatar-sweep-exit-code.cjs',
     ]);
+  });
+
+  it('refuses a runtime import from src, which the image does not ship', () => {
+    expect(() =>
+      assertNoSourceImports("await import(\n  '../../src/cli/client.ts'\n);"),
+    ).toThrow(/cli\.mjs loads .*src\/cli\/client\.ts/);
+    expect(() =>
+      assertNoSourceImports(
+        "/** @type {import('../../src/cli/client').Client} */\nrun();",
+      ),
+    ).not.toThrow();
   });
 
   it('fails when a versioned crontab wrapper path is missing', () => {

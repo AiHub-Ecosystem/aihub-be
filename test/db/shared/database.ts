@@ -141,6 +141,7 @@ export function createSandboxTestRedis(): Redis {
 export async function resetIdentityTables(pool: Pool): Promise<void> {
   await pool.query(`
     TRUNCATE TABLE
+      security_journal,
       organization_audit_events,
       email_daily_send_budgets,
       notification_events,

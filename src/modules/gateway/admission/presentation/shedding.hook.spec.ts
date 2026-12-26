@@ -102,8 +102,8 @@ describe('registerSheddingGuard', () => {
     expect(recorded).toEqual(['best-effort:shed']);
   });
 
-  it('keeps critical requests answering at every level', async () => {
-    level.set(2);
+  it('keeps critical requests answering while shedding', async () => {
+    level.set(1);
     const response = await app.inject({
       method: 'POST',
       url: LOGIN_PATH,
@@ -114,46 +114,38 @@ describe('registerSheddingGuard', () => {
     expect(handled).toBe(1);
   });
 
-  it('sheds standard only from level 2', async () => {
+  it('keeps answering standard routes, which call no AI Service (ADR-0279)', async () => {
     level.set(1);
-    const admitted = await app.inject({
+    const response = await app.inject({
       method: 'GET',
       url: '/v1/ielts/speaking/questions',
     });
-    expect(admitted.statusCode).toBe(200);
 
-    level.set(2);
-    const shed = await app.inject({
-      method: 'GET',
-      url: '/v1/ielts/speaking/questions',
-    });
-    expect(shed.statusCode).toBe(503);
+    expect(response.statusCode).toBe(200);
+    expect(recorded).toEqual(['standard:admitted']);
   });
 
   it('sheds a percent-encoded spelling of a shed route (#1591)', async () => {
-    level.set(2);
+    level.set(1);
 
     const shed = await app.inject({
-      method: 'GET',
-      url: '/v1/ielts/speaking/%71uestions',
+      method: 'POST',
+      url: '/v1/ielts/writing/task1/%67rade',
+      payload: {},
     });
     expect(shed.statusCode).toBe(503);
     expect(handled).toBe(0);
   });
 
-  it('sheds an implicit HEAD with the tier of its GET (#1591)', async () => {
-    level.set(2);
+  it('gives an implicit HEAD the tier of its GET (#1591)', async () => {
+    level.set(1);
 
-    const shed = await app.inject({
-      method: 'HEAD',
-      url: '/v1/ielts/speaking/questions',
-    });
-    expect(shed.statusCode).toBe(503);
-    expect(handled).toBe(0);
+    await app.inject({ method: 'HEAD', url: '/v1/ielts/speaking/questions' });
+    expect(recorded).toEqual(['standard:admitted']);
   });
 
   it('leaves the retry hint the same shape as the header', async () => {
-    level.set(2);
+    level.set(1);
     const response = await app.inject({
       method: 'POST',
       url: GRADE_PATH,
@@ -170,7 +162,7 @@ describe('registerSheddingGuard', () => {
     // Warm the router first: the budget is for the refusal, not for the first
     // route lookup in a cold process.
     await app.inject({ method: 'GET', url: '/v1/ielts/speaking/questions' });
-    level.set(2);
+    level.set(1);
 
     const startedAt = performance.now();
     const response = await app.inject({

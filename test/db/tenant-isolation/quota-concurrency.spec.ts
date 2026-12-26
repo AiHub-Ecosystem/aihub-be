@@ -59,9 +59,7 @@ function gradedAdmission(
     () => TEST_NOW.getTime(),
     () => 0,
     NOOP_LOGGER,
-    new RedisQuotaSeeder(redisClients.gateway, {
-      billableCount: async () => 0,
-    }),
+    quotaCounter(),
   );
 }
 
@@ -108,8 +106,14 @@ describe('tenant isolation for Redis counters', () => {
 
     // Admission rebuilds each month's counter before anything increments it.
     await counter.read({ organizationId: ORGANIZATION_A });
-    await counter.increment({ organizationId: ORGANIZATION_A });
-    await counter.increment({ organizationId: ORGANIZATION_A });
+    await counter.increment({
+      organizationId: ORGANIZATION_A,
+      requestId: 'req_a_1',
+    });
+    await counter.increment({
+      organizationId: ORGANIZATION_A,
+      requestId: 'req_a_2',
+    });
 
     // Absence: A's two increments must not have touched B's counter, so an
     // unscoped read that shared one key for both Organizations would not leave
@@ -119,7 +123,10 @@ describe('tenant isolation for Redis counters', () => {
     ).resolves.toBeNull();
 
     await counter.read({ organizationId: ORGANIZATION_B });
-    await counter.increment({ organizationId: ORGANIZATION_B });
+    await counter.increment({
+      organizationId: ORGANIZATION_B,
+      requestId: 'req_b_1',
+    });
 
     await expect(
       counter.read({ organizationId: ORGANIZATION_A }),
@@ -139,7 +146,10 @@ describe('tenant isolation for Redis counters', () => {
   it('does not use one Organization exhaustion to block another Organization admission', async () => {
     const counter = quotaCounter();
     await counter.read({ organizationId: ORGANIZATION_A });
-    await counter.increment({ organizationId: ORGANIZATION_A });
+    await counter.increment({
+      organizationId: ORGANIZATION_A,
+      requestId: 'req_a_3',
+    });
     const admission = gradedAdmission();
     const limited = { monthlyRequestQuota: 1, hardStopOnQuota: true };
 

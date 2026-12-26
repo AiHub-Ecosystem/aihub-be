@@ -8,6 +8,7 @@ import {
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { cancelVerificationSignIn } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 interface PasswordIdentityRow {
   readonly passwordHash: string;
@@ -94,6 +95,11 @@ export class PostgresPasswordChangeRepository
         input.emailDelivery,
         input.userId,
       );
+      await recordSecurityJournalEntry(transaction, {
+        act: 'password.changed',
+        userAccountId: input.userId,
+        state: {},
+      });
       return true;
     });
   }

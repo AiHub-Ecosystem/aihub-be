@@ -6,6 +6,7 @@ import type {
   SetOrganizationIdentityConfigForOperatorResult,
 } from '@/modules/identity/organization-identity-configuration/application/operator-organization-identity-config.port';
 import type { StoredOrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import type {
   JwksCachePort,
   JwksCacheSnapshot,
@@ -16,7 +17,11 @@ import {
   runSetIdentityConfigCommand,
 } from './identity-config';
 
-const RSA_KEY = { kty: 'RSA', n: 'AQAB', e: 'AQAB' } as const;
+const RSA_KEY = {
+  kty: 'RSA',
+  n: TEST_RSA_2048_MODULUS,
+  e: 'AQAB',
+} as const;
 
 const SAVED: StoredOrganizationIdentityConfig = {
   organizationId: 'org_acme',

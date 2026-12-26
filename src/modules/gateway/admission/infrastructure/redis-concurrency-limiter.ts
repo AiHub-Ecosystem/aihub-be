@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 
 import { Logger } from '@nestjs/common';
 
@@ -193,7 +194,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
       throw this.unavailableError();
     }
 
-    const sandbox = request.environment === 'sandbox';
+    const sandbox = request.environment === AIHUB_ENVIRONMENT.sandbox;
     const organizationKey = `aihub:v1:inflight:${request.organizationId}`;
     const sandboxKey = 'aihub:v1:inflight:sandbox';
     const member = `permit:${JSON.stringify([request.organizationId, request.requestId, request.executionId ?? null])}`;

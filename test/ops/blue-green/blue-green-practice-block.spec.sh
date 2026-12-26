@@ -25,11 +25,11 @@ source scripts/ops/blue-green/rate-counter-cutover.sh
 rate_transition_required() { printf 'false\n'; }
 
 for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
-  service_for_slot slot_target retarget_config config_source render_config \
+  service_for_slot slot_target retarget_config slot_scrape_target render_slot_scrape_targets config_source render_config \
   apply_slots retained_dir live_config_for set_rollback_nginx_override \
   snapshot_live_configs restore_active_after_rollback_failure rollback_current_tier \
   practice_sessions_honored block_practice_sessions render_practice_policy \
-  verify_practice_block; do
+  practice_block_answered verify_practice_block; do
   definition="$(extract "$function_name" scripts/ops/blue-green/blue-green-host.sh)"
   [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
   eval "$definition"
@@ -136,7 +136,8 @@ assert_blocked() {
 assert_open() {
   practice_location "$1" >"$test_root/location"
   assert_lacks "$test_root/location" "$marker" "$2: practice-session route open"
-  assert_contains "$test_root/location" "proxy_pass http://aihub_" "$2: route proxies to its slot"
+  grep -Eq 'proxy_pass http://(aihub_sandbox_app|\$aihub_api_upstream);' "$test_root/location" ||
+    fail "$2: route proxies to its slot"
   grep -Fq "server 127.0.0.1:$3;" "$1" || fail "$2: upstream server line carries its slot port"
 }
 
@@ -164,7 +165,10 @@ assert_contains "$SANDBOX_CONFIG" 'location = /v2/ielts/writing/micro-exercises 
 assert_equals "$(grep -c 'proxy_pass http://aihub_sandbox_app' "$SANDBOX_CONFIG")" \
   "$(($(grep -c 'proxy_pass http://aihub_sandbox_app' "$test_root/pre-assignment.conf") - 1))" \
   "only the practice-session upstream is removed"
-cmp -s "$API_CONFIG" "$test_root/production.before" || fail "Production keeps its live policy"
+assert_equals "$(sandbox_key_gate "$API_CONFIG")" practice "Sandbox keys on the Production host are blocked too"
+cp "$API_CONFIG" "$test_root/production.after"
+render_sandbox_key_gates "$test_root/production.after"
+cmp -s "$test_root/production.after" "$test_root/production.before" || fail "Production otherwise keeps its live policy"
 assert_open "$API_CONFIG" "Production practice-session route" 3021
 grep -q 'practice-sessions/[0-9a-f-]*/micro-exercises' "$probes" || fail "the block is proven on the public edge"
 for config in "$published"/*.conf; do

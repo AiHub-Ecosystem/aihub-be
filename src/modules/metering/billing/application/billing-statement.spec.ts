@@ -400,6 +400,41 @@ describe('BillingStatementService.statement close', () => {
     expect(closeMonth.mock.calls.map((call) => call[1])).toEqual(['org_b']);
   });
 
+  it('closes and guards an Organization whose usage lines are all gone', async () => {
+    const guard = jest.fn(async () => undefined);
+    const closeMonth = jest.fn(
+      async (
+        _month: unknown,
+        _organizationId: string,
+        _actor: string,
+        _decide: unknown,
+        _guard: unknown,
+      ) => undefined,
+    );
+    const repository = {
+      snapshot: jest.fn(async () => ({
+        usage: [],
+        adjustments: [],
+        closures: [],
+        organizations: [],
+      })),
+      closeMonth,
+    } as unknown as BillingStatementRepositoryPort;
+
+    await new BillingStatementService(repository).statement({
+      month: OCTOBER,
+      closeAs: 'op',
+      // No usage line survives for org_a, but the baseline covers it.
+      guardOrganizations: ['org_a'],
+      guard,
+      now,
+    });
+
+    expect(closeMonth.mock.calls.map((call) => call[1])).toEqual(['org_a']);
+    // The guard is what refuses a missing baseline row, so it must run.
+    expect(closeMonth.mock.calls[0]?.[4]).toBe(guard);
+  });
+
   it('decides on the locked snapshot: lines to store unless a closure exists', async () => {
     const closeMonth = jest.fn(
       async (

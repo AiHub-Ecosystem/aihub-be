@@ -26,16 +26,42 @@ status=0
 
 # nginx reaches a slot through its published port or, once the apps listen on a
 # Unix socket, through the socket file named after its Compose service.
+# Only what proxy_pass references counts: a name resolves to the `server` lines
+# of that upstream block, and a variable to its map's `default`, because the
+# other map branches belong to another tier's config. Every reference must agree
+# on one loopback or socket address; anything else is refused, never guessed.
+# A per-slot scrape upstream (#2313), whose server line carries the
+# `# aihub-slot-scrape` marker, names a slot whether or not it serves traffic,
+# so its references never count.
 active_upstream() {
-  local config="$1" upstreams=()
-  mapfile -t upstreams < <(sed -nE \
-    -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
-    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
-    "$config" | sort -u)
-  [ "${#upstreams[@]}" -eq 1 ] || return 1
-  printf '%s\n' "${upstreams[0]}"
+  awk '
+    $1 == "server" && /# aihub-slot-scrape [ab][[:space:]]*$/ { scrape[name] = 1; next }
+    { sub(/^[[:space:]]*#.*/, ""); value = $2; sub(/;.*/, "", value) }
+    $1 == "upstream" { block = "upstream"; name = $2; next }
+    $1 == "map" { block = "map"; name = $3; next }
+    $1 == "}" { block = ""; next }
+    $1 == "server" && block == "upstream" { servers[name] = servers[name] " " value }
+    $1 == "default" && block == "map" { defaults[name] = value }
+    $1 == "proxy_pass" { references[value] = 1 }
+    END {
+      for (reference in references) {
+        target = reference
+        sub(/^http:\/\//, "", target)
+        # Drop the optional URI; a socket path ends at the next colon.
+        if (match(target, /^unix:[^:]+/)) target = substr(target, 1, RLENGTH)
+        else sub(/\/.*/, "", target)
+        if (target ~ /^\$/) target = defaults[target]
+        if (target in scrape) continue
+        if (target in servers) {
+          total = split(servers[target], members, " ")
+          for (i = 1; i <= total; i++) found[members[i]] = 1
+        } else found[target] = 1
+      }
+      for (address in found) { count++; selected = address }
+      if (count != 1 || selected !~ /^(127\.0\.0\.1:[0-9]+|unix:[^:]+)$/) exit 1
+      print selected
+    }
+  ' "$1"
 }
 
 container_for_upstream() {

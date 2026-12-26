@@ -1,3 +1,4 @@
+import type { IdempotencyOperation } from '@/modules/idempotency/application/idempotency-operation';
 import type { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 
 import { SHARED_OPERATION } from '../../db/tenant-isolation/fixtures';
@@ -7,10 +8,11 @@ export async function completedIdempotencyRecord(
   idempotency: PostgresIdempotencyRepository,
   requestId: string,
   subject: { readonly organizationId: string; readonly endUserId: string },
+  operation: IdempotencyOperation = SHARED_OPERATION,
 ): Promise<void> {
   const input = {
     organizationId: subject.organizationId,
-    operation: SHARED_OPERATION,
+    operation,
     actorScope: subject.endUserId,
     endUserId: subject.endUserId,
     idempotencyKey: `key_${requestId}`,

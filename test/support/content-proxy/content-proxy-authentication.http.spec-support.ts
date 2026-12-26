@@ -206,6 +206,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
           'https://backend.example.invalid',
           fetchFn,
           'test-internal-key',
+          () => 0,
         ),
       },
     ],
@@ -220,6 +221,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
     new HttpExceptionFilter({
       async finalize(input) {
         state.usage.push(input);
+        return 'landed';
       },
       async recordUndeliveredResponse() {
         return undefined;

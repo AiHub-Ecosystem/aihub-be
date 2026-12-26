@@ -2,6 +2,7 @@ import type { OrganizationIdentityConfig } from '@/modules/identity/organization
 import { JWKS_CACHE_FENCED_SET_SCRIPT } from '@/modules/identity/shared/infrastructure/cache/redis-organization-identity-config.store';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import { JwksKeyProvider } from './jwks-key-provider';
 
 // #2111: the real cache adapter and provider together, so a swallowed Redis
@@ -126,7 +127,15 @@ const config: OrganizationIdentityConfig = {
 
 function keySet(kid: string) {
   return {
-    keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB', alg: 'RS256', kid }],
+    keys: [
+      {
+        kty: 'RSA',
+        n: TEST_RSA_2048_MODULUS,
+        e: 'AQAB',
+        alg: 'RS256',
+        kid,
+      },
+    ],
   };
 }
 

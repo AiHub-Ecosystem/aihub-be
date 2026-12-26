@@ -10,6 +10,7 @@ import type {
 import { storedMeteringEvidence } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import type {
+  SpeakingAudioCleanupCandidate,
   SpeakingAudioUploadLookup,
   SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
@@ -626,12 +627,24 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     return deleted;
   }
 
+  async countByEndUser(input: ErasureSubject): Promise<number> {
+    return [...this.jobs.values()].filter(
+      (job) =>
+        job.organizationId === input.organizationId &&
+        job.endUserId === input.endUserId,
+    ).length;
+  }
+
   async countLiveByEndUser(input: ErasureSubject): Promise<number> {
     return [...this.jobs.values()].filter(
       (job) =>
         job.organizationId === input.organizationId &&
         job.endUserId === input.endUserId &&
-        (job.status === 'queued' || job.status === 'running'),
+        (job.status === 'queued' ||
+          job.status === 'running' ||
+          (job.completedAt?.getTime() ?? 0) >
+            Date.now() -
+              SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs),
     ).length;
   }
 }
@@ -698,10 +711,26 @@ export class FakeAudioRepository implements SpeakingAudioUploadRepositoryPort {
   > {
     return { kind: 'missing' };
   }
-  async listCleanupCandidates(): Promise<readonly never[]> {
+  async beginPublication(): ReturnType<
+    SpeakingAudioUploadRepositoryPort['beginPublication']
+  > {
+    return 'missing';
+  }
+  async finalizePublication(): ReturnType<
+    SpeakingAudioUploadRepositoryPort['finalizePublication']
+  > {
+    return undefined;
+  }
+  async releasePublication(): Promise<void> {}
+  async listDurableCleanupCandidates(): Promise<
+    readonly SpeakingAudioCleanupCandidate[]
+  > {
     return [];
   }
-  async removeCleanupCandidate(): Promise<boolean> {
+  async claimDurableCleanupCandidate(): Promise<boolean> {
+    return false;
+  }
+  async removeDurableCleanupCandidate(): Promise<boolean> {
     return false;
   }
 }

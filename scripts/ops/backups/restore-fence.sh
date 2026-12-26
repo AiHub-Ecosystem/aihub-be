@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Restore fence (#2436, ADR-0263 decision 6): stop every AIHUB writer so a
 # Postgres restore cannot race traffic, then reopen only through `lift`.
+# A failed final Security journal flush remains visible and does not block it.
 #
 #   restore-fence.sh fence                 write the marker, suspend the
 #                                          host schedule, stop every running
@@ -12,8 +13,9 @@
 #                                          960 s JWT wait, and the slot check
 #
 # While the marker exists, the backup job, the host-scheduled wrapper, the
-# container watchdog, the host-job installer (install/restore) and the
-# blue-green host script refuse to run (restore-fence-guard.sh). Postgres,
+# container watchdog, the scheduled Security journal shipper (its flush mode
+# still runs), the host-job installer (install/restore) and the blue-green
+# host script refuse to run (restore-fence-guard.sh). Postgres,
 # Redis, the Vault agents, PgBouncer and nginx keep running; nginx answers
 # 502 because the app containers are stopped. App services use
 # `restart: unless-stopped`, so a stopped slot stays down across a host
@@ -45,22 +47,24 @@ readonly JWT_WAIT_SECONDS=960
 # Mandatory reopen checklist, in order (#2436): baseline capture and evidence
 # recovery are #2440, restore:reapply is #2438, email:restore-recover is
 # #2439, and #2437 owns the session reset, cache purge and closed-account
-# erasure. A step whose command does not exist yet can only be waived with a
-# reason, which the restore log keeps.
+# erasure. email:restore-recover follows restore-validate-swap so a missing
+# payload key surfaces before account erasure decrypts related queued email.
+# A step whose command does not exist yet can only be waived with a reason,
+# which the restore log keeps.
 readonly MANDATORY_STEPS=(
   baseline-capture
   restore-validate-swap
+  email-restore-recover
   restore-reapply
   session-token-reset
   closed-account-reerase
   identity-cache-purge
-  email-restore-recover
   restore-evidence
 )
 # A waive-only step becomes recordable once its owning command ships and the
 # operator declares it available; until then record refuses and waive keeps
-# the gap visible (#2436, #2438-#2440).
-readonly WAIVE_ONLY_STEPS=(baseline-capture restore-reapply email-restore-recover restore-evidence)
+# the gap visible (#2436, #2438, #2440).
+readonly WAIVE_ONLY_STEPS=(baseline-capture restore-reapply restore-evidence)
 readonly APP_SERVICES=(app app-slot-b app-sandbox app-sandbox-slot-b)
 
 cd "$APP_DIR" || { printf 'cannot enter AIHUB deployment directory: %s\n' "$APP_DIR" >&2; exit 1; }
@@ -84,6 +88,45 @@ marker_get() {
   local line
   line="$(grep -m 1 "^$1=" "$MARKER" 2>/dev/null || true)"
   printf '%s' "${line#*=}"
+}
+
+run_evidence_command() (
+  local service=$1
+  shift
+  require_marker || exit 1
+  chmod o+r -- "$MARKER" || {
+    printf 'cannot grant the evidence one-off read access to the fence marker\n' >&2
+    exit 1
+  }
+  trap 'chmod o-r -- "$MARKER" || printf "warning: could not remove temporary fence-marker read access\\n" >&2' EXIT
+  "${compose[@]}" --profile ops run --rm --no-deps -T "$service" "$@"
+)
+
+cmd_evidence_run() {
+  local service=${1:-}
+  shift || true
+  case "$service" in
+    ops-evidence|ops-evidence-sandbox) ;;
+    *)
+      printf 'usage: %s evidence-run <ops-evidence|ops-evidence-sandbox> <command...>\n' "$0" >&2
+      return 2
+      ;;
+  esac
+  if (( $# == 0 )); then
+    printf 'evidence-run requires a command\n' >&2
+    return 2
+  fi
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -w 30 7 || {
+        printf 'cannot acquire the restore fence lock for evidence run\n' >&2
+        exit 1
+      }
+      run_evidence_command "$service" "$@"
+    ) 7>"$APP_DIR/.aihub-restore-fence.lock"
+  else
+    run_evidence_command "$service" "$@"
+  fi
 }
 
 apply_marker_edit() {
@@ -182,6 +225,18 @@ cmd_fence() {
   fi
   marker_set writers_stopped_time "$(utc_now)"
   marker_set writers_stopped_epoch "$(epoch_now)"
+  marker_set security_journal_flush failed
+  marker_set security_journal_flush_warning 'acts from about the last minute may be missing'
+  if timeout --signal=TERM --kill-after=70s 120s \
+    bash "$APP_DIR/scripts/ops/backups/ship-security-journal.sh" flush; then
+    marker_set security_journal_flush success
+    log_line 'restore fence security_journal_flush=success'
+  else
+    marker_set security_journal_flush failed
+    marker_set security_journal_flush_warning 'acts from about the last minute may be missing'
+    log_line 'restore fence security_journal_flush=failed possible_missing=last_minute'
+    printf 'warning: final Security journal flush failed; acts from about the last minute may be missing (see status and restore log)\n' >&2
+  fi
   log_line "restore fence writers_stopped services=${joined:-none}"
   printf 'restore fence holds (%s): host jobs suspended, app slots stopped: %s\n' \
     "$MARKER" "${joined:-none}"
@@ -196,6 +251,10 @@ cmd_status() {
   printf 'fence_time=%s\n' "$(marker_get fence_time)"
   printf 'writers_stopped_time=%s\n' "$(marker_get writers_stopped_time)"
   printf 'services=%s\n' "$(marker_get services)"
+  printf 'security_journal_flush=%s\n' "$(marker_get security_journal_flush)"
+  if [[ "$(marker_get security_journal_flush)" == failed ]]; then
+    printf 'warning=%s\n' "$(marker_get security_journal_flush_warning)"
+  fi
   printf 'fence_elapsed_seconds=%s\n' "$(( $(epoch_now) - $(marker_get fence_epoch) ))"
   for step in "${MANDATORY_STEPS[@]}"; do
     state="$(step_state "$step")"
@@ -349,12 +408,19 @@ cmd_lift() {
   fi
 
   rm -f -- "$MARKER"
-  bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore || {
+  AIHUB_BACKUP_POST_RESTORE=1 \
+    bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore || {
     log_line "restore lift host_jobs_restore=failed"
     printf 'warning: host-job schedule restore failed after lift; restore it by hand (see deploy-vps.md)\n' >&2
     return 1
   }
-  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh"; then
+  # The schedule's restore runs no catch-up (AIHUB_BACKUP_POST_RESTORE), so
+  # this is the only mandatory post-lift backup: the restore is now older
+  # than the newest dump, and the catch-up's freshness check would otherwise
+  # run a second one. It runs in the operator mode that waits for the backup
+  # lock and fails with 75 instead of reporting a skipped run as success
+  # (#2451 round-2 finding 4).
+  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh" post-restore; then
     log_line "restore lift backup=failed"
     printf 'warning: the post-lift backup failed; run backup-postgres.sh by hand\n' >&2
     return 1
@@ -376,9 +442,10 @@ case "${1:-}" in
   status) cmd_status ;;
   record) shift; cmd_record "$@" ;;
   waive) shift; cmd_waive "$@" ;;
+  evidence-run) shift; cmd_evidence_run "$@" ;;
   lift) cmd_lift ;;
   *)
-    printf 'usage: %s fence|status|record <step> [--restore-point <dump stamp>]|waive <step> --reason <text>|lift\n' "$0" >&2
+    printf 'usage: %s fence|status|record <step> [--restore-point <dump stamp>]|waive <step> --reason <text>|evidence-run <ops-evidence|ops-evidence-sandbox> <command...>|lift\n' "$0" >&2
     exit 2
     ;;
 esac

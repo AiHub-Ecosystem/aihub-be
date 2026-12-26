@@ -17,7 +17,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '203.0.113.10',
       }),
     ).resolves.toMatchObject({
@@ -27,7 +27,7 @@ describe('ApiKeyAuthenticator', () => {
 
     const productionKey = await authenticator.authenticate({
       value: VALID_KEY,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     });
     expect(productionKey.rateLimitRpm).toBe(600);
@@ -42,7 +42,7 @@ describe('ApiKeyAuthenticator', () => {
     cache.value = { ...activeRecord, status: 'revoked' };
     const credentials = {
       value: VALID_KEY,
-      environment: 'sandbox',
+      environment: 'sandbox' as const,
       clientIp: '203.0.113.10',
     };
 
@@ -74,7 +74,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '203.0.113.10',
       }),
     ).resolves.toMatchObject({ organizationId: 'org_acme' });
@@ -90,7 +90,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '203.0.113.10',
       }),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
@@ -102,7 +102,7 @@ describe('ApiKeyAuthenticator', () => {
     cache.value = activeRecord;
     const credentials = {
       value: VALID_KEY,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
       forceFresh: true,
     };
@@ -122,7 +122,7 @@ describe('ApiKeyAuthenticator', () => {
   it.each([
     ['aihub_sandbox_', 'sandbox'],
     ['aihub_prod_', 'production'],
-  ])(
+  ] as const)(
     'authenticates a credential issued under the %s prefix only in its own environment',
     async (prefix, environment) => {
       const { authenticator } = createAuthenticator({
@@ -141,7 +141,7 @@ describe('ApiKeyAuthenticator', () => {
       await expect(
         authenticator.authenticate({
           value,
-          environment: 'development',
+          environment: 'development' as const,
           clientIp: '203.0.113.10',
         }),
       ).rejects.toMatchObject({ code: 'ENVIRONMENT_NOT_ALLOWED' });

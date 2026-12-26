@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 
 interface CliResult {
   readonly status: number;
@@ -220,7 +221,7 @@ describe('identity:set onboarding validation', () => {
         keys: [
           {
             kty: 'RSA',
-            n: 'modulus',
+            n: TEST_RSA_2048_MODULUS,
             e: 'AQAB',
             d: 'private-exponent',
           },

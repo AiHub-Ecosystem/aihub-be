@@ -4,6 +4,10 @@ import {
 } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import type {
   OperationEnvironment,
   OperationSuspensionPort,
@@ -45,9 +49,9 @@ export async function requireOperationEnabled(
 
 /** The suspension environment an operation runs in, from a request tier. */
 export function operationSuspensionEnvironment(
-  environment: string,
+  environment: AihubEnvironment,
 ): OperationEnvironment {
-  return environment === 'sandbox' ? 'sandbox' : 'production';
+  return environment === AIHUB_ENVIRONMENT.sandbox ? 'sandbox' : 'production';
 }
 
 /**
@@ -60,7 +64,7 @@ export function operationSuspensionEnvironment(
 export async function requireModelOperationEnabled(
   port: OperationSuspensionPort,
   operation: OperationId,
-  requestEnvironment: string,
+  requestEnvironment: AihubEnvironment,
   recordRefusal: OperationSuspensionRefusalRecorder,
 ): Promise<void> {
   if (!Object.hasOwn(OPERATION_CATALOG, operation)) return;

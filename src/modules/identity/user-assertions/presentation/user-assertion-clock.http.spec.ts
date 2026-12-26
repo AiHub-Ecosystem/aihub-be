@@ -130,8 +130,11 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
               receivedUserId = input.context.userId;
               protectedOperations += 1;
               return {
-                job_id: 'sgj_01J00000000000000000000001',
-                status: 'queued',
+                result: {
+                  job_id: 'sgj_01J00000000000000000000001',
+                  status: 'queued',
+                },
+                replay: false,
               };
             },
           },
@@ -147,7 +150,7 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
     );
     app.useGlobalFilters(
       new HttpExceptionFilter({
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       }),
     );

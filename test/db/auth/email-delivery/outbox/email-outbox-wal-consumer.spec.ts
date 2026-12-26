@@ -1,4 +1,7 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { join } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -18,6 +21,7 @@ import type {
 import { recordEmailOutboxFirstHandoff } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
+import { RECONNECT_DELAY_MS } from '@/modules/auth/email-delivery/infrastructure/outbox-store/wal/email-outbox-wal.admission';
 import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler';
@@ -68,6 +72,86 @@ async function resetHandoffSamples(): Promise<number> {
 const sleep = (ms: number): Promise<void> =>
   // real-timer-ok: the test observes asynchronous PostgreSQL and WAL work.
   new Promise((resolve) => setTimeout(resolve, ms));
+
+interface WalInstanceWorker {
+  readonly child: ChildProcess;
+  output: string;
+  diagnostics: string;
+}
+
+function startWalInstanceWorker(
+  slotName: string,
+  instanceName: string,
+  holdDispatch: boolean,
+): WalInstanceWorker {
+  const child = spawn(
+    process.execPath,
+    [
+      join(process.cwd(), 'node_modules/jest/bin/jest.js'),
+      '--config',
+      'jest.config.db-worker.cjs',
+      '--runInBand',
+      '--runTestsByPath',
+      join(
+        process.cwd(),
+        'test/db/auth/email-delivery/outbox/email-outbox-wal-consumer.process.worker.spec.ts',
+      ),
+    ],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        EMAIL_WAL_TEST_SLOT: slotName,
+        EMAIL_WAL_TEST_INSTANCE: instanceName,
+        EMAIL_WAL_TEST_HOLD_DISPATCH: holdDispatch ? '1' : '0',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  const worker: WalInstanceWorker = {
+    child,
+    output: '',
+    diagnostics: '',
+  };
+  child.stdout?.on('data', (chunk: Buffer) => {
+    worker.output += chunk.toString();
+  });
+  child.stderr?.on('data', (chunk: Buffer) => {
+    worker.diagnostics += chunk.toString();
+  });
+  return worker;
+}
+
+async function waitForWalWorkerOutput(
+  worker: WalInstanceWorker,
+  expected: string,
+  timeoutMs = 30_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (worker.output.includes(expected)) return;
+    if (worker.child.exitCode !== null || worker.child.signalCode !== null) {
+      throw new Error(
+        `email WAL process exited before ${expected}: ${worker.diagnostics}`,
+      );
+    }
+    await sleep(25);
+  }
+  throw new Error(
+    `email WAL process did not report ${expected}: ${worker.diagnostics}`,
+  );
+}
+
+async function killWalInstanceWorker(
+  worker: WalInstanceWorker | undefined,
+): Promise<void> {
+  if (worker?.child.exitCode !== null || worker?.child.signalCode !== null)
+    return;
+  const exited = once(worker.child, 'exit');
+  worker.child.kill('SIGKILL');
+  await exited;
+}
 
 function deferred(): {
   readonly promise: Promise<void>;
@@ -605,6 +689,74 @@ describe('email outbox WAL consumer', () => {
       );
     }
   }, 240_000);
+
+  it('reports a second process as standby and drains its queue after failover', async () => {
+    const activeName = `email-wal-active-${ulid().toLowerCase()}`;
+    const standbyName = `email-wal-standby-${ulid().toLowerCase()}`;
+    let activeWorker: WalInstanceWorker | undefined = startWalInstanceWorker(
+      walSlot,
+      activeName,
+      true,
+    );
+    let standbyWorker: WalInstanceWorker | undefined;
+    try {
+      await waitForWalWorkerOutput(
+        activeWorker,
+        `EMAIL_WAL_STATE:${activeName}:active`,
+      );
+      expect(await waitFor(slotActive, 5_000)).toBe(true);
+      const originalPid = await senderPid();
+      expect(originalPid).not.toBeNull();
+
+      standbyWorker = startWalInstanceWorker(walSlot, standbyName, false);
+      await waitForWalWorkerOutput(
+        standbyWorker,
+        `EMAIL_WAL_STATE:${standbyName}:standby`,
+      );
+      expect(await senderPid()).toBe(originalPid);
+
+      let requestId = '';
+      await commit(async (connection) => {
+        requestId = await notification(connection);
+        return [requestId];
+      });
+      await waitForWalWorkerOutput(
+        activeWorker,
+        `EMAIL_WAL_DISPATCH_HELD:${requestId}`,
+      );
+      expect(await rows([requestId])).toMatchObject([
+        { status: 'queued', attempts: 0 },
+      ]);
+
+      const stoppedAt = Date.now();
+      await killWalInstanceWorker(activeWorker);
+      activeWorker = undefined;
+      const failoverBoundMs = RECONNECT_DELAY_MS + 2_000;
+      await waitForWalWorkerOutput(
+        standbyWorker,
+        `EMAIL_WAL_STATE:${standbyName}:active`,
+        failoverBoundMs,
+      );
+      expect(Date.now() - stoppedAt).toBeLessThanOrEqual(failoverBoundMs);
+      const drained = await waitFor(
+        async () =>
+          (await rows([requestId]))[0]?.status === 'provider_accepted',
+        failoverBoundMs,
+      );
+      if (!drained) {
+        const row = (await rows([requestId]))[0];
+        throw new Error(
+          `failover did not drain request, status=${row?.status}, attempts=${row?.attempts}; output=${standbyWorker.output.slice(-1_500)}; diagnostics=${standbyWorker.diagnostics.slice(-1_500)}`,
+        );
+      }
+      expect(await rows([requestId])).toMatchObject([
+        { status: 'provider_accepted', attempts: 1, payload_ciphertext: null },
+      ]);
+    } finally {
+      await killWalInstanceWorker(activeWorker);
+      await killWalInstanceWorker(standbyWorker);
+    }
+  }, 60_000);
 
   it.each([
     ['organization_invite_email', 451],

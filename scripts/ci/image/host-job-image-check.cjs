@@ -10,6 +10,21 @@ function requiredConstant(source, name) {
   return match[1];
 }
 
+/**
+ * The image ships dist/ but not src/, so a literal src import works in a
+ * checkout and fails in Production. Type-only JSDoc imports are ignored.
+ * @param {string} cliSource
+ */
+function assertNoSourceImports(cliSource) {
+  const code = cliSource.replace(/\/\*[\s\S]*?\*\//g, '');
+  const match = /(?:import\(|from)\s*['"]([^'"]*\/src\/[^'"]+)['"]/.exec(code);
+  if (match !== null) {
+    throw new Error(
+      `scripts/cli/cli.mjs loads ${match[1]}, which is not in the image; use cliRunnerDescriptor`,
+    );
+  }
+}
+
 /** @param {string} repositoryRoot @returns {string[]} */
 function collectHostJobImagePaths(repositoryRoot) {
   const wrapperPath = path.join(
@@ -25,6 +40,7 @@ function collectHostJobImagePaths(repositoryRoot) {
     path.join(repositoryRoot, 'scripts/cli/cli.mjs'),
     'utf8',
   );
+  assertNoSourceImports(cliSource);
   const wrapperPaths = [
     ...crontab.matchAll(/@AIHUB_APP_DIR@(\/[^'"\s]+)/g),
   ].map((match) => match[1]);
@@ -89,12 +105,35 @@ function checkImagePaths(image, repositoryRoot = process.cwd()) {
   );
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('host job image path check failed');
+  // Exit 2 is the CLI's own usage error, so every startup import resolved.
+  // The image runs in a deployed mode, where the CLI requires a database scope.
+  const cli = spawnSync(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--env',
+      'AIHUB_RUNTIME_DATABASE_SCOPE=production',
+      '--entrypoint',
+      'node',
+      image,
+      'scripts/cli/cli.mjs',
+      'image-check',
+    ],
+    { encoding: 'utf8' },
+  );
+  if (cli.error) throw cli.error;
+  if (cli.status !== 2) {
+    throw new Error(
+      `scripts/cli/cli.mjs does not start in the image: ${cli.stderr}`,
+    );
+  }
   process.stdout.write(
     `host job paths exist in ${image}: ${imagePaths.join(', ')}\n`,
   );
 }
 
-module.exports = { collectHostJobImagePaths };
+module.exports = { assertNoSourceImports, collectHostJobImagePaths };
 
 if (require.main === module) {
   try {

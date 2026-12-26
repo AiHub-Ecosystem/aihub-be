@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           binary="$RUNNER_TEMP/cosign"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$binary" \
             https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-amd64
           printf '%s  %s\n' \
@@ -119,9 +119,38 @@ jobs:
           name: image-digest
           path: image-digest.txt
 
+  # ADR-0267 (#2063): one human approval, after the image is verified and before
+  # any host contact. It has its own environment because CI on `main` also uses
+  # `production`, and a reviewer there would hold those jobs too.
+  approve:
+    name: Approve the release
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production-release
+    permissions:
+      actions: read
+    steps:
+      # GitHub creates a missing environment without rules, which would approve
+      # every release silently.
+      - name: Require a named reviewer on the environment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          reviewers="$(gh api "repos/$REPOSITORY/environments/production-release" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')"
+          if [[ ! "$reviewers" =~ ^[1-9][0-9]*$ ]]; then
+            printf 'production-release has no required reviewer; refusing to deploy (ADR-0267).\n' >&2
+            exit 1
+          fi
+
   deploy:
     name: Blue-green deploy to VPS
-    needs: resolve
+    needs: [resolve, approve]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -204,6 +233,9 @@ jobs:
         env:
           VPS_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          TUNNEL_SERVICE_HOSTNAME: ${{ secrets.VPS_TUNNEL_HOSTNAME }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.VPS_TUNNEL_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.VPS_TUNNEL_CLIENT_SECRET }}
         run: |
           set -eu
           test -n "$VPS_PRIVATE_KEY"
@@ -239,9 +271,13 @@ jobs:
           } > "$ssh_config"
           chmod 600 "$ssh_config"
           printf 'AIHUB_SSH_CONFIG=%s\n' "$ssh_config" >> "$GITHUB_ENV"
+          # From the guard checkout, so a re-run of an older revision has it too. SSH
+          # stays direct if this cannot run.
+          bash .cd-guard/scripts/ci/deploy/route-ssh-through-tunnel.sh "$ssh_config" aihub-deploy || true
           error_file="$ssh_dir/open.stderr"
           for attempt in 1 2 3; do
-            if ssh -F "$ssh_config" -MNf aihub-deploy 2>"$error_file"; then
+            # QUIET would also hide the errors classified below; they go to a file.
+            if ssh -F "$ssh_config" -o LogLevel=ERROR -MNf aihub-deploy 2>"$error_file"; then
               rm -f "$error_file"
               printf 'Opened the authenticated shared SSH connection.\n'
               exit 0
@@ -265,6 +301,14 @@ jobs:
             if [[ "$attempt" -eq 3 ]]; then
               rm -f "$error_file"
               printf 'SSH setup failed after 3 attempts (class=%s, status=%s).\n' "$failure_class" "$status" >&2
+              # Shows whether failures follow the runner's address, and whether only SSH is cut off (#2516).
+              runner_address="$(curl --silent --max-time 10 https://checkip.amazonaws.com || true)"
+              [[ "$runner_address" =~ ^[0-9a-f.:]+$ ]] || runner_address=unknown
+              host_https=unreachable
+              if timeout 10 bash -c 'exec 3<>"/dev/tcp/$VPS_HOST/443"' 2>/dev/null; then
+                host_https=reachable
+              fi
+              printf 'SSH setup diagnostics: runner_address=%s, host_https=%s.\n' "$runner_address" "$host_https" >&2
               exit 255
             fi
             delay="$attempt"
@@ -337,6 +381,33 @@ jobs:
           test -s "$APP_DIR/.aihub-host-jobs-candidate/restore-fence-guard.sh"
           REMOTE
 
+      - name: Preflight candidate Compose against host environment
+        if: ${{ steps.stale_guard.outputs.outcome == 'deploy' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=aihub-deploy
+          ssh_opts=(-F "$AIHUB_SSH_CONFIG")
+          scp_opts=(-F "$AIHUB_SSH_CONFIG")
+          app_dir_arg="$(printf '%q' "$VPS_APP_DIR")"
+          ssh "${ssh_opts[@]}" "$target" "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
+          set -euo pipefail
+          mkdir -p "$APP_DIR/.aihub-compose-preflight"
+          REMOTE
+          scp "${scp_opts[@]}" docker-compose.production.yml \
+            "$target:$VPS_APP_DIR/.aihub-compose-preflight/docker-compose.production.yml"
+          ssh "${ssh_opts[@]}" "$target" "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
+          set -euo pipefail
+          cd "$APP_DIR"
+          candidate=.aihub-compose-preflight/docker-compose.production.yml
+          trap 'rm -f -- "$candidate"; rmdir "$APP_DIR/.aihub-compose-preflight" 2>/dev/null || true' EXIT
+          compose=(sudo -n docker compose --env-file .env.production)
+          if [[ -f .aihub-deploy.env ]]; then
+            compose+=(--env-file .aihub-deploy.env)
+          fi
+          "${compose[@]}" --profile '*' -f "$candidate" config --quiet
+          REMOTE
+
       - name: Log in to GHCR on VPS
         if: ${{ steps.stale_guard.outputs.outcome == 'deploy' }}
         id: ghcr_login
@@ -392,11 +463,13 @@ jobs:
           rm -f -- "$sync_candidate/blue-green-host.sh" \
             "$sync_candidate/rate-counter-cutover.sh" \
             "$sync_candidate/route-withdrawal.sh" \
+            "$sync_candidate/nginx-upstream.sh" \
             "$sync_candidate/container-watchdog.sh" \
             "$sync_candidate/docker-compose.production.yml" \
             "$sync_backup/blue-green-host.sh" \
             "$sync_backup/rate-counter-cutover.sh" \
             "$sync_backup/route-withdrawal.sh" \
+            "$sync_backup/nginx-upstream.sh" \
             "$sync_backup/container-watchdog.sh" \
             "$sync_backup/blue-green-host.path" \
             "$sync_backup/docker-compose.production.yml" \
@@ -407,6 +480,9 @@ jobs:
           fi
           if [[ -f "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh" ]]; then
             cp -p -- "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh" "$sync_backup/route-withdrawal.sh"
+          fi
+          if [[ -f "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh" ]]; then
+            cp -p -- "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh" "$sync_backup/nginx-upstream.sh"
           fi
           if [[ -f "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh" ]]; then
             cp -p -- "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh" "$sync_backup/container-watchdog.sh"
@@ -430,16 +506,28 @@ jobs:
             scripts/ops/blue-green/blue-green-host.sh \
             scripts/ops/blue-green/rate-counter-cutover.sh \
             scripts/ops/blue-green/route-withdrawal.sh \
+            scripts/ops/blue-green/nginx-upstream.sh \
             "$target:$VPS_APP_DIR/.aihub-host-jobs-sync-candidate/"
           scp "${scp_opts[@]}" \
             scripts/ops/logs/request-log-lookup.sh \
             scripts/ops/logs/prune-deploy-log-snapshots.sh \
             "$target:$VPS_APP_DIR/scripts/ops/logs/"
           scp "${scp_opts[@]}" \
+            scripts/ops/backups/backup-shared.sh \
+            scripts/ops/backups/security-journal-select.sql \
+            scripts/ops/backups/security-journal-payload.sql \
+            scripts/ops/backups/security-journal-mark.sql \
+            scripts/ops/backups/security-journal-prune.sql \
+            scripts/ops/backups/security-journal-oldest.sql \
+            "$target:$VPS_APP_DIR/scripts/ops/backups/"
+          scp "${scp_opts[@]}" \
             scripts/ops/backups/backup-postgres.sh \
+            scripts/ops/backups/ship-security-journal.sh \
             scripts/ops/backups/restore-fence.sh \
             scripts/ops/backups/restore-point.sh \
             scripts/ops/backups/restore-postgres-rehearsal.sh \
+            scripts/ops/backups/backup-cadence.sh \
+            scripts/ops/backups/backup-snapshot.sql \
             "$target:$VPS_APP_DIR/scripts/ops/backups/"
           scp "${scp_opts[@]}" \
             scripts/ops/host-jobs/container-watchdog.sh \
@@ -482,14 +570,32 @@ jobs:
           chmod 755 "$APP_DIR/scripts/ops/logs/request-log-lookup.sh" \
             "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"
           chmod 755 "$APP_DIR/scripts/ops/backups/backup-postgres.sh" \
+            "$APP_DIR/scripts/ops/backups/ship-security-journal.sh" \
             "$APP_DIR/scripts/ops/backups/restore-fence.sh" \
             "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
           chmod 644 "$APP_DIR/scripts/ops/backups/restore-point.sh" \
+            "$APP_DIR/scripts/ops/backups/backup-shared.sh" \
+            "$APP_DIR/scripts/ops/backups/backup-cadence.sh" \
+            "$APP_DIR/scripts/ops/backups/backup-snapshot.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-select.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-payload.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-mark.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-prune.sql" \
+            "$APP_DIR/scripts/ops/backups/security-journal-oldest.sql" \
             "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/docker-compose.production.yml"
           test -s "$APP_DIR/scripts/ops/backups/backup-postgres.sh"
+          test -s "$APP_DIR/scripts/ops/backups/ship-security-journal.sh"
+          test -s "$APP_DIR/scripts/ops/backups/backup-shared.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-fence.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-point.sh"
+          test -s "$APP_DIR/scripts/ops/backups/backup-cadence.sh"
+          test -s "$APP_DIR/scripts/ops/backups/backup-snapshot.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-select.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-payload.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-mark.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-prune.sql"
+          test -s "$APP_DIR/scripts/ops/backups/security-journal-oldest.sql"
           test -s "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/scripts/ops/logs/request-log-lookup.sh"
           test -s "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"
@@ -500,6 +606,7 @@ jobs:
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh"
+          test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/host-scheduled-job.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/aihub.crontab"
           test -s "$APP_DIR/ops/nginx/aihub-api.conf"
@@ -523,12 +630,14 @@ jobs:
           helper_next="$(mktemp "$APP_DIR/scripts/ops/.blue-green-host.XXXXXX")"
           rate_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.rate-counter.XXXXXX")"
           route_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.route-withdrawal.XXXXXX")"
+          nginx_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.nginx-upstream.XXXXXX")"
           watchdog_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.watchdog.XXXXXX")"
           installer_next="$(mktemp "$APP_DIR/scripts/ops/.install-host-jobs.XXXXXX")"
           finish_installer_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.finish-host-jobs.XXXXXX")"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" "$compose_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" "$helper_next"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" "$rate_helper_next"
+          install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh" "$nginx_helper_next"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh" "$route_helper_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" "$watchdog_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/install-host-jobs.sh" "$installer_next"
@@ -537,6 +646,7 @@ jobs:
           mv -f -- "$finish_installer_next" "$APP_DIR/scripts/ops/host-jobs/finish-host-jobs.sh"
           mv -f -- "$compose_next" "$APP_DIR/docker-compose.production.yml"
           mv -f -- "$rate_helper_next" "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
+          mv -f -- "$nginx_helper_next" "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
           mv -f -- "$route_helper_next" "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"
           mv -f -- "$helper_next" "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"
           mv -f -- "$watchdog_next" "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh"
@@ -547,6 +657,8 @@ jobs:
             "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" \
             "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
+          cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh" \
+            "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh" \
             "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" \
@@ -594,6 +706,13 @@ jobs:
             else
               rm -f -- "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"
             fi
+            if [[ -f "$backup/nginx-upstream.sh" ]]; then
+              nginx_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.nginx-upstream-restore.XXXXXX")"
+              install -m 644 "$backup/nginx-upstream.sh" "$nginx_helper_next"
+              mv -f -- "$nginx_helper_next" "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
+            else
+              rm -f -- "$APP_DIR/scripts/ops/blue-green/nginx-upstream.sh"
+            fi
             if [[ -f "$backup/container-watchdog.sh" ]]; then
               watchdog_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.watchdog-restore.XXXXXX")"
               install -m 755 "$backup/container-watchdog.sh" "$watchdog_next"
@@ -613,6 +732,7 @@ jobs:
           rm -f -- "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/route-withdrawal.sh" \
+            "$APP_DIR/.aihub-host-jobs-sync-candidate/nginx-upstream.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/install-host-jobs.sh" \
@@ -726,7 +846,7 @@ jobs:
             if [[ "$tier_deployed" == true ]]; then rollback_tier production; fi
             exit 1
           fi
-          if ! request_id="$(node scripts/ops/monitoring/probe-public-edge.cjs request-id "$public_host")"; then
+          if ! request_id="$(bash .cd-guard/scripts/ci/deploy/request-public-docs.sh "$AIHUB_SSH_CONFIG" "$target" "$public_host")"; then
             printf 'FAIL\n'
             if [[ "$tier_deployed" == true ]]; then rollback_tier production; fi
             exit 1
@@ -838,7 +958,7 @@ jobs:
             if [[ "$tier_deployed" == true ]]; then rollback_tier sandbox; fi
             exit 1
           fi
-          if ! request_id="$(node scripts/ops/monitoring/probe-public-edge.cjs request-id "$public_host")"; then
+          if ! request_id="$(bash .cd-guard/scripts/ci/deploy/request-public-docs.sh "$AIHUB_SSH_CONFIG" "$target" "$public_host")"; then
             printf 'FAIL\n'
             if [[ "$tier_deployed" == true ]]; then rollback_tier sandbox; fi
             exit 1

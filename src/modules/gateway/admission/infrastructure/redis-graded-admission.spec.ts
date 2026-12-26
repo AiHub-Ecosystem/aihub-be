@@ -35,18 +35,19 @@ class FakeRedis implements RedisGradedAdmissionClient {
   ): Promise<readonly number[]> {
     this.calls.push({ script, numberOfKeys, args });
     if (this.failure !== undefined) throw this.failure;
-    const result = this.queued.shift() ?? this.result;
-    return result === 5
-      ? [5, 0, 0, 0, 0, 0]
-      : [
-          result,
-          this.rateCount,
-          12_001,
-          this.sandboxRateCount,
-          this.sandboxResetInMs,
-          this.retryResetInMs ||
-            (result === 1 ? 12_001 : result === 6 ? this.sandboxResetInMs : 0),
-        ];
+    return [
+      this.result,
+      this.rateCount,
+      12_001,
+      this.sandboxRateCount,
+      this.sandboxResetInMs,
+      this.retryResetInMs ||
+        (this.result === 1
+          ? 12_001
+          : this.result === 6
+            ? this.sandboxResetInMs
+            : 0),
+    ];
   }
 }
 
@@ -59,7 +60,7 @@ const request: GradedAdmissionRequest = {
   requestId: 'req_1',
   operation: 'writing.task1.grade',
   idempotencyKey: 'same-key',
-  monthlyRequestQuota: 100,
+  monthlyRequestQuota: null,
   hardStopOnQuota: false,
   retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,
 };
@@ -95,9 +96,18 @@ describe('RedisGradedAdmission', () => {
 
   it('runs rate, retry-budget, and quota admission in one ordered script', async () => {
     const redis = new FakeRedis();
-    const admission = new RedisGradedAdmission(redis, () => NOW);
+    const quotaCounter = { read: jest.fn(async () => 4) };
+    const admission = new RedisGradedAdmission(
+      redis,
+      () => NOW,
+      Math.random,
+      undefined,
+      quotaCounter,
+    );
 
-    await expect(admission.consume(request)).resolves.toEqual({
+    await expect(
+      admission.consume({ ...request, monthlyRequestQuota: 100 }),
+    ).resolves.toEqual({
       stage: 'admitted',
       rate: {
         limit: 60,
@@ -109,17 +119,16 @@ describe('RedisGradedAdmission', () => {
     expect(redis.calls).toHaveLength(1);
     expect(redis.calls[0]).toMatchObject({
       script: GRADED_ADMISSION_SCRIPT,
-      numberOfKeys: 6,
+      numberOfKeys: 5,
     });
-    expect(redis.calls[0]?.args.slice(0, 6)).toEqual([
+    expect(redis.calls[0]?.args.slice(0, 5)).toEqual([
       organizationRateLimitKey('org_1'),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:first$/),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:repeats$/),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:seen$/),
-      'aihub:v1:quota:org_1:2026-06',
       sandboxApiKeyRateLimitKey('ak_1'),
     ]);
-    expect(redis.calls[0]?.args.slice(6)).toEqual([
+    expect(redis.calls[0]?.args.slice(5)).toEqual([
       '60',
       '1',
       expect.any(String),
@@ -134,7 +143,14 @@ describe('RedisGradedAdmission', () => {
       String(stableOffsetMs('org_1', 60_000)),
       '',
       String(stableOffsetMs('ak_1', 60_000)),
+      '4',
     ]);
+    expect(quotaCounter.read).toHaveBeenCalledWith({
+      organizationId: 'org_1',
+      occurredAt: new Date(NOW),
+    });
+    expect(GRADED_ADMISSION_SCRIPT).not.toContain("redis.call('EXISTS'");
+    expect(GRADED_ADMISSION_SCRIPT).not.toContain("redis.call('GET'");
   });
 
   it('forwards the application-owned retry-budget policy to the Lua script', async () => {
@@ -153,7 +169,7 @@ describe('RedisGradedAdmission', () => {
       },
     });
 
-    expect(redis.calls[0]?.args.slice(10, 16)).toEqual([
+    expect(redis.calls[0]?.args.slice(9, 15)).toEqual([
       '7',
       '45000',
       '90',
@@ -177,7 +193,9 @@ describe('RedisGradedAdmission', () => {
         redis,
         () => NOW,
         () => 0.25,
-      ).consume(request),
+        undefined,
+        { read: async () => 4 },
+      ).consume({ ...request, monthlyRequestQuota: 100 }),
     ).resolves.toMatchObject({ stage });
   });
 
@@ -252,7 +270,7 @@ describe('RedisGradedAdmission', () => {
     });
 
     expect(redis.calls).toHaveLength(1);
-    expect(redis.calls[0]?.args.slice(6)).toEqual([
+    expect(redis.calls[0]?.args.slice(5)).toEqual([
       '60',
       '0',
       '',
@@ -267,6 +285,7 @@ describe('RedisGradedAdmission', () => {
       String(stableOffsetMs('org_1', 60_000)),
       '',
       String(stableOffsetMs('ak_1', 60_000)),
+      '',
     ]);
   });
 
@@ -285,74 +304,56 @@ describe('RedisGradedAdmission', () => {
     expect(redis.calls).toHaveLength(1);
   });
 
-  it('rebuilds a missing quota counter from durable usage, then admits through the quota check', async () => {
+  it('marks a soft-quota admission unverified when Metering cannot read the counter', async () => {
     const redis = new FakeRedis();
-    redis.queued = [5, 0];
-    const seed = jest.fn(async () => undefined);
-    const admission = new RedisGradedAdmission(
-      redis,
-      () => NOW,
-      Math.random,
-      undefined,
-      { seed },
+    const read = jest.fn(async () =>
+      Promise.reject(new Error('counter missing')),
     );
-
-    await expect(admission.consume(request)).resolves.toMatchObject({
-      stage: 'admitted',
-    });
-    expect(seed).toHaveBeenCalledWith('org_1', new Date(NOW));
-    expect(redis.calls).toHaveLength(2);
-    expect(redis.calls[1]?.args).toEqual(redis.calls[0]?.args);
-  });
-
-  it.each([
-    [
-      'the rebuild fails',
-      { seed: async () => Promise.reject(new Error('db down')) },
-    ],
-    ['no durable source is configured', undefined],
-  ])(
-    'admits without the quota check and marks it unverified when %s',
-    async (_name, seeder) => {
-      const redis = new FakeRedis();
-      redis.queued = [5, 0];
-      const admission = new RedisGradedAdmission(
-        redis,
-        () => NOW,
-        Math.random,
-        undefined,
-        seeder,
-      );
-
-      await expect(admission.consume(request)).resolves.toMatchObject({
-        stage: 'admitted',
-        quotaUnverified: true,
-      });
-      expect(redis.calls).toHaveLength(2);
-      expect(redis.calls[1]?.args[16]).toBe('');
-    },
-  );
-
-  it('refuses a hard-stop Organization with a retryable 503 when the lost counter cannot be rebuilt', async () => {
-    const redis = new FakeRedis();
-    redis.queued = [5];
     const admission = new RedisGradedAdmission(
       redis,
       () => NOW,
-      Math.random,
+      () => 0.5,
       undefined,
-      { seed: async () => Promise.reject(new Error('db down')) },
+      { read },
     );
 
     await expect(
-      admission.consume({ ...request, hardStopOnQuota: true }),
+      admission.consume({ ...request, monthlyRequestQuota: 100 }),
+    ).resolves.toMatchObject({
+      stage: 'admitted',
+      quotaUnverified: true,
+    });
+    expect(read).toHaveBeenCalledWith({
+      organizationId: 'org_1',
+      occurredAt: new Date(NOW),
+    });
+    expect(redis.calls).toHaveLength(1);
+    expect(redis.calls[0]?.args.at(-5)).toBe('');
+  });
+
+  it('refuses a hard-stop Organization before rate writes when Metering cannot verify the counter', async () => {
+    const redis = new FakeRedis();
+    const admission = new RedisGradedAdmission(
+      redis,
+      () => NOW,
+      () => 0.5,
+      undefined,
+      { read: async () => Promise.reject(new Error('counter missing')) },
+    );
+
+    await expect(
+      admission.consume({
+        ...request,
+        monthlyRequestQuota: 100,
+        hardStopOnQuota: true,
+      }),
     ).rejects.toMatchObject({
       code: 'REDIS_UNAVAILABLE',
       httpStatus: 503,
       // The hint is spread over [base, base + 1 s) (#1352).
       retryAfterMs: expect.closeTo(1_499.5, -3) as unknown,
     });
-    expect(redis.calls).toHaveLength(1);
+    expect(redis.calls).toHaveLength(0);
   });
 
   it('reports Redis unavailability once however many requests it refuses', async () => {

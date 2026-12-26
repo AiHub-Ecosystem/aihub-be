@@ -1,4 +1,9 @@
 import {
+  TEST_RSA_1024_MODULUS,
+  TEST_RSA_2048_MODULUS,
+  TEST_RSA_2048_MODULUS_ALT,
+} from '@/modules/identity/testing/jwks-key-provider.spec-support';
+import {
   FakeRedis,
   createKeylessStore,
   createStore,
@@ -6,12 +11,37 @@ import {
 } from '../../../../../../test/support/identity/redis-identity.store.spec-support';
 
 describe('RedisIdentityStore', () => {
+  it('drops an authenticated cached JWKS that contains a pre-existing weak RSA key', async () => {
+    const redis = new FakeRedis();
+    const writer = createStore(redis);
+    const cacheKey = 'aihub:v1:jwks:org_legacy:1:0';
+
+    await writer.setJwks('org_legacy', '1', '0', {
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_1024_MODULUS, e: 'AQAB' }] },
+      freshUntil: Date.now() + 60_000,
+      staleUntil: Date.now() + 120_000,
+    });
+    const reader = createStore(redis);
+
+    await expect(reader.getJwks('org_legacy', '1')).resolves.toEqual({
+      generation: '0',
+    });
+    expect(redis.values.has(cacheKey)).toBe(false);
+  });
+
   it('stores JWKS metadata for the stale-cache window and gates refreshes per organization', async () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
     const entry = {
       jwks: {
-        keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB', alg: 'RS256' }],
+        keys: [
+          {
+            kty: 'RSA',
+            n: TEST_RSA_2048_MODULUS,
+            e: 'AQAB',
+            alg: 'RS256',
+          },
+        ],
       },
       freshUntil: Date.now() + 15 * 60 * 1_000,
       staleUntil: Date.now() + 24 * 60 * 60 * 1_000,
@@ -42,7 +72,16 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
     const entry = {
-      jwks: { keys: [{ kty: 'RSA', n: 'newer', e: 'AQAB', alg: 'RS256' }] },
+      jwks: {
+        keys: [
+          {
+            kty: 'RSA',
+            n: TEST_RSA_2048_MODULUS_ALT,
+            e: 'AQAB',
+            alg: 'RS256',
+          },
+        ],
+      },
       freshUntil: Date.now() + 60_000,
       staleUntil: Date.now() + 120_000,
     };
@@ -81,7 +120,16 @@ describe('RedisIdentityStore', () => {
         '1',
         '0',
         {
-          jwks: { keys: [{ kty: 'RSA', n: 'stale', e: 'AQAB', alg: 'RS256' }] },
+          jwks: {
+            keys: [
+              {
+                kty: 'RSA',
+                n: TEST_RSA_2048_MODULUS,
+                e: 'AQAB',
+                alg: 'RS256',
+              },
+            ],
+          },
           freshUntil: Date.now() + 60_000,
           staleUntil: Date.now() + 120_000,
         },
@@ -109,7 +157,9 @@ describe('RedisIdentityStore', () => {
         '1',
         '0',
         {
-          jwks: { keys: [{ kty: 'RSA', n: 'fresh', e: 'AQAB' }] },
+          jwks: {
+            keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+          },
           freshUntil: Date.now() + 60_000,
           staleUntil: Date.now() + 120_000,
         },
@@ -117,7 +167,7 @@ describe('RedisIdentityStore', () => {
       ),
     ).resolves.toBe(true);
     await expect(store.getJwks('org_fence', '1')).resolves.toMatchObject({
-      entry: { jwks: { keys: [{ n: 'fresh' }] } },
+      entry: { jwks: { keys: [{ n: TEST_RSA_2048_MODULUS }] } },
     });
   });
 
@@ -133,7 +183,9 @@ describe('RedisIdentityStore', () => {
         '1',
         '0',
         {
-          jwks: { keys: [{ kty: 'RSA', n: 'old', e: 'AQAB' }] },
+          jwks: {
+            keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS_ALT, e: 'AQAB' }],
+          },
           freshUntil: Date.now() + 1_000,
           staleUntil: Date.now() + 2_000,
         },
@@ -162,7 +214,7 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
     const entry = {
-      jwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }] },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     };
@@ -183,7 +235,7 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
     await store.setJwks('org_local', '7', '0', {
-      jwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }] },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     });
@@ -209,10 +261,15 @@ describe('RedisIdentityStore', () => {
       staleUntil: Date.now() + 60_000,
     });
     const before = await redisUnavailableCount('jwks_cache');
-    await store.setJwks('org_rotate', '1', '0', entryWith('old'));
+    await store.setJwks(
+      'org_rotate',
+      '1',
+      '0',
+      entryWith(TEST_RSA_2048_MODULUS),
+    );
 
     redis.failWrites = true;
-    const refreshed = entryWith('refreshed');
+    const refreshed = entryWith(TEST_RSA_2048_MODULUS_ALT);
     await expect(
       store.setJwks('org_rotate', '1', '0', refreshed),
     ).resolves.toBe(true);
@@ -223,7 +280,7 @@ describe('RedisIdentityStore', () => {
     });
     // A successful read of the older Redis entry must not clear it either.
     await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
-      entry: { jwks: { keys: [{ n: 'refreshed' }] } },
+      entry: { jwks: { keys: [{ n: TEST_RSA_2048_MODULUS_ALT }] } },
     });
     expect(await redisUnavailableCount('jwks_cache')).toBe(before + 1);
     await expect(store.getJwks('org_other', '1')).resolves.toEqual({
@@ -233,15 +290,25 @@ describe('RedisIdentityStore', () => {
       generation: '0',
     });
     await expect(peer.getJwks('org_rotate', '1')).resolves.toMatchObject({
-      entry: { jwks: { keys: [{ n: 'old' }] } },
+      entry: { jwks: { keys: [{ n: TEST_RSA_2048_MODULUS }] } },
     });
 
     // Once a write lands, Redis is authoritative again, including a peer's.
     redis.failWrites = false;
-    await store.setJwks('org_rotate', '1', '0', entryWith('persisted'));
-    await peer.setJwks('org_rotate', '1', '0', entryWith('peer'));
+    await store.setJwks(
+      'org_rotate',
+      '1',
+      '0',
+      entryWith(TEST_RSA_2048_MODULUS),
+    );
+    await peer.setJwks(
+      'org_rotate',
+      '1',
+      '0',
+      entryWith(TEST_RSA_2048_MODULUS_ALT),
+    );
     await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
-      entry: { jwks: { keys: [{ n: 'peer' }] } },
+      entry: { jwks: { keys: [{ n: TEST_RSA_2048_MODULUS_ALT }] } },
     });
   });
 
@@ -280,7 +347,9 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
     const entry = {
-      jwks: { keys: [{ kty: 'RSA', n: 'refreshed', e: 'AQAB' }] },
+      jwks: {
+        keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS_ALT, e: 'AQAB' }],
+      },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     };
@@ -297,7 +366,7 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
     await store.setJwks('org_acme', '2', '0', {
-      jwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }] },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 2_000,
     });
@@ -318,7 +387,9 @@ describe('RedisIdentityStore', () => {
     const currentKey = 'aihub:v1:jwks:org_replay:2:0';
     const generationKey = 'aihub:v1:jwks-generation:org_replay';
     await store.setJwks(organizationId, '1', '0', {
-      jwks: { keys: [{ kty: 'RSA', n: 'old-modulus', e: 'AQAB' }] },
+      jwks: {
+        keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS_ALT, e: 'AQAB' }],
+      },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     });

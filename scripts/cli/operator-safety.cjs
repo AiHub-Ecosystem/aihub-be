@@ -10,6 +10,7 @@ const DEPLOYMENT_BY_DATABASE = new Map([
   ['aihub_db_lane', 'test'],
   ['aihub_sandbox_db_lane', 'test'],
   ['aihub_tenant_isolation_lane', 'test'],
+  ['aihub_benchmark', 'test'],
 ]);
 
 /** @type {Readonly<Record<string, readonly [string, (string | undefined)?]>>} */
@@ -24,6 +25,7 @@ const MUTATION_ACTIONS = {
   'org:suspend': ['suspend an organization', 'org'],
   'org:restore': ['restore an organization', 'org'],
   'org:grant-entitlement': ['grant an organization entitlement', 'org'],
+  'org:set-terms': ['change the commercial terms of an organization', 'org'],
   'org:attach-owner': ['attach the first organization owner', 'org'],
   'avatar:sweep': ['delete eligible orphaned avatar objects'],
   'avatar:recover': ['recover a reviewed Avatar backlog'],
@@ -68,6 +70,14 @@ const MUTATION_ACTIONS = {
   'identity:cache-purge': [
     'purge Redis identity caches (API-key, miss, tombstone and JWKS entries)',
   ],
+  'restore:evidence': [
+    'capture, check or conservatively recover restore lost-window evidence',
+    'baseline',
+  ],
+  'email:restore-recover': [
+    'resolve the restored email outbox before dispatch resumes',
+    'restore-point',
+  ],
   'email:undeliverable:remove': [
     'remove an Undeliverable Recipient listing',
     'id',
@@ -103,10 +113,19 @@ const MUTATION_PREVIEW_OPTIONS = {
   'identity:release': ['org', 'actor'],
   'idempotency:cleanup': [],
   'avatar:recover': ['reviewed'],
-  'quota:reconcile': ['month'],
+  'quota:reconcile': ['month', 'never-lower'],
   'org:suspend': ['org', 'actor'],
   'org:restore': ['org', 'actor'],
   'org:grant-entitlement': ['org', 'entitlement', 'actor'],
+  'org:set-terms': [
+    'org',
+    'actor',
+    'entitlements',
+    'rate-limit-rpm',
+    'max-concurrent',
+    'monthly-quota',
+    'hard-stop',
+  ],
   'org:attach-owner': ['org', 'owner', 'actor'],
   'avatar:sweep': [],
   'speaking:audio-upload-sweep': [],
@@ -120,7 +139,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'writing:embed-origin-remove': ['org', 'environment', 'origin', 'actor'],
   'operation:suspend': ['operation', 'environment', 'actor'],
   'operation:resume': ['operation', 'environment', 'actor'],
-  'usage:prune': [],
+  'usage:prune': ['baseline'],
   'billing:adjust': [
     'id',
     'org',
@@ -131,8 +150,9 @@ const MUTATION_PREVIEW_OPTIONS = {
     'period-from',
     'period-to',
     'actor',
+    'baseline',
   ],
-  'billing:statement': ['month', 'org', 'close', 'actor'],
+  'billing:statement': ['month', 'org', 'close', 'actor', 'baseline'],
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:resend-verification': ['user', 'actor'],
@@ -142,6 +162,30 @@ const MUTATION_PREVIEW_OPTIONS = {
   'session:revoke-all-refresh': ['actor'],
   'token:invalidate-all': ['actor'],
   'identity:cache-purge': ['actor'],
+  'restore:evidence': [
+    'actor',
+    'capture',
+    'check',
+    'apply',
+    'out',
+    'baseline',
+    'restore-point',
+    'source',
+    'dump',
+    'scratch-database',
+    'scratch-database-url-file',
+    'acknowledge-dump-source',
+    'dump-source-reason',
+    'admission-policy',
+    'waiver',
+    'waiver-reason',
+  ],
+  'email:restore-recover': [
+    'actor',
+    'apply',
+    'discard-missing-key',
+    'restore-point',
+  ],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
   'end-user:erase-abandon': ['organization', 'end-user', 'reason', 'actor'],
@@ -181,11 +225,20 @@ const COMMAND_OPTIONS = {
   'identity:release': ['org', 'actor'],
   'idempotency:cleanup': [],
   'avatar:recover': ['reviewed'],
-  'quota:reconcile': ['month'],
+  'quota:reconcile': ['month', 'never-lower'],
   'redis:ttl-audit': [],
   'org:suspend': ['org', 'actor'],
   'org:restore': ['org', 'actor'],
   'org:grant-entitlement': ['org', 'actor', 'entitlement'],
+  'org:set-terms': [
+    'org',
+    'actor',
+    'entitlements',
+    'rate-limit-rpm',
+    'max-concurrent',
+    'monthly-quota',
+    'hard-stop',
+  ],
   'org:attach-owner': ['org', 'owner', 'actor'],
   'avatar:sweep': [],
   'speaking:audio-upload-sweep': [],
@@ -200,10 +253,10 @@ const COMMAND_OPTIONS = {
   'writing:embed-origin-list': ['org', 'environment'],
   'operation:suspend': ['operation', 'environment', 'actor'],
   'operation:resume': ['operation', 'environment', 'actor'],
-  'usage:prune': [],
+  'usage:prune': ['baseline'],
   'usage:report': ['from', 'to'],
   'usage:major-report': ['from', 'to'],
-  'billing:statement': ['month', 'org', 'close', 'actor'],
+  'billing:statement': ['month', 'org', 'close', 'actor', 'baseline'],
   'billing:adjust': [
     'id',
     'org',
@@ -215,6 +268,7 @@ const COMMAND_OPTIONS = {
     'request-ids',
     'period-from',
     'period-to',
+    'baseline',
   ],
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
@@ -226,6 +280,30 @@ const COMMAND_OPTIONS = {
   'session:revoke-all-refresh': ['actor'],
   'token:invalidate-all': ['actor'],
   'identity:cache-purge': ['actor'],
+  'restore:evidence': [
+    'actor',
+    'capture',
+    'check',
+    'apply',
+    'out',
+    'baseline',
+    'restore-point',
+    'source',
+    'dump',
+    'scratch-database',
+    'scratch-database-url-file',
+    'acknowledge-dump-source',
+    'dump-source-reason',
+    'admission-policy',
+    'waiver',
+    'waiver-reason',
+  ],
+  'email:restore-recover': [
+    'actor',
+    'apply',
+    'discard-missing-key',
+    'restore-point',
+  ],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erasure-status': ['organization', 'end-user'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
@@ -247,6 +325,7 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'org:suspend',
   'org:restore',
   'org:grant-entitlement',
+  'org:set-terms',
   'org:attach-owner',
   'writing:embed-origin-add',
   'writing:embed-origin-remove',
@@ -262,7 +341,6 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'end-user:erase',
   'end-user:erase-resume',
   'end-user:erase-abandon',
-  'end-user:erase-sweep',
 ]);
 const NATIVE_DRY_RUN_COMMANDS = new Set([
   'avatar:sweep',
@@ -282,7 +360,15 @@ function isMutatingCommand(command, options) {
     command !== undefined &&
     MUTATING_COMMANDS.has(command) &&
     (command !== 'billing:statement' ||
-      options.get('close')?.trim().toLowerCase() === 'true')
+      options.get('close')?.trim().toLowerCase() === 'true') &&
+    // restore:evidence --check only reads; --capture writes the baseline file
+    // and --apply writes recovery, so both are mutating (ADR-0275).
+    (command !== 'restore:evidence' ||
+      options.get('apply')?.trim().toLowerCase() === 'true' ||
+      options.get('capture')?.trim().toLowerCase() === 'true') &&
+    // email:restore-recover is a dry run unless --apply true is given.
+    (command !== 'email:restore-recover' ||
+      options.get('apply')?.trim().toLowerCase() === 'true')
   );
 }
 
@@ -291,8 +377,18 @@ function classifyDatabase(databaseName) {
   return DEPLOYMENT_BY_DATABASE.get(databaseName) ?? 'unknown';
 }
 
-/** @param {OperatorDeployment} deployment @param {string | undefined} requestedTarget */
-function requireTargetConfirmation(deployment, requestedTarget) {
+/**
+ * @param {OperatorDeployment} deployment
+ * @param {string | undefined} requestedTarget
+ * @param {boolean} [explicitTargetEverywhere] restore:evidence and
+ *   email:restore-recover touch both tiers, so they must name their target on
+ *   Sandbox too, not only Production.
+ */
+function requireTargetConfirmation(
+  deployment,
+  requestedTarget,
+  explicitTargetEverywhere = false,
+) {
   if (deployment === 'unknown') {
     throw new Error(
       'database deployment cannot be identified; refusing mutation',
@@ -307,6 +403,13 @@ function requireTargetConfirmation(deployment, requestedTarget) {
   }
   if (requestedTarget !== undefined && requestedTarget !== deployment) {
     throw new Error(`database target is ${deployment}, not ${requestedTarget}`);
+  }
+  if (
+    explicitTargetEverywhere &&
+    requestedTarget === undefined &&
+    (deployment === 'production' || deployment === 'sandbox')
+  ) {
+    throw new Error(`--target ${deployment} is required for this write`);
   }
   if (deployment === 'production' && requestedTarget !== 'production') {
     throw new Error('production writes require --target production');

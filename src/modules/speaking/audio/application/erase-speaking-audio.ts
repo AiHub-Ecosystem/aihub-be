@@ -9,7 +9,10 @@ import type {
 
 export interface SpeakingAudioErasureResult {
   readonly erased: number;
-  /** Live upload URLs or publication leases keep these for a later call. */
+  /**
+   * Rows the subject still has after this call: a live upload URL or
+   * publication lease keeps them, or they lie beyond its limit.
+   */
   readonly pending: number;
 }
 
@@ -29,19 +32,16 @@ export class EraseSpeakingAudio {
   ): Promise<SpeakingAudioErasureResult> {
     const now = await this.clock();
     let erased = 0;
-    let pending = 0;
     for (const candidate of await this.repository.erasureCandidates(
       subject,
       limit,
     )) {
       if (isPending(candidate, now) || !(await this.deleteObject(candidate))) {
-        pending += 1;
         continue;
       }
       if (await this.repository.removeErasedAudio(candidate, now)) erased += 1;
-      else pending += 1;
     }
-    return { erased, pending };
+    return { erased, pending: await this.repository.countByEndUser(subject) };
   }
 
   private async deleteObject(

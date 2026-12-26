@@ -7,7 +7,7 @@ export interface ConcurrencyRequest {
   readonly requestId: string;
   /** Distinct overlapping executions of one request; omitted for synchronous refresh. */
   readonly executionId?: string;
-  readonly environment?: string;
+  readonly environment?: AihubEnvironment;
 }
 
 export interface ConcurrencyLease {
@@ -23,3 +23,4 @@ export interface ConcurrencyLimiterPort {
 }
 
 export const CONCURRENCY_LIMITER = Symbol('CONCURRENCY_LIMITER');
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';

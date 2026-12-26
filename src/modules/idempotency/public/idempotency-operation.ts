@@ -8,6 +8,7 @@ export {
   type IdempotencyOperation,
 } from '@/modules/idempotency/application/idempotency-operation';
 export {
+  createIdempotencyFingerprint,
   idempotencyEnvironment,
   type IdempotencyEnvironment,
 } from '@/modules/idempotency/application/idempotency-fingerprint';

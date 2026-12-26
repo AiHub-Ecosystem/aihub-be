@@ -1,9 +1,14 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   CliUsageError,
   booleanOption,
   environmentOption,
+  environmentValue,
+  organizationTermsOptions,
   quotaOption,
 } from './cli-options.cjs';
 import {
@@ -34,7 +39,10 @@ interface CliResult {
 
 async function runCli(
   args: readonly string[],
-  env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: '' },
+  env: NodeJS.ProcessEnv = {
+    ...process.env,
+    DATABASE_URL: '',
+  },
 ): Promise<CliResult> {
   return new Promise((resolve) => {
     execFile(
@@ -54,6 +62,30 @@ async function runCli(
 }
 
 describe('COMMAND_OPTIONS', () => {
+  it('reads only the named terms and tells none from zero', () => {
+    expect(
+      organizationTermsOptions(
+        options({
+          org: 'org_acme',
+          entitlements: 'writing, speaking',
+          'rate-limit-rpm': '120',
+          'max-concurrent': '8',
+          'monthly-quota': 'None',
+          'hard-stop': 'false',
+        }),
+      ),
+    ).toEqual({
+      entitlements: ['writing', 'speaking'],
+      rateLimitRpm: 120,
+      maxConcurrent: 8,
+      monthlyRequestQuota: null,
+      hardStopOnQuota: false,
+    });
+    expect(organizationTermsOptions(options({ 'monthly-quota': '0' }))).toEqual(
+      { monthlyRequestQuota: 0 },
+    );
+  });
+
   it('declares an allow-list for every routed command', () => {
     const routed = [
       'org:create',
@@ -69,6 +101,7 @@ describe('COMMAND_OPTIONS', () => {
       'operation:suspend',
       'operation:resume',
       'org:grant-entitlement',
+      'org:set-terms',
       'org:attach-owner',
       'avatar:sweep',
       'avatar:recover',
@@ -89,10 +122,48 @@ describe('COMMAND_OPTIONS', () => {
       'session:revoke-all-refresh',
       'token:invalidate-all',
       'identity:cache-purge',
+      'restore:evidence',
+      'email:restore-recover',
     ];
     for (const command of routed) {
       expect(COMMAND_OPTIONS[command]).toBeDefined();
     }
+  });
+
+  it('accepts every option the restore:evidence command consumes', () => {
+    // main() rejects an option not declared here before dispatch, so the
+    // documented capture/check/apply invocations must all be covered.
+    expect(COMMAND_OPTIONS['restore:evidence']).toEqual(
+      expect.arrayContaining([
+        'actor',
+        'capture',
+        'check',
+        'apply',
+        'out',
+        'baseline',
+        'restore-point',
+        'source',
+        'dump',
+        'scratch-database',
+        'scratch-database-url-file',
+        'acknowledge-dump-source',
+        'dump-source-reason',
+        'admission-policy',
+        'waiver',
+        'waiver-reason',
+      ]),
+    );
+  });
+
+  it('accepts every option the email:restore-recover command consumes', () => {
+    expect(COMMAND_OPTIONS['email:restore-recover']).toEqual(
+      expect.arrayContaining([
+        'actor',
+        'apply',
+        'discard-missing-key',
+        'restore-point',
+      ]),
+    );
   });
 
   it('keeps the shared safety pair out of command-specific lists', () => {
@@ -261,6 +332,77 @@ describe('operator CLI unknown options', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).not.toContain('DATABASE_URL');
   });
+
+  it('rejects an unknown restore source instead of reading it as live', async () => {
+    const result = await runCli([
+      'restore:evidence',
+      '--capture',
+      '--actor',
+      'ops-alice',
+      '--source',
+      'dmp',
+    ]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+  });
+
+  it('rejects two restore modes at once and keeps check as the default', async () => {
+    for (const modes of [
+      ['--capture', 'true', '--apply', 'true'],
+      ['--capture', 'true', '--check', 'true'],
+      ['--check', 'true', '--apply', 'true'],
+    ]) {
+      const result = await runCli([
+        'restore:evidence',
+        '--actor',
+        'ops-alice',
+        ...modes,
+      ]);
+      expect(result.status).toBe(2);
+    }
+  });
+
+  it('reads the scratch connection only for a dump capture', async () => {
+    // A live capture takes the ordinary preflight and never reads the file:
+    // with no DATABASE_URL it fails on the missing live URL instead of the
+    // scratch one.
+    // The scratch reader runs in the TypeScript source, which needs the
+    // bun/tsx toolchain on PATH, so the child inherits this process's env.
+    const env = { ...process.env, DATABASE_URL: '' };
+    const live = await runCli(
+      [
+        'restore:evidence',
+        '--capture',
+        'true',
+        '--actor',
+        'ops-alice',
+        '--scratch-database-url-file',
+        'does-not-exist',
+      ],
+      env,
+    );
+    expect(live.status).not.toBe(0);
+    expect(live.stderr).not.toContain('does-not-exist');
+    // A dump capture reads it, so a missing file fails closed by name.
+    const dump = await runCli(
+      [
+        'restore:evidence',
+        '--capture',
+        'true',
+        '--source',
+        'dump',
+        '--actor',
+        'ops-alice',
+        '--scratch-database',
+        'aihub_restore',
+        '--scratch-database-url-file',
+        'does-not-exist',
+      ],
+      env,
+    );
+    expect(dump.status).not.toBe(0);
+    expect(dump.stderr).toContain('does-not-exist');
+  }, 30_000);
 });
 describe('quotaOption', () => {
   it('reads an absent quota as unlimited', () => {
@@ -352,11 +494,54 @@ describe('environmentOption', () => {
   });
 });
 
+// The runtime image has dist/ and no src/ (#242).
+it('starts the CLI from the shipped files alone', () => {
+  const app = mkdtempSync(join(tmpdir(), 'aihub-cli-image-'));
+  try {
+    for (const file of [
+      'cli.mjs',
+      'cli-options.cjs',
+      'load-cli-runner.cjs',
+      'operator-safety.cjs',
+      'avatar-sweep-exit-code.cjs',
+    ]) {
+      cpSync(join('scripts/cli', file), join(app, 'scripts/cli', file));
+    }
+    const built = join(app, 'dist/common/request-context');
+    mkdirSync(built, { recursive: true });
+    writeFileSync(
+      join(built, 'aihub-environment.js'),
+      "exports.AIHUB_ENVIRONMENTS = ['production'];\n",
+    );
+
+    const result = spawnSync('node', ['scripts/cli/cli.mjs', 'unknown'], {
+      cwd: app,
+      encoding: 'utf8',
+    });
+
+    expect(result.stderr).toContain('Invalid CLI arguments');
+    expect(result.status).toBe(2);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+describe('environmentValue', () => {
+  it('uses the source name when rejecting an invalid runtime value', () => {
+    expect(() =>
+      environmentValue('invalid', 'AIHUB_RUNTIME_DATABASE_SCOPE'),
+    ).toThrow(
+      'AIHUB_RUNTIME_DATABASE_SCOPE must be one of: development, staging, production, sandbox',
+    );
+  });
+});
+
 describe('operator CLI safety', () => {
   it('classifies deployments from the database name', () => {
     expect(classifyDatabase('aihub')).toBe('production');
     expect(classifyDatabase('aihub_sandbox')).toBe('sandbox');
     expect(classifyDatabase('aihub_db_lane')).toBe('test');
+    expect(classifyDatabase('aihub_benchmark')).toBe('test');
     expect(classifyDatabase('unexpected')).toBe('unknown');
   });
 
@@ -392,6 +577,21 @@ describe('operator CLI safety', () => {
     expect(() => requireTargetConfirmation('test', 'production')).toThrow(
       'database target is test, not production',
     );
+  });
+
+  it('requires an explicit target on both tiers for restore:evidence writes', () => {
+    // The default rule only forces a target for Production; restore writes to
+    // both tiers, so Sandbox must name its target too.
+    expect(() => requireTargetConfirmation('sandbox', undefined)).not.toThrow();
+    expect(() => requireTargetConfirmation('sandbox', undefined, true)).toThrow(
+      '--target sandbox is required for this write',
+    );
+    expect(() =>
+      requireTargetConfirmation('sandbox', 'sandbox', true),
+    ).not.toThrow();
+    expect(() =>
+      requireTargetConfirmation('production', 'production', true),
+    ).not.toThrow();
   });
 
   it('refuses control-plane writes against Sandbox and unknown databases', () => {
@@ -618,6 +818,7 @@ describe('operator CLI safety', () => {
         'avatar:sweep',
         'billing:adjust',
         'billing:statement',
+        'email:restore-recover',
         'email:undeliverable:remove',
         'email:undeliverable:rekey',
         'end-user:erase',
@@ -636,11 +837,13 @@ describe('operator CLI safety', () => {
         'org:create',
         'org:grant-entitlement',
         'org:restore',
+        'org:set-terms',
         'org:suspend',
         'operation:resume',
         'operation:suspend',
         'quota:reconcile',
         'registrations:sweep',
+        'restore:evidence',
         'session:revoke-all-refresh',
         'speaking:audio-upload-sweep',
         'token:invalidate-all',
@@ -665,7 +868,24 @@ describe('operator CLI safety', () => {
     expect(
       isMutatingCommand('billing:statement', new Map([['close', 'TRUE']])),
     ).toBe(true);
+    // --check only reads; --apply is the writing mode of restore:evidence.
+    expect(isMutatingCommand('restore:evidence', new Map())).toBe(false);
+    expect(
+      isMutatingCommand('restore:evidence', new Map([['apply', 'true']])),
+    ).toBe(true);
+    // email:restore-recover is a dry run unless --apply true is given.
+    expect(isMutatingCommand('email:restore-recover', new Map())).toBe(false);
+    expect(
+      isMutatingCommand('email:restore-recover', new Map([['apply', 'false']])),
+    ).toBe(false);
+    expect(
+      isMutatingCommand('email:restore-recover', new Map([['apply', 'TRUE']])),
+    ).toBe(true);
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');
+    // Only the Production tier starts an erasure; each tier sweeps its own
+    // runtime database, so --target names that database (#2259).
+    expect([...CONTROL_PLANE_COMMANDS]).toContain('end-user:erase');
+    expect([...CONTROL_PLANE_COMMANDS]).not.toContain('end-user:erase-sweep');
   });
 });

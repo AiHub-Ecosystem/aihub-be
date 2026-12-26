@@ -58,6 +58,8 @@ exporter, so the existing rules alert
   that saw none of the allowed ports (a blocked or broken scan is not a clean
   one).
 - `AIHUBScheduledJobMissed`: no successful run for 3 hours.
+- `AIHUBScheduledJobStale`: the probe has failed for 24 hours. A port that has
+  to stay open longer goes on the allowlist or in the pending file, with an owner.
 
 The failure detail, including the address and the unexpected ports, is in
 `~/aihub-public-ports.log` on the probing host, never in the metric.

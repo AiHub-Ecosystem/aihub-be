@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Logger } from '@nestjs/common';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
@@ -117,7 +118,7 @@ export class HttpOperationTransport<
         : builtRequest;
     const sandboxPractice =
       operation === 'writing.v2.practice-sessions.micro-exercises.create' &&
-      context.environment === 'sandbox';
+      context.environment === AIHUB_ENVIRONMENT.sandbox;
     const standardAuthorization =
       adapter.downstream === 'ai-writing' && !sandboxPractice
         ? `Bearer ${await this.tokenIssuer.mint(context, operationId)}`
@@ -141,6 +142,7 @@ export class HttpOperationTransport<
         let downstream: DownstreamTarget = adapter.downstream;
         let authorization = standardAuthorization;
         const requestState = { started: false };
+        const beforeSend = call.onBeforeSend;
         try {
           if (sandboxPractice) {
             useDev ??= await this.resolveWritingUpstream(
@@ -204,6 +206,18 @@ export class HttpOperationTransport<
                     ? {}
                     : { maxResponseBytes: responseLimit }),
                   signal: call.signal,
+                  ...(beforeSend === undefined
+                    ? {}
+                    : {
+                        onBeforeSend: async () => {
+                          try {
+                            await beforeSend();
+                          } catch (error) {
+                            attemptStartedAt = undefined;
+                            throw error;
+                          }
+                        },
+                      }),
                   onResponseReceived: (statusCode) => {
                     responseStatus = statusCode;
                     call.onResponseReceived(statusCode);

@@ -2,6 +2,7 @@ import { Value } from '@sinclair/typebox/value';
 
 import { AppError } from '@/common/errors/app-error';
 import { ReadOrganizationIdentityConfigResponseSchema } from '@/contracts/organization/identity-config';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import {
   OrganizationIdentityConfigHarness,
   REQUEST_ID,
@@ -119,7 +120,7 @@ describe('Organization identity configuration HTTP flow', () => {
       {
         issuer: 'https://acme.edu',
         public_keys_jwks: {
-          keys: [{ kty: 'RSA', n: 'AQAB', e: 'AQAB' }],
+          keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
         },
       },
       headers,
@@ -203,7 +204,7 @@ describe('Organization identity configuration HTTP flow', () => {
           keys: [
             {
               kty: 'RSA',
-              n: 'AQAB',
+              n: TEST_RSA_2048_MODULUS,
               e: 'AQAB',
               kid: 'rsa-1',
               alg: 'RS256',

@@ -53,14 +53,17 @@ module.exports = {
     '<rootDir>/test/db/',
     '<rootDir>/test/cli/pgbouncer/.+\\.spec\\.ts',
     '<rootDir>/scripts/runtime/dev-runner\\.spec\\.ts',
+    '<rootDir>/scripts/ops/capacity-benchmark/.+\\.spec\\.ts',
     '<rootDir>/scripts/checks/architecture/check-architecture\\.spec\\.ts',
   ],
   // NestJS 12 and @nestjs/config ship ESM packages. Node loads them through
   // own module loader does not, so SWC compiles it to CommonJS here. The two
   // alternatives cover the `.pnpm` store path and the linked path (ADR-0047);
   // Bun's flat `node_modules` matches the plain package names.
+  // @fastify/middie 9.4 also requires the ESM-only path-to-regexp 9 from its
+  // own nested node_modules, so that package is compiled too.
   transformIgnorePatterns: [
-    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|@nestjs/|@fastify/|jose/|kysely/|.pnpm/cookie|cookie/)',
+    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|.pnpm/cookie|cookie/)',
   ],
   collectCoverageFrom: ['<rootDir>/src/**/*.ts'],
   // Freeze today's measured coverage as the floor so a regression in the unit

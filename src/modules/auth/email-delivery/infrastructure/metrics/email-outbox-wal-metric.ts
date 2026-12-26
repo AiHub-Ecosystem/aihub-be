@@ -1,5 +1,12 @@
 import { Gauge, type Registry } from '@prometheus-io/client';
 
+export type EmailOutboxWalConsumerState =
+  | 'starting'
+  | 'active'
+  | 'standby'
+  | 'cannot_consume'
+  | 'disabled';
+
 export interface EmailOutboxWalSlotHealthSample {
   readonly active: boolean;
   readonly retainedBytes: number;
@@ -11,6 +18,7 @@ export function registerEmailOutboxWalMetric(registry: Registry): {
   setSource(
     next: (() => Promise<EmailOutboxWalSlotHealthSample | null>) | undefined,
   ): void;
+  setConsumerState(state: EmailOutboxWalConsumerState): void;
 } {
   let source:
     | (() => Promise<EmailOutboxWalSlotHealthSample | null>)
@@ -82,6 +90,22 @@ export function registerEmailOutboxWalMetric(registry: Registry): {
     registers: [registry],
     collect,
   });
+  const consumerStates: readonly EmailOutboxWalConsumerState[] = [
+    'starting',
+    'active',
+    'standby',
+    'cannot_consume',
+    'disabled',
+  ];
+  const consumerState = new Gauge({
+    name: 'aihub_email_outbox_wal_consumer_state',
+    help: 'The email outbox WAL consumer state on this application instance.',
+    labelNames: ['state'],
+    registers: [registry],
+  });
+  for (const state of consumerStates) {
+    consumerState.set({ state }, state === 'disabled' ? 1 : 0);
+  }
 
   return {
     setSource(next: typeof source): void {
@@ -93,6 +117,11 @@ export function registerEmailOutboxWalMetric(registry: Registry): {
         safeBytes.reset();
         slotStatus.reset();
         readFailed.reset();
+      }
+    },
+    setConsumerState(state): void {
+      for (const candidate of consumerStates) {
+        consumerState.set({ state: candidate }, candidate === state ? 1 : 0);
       }
     },
   };

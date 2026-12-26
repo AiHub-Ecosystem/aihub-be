@@ -5,6 +5,7 @@ import type {
   WritingPracticeExerciseRepositoryPort,
   WritingPracticeExerciseSnapshot,
 } from '@/modules/writing/grading/application/writing-practice-exercise.port';
+import { countRowsByEndUser } from './count-rows-by-end-user';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -22,10 +23,16 @@ export class InMemoryWritingPracticeExerciseRepository
 
   insert(snapshot: WritingPracticeExerciseSnapshot): void {
     const stored = clone(snapshot);
-    this.byIdentity.set(
-      InMemoryWritingPracticeExerciseRepository.identityKey(snapshot),
-      stored,
-    );
+    if (snapshot.sessionId !== undefined) {
+      this.byIdentity.set(
+        InMemoryWritingPracticeExerciseRepository.identityKey(
+          snapshot,
+          snapshot.sessionId,
+          snapshot.exerciseIndex,
+        ),
+        stored,
+      );
+    }
     this.byId.set(stored.exerciseId, stored);
   }
 
@@ -46,6 +53,13 @@ export class InMemoryWritingPracticeExerciseRepository
     _transaction: unknown,
     snapshot: WritingPracticeExerciseSnapshot,
   ): Promise<string> {
+    if (snapshot.sessionId === undefined) {
+      if (this.byId.has(snapshot.exerciseId)) {
+        throw internalError('standalone Writing exercise id already exists');
+      }
+      this.insert(snapshot);
+      return Promise.resolve(snapshot.exerciseId);
+    }
     const existing = this.byIdentity.get(
       InMemoryWritingPracticeExerciseRepository.identityKey(snapshot),
     );
@@ -79,6 +93,9 @@ export class InMemoryWritingPracticeExerciseRepository
       sessionId ?? (owner as WritingPracticeExerciseSnapshot).sessionId;
     const index =
       exerciseIndex ?? (owner as WritingPracticeExerciseSnapshot).exerciseIndex;
+    if (session === undefined || index === undefined) {
+      throw internalError('practice exercise identity is incomplete');
+    }
     return [
       owner.environment,
       owner.organizationId,
@@ -135,11 +152,24 @@ export class InMemoryWritingPracticeExerciseRepository
       .sort((left, right) => left.exerciseId.localeCompare(right.exerciseId))
       .slice(0, limit);
     for (const snapshot of selected) {
-      this.byIdentity.delete(
-        InMemoryWritingPracticeExerciseRepository.identityKey(snapshot),
-      );
+      if (snapshot.sessionId !== undefined) {
+        this.byIdentity.delete(
+          InMemoryWritingPracticeExerciseRepository.identityKey(
+            snapshot,
+            snapshot.sessionId,
+            snapshot.exerciseIndex,
+          ),
+        );
+      }
       this.byId.delete(snapshot.exerciseId);
     }
     return Promise.resolve(selected.length);
+  }
+
+  countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return Promise.resolve(countRowsByEndUser(this.byId.values(), subject));
   }
 }

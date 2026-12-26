@@ -1,3 +1,5 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
+
 export type UserIdentityMode = 'declared_id' | 'signed_assertion';
 
 export interface RequestContext {
@@ -7,9 +9,10 @@ export interface RequestContext {
   readonly operationTimeoutMs: number;
   readonly organizationId?: string;
   readonly apiKeyId?: string;
-  readonly environment?: string;
+  readonly environment?: AihubEnvironment;
   readonly userId?: string;
   readonly identityMode?: UserIdentityMode;
+  readonly idempotencyKey?: string;
   readonly scopes: readonly string[];
   readonly signal: AbortSignal;
   readonly onBeforeDownstreamSend?: () => Promise<void>;

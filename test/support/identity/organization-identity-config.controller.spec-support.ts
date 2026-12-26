@@ -12,6 +12,7 @@ import {
   type SaveOrganizationIdentityConfigInput,
   type StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,
@@ -48,7 +49,7 @@ export function config(
       keys: [
         {
           kty: 'RSA',
-          n: 'AQAB',
+          n: TEST_RSA_2048_MODULUS,
           e: 'AQAB',
           kid: 'rsa-1',
           alg: 'RS256',

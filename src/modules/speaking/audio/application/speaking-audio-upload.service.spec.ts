@@ -15,13 +15,18 @@ describe('SpeakingAudioUploadService staging completion', () => {
     expect(h.storage.signed).toEqual([stagingKey]);
     h.storage.objects.set(stagingKey, stored());
 
-    await h.service.completeUpload({ context: h.context, assetId: ASSET_ID });
+    const published = await h.service.completeUpload({
+      context: h.context,
+      assetId: ASSET_ID,
+    });
     h.storage.objects.set(stagingKey, stored('replacement bytes'));
 
-    expect(h.storage.objects.get(h.intent.objectKey)?.bytes).toBe(
+    expect(published.asset.objectKey).toContain('/publication/pub_');
+    expect(published.asset.objectKey).not.toBe(h.intent.objectKey);
+    expect(h.storage.objects.get(published.asset.objectKey)?.bytes).toBe(
       'accepted bytes',
     );
-    expect(h.repository.asset?.objectKey).toBe(h.intent.objectKey);
+    expect(h.repository.asset?.objectKey).toBe(published.asset.objectKey);
     expect(h.storage.events).toEqual(['describe', 'copy', 'describe']);
   });
 
@@ -59,7 +64,8 @@ describe('SpeakingAudioUploadService staging completion', () => {
       secondCompletion,
     ]);
     expect(h.storage.copyCount).toBe(1);
-    expect(h.storage.objects.get(h.intent.objectKey)?.bytes).toBe(
+    expect(first.asset.objectKey).toContain('/publication/pub_');
+    expect(h.storage.objects.get(first.asset.objectKey)?.bytes).toBe(
       'accepted bytes',
     );
     expect(second).toEqual({ asset: first.asset, created: false });
@@ -152,6 +158,7 @@ describe('SpeakingAudioUploadService staging completion', () => {
 
   it('keeps the intent open and retryable when the final check fails transiently after a successful copy', async () => {
     const h = setup();
+    let abandonedKey: string | undefined;
     await completeAfterTransientFailure(
       h,
       () => {
@@ -161,9 +168,15 @@ describe('SpeakingAudioUploadService staging completion', () => {
         h.storage.failFinalDescribe = false;
       },
       () => {
-        expect(h.storage.objects.has(h.intent.objectKey)).toBe(true);
+        abandonedKey = [...h.storage.objects.keys()].find((key) =>
+          key.includes('/publication/pub_'),
+        );
+        expect(abandonedKey).toBeDefined();
+        expect(abandonedKey).not.toBe(h.intent.objectKey);
       },
     );
+    expect(h.repository.asset?.objectKey).toBeDefined();
+    expect(h.repository.asset?.objectKey).not.toBe(abandonedKey);
   });
 
   it('retries a copy after a crash before the asset row and remains idempotent', async () => {
@@ -182,10 +195,20 @@ describe('SpeakingAudioUploadService staging completion', () => {
       h.service.completeUpload({ context: h.context, assetId: ASSET_ID }),
     ).resolves.toMatchObject({ created: false });
 
+    const reservationKeys = [...h.storage.objects.keys()].filter((key) =>
+      key.includes('/publication/pub_'),
+    );
     expect(h.storage.events.filter((event) => event === 'copy')).toHaveLength(
       2,
     );
-    expect(h.repository.asset?.objectKey).toBe(h.intent.objectKey);
+    expect(new Set(reservationKeys).size).toBe(2);
+    const asset = h.repository.asset;
+    if (asset === undefined) throw new Error('expected a recorded Audio asset');
+    expect(asset.objectKey).toContain('/publication/pub_');
+    expect(asset.objectKey).not.toBe(h.intent.objectKey);
+    expect(h.storage.objects.get(asset.objectKey)?.bytes).toBe(
+      'accepted bytes',
+    );
   });
 
   it('keeps completion successful when staging deletion fails after the asset row', async () => {
@@ -194,11 +217,14 @@ describe('SpeakingAudioUploadService staging completion', () => {
     h.storage.objects.set(stagingKey, stored());
     h.storage.failStageDelete = true;
 
-    await expect(
-      h.service.completeUpload({ context: h.context, assetId: ASSET_ID }),
-    ).resolves.toMatchObject({ created: true });
+    const published = await h.service.completeUpload({
+      context: h.context,
+      assetId: ASSET_ID,
+    });
+    expect(published.created).toBe(true);
     expect(h.repository.asset).toBeDefined();
-    expect(h.storage.objects.get(h.intent.objectKey)?.bytes).toBe(
+    expect(published.asset.objectKey).toContain('/publication/pub_');
+    expect(h.storage.objects.get(published.asset.objectKey)?.bytes).toBe(
       'accepted bytes',
     );
   });

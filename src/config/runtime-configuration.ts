@@ -6,6 +6,10 @@ import { type TSchema, Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { internalError } from '@/common/errors/app-error';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { parseCustomerWebBaseUrl } from '@/config/customer-web-base-url';
 
 type RuntimeMode = 'development' | 'test' | 'staging' | 'production';
@@ -39,14 +43,18 @@ export const PUBLIC_API_SERVERS = [
   {
     environment: 'production',
     hostname: 'api.aihubproduction.com',
-    description: 'Production API',
+    description: 'AIHUB API; the API key selects Production or Sandbox',
   },
   {
     environment: 'sandbox',
     hostname: 'sandbox.aihubproduction.com',
-    description: 'Sandbox API for testing',
+    description: 'Sandbox only, for existing integrations',
   },
-] as const;
+] as const satisfies readonly {
+  readonly environment: AihubEnvironment;
+  readonly hostname: string;
+  readonly description: string;
+}[];
 
 const fields = {
   NODE_ENV: { kind: 'enum', values: MODES, defaultValue: 'production' },
@@ -139,8 +147,8 @@ const fields = {
     minValue: 1,
     maxValue: 2_147_483_647,
   },
-  // Zero enters mean disabled: the hook ships dark until #2423 publishes
-  // calibration and ADR-0255 is accepted (#2424).
+  // Zero enters mean disabled. Compose sets the measured values for Production
+  // only (ADR-0280).
   AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: {
     kind: 'number',
     defaultValue: 0,
@@ -178,6 +186,11 @@ const fields = {
     defaultValue: 1_000,
     minValue: 1,
     maxValue: 2_147_483_647,
+  },
+  // Counts what would be refused and refuses nothing (ADR-0280 decision 7).
+  AIHUB_PROCESS_PRESSURE_COUNT_ONLY: {
+    kind: 'boolean',
+    defaultValue: false,
   },
   AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID: {
     kind: 'string',
@@ -535,6 +548,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO',
     'AIHUB_PROCESS_PRESSURE_HOLD_MS',
     'AIHUB_PROCESS_PRESSURE_SAMPLE_MS',
+    'AIHUB_PROCESS_PRESSURE_COUNT_ONLY',
     'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID',
     'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH',
     'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
@@ -1319,8 +1333,9 @@ function validateHostBindings(
         normalized === server.hostname.toLowerCase() &&
         !(
           (name === 'AIHUB_PRODUCTION_HOST' &&
-            server.environment === 'production') ||
-          (name === 'AIHUB_SANDBOX_HOST' && server.environment === 'sandbox')
+            server.environment === AIHUB_ENVIRONMENT.production) ||
+          (name === 'AIHUB_SANDBOX_HOST' &&
+            server.environment === AIHUB_ENVIRONMENT.sandbox)
         )
       ) {
         problems.push(name);

@@ -28,7 +28,6 @@ export interface SpeakingAudioUploadOwner {
 export interface CompleteSpeakingAudioUploadIntentInput {
   readonly owner: SpeakingAudioUploadOwner;
   readonly now: () => Date;
-  readonly legacyPublication?: boolean;
   readonly prepare: (
     intent: SpeakingAudioUploadIntent,
   ) => Promise<
@@ -42,7 +41,6 @@ export type CompleteSpeakingAudioUploadIntentResult =
   | { readonly kind: 'created'; readonly asset: SpeakingAudioAsset }
   | { readonly kind: 'already_completed'; readonly asset: SpeakingAudioAsset }
   | { readonly kind: 'missing' }
-  | { readonly kind: 'protocol_enabled' }
   | { readonly kind: 'refused'; readonly refusal: AppError }
   | { readonly kind: 'released' };
 
@@ -99,24 +97,23 @@ export interface SpeakingAudioUploadRepositoryPort {
   completeIntent(
     input: CompleteSpeakingAudioUploadIntentInput,
   ): Promise<CompleteSpeakingAudioUploadIntentResult>;
-  beginPublication?(input: {
+  beginPublication(input: {
     readonly owner: SpeakingAudioUploadOwner;
     readonly now: Date;
     readonly reservationTtlMs: number;
   }): Promise<
     | SpeakingAudioPublicationReservation
-    | 'disabled'
     | 'published'
     | 'in_progress'
     | 'missing'
   >;
-  finalizePublication?(input: {
+  finalizePublication(input: {
     readonly owner: SpeakingAudioUploadOwner;
     readonly reservationId: string;
     readonly acceptedAt: Date;
     readonly retentionExpiresAt: Date;
   }): Promise<SpeakingAudioPublicationResult | undefined>;
-  releasePublication?(input: {
+  releasePublication(input: {
     readonly owner: SpeakingAudioUploadOwner;
     readonly reservationId: string;
   }): Promise<void>;
@@ -124,27 +121,18 @@ export interface SpeakingAudioUploadRepositoryPort {
     owner: SpeakingAudioUploadOwner,
     reservationId?: string,
   ): Promise<boolean>;
-  listCleanupCandidates(input: {
-    readonly expiredBefore: Date;
-    readonly limit: number;
-    readonly after?: { readonly createdAt: Date; readonly assetId: string };
-  }): Promise<readonly SpeakingAudioUploadIntent[]>;
-  removeCleanupCandidate(input: {
-    readonly intent: SpeakingAudioUploadIntent;
-    readonly expiredBefore: Date;
-  }): Promise<boolean>;
-  listDurableCleanupCandidates?(input: {
+  listDurableCleanupCandidates(input: {
     readonly expiredBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly SpeakingAudioCleanupCandidate[]>;
-  claimDurableCleanupCandidate?(input: {
+  claimDurableCleanupCandidate(input: {
     readonly candidate: SpeakingAudioCleanupCandidate;
     readonly orphanBefore: Date;
     readonly claimId: string;
     readonly leaseMs: number;
   }): Promise<boolean>;
-  removeDurableCleanupCandidate?(input: {
+  removeDurableCleanupCandidate(input: {
     readonly candidate: SpeakingAudioCleanupCandidate;
     readonly expiredBefore: Date;
     readonly claimId: string;
@@ -243,6 +231,8 @@ export interface SpeakingAudioErasureRepositoryPort {
     subject: ErasureSubject,
     limit: number,
   ): Promise<readonly SpeakingAudioErasureCandidate[]>;
+  /** Intents and assets the subject still has in this database. */
+  countByEndUser(subject: ErasureSubject): Promise<number>;
   /** Removes the row only if it is still the candidate the caller erased. */
   removeErasedAudio(
     candidate: SpeakingAudioErasureCandidate,

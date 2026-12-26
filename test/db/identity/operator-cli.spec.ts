@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import { apiKeyCacheKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+
 import {
   createSandboxTestRedis,
   createTestPool,
@@ -22,7 +24,7 @@ const ROOT = join(__dirname, '../../..');
 // failing on a missing build.
 const BUILT = [
   'dist/modules/identity/api-keys/domain/api-key.js',
-  'dist/cli/commands/organization-api-key.js',
+  'dist/cli/commands/organization/organization-api-key.js',
 ].every((path) => existsSync(join(ROOT, path)));
 const withBuild = BUILT ? describe : describe.skip;
 
@@ -270,6 +272,84 @@ withBuild('operator CLI against PostgreSQL', () => {
     ]);
   });
 
+  it('previews, applies and repeats a change of commercial terms', async () => {
+    await seedOperator('ops-alice');
+    const organizationId = await organization();
+    cli(
+      'key:create',
+      '--org',
+      organizationId,
+      '--actor',
+      'ops-alice',
+      '--name',
+      'k',
+      '--envs',
+      'production',
+    );
+    const [key] = await rows(
+      "SELECT encode(key_hash, 'hex') AS hash FROM api_keys",
+    );
+    const cacheKey = apiKeyCacheKey(String(key?.['hash']));
+    const terms = () =>
+      rows(`SELECT entitlements, rate_limit_rpm, max_concurrent,
+                   monthly_request_quota, hard_stop_on_quota
+            FROM organizations`);
+    const command = [
+      'org:set-terms',
+      '--org',
+      organizationId,
+      '--actor',
+      'ops-alice',
+      '--monthly-quota',
+      '1000',
+      '--hard-stop',
+      'true',
+    ];
+    const redis = createSandboxTestRedis();
+    if (redis.status !== 'ready') {
+      await new Promise((resolve) => redis.once('ready', resolve));
+    }
+    try {
+      await redis.set(cacheKey, 'stale');
+      const before = await terms();
+
+      const preview = cli(...command, '--dry-run', 'true');
+      expect(preview.status).toBe(0);
+      expect(await terms()).toEqual(before);
+      expect(await redis.get(cacheKey)).toBe('stale');
+
+      const applied = runCli({ REDIS_URL: sandboxTestRedisUrl() }, command);
+      expect(applied.status).toBe(0);
+      expect(applied.stdout).toContain('monthly_request_quota: none -> 1000');
+      expect(applied.stdout).toContain('hard_stop_on_quota: false -> true');
+      expect(applied.stdout).toContain(
+        'Purged the identity cache of 1 API keys',
+      );
+      expect(await redis.get(cacheKey)).toBeNull();
+      expect(await terms()).toEqual([
+        {
+          ...before[0],
+          monthly_request_quota: 1000,
+          hard_stop_on_quota: true,
+        },
+      ]);
+
+      const repeat = cli(...command);
+      expect(repeat.status).toBe(0);
+      expect(repeat.stdout).toContain('nothing was recorded');
+      expect(repeat.stdout).toContain('may take up to 60 seconds');
+      expect(
+        await rows(`SELECT detail FROM organization_audit_events
+                    WHERE action = 'organization.terms_changed'`),
+      ).toEqual([
+        { detail: { terms: ['monthly_request_quota', 'hard_stop_on_quota'] } },
+      ]);
+    } finally {
+      await redis.del(cacheKey);
+      redis.disconnect();
+    }
+  });
+
   // quota:reconcile failed on production against a remote Redis and then never
   // exited. Locally Redis answers inside the old 100 ms limit, so this guards
   // the happy path and the exit, not the timeout itself.
@@ -320,6 +400,30 @@ withBuild('operator CLI against PostgreSQL', () => {
     [
       'an unknown key',
       ['key:revoke', '--key', 'ak_nope', '--actor', 'ops-alice'],
+    ],
+    [
+      'terms for an unknown Organization',
+      [
+        'org:set-terms',
+        '--org',
+        'org_x',
+        '--actor',
+        'ops-alice',
+        '--monthly-quota',
+        '10',
+      ],
+    ],
+    [
+      'an entitlement the catalog does not publish',
+      [
+        'org:set-terms',
+        '--org',
+        'org_x',
+        '--actor',
+        'ops-alice',
+        '--entitlements',
+        'admin',
+      ],
     ],
     ['an unknown command', ['key:frobnicate']],
   ])('refuses %s as a usage error and writes nothing', async (_, args) => {

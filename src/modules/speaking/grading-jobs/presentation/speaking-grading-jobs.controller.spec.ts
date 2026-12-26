@@ -32,6 +32,7 @@ describe('Speaking grading jobs HTTP flow', () => {
 
     expect(response.statusCode).toBe(202);
     expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['idempotent-replay']).toBeUndefined();
     expect(accepted.data.job_id).toMatch(/^sgj_[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(accepted.data.status).toBe('queued');
     expect(accepted.meta.request_id).toMatch(/^req_[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -169,11 +170,14 @@ describe('Speaking grading jobs HTTP flow', () => {
     );
 
     expect(first.statusCode).toBe(202);
+    expect(first.headers['idempotent-replay']).toBeUndefined();
     expect(replay.statusCode).toBe(202);
+    expect(replay.headers['idempotent-replay']).toBe('true');
     expect(json(replay)).toMatchObject({
       data: (json(first) as { data: unknown }).data,
     });
     expect(changed.statusCode).toBe(409);
+    expect(changed.headers['idempotent-replay']).toBeUndefined();
     expect(json(changed)).toMatchObject({
       error: { code: 'IDEMPOTENCY_CONFLICT' },
     });
@@ -205,7 +209,9 @@ describe('Speaking grading jobs HTTP flow', () => {
     const replay = await harness.submit(REQUEST_BODY, requestHeaders);
 
     expect(first.statusCode).toBe(202);
+    expect(first.headers['idempotent-replay']).toBeUndefined();
     expect(replay.statusCode).toBe(202);
+    expect(replay.headers['idempotent-replay']).toBe('true');
     expect(harness.repository.jobs.size).toBe(1);
     expect(harness.admissionCalls).toHaveLength(2);
     expect(
@@ -274,6 +280,9 @@ describe('Speaking grading jobs HTTP flow', () => {
         harness.headers({ 'idempotency-key': idempotencyKey }),
       );
       expect(retry.statusCode).toBe(202);
+      // No completed record existed, so this retry ran the work again; it is
+      // not a replay even though it found the job the first attempt created.
+      expect(retry.headers['idempotent-replay']).toBeUndefined();
       expect(json(retry)).toMatchObject({
         data: { job_id: originalJobId, status: 'queued' },
       });

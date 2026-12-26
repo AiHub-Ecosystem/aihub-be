@@ -6,6 +6,7 @@ import {
 import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   type AnyKeyedExecutionInput,
   BackgroundCompletion,
@@ -430,7 +431,10 @@ export class IdempotencyService implements IdempotencyServicePort {
 function requiredEnvironment(
   input: Pick<IdempotencyExecutionInput, 'scope' | 'environment'>,
 ): IdempotencyEnvironment {
-  if (input.environment !== 'production' && input.environment !== 'sandbox') {
+  if (
+    input.environment !== AIHUB_ENVIRONMENT.production &&
+    input.environment !== AIHUB_ENVIRONMENT.sandbox
+  ) {
     throw internalError(
       'Idempotency environment is required for gateway operations',
     );
@@ -447,7 +451,7 @@ function actorScope(
   const environment = requiredEnvironment(input);
   // Production keeps the pre-existing empty actor_scope so active Production
   // and N-1 rollback replays stay readable across cutover (#2402).
-  return environment === 'production' ? '' : environment;
+  return environment === AIHUB_ENVIRONMENT.production ? '' : environment;
 }
 
 function fingerprintEnvironment(

@@ -1,3 +1,4 @@
+import { endUserErasureStepExecutors } from '@/modules/privacy/public/end-user-erasure';
 import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import type { WritingChartUploadStoragePort } from '@/modules/writing/public/chart-uploads';
 
@@ -27,7 +28,10 @@ function steps(
   const raw = {
     $queryRawUnsafe: async () => [],
     $executeRawUnsafe: async () => 0,
-    writingChartUpload: { findMany: async () => [CANDIDATE] },
+    writingChartUpload: {
+      findMany: async () => [CANDIDATE],
+      count: async () => 1,
+    },
   };
   const runtime = {
     ...raw,
@@ -62,8 +66,83 @@ describe('operatorErasureSteps', () => {
           },
           deletePublishedObject: async () => undefined,
         }) as unknown as WritingChartUploadStoragePort,
-    ).writingChartUploads.eraseBatch(SUBJECT, 10);
+    ).steps.writingChartUploads.eraseBatch(SUBJECT, 10);
 
-    expect(outcome).toEqual({ erased: 0, pending: 1 });
+    expect(outcome).toEqual({
+      erased: 0,
+      pending: 1,
+      reason_code: 'chart_store_unavailable',
+    });
+  });
+
+  it('records a stable reason without the storage error in step evidence', async () => {
+    const composed = steps(
+      () =>
+        ({
+          deleteStagingObject: async () => {
+            throw new Error('storage connection details');
+          },
+          deletePublishedObject: async () => undefined,
+        }) as unknown as WritingChartUploadStoragePort,
+    );
+    const executor = endUserErasureStepExecutors(composed.steps, {
+      batchSize: 10,
+    });
+
+    const outcome = await executor.writing_chart_uploads({
+      operationId: 'eue_test',
+      environment: 'production',
+      stepName: 'writing_chart_uploads',
+      claimToken: '1',
+      subject: SUBJECT,
+      fenceStartedAt: new Date('2026-12-15T12:00:00Z'),
+      cursor: undefined,
+      attempts: 1,
+    });
+
+    expect(outcome).toEqual({
+      kind: 'progress',
+      evidence: {
+        erased: 0,
+        pending: 1,
+        reason_code: 'chart_store_unavailable',
+      },
+    });
+  });
+
+  it('reuses chart storage across batches and closes it after a failed delete', async () => {
+    let created = 0;
+    let closed = 0;
+    const composed = steps(() => {
+      created += 1;
+      return {
+        deleteStagingObject: async () => {
+          throw new Error('store refused the delete');
+        },
+        deletePublishedObject: async () => undefined,
+        close: async () => {
+          closed += 1;
+        },
+      } as unknown as WritingChartUploadStoragePort & {
+        close(): Promise<void>;
+      };
+    });
+
+    try {
+      for (let batch = 0; batch < 3; batch += 1) {
+        await expect(
+          composed.steps.writingChartUploads.eraseBatch(SUBJECT, 10),
+        ).resolves.toEqual({
+          erased: 0,
+          pending: 1,
+          reason_code: 'chart_store_unavailable',
+        });
+      }
+      expect(created).toBe(1);
+    } finally {
+      await composed.close();
+    }
+
+    expect(closed).toBe(1);
   });
 });

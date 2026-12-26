@@ -50,7 +50,9 @@ export interface OperatorErasureStepDependencies {
    * configuration fault becomes that step's failed outcome instead of
    * stopping the database-only steps.
    */
-  readonly chartStorage: () => WritingChartUploadStoragePort;
+  readonly chartStorage: () => WritingChartUploadStoragePort & {
+    close?(): Promise<void>;
+  };
   readonly audioClient: SpeakingAudioErasureRepositoryPort;
   readonly audioStorage: () => Pick<
     SpeakingAudioAssetStoragePort,
@@ -60,6 +62,11 @@ export interface OperatorErasureStepDependencies {
   readonly databaseNow: () => Promise<Date>;
 }
 
+export interface OperatorErasureStepSet {
+  readonly steps: EndUserErasureStoreSteps;
+  close(): Promise<void>;
+}
+
 /**
  * The workflow's step map, composed once for every caller: the Operator
  * client and the tests inject their own storages and clock but share this
@@ -67,8 +74,11 @@ export interface OperatorErasureStepDependencies {
  */
 export function operatorErasureSteps(
   dependencies: OperatorErasureStepDependencies,
-): EndUserErasureStoreSteps {
+): OperatorErasureStepSet {
   const { runtime, audioClient, databaseNow } = dependencies;
+  let chartStorage:
+    | (WritingChartUploadStoragePort & { close?(): Promise<void> })
+    | undefined;
   const speaking = createOperatorSpeakingSubjectErasure(
     runtime,
     dependencies.releaseSandboxDispatchReservations,
@@ -79,10 +89,17 @@ export function operatorErasureSteps(
       new PostgresWritingPracticeAttemptRepository(runtime),
       new PostgresWritingPracticeGradeRepository(runtime),
     );
-  return {
+  const exercises = (): EraseWritingPracticeExercises =>
+    new EraseWritingPracticeExercises(
+      new PostgresWritingPracticeExerciseRepository(runtime),
+    );
+  const practiceRouting = (): PostgresWritingPracticeRouting =>
+    new PostgresWritingPracticeRouting(runtime);
+  const steps: EndUserErasureStoreSteps = {
     idempotencyRecords: countedErasureStep(
       async (subject, limit) =>
         await idempotencyErasure.eraseBatch(subject, limit),
+      async (subject) => await idempotencyErasure.countErasable(subject),
     ),
     pendingIdempotency: async (subject) =>
       await idempotencyErasure.countPending(subject),
@@ -93,7 +110,7 @@ export function operatorErasureSteps(
       async (subject, limit) =>
         await new EraseWritingChartUploads(
           new PostgresWritingChartUploadRepository(runtime),
-          dependencies.chartStorage(),
+          (chartStorage ??= dependencies.chartStorage()),
           databaseNow,
         ).execute(subject, limit),
     ),
@@ -107,44 +124,49 @@ export function operatorErasureSteps(
     ),
     speakingGradingJobs: countedErasureStep(
       async (subject, limit) => await speaking.jobs.execute(subject, limit),
+      async (subject) => await speaking.jobs.countRemaining(subject),
     ),
     speakingResultOwnership: countedErasureStep(
       async (subject, limit) =>
         await speaking.ownership.execute(subject, limit),
+      async (subject) => await speaking.ownership.countRemaining(subject),
     ),
     liveSpeakingJobs: async (subject) => await speaking.jobs.countLive(subject),
-    usageRecords: countedErasureStep(
+    // Locked rows are skipped, not erased; the step reports them pending so it
+    // cannot complete while one still carries the actor (#2496).
+    usageRecords: reportedErasureStep(
       async (subject, limit) =>
         await new PostgresUsageActorAnonymizationRepository(
           runtime,
-        ).anonymizeActorBatch(subject, limit),
+        ).eraseActorBatch(subject, limit),
     ),
     practiceUpstreams: async (key) =>
-      await new PostgresWritingPracticeRouting(runtime).listSubjectUpstreams(
-        key,
-      ),
+      await practiceRouting().listSubjectUpstreams(key),
     writingPracticeAssignments: countedErasureStep(
       async (subject, limit) =>
-        await new PostgresWritingPracticeRouting(
-          runtime,
-        ).eraseSubjectAssignments(subject, limit),
+        await practiceRouting().eraseSubjectAssignments(subject, limit),
+      async (subject) =>
+        await practiceRouting().countSubjectAssignments(subject),
     ),
     writingPracticeExercises: countedErasureStep(
       async (subject, limit) =>
-        (
-          await new EraseWritingPracticeExercises(
-            new PostgresWritingPracticeExerciseRepository(runtime),
-          ).execute(subject, limit)
-        ).erased,
+        (await exercises().execute(subject, limit)).erased,
+      async (subject) => await exercises().countRemaining(subject),
     ),
     writingPracticeAttempts: countedErasureStep(
       async (subject, limit) => await attempts().eraseAttempts(subject, limit),
+      async (subject) => await attempts().countAttempts(subject),
     ),
     writingPracticeGrades: countedErasureStep(
       async (subject, limit) => await attempts().eraseGrades(subject, limit),
+      async (subject) => await attempts().countGrades(subject),
     ),
     writingProvider: realWritingProvider(databaseNow),
     databaseNow,
+  };
+  return {
+    steps,
+    close: async () => await chartStorage?.close?.(),
   };
 }
 

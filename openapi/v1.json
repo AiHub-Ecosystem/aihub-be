@@ -8,16 +8,16 @@
   },
   "info": {
     "title": "AIHUB API",
-    "version": "1.32.0"
+    "version": "1.33.0"
   },
   "servers": [
     {
       "url": "https://api.aihubproduction.com",
-      "description": "Production API"
+      "description": "AIHUB API; the API key selects Production or Sandbox"
     },
     {
       "url": "https://sandbox.aihubproduction.com",
-      "description": "Sandbox API for testing"
+      "description": "Sandbox only, for existing integrations"
     }
   ],
   "security": [
@@ -8916,6 +8916,7 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.terms_changed",
                   "organization.writing_embed_origin_added",
                   "organization.writing_embed_origin_removed",
                   "invitation.sent",
@@ -8979,7 +8980,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected.",
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -9032,6 +9033,7 @@
                                   "organization.identity_config_set",
                                   "organization.identity_issuer_released",
                                   "organization.entitlement_granted",
+                                  "organization.terms_changed",
                                   "organization.writing_embed_origin_added",
                                   "organization.writing_embed_origin_removed",
                                   "invitation.sent",
@@ -9212,6 +9214,7 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.terms_changed",
                   "organization.writing_embed_origin_added",
                   "organization.writing_embed_origin_removed",
                   "invitation.sent",
@@ -9275,7 +9278,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected.",
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected.",
             "schema": {
               "type": "string",
               "minLength": 1

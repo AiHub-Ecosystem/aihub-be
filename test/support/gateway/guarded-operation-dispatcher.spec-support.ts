@@ -43,7 +43,7 @@ export function context(
     deadlineMs: options.deadlineMs ?? 5_000,
     organizationId: 'org_test',
     scopes: [],
-    ...(options.sandbox === true ? { environment: 'sandbox' } : {}),
+    ...(options.sandbox === true ? { environment: 'sandbox' as const } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
 }
@@ -60,6 +60,7 @@ export class FakeTransport implements OperationTransportPort {
       send: async (call) => {
         this.calls.push(call);
         await call.onAttemptAdmitted?.();
+        await call.onBeforeSend?.();
         // The fake returns one canned result whatever the operation.
         return await this.behavior(call);
       },

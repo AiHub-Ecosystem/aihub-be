@@ -35,7 +35,7 @@ const MUTATION_TARGETS = [
   'src/modules/auth/rate-limit/application/auth-caller-group.ts',
   'src/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy.ts',
   'src/downstream/model-text.ts',
-  'src/modules/content-proxy/application/cursor-pagination.ts',
+  'src/modules/content-proxy/application/random-selection.ts',
   'src/common/security/end-user-id.ts',
   'src/common/errors/retry-jitter.ts',
 ];

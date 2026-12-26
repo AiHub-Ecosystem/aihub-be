@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
@@ -45,6 +45,13 @@ const usageRowsPerOrganization = positiveInteger(
   process.env.BENCHMARK_USAGE_ROWS_PER_ORGANIZATION,
   5000,
 );
+const seedsIsolation = process.env.BENCHMARK_PROFILE === 'isolation';
+// SPEAKING_V2_MAX_RESULT_IDS, the most `response_ids` one request may list.
+const aggregationIdCount = positiveInteger(
+  process.env.BENCHMARK_ISOLATION_AGGREGATION_IDS,
+  512,
+);
+const JWKS_MAX_PUBLIC_KEYS = 16;
 const password = 'BenchmarkOnly!2026';
 
 if (databaseUrl === undefined || organizationCount < 2 || userCount < 1) {
@@ -53,7 +60,8 @@ if (databaseUrl === undefined || organizationCount < 2 || userCount < 1) {
 
 /** @param {string | undefined} value @param {number} fallback */
 function positiveInteger(value, fallback) {
-  if (value === undefined) return fallback;
+  // Compose passes an unset variable as an empty string.
+  if (value === undefined || value === '') return fallback;
   if (!/^\d+$/.test(value))
     throw new Error('benchmark count must be an integer');
   const parsed = Number(value);
@@ -188,11 +196,13 @@ try {
     );
   }
 
+  const isolation = seedsIsolation ? await seedIsolation() : undefined;
+
   await pool.query('COMMIT');
   await mkdir(outputDir, { recursive: true });
   await writeFile(
     path.join(outputDir, 'credentials.json'),
-    JSON.stringify({ organizations, users }),
+    JSON.stringify({ organizations, users, isolation }),
     { mode: 0o644 },
   );
   process.stdout.write(
@@ -203,4 +213,105 @@ try {
   throw error;
 } finally {
   await pool.end();
+}
+
+/**
+ * One isolation Organization with `keyCount` API keys and `resultCount` owned
+ * Speaking responses.
+ *
+ * @param {string} name @param {number} rateLimitRpm @param {number} keyCount @param {number} resultCount
+ */
+async function seedIsolationOrganization(
+  name,
+  rateLimitRpm,
+  keyCount,
+  resultCount,
+) {
+  const id = `org_${ulid()}`;
+  const userId = `isolation-${name}`;
+  await pool.query(
+    `INSERT INTO organizations (
+       id, name, status, entitlements, rate_limit_rpm, max_concurrent,
+       monthly_request_quota, hard_stop_on_quota, created_at, updated_at
+     ) VALUES ($1, $2, 'active', ARRAY['writing', 'speaking'],
+       $3, 20, 1000000, false, $4, $4)`,
+    [id, `Isolation ${name}`, rateLimitRpm, now],
+  );
+  const apiKeys = [];
+  const apiKeyIds = [];
+  for (let index = 0; index < keyCount; index += 1) {
+    const apiKey = generateApiKey(`ak_${ulid()}`);
+    await pool.query(
+      `INSERT INTO api_keys (
+         id, organization_id, key_hash, key_prefix, name, scopes,
+         allowed_environments, status, created_at
+       ) VALUES ($1, $2, decode($3, 'hex'), $4, 'capacity isolation',
+         ARRAY['writing.grade', 'speaking.grade'], ARRAY['production'],
+         'active', $5)`,
+      [apiKey.id, id, apiKey.hash, apiKey.prefix, now],
+    );
+    apiKeys.push(apiKey.raw);
+    apiKeyIds.push(apiKey.id);
+  }
+  const responseIds = Array.from(
+    { length: resultCount },
+    () => `rsp_${ulid()}`,
+  );
+  await pool.query(
+    `INSERT INTO speaking_v2_result_ownership (
+       organization_id, environment, end_user_id, kind, id
+     ) SELECT $1, 'production', $2, 'response', unnest($3::text[])`,
+    [id, userId, responseIds],
+  );
+  return { id, userId, apiKeys, apiKeyIds, responseIds };
+}
+
+async function seedIsolation() {
+  const victim = await seedIsolationOrganization('victim', 10_000, 1, 3);
+  const offender = await seedIsolationOrganization(
+    'offender',
+    10_000,
+    3,
+    aggregationIdCount,
+  );
+  // A published rate limit, so assertion abuse meets its failure budget
+  // (ADR-0255 section 10) inside the stage.
+  const signed = await seedIsolationOrganization('signed-offender', 600, 1, 0);
+  const issuer = 'https://identity.isolation.example.invalid';
+  const pairs = Array.from({ length: JWKS_MAX_PUBLIC_KEYS }, (_, index) => ({
+    kid: `isolation-${index + 1}`,
+    ...generateKeyPairSync('rsa', { modulusLength: 2048 }),
+  }));
+  // The signing key is last, so the verifier scans the whole set.
+  const signing = pairs[pairs.length - 1];
+  await pool.query(
+    `INSERT INTO organization_identity_configs (
+       organization_id, issuer, public_keys_jwks, allowed_algorithms
+     ) VALUES ($1, $2, $3::jsonb, ARRAY['RS256'])`,
+    [
+      signed.id,
+      issuer,
+      JSON.stringify({
+        keys: pairs.map(({ kid, publicKey }) => ({
+          ...publicKey.export({ format: 'jwk' }),
+          kid,
+          alg: 'RS256',
+          use: 'sig',
+        })),
+      }),
+    ],
+  );
+  return {
+    victim,
+    offender,
+    signedOffender: {
+      ...signed,
+      issuer,
+      kid: signing.kid,
+      privateKeyPem: signing.privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      }),
+    },
+  };
 }

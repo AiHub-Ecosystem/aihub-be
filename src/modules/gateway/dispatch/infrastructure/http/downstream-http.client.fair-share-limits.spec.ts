@@ -100,12 +100,19 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
         await server.arrived(28);
         expect(server.arrivals[27]).toBe('B0');
 
-        // With two Organizations holding 16/16 slots, real saturation sheds.
+        // Two Organizations hold 16/16 slots, but no wait failed: no shedding.
         expect(client.concurrencySnapshot()[0]).toMatchObject({
           limit: 16,
           inFlight: 16,
           sheddingDenominator: 16,
         });
+        scheduler.runPass();
+        expect(level.current()).toBe(0);
+
+        // org_b holds one of its eight slots, so a wait it loses is real
+        // saturation, and that sheds.
+        const starved = await settle(sendReq('B1', 'org_b', 20));
+        expect(starved).toMatchObject({ code: 'AI_SERVICE_UNAVAILABLE' });
         scheduler.runPass();
         expect(level.current()).toBe(1);
 
@@ -151,7 +158,7 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
           sheddingDenominator: 12,
         });
         scheduler.runPass();
-        expect(level.current()).toBe(1);
+        expect(level.current()).toBe(0);
 
         // When org_b departs without a slot, single-Organization denominator restores.
         competitorController.abort();

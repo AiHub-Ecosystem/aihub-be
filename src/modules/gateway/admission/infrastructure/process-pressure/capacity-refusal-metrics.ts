@@ -10,6 +10,7 @@ import type { RequestTier } from '@/modules/gateway/admission/application/sheddi
 interface CapacityRefusalMetrics {
   readonly refusals: Counter<string>;
   readonly pressure: Gauge<string>;
+  readonly starts: Counter<string>;
 }
 
 const metricsByRegistry = new WeakMap<Registry, CapacityRefusalMetrics>();
@@ -40,9 +41,19 @@ export function registerCapacityRefusalMetrics(
     labelNames: ['signal'],
     registers: [registry],
   });
-  for (const signal of SIGNALS) pressure.set({ signal }, 0);
+  // A scrape can miss a whole start and its hold; a counter cannot (ADR-0280).
+  const starts = new Counter({
+    name: 'aihub_process_pressure_starts_total',
+    help: 'Times a process-pressure signal became active, also in count-only mode.',
+    labelNames: ['signal'],
+    registers: [registry],
+  });
+  for (const signal of SIGNALS) {
+    pressure.set({ signal }, 0);
+    starts.inc({ signal }, 0);
+  }
 
-  const metrics = { refusals, pressure };
+  const metrics = { refusals, pressure, starts };
   metricsByRegistry.set(registry, metrics);
   return metrics;
 }
@@ -71,5 +82,16 @@ export function recordPressureSignal(
     );
   } catch {
     // Same: a failed gauge write must not stop recovery or refusal.
+  }
+}
+
+export function recordPressureStart(
+  signal: ProcessPressureSignal,
+  registry: Registry = applicationRegistry,
+): void {
+  try {
+    registerCapacityRefusalMetrics(registry).starts.inc({ signal });
+  } catch {
+    // Same: a failed count must not stop recovery or refusal.
   }
 }

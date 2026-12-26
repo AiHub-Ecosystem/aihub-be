@@ -143,7 +143,9 @@ export function downstreamResponseError(
   if (response.status >= 200 && response.status < 300) return undefined;
   const hint = adapter.parseError?.(response.status, response.body);
   const retryDelay =
-    response.status === 503 || response.status === 429
+    response.status === 503 ||
+    response.status === 429 ||
+    (response.status === 409 && hint?.code === 'WRITING_GENERATION_IN_PROGRESS')
       ? boundedRetryAfterMs(response.headers['retry-after'], now)
       : undefined;
   return hint === undefined

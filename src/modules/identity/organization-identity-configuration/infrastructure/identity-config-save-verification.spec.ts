@@ -7,6 +7,10 @@ import type {
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { SetOrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config';
 import type { PublicJsonWebKey } from '@/modules/identity/shared/domain/organization-identity-config';
+import {
+  TEST_RSA_2048_MODULUS,
+  TEST_RSA_2048_MODULUS_ALT,
+} from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import type {
   JwksCacheEntry,
   JwksCachePort,
@@ -22,10 +26,17 @@ const ORGANIZATION_ID = 'org_acme';
 const ISSUER = 'https://acme.edu';
 const JWKS_URL = 'https://acme.edu/keys';
 const oldJwks = {
-  keys: [{ kty: 'RSA', n: 'old-modulus', e: 'AQAB', kid: 'old-key' }],
+  keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB', kid: 'old-key' }],
 };
 const newJwks = {
-  keys: [{ kty: 'RSA', n: 'new-modulus', e: 'AQAB', kid: 'new-key' }],
+  keys: [
+    {
+      kty: 'RSA',
+      n: TEST_RSA_2048_MODULUS_ALT,
+      e: 'AQAB',
+      kid: 'new-key',
+    },
+  ],
 };
 
 class Cache implements JwksCachePort {
@@ -197,7 +208,10 @@ describe('identity configuration save and next assertion verification', () => {
       }),
     ).resolves.toMatchObject({ userId: 'user-1' });
 
-    expect(verifiedKey).toMatchObject({ kid: 'new-key', n: 'new-modulus' });
+    expect(verifiedKey).toMatchObject({
+      kid: 'new-key',
+      n: TEST_RSA_2048_MODULUS_ALT,
+    });
     expect(remoteFetches).toBe(2);
     expect(cache.entry?.jwks).toEqual(newJwks);
   });

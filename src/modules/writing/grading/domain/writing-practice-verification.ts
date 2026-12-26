@@ -52,12 +52,12 @@ function succeeded(grade: CandidateGrade): boolean {
 }
 
 /**
- * Verifies a short-writing attempt from immutable grade rows. The caller
+ * Verifies a Writing attempt from immutable grade rows. The caller
  * supplies only grades committed by the server-side attempt boundary.
  * The newest successful grade is selected (ADR-0254 decision 16), so a
  * later failed regrade cannot hide an earlier success.
  */
-export function verifyShortWritingAttempt(
+export function verifyWritingAttempt(
   questionNumbers: readonly number[],
   answerHashes: Readonly<Record<string, string>>,
   grades: readonly CandidateGrade[],

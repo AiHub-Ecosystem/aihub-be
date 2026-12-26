@@ -186,7 +186,7 @@ export class SpeakingGradingJobsHarness {
     );
     this.app.useGlobalFilters(
       new HttpExceptionFilter({
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       } satisfies MeteringFinalizerPort),
     );

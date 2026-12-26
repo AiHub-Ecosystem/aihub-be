@@ -10,6 +10,7 @@ import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/appli
 import { SpeakingAudioCoreStorageAdapter } from '@/modules/speaking/audio/application/speaking-audio-upload-storage-adapter';
 import type {
   SpeakingAudioAssetStoragePort,
+  SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { SpeakingAudioUploadService } from '@/modules/speaking/audio/application/speaking-audio-upload.service';
@@ -20,6 +21,9 @@ import {
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import { UploadSessionService } from '@/modules/uploads/public';
+
+import { noopDurableCleanup } from './in-memory-speaking-cleanup';
+import { InMemorySpeakingPublication } from './in-memory-speaking-publication';
 
 export const ASSET_ID = 'aud_01J00000000000000000000001';
 export const NOW = new Date('2026-10-03T04:00:00.000Z');
@@ -36,10 +40,41 @@ export class Repository implements SpeakingAudioUploadRepositoryPort {
   };
   rejectedCount = 0;
   failCompletionOnce = false;
-  activeCompletions = 0;
-  completionTail: Promise<void> = Promise.resolve();
-  onSecondCompletionWaiting: (() => void) | undefined;
   afterAssetRecorded: (() => Promise<void>) | undefined;
+  readonly publication: InMemorySpeakingPublication;
+  readonly beginPublication: SpeakingAudioUploadRepositoryPort['beginPublication'];
+  readonly finalizePublication: SpeakingAudioUploadRepositoryPort['finalizePublication'];
+  readonly releasePublication: SpeakingAudioUploadRepositoryPort['releasePublication'];
+  readonly listDurableCleanupCandidates: SpeakingAudioUploadRepositoryPort['listDurableCleanupCandidates'];
+  readonly claimDurableCleanupCandidate: SpeakingAudioUploadRepositoryPort['claimDurableCleanupCandidate'];
+  readonly removeDurableCleanupCandidate: SpeakingAudioUploadRepositoryPort['removeDurableCleanupCandidate'];
+
+  constructor() {
+    this.publication = new InMemorySpeakingPublication({
+      now: () => NOW,
+      findUpload: (owner) => this.findUpload(owner),
+      commitAsset: (asset) => {
+        this.asset = asset;
+        this.intent = undefined;
+      },
+      beforeCommit: async () => {
+        await this.afterAssetRecorded?.();
+        if (this.failCompletionOnce) {
+          this.failCompletionOnce = false;
+          throw new Error('simulated crash after copy');
+        }
+      },
+    });
+    this.beginPublication = this.publication.beginPublication;
+    this.finalizePublication = this.publication.finalizePublication;
+    this.releasePublication = this.publication.releasePublication;
+    this.listDurableCleanupCandidates =
+      noopDurableCleanup.listDurableCleanupCandidates;
+    this.claimDurableCleanupCandidate =
+      noopDurableCleanup.claimDurableCleanupCandidate;
+    this.removeDurableCleanupCandidate =
+      noopDurableCleanup.removeDurableCleanupCandidate;
+  }
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {
     this.intent = intent;
@@ -55,12 +90,20 @@ export class Repository implements SpeakingAudioUploadRepositoryPort {
     this.intent = input.intent;
     return decision;
   }
-  async findUpload() {
-    return this.asset !== undefined
-      ? { kind: 'asset' as const, asset: this.asset }
-      : this.intent === undefined
-        ? { kind: 'missing' as const }
-        : { kind: 'intent' as const, intent: this.intent };
+  async findUpload(owner: SpeakingAudioUploadOwner) {
+    const matches = (
+      candidate: SpeakingAudioUploadOwner | undefined,
+    ): boolean =>
+      candidate === undefined ||
+      (candidate.assetId === owner.assetId &&
+        candidate.organizationId === owner.organizationId &&
+        candidate.endUserId === owner.endUserId &&
+        candidate.environment === owner.environment);
+    if (this.asset !== undefined && matches(this.asset))
+      return { kind: 'asset' as const, asset: this.asset };
+    if (this.intent === undefined || !matches(this.intent))
+      return { kind: 'missing' as const };
+    return { kind: 'intent' as const, intent: this.intent };
   }
   async confirmRefreshableIntent(): Promise<boolean> {
     return true;
@@ -73,50 +116,26 @@ export class Repository implements SpeakingAudioUploadRepositoryPort {
   ): Promise<
     Awaited<ReturnType<SpeakingAudioUploadRepositoryPort['completeIntent']>>
   > {
-    const previous = this.completionTail;
-    let release = () => {};
-    this.completionTail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    if (this.activeCompletions > 0) this.onSecondCompletionWaiting?.();
-    this.activeCompletions += 1;
-    await previous;
-    try {
-      if (this.asset !== undefined) {
-        return { kind: 'already_completed', asset: this.asset };
-      }
-      const intent = this.intent;
-      if (intent?.status !== 'open' || intent.expiresAt <= input.now()) {
-        return { kind: 'missing' };
-      }
-      const prepared = await input.prepare(intent);
-      if (prepared.kind === 'released') {
-        return { kind: 'released' };
-      }
-      if (prepared.kind === 'refused') {
-        this.rejectedCount += 1;
-        this.intent = { ...intent, status: 'rejected' };
-        return { kind: 'refused', refusal: prepared.refusal };
-      }
-      if (intent.expiresAt <= input.now()) return { kind: 'missing' };
-      if (this.failCompletionOnce) {
-        this.failCompletionOnce = false;
-        throw new Error('simulated crash after copy');
-      }
-      this.asset = prepared.asset;
-      await this.afterAssetRecorded?.();
-      this.intent = undefined;
-      return { kind: 'created', asset: prepared.asset };
-    } finally {
-      this.activeCompletions -= 1;
-      release();
+    if (this.asset !== undefined) {
+      return { kind: 'already_completed', asset: this.asset };
     }
-  }
-  async listCleanupCandidates() {
-    return [];
-  }
-  async removeCleanupCandidate(): Promise<boolean> {
-    return true;
+    const intent = this.intent;
+    if (intent?.status !== 'open' || intent.expiresAt <= input.now()) {
+      return { kind: 'missing' };
+    }
+    const prepared = await input.prepare(intent);
+    if (prepared.kind === 'released') {
+      return { kind: 'released' };
+    }
+    if (prepared.kind === 'refused') {
+      this.rejectedCount += 1;
+      this.intent = { ...intent, status: 'rejected' };
+      return { kind: 'refused', refusal: prepared.refusal };
+    }
+    if (intent.expiresAt <= input.now()) return { kind: 'missing' };
+    this.asset = prepared.asset;
+    this.intent = undefined;
+    return { kind: 'created', asset: prepared.asset };
   }
 }
 

@@ -15,7 +15,9 @@ function transaction(rows: {
   const updateMany = jest.fn(async () => ({
     count: rows.consumedRecoveryCodes ?? 0,
   }));
+  const executeRawUnsafe = jest.fn(async () => 1);
   const client = {
+    $executeRawUnsafe: executeRawUnsafe,
     $queryRawUnsafe: jest.fn(async (text: string) => {
       if (text.includes('FROM user_accounts')) return [{ status: rows.status }];
       return rows.factorId === undefined ? [] : [{ factor_id: rows.factorId }];
@@ -37,7 +39,7 @@ function transaction(rows: {
     },
     userMfaRecoveryCode: { updateMany },
   } as unknown as Prisma.TransactionClient;
-  return { client, updateMany };
+  return { client, updateMany, executeRawUnsafe };
 }
 
 const totp = (factorId: string): MfaSessionProof => ({
@@ -124,10 +126,40 @@ describe('authorizeMfaSession', () => {
       },
       data: { consumedAt: NOW },
     });
+    expect(unused.executeRawUnsafe).toHaveBeenCalledTimes(1);
+    const [sql, id, act, organizationId, userAccountId, state] = unused
+      .executeRawUnsafe.mock.calls[0] as unknown as [
+      string,
+      string,
+      string,
+      string | null,
+      string | null,
+      string,
+    ];
+    expect(sql).toContain('INSERT INTO security_journal');
+    expect(id).toMatch(/^sj_/);
+    expect(act).toBe('mfa.recovery_code_consumed');
+    expect(organizationId).toBeNull();
+    expect(userAccountId).toBe(USER_ID);
+    expect(JSON.parse(state)).toEqual({});
 
     const spent = transaction({ status: 'active', factorId: FACTOR_ID });
     await expect(
       authorizeMfaSession(spent.client, USER_ID, recovery, NOW),
     ).resolves.toBeUndefined();
+    expect(spent.executeRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Recovery Code proof when the journal row cannot be written', async () => {
+    const { client, executeRawUnsafe } = transaction({
+      status: 'active',
+      factorId: FACTOR_ID,
+      consumedRecoveryCodes: 1,
+    });
+    executeRawUnsafe.mockRejectedValueOnce(new Error('journal unavailable'));
+
+    await expect(
+      authorizeMfaSession(client, USER_ID, recovery, NOW),
+    ).rejects.toThrow('journal unavailable');
   });
 });

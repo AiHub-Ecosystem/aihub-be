@@ -1,13 +1,103 @@
+import { isSubjectScopedReplay } from '@/catalog/subject-scoped-replay';
 import { Value } from '@sinclair/typebox/value';
 
 import { fixtureRecord } from '../../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import {
+  CreateMicroExerciseRequestSchema,
+  LongWritingExerciseResponseSchema,
   MicroExerciseResponseSchema,
   PracticeAttemptResponseEnvelopeSchema,
   PracticeSessionExerciseResponseSchema,
   SubmitPracticeAttemptRequestSchema,
   WritingPracticeExercisePathSchema,
 } from './exercises';
+
+describe('LongWritingExerciseResponseSchema', () => {
+  it('reads a create replay stored with or without a retained exercise id', () => {
+    const data = fixtureRecord('longwriting.response.json')['data'] as {
+      meta: Record<string, unknown>;
+    };
+    const retained = {
+      ...data,
+      meta: {
+        ...data.meta,
+        exercise_id: '55555555-5555-4555-8555-555555555555',
+      },
+    };
+
+    expect(Value.Check(LongWritingExerciseResponseSchema, data)).toBe(true);
+    expect(Value.Check(LongWritingExerciseResponseSchema, retained)).toBe(true);
+    // The reader must also drop the End-User stamp such a replay carries.
+    expect(
+      isSubjectScopedReplay('writing.v2.long-writing-exercises.create'),
+    ).toBe(true);
+  });
+});
+
+describe('CreateMicroExerciseRequestSchema', () => {
+  const standaloneRequest = {
+    topic: 'Education',
+    writing_task: 2,
+    criterion: 'grammatical_range_accuracy',
+    error_code: 'verb_tense',
+    prompt: 'Write an essay about education.',
+    question_type: 'essay',
+    comments: [{ quote: 'went', explanation: 'Use present tense here.' }],
+  };
+
+  it('accepts standalone creation without a session_id', () => {
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, standaloneRequest),
+    ).toBe(true);
+  });
+
+  it('accepts the v3-only fields and still rejects unknown fields', () => {
+    const withV3Fields = {
+      ...standaloneRequest,
+      exercise_index: 1,
+      reference: {
+        prompt: 'Write about education.',
+        question_type: 'essay',
+        comments: [{ quote: 'went', explanation: 'Use present tense.' }],
+      },
+    };
+    expect(Value.Check(CreateMicroExerciseRequestSchema, withV3Fields)).toBe(
+      true,
+    );
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, {
+        ...withV3Fields,
+        unexpected_field: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('still requires the v2 reference fields at the top level', () => {
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, {
+        topic: standaloneRequest.topic,
+        writing_task: standaloneRequest.writing_task,
+        criterion: standaloneRequest.criterion,
+        error_code: standaloneRequest.error_code,
+        exercise_index: 1,
+        reference: {
+          prompt: standaloneRequest.prompt,
+          question_type: standaloneRequest.question_type,
+          comments: standaloneRequest.comments,
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects a session_id on standalone creation', () => {
+    expect(
+      Value.Check(CreateMicroExerciseRequestSchema, {
+        ...standaloneRequest,
+        session_id: '123e4567-e89b-42d3-a456-426614174000',
+      }),
+    ).toBe(false);
+  });
+});
 
 function practiceData(exerciseId?: string) {
   const response = fixtureRecord('micro-gap_filling.response.json');
@@ -157,8 +247,8 @@ describe('SubmitPracticeAttemptRequestSchema', () => {
     ],
     ['200 items', { '1': Array.from({ length: 200 }, () => 'A') }, true],
     ['201 items', { '1': Array.from({ length: 201 }, () => 'A') }, false],
-    ['2000 characters', { '1': 'x'.repeat(2_000) }, true],
-    ['2001 characters', { '1': 'x'.repeat(2_001) }, false],
+    ['4000 characters', { '1': 'x'.repeat(4_000) }, true],
+    ['4001 characters', { '1': 'x'.repeat(4_001) }, false],
   ])('%s at the schema boundary', (_label, answers, accepted) => {
     expect(Value.Check(SubmitPracticeAttemptRequestSchema, { answers })).toBe(
       accepted,

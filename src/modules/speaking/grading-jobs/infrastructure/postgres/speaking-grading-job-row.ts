@@ -1,7 +1,15 @@
-import { internalError } from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 import { findPostgresErrorLink } from '@/common/postgres/postgres-error-chain';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { SpeakingV2QuestionResultSchema } from '@/contracts/speaking/v2/question-result';
 import type { SpeakingV2TestType } from '@/contracts/speaking/v2/response.shared';
+import {
+  SPEAKING_GRADING_JOB_CREATE_OPERATION,
+  createIdempotencyFingerprint,
+} from '@/modules/idempotency/public/idempotency-operation';
 import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
@@ -31,8 +39,11 @@ export async function selectOldestQueuedCreatedAt(
     WHERE status = 'queued'
     GROUP BY environment`;
   return {
-    production: rows.find((row) => row.environment === 'production')?.createdAt,
-    sandbox: rows.find((row) => row.environment === 'sandbox')?.createdAt,
+    production: rows.find(
+      (row) => row.environment === AIHUB_ENVIRONMENT.production,
+    )?.createdAt,
+    sandbox: rows.find((row) => row.environment === AIHUB_ENVIRONMENT.sandbox)
+      ?.createdAt,
   };
 }
 
@@ -50,7 +61,7 @@ export interface SpeakingGradingJobRow {
   readonly jobId: string;
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly identityMode: string;
   readonly apiKeyId: string;
   readonly maxConcurrent: number;
@@ -64,6 +75,7 @@ export interface SpeakingGradingJobRow {
   readonly testCode: string | null;
   readonly partResultId: string | null;
   readonly idempotencyKey: string | null;
+  readonly idempotencyFingerprint?: string | null;
   readonly status: string;
   readonly leaseExpiresAt: Date | null;
   readonly dispatchStartedAt: Date | null;
@@ -189,6 +201,69 @@ export async function selectKeyedJob(
   return mapJob(rows[0]);
 }
 
+export function requireMatchingKeyedJob(
+  existing: SpeakingGradingJob | undefined,
+  candidate: Pick<
+    SpeakingGradingJob,
+    | 'organizationId'
+    | 'environment'
+    | 'endUserId'
+    | 'request'
+    | 'audioAssetId'
+    | 'idempotencyFingerprint'
+  >,
+): SpeakingGradingJob | undefined {
+  if (existing === undefined) return undefined;
+  if (fingerprintOf(existing) !== fingerprintOf(candidate)) {
+    throw new AppError({
+      code: 'IDEMPOTENCY_CONFLICT',
+      message:
+        'Speaking grading job idempotency key was reused with a different request',
+      retryable: false,
+    });
+  }
+  return existing;
+}
+
+function fingerprintOf(
+  job: Pick<
+    SpeakingGradingJob,
+    | 'organizationId'
+    | 'environment'
+    | 'endUserId'
+    | 'request'
+    | 'audioAssetId'
+    | 'idempotencyFingerprint'
+  >,
+): string {
+  return (
+    job.idempotencyFingerprint ??
+    createIdempotencyFingerprint({
+      organizationId: job.organizationId,
+      operation: SPEAKING_GRADING_JOB_CREATE_OPERATION,
+      environment: job.environment,
+      actorId: job.endUserId,
+      requestBody: {
+        audio_asset_id: job.audioAssetId,
+        part: job.request.part,
+        question_id: job.request.questionId,
+        ...(job.request.promptText === undefined
+          ? {}
+          : { prompt_text: job.request.promptText }),
+        ...(job.request.testType === undefined
+          ? {}
+          : { test_type: job.request.testType }),
+        ...(job.request.testCode === undefined
+          ? {}
+          : { test_code: job.request.testCode }),
+        ...(job.request.partResultId === undefined
+          ? {}
+          : { part_result_id: job.request.partResultId }),
+      },
+    })
+  );
+}
+
 export async function clearExpiredKeyedJobs(
   client: PrismaClient | Prisma.TransactionClient,
   input: SpeakingGradingJobKeyedLookup & { readonly expiredBefore: Date },
@@ -311,6 +386,9 @@ export function mapJob(
     ...(row.idempotencyKey === null
       ? {}
       : { idempotencyKey: row.idempotencyKey }),
+    ...(row.idempotencyFingerprint == null
+      ? {}
+      : { idempotencyFingerprint: row.idempotencyFingerprint }),
     audioAssetId: row.audioAssetId,
     request: {
       part: row.part,
@@ -355,7 +433,7 @@ export function requiredClassifiedJob(
 
 export function mapIdEnvironment(row: {
   readonly jobId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
 }): { readonly jobId: string; readonly environment: SpeakingAudioEnvironment } {
   return {
     jobId: row.jobId,

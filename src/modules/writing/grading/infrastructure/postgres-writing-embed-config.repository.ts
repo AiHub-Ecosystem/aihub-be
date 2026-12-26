@@ -1,5 +1,10 @@
+import { internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { isRecord } from '@/common/is-record';
+import {
+  AIHUB_ENVIRONMENT,
+  isAihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import type {
   OrganizationAuditRecorderPort,
   OrganizationAuditStampInput,
@@ -7,6 +12,7 @@ import type {
 import {
   type OrganizationTransactionClient,
   organizationTransaction,
+  recordSecurityJournalEntry,
 } from '@/modules/persistence/persistence.module';
 import type { PrismaClient } from '@prisma-client/client';
 
@@ -25,15 +31,23 @@ type EmbedConfigRow = {
 };
 
 function toConfig(row: EmbedConfigRow): WritingEmbedConfig {
+  if (!isAihubEnvironment(row.environment)) {
+    throw internalError('stored writing embed config environment is invalid');
+  }
   return {
     embedId: row.embedId,
     organizationId: row.organizationId,
-    environment: row.environment === 'sandbox' ? 'sandbox' : 'production',
+    environment:
+      row.environment === AIHUB_ENVIRONMENT.sandbox ? 'sandbox' : 'production',
     origins: row.origins,
   };
 }
 
 const nextEmbedId = prefixedIdGenerator('emb_');
+
+type ClosableClient = PrismaClient & {
+  readonly close?: () => Promise<void>;
+};
 
 /**
  * Control-plane storage for embed origin configurations (#2412). Writes run
@@ -46,7 +60,7 @@ export class PostgresWritingEmbedConfigRepository
   implements WritingEmbedConfigRepositoryPort
 {
   constructor(
-    private readonly client: PrismaClient,
+    private readonly client: ClosableClient,
     private readonly readClient: PrismaClient,
     private readonly auditRecorder: OrganizationAuditRecorderPort,
   ) {}
@@ -97,6 +111,15 @@ export class PostgresWritingEmbedConfigRepository
         environment: input.environment,
         origin: input.origin,
       });
+      await recordSecurityJournalEntry(transaction, {
+        act: 'writing_embed_origin.added',
+        organizationId: input.organizationId,
+        state: {
+          embedId: saved.embedId,
+          environment: input.environment,
+          origin: input.origin,
+        },
+      });
       return { kind: 'added' as const, config: saved };
     });
   }
@@ -128,6 +151,15 @@ export class PostgresWritingEmbedConfigRepository
         environment: input.environment,
         origin: input.origin,
       });
+      await recordSecurityJournalEntry(transaction, {
+        act: 'writing_embed_origin.removed',
+        organizationId: input.organizationId,
+        state: {
+          embedId: saved.embedId,
+          environment: input.environment,
+          origin: input.origin,
+        },
+      });
       return { kind: 'removed' as const, config: saved };
     });
   }
@@ -152,7 +184,9 @@ export class PostgresWritingEmbedConfigRepository
   }
 
   async close(): Promise<void> {
-    await this.client.$disconnect();
+    // `$disconnect` leaves the operator client's pg pool open, and the CLI
+    // process then never exits.
+    await this.client.close?.();
   }
 
   private async write<Result>(

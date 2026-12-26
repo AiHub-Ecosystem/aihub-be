@@ -15,6 +15,7 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizeInput,
+  type MeteringWriteResult,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { bootTestHttpApplication } from '../../../test/support/http/register-test-http-application';
 import { allowAllConcurrencyAndAdmission } from '../../../test/support/speaking/speaking-grading.controller.spec-support';
@@ -22,9 +23,9 @@ import { allowAllConcurrencyAndAdmission } from '../../../test/support/speaking/
 class FakeFinalizer {
   readonly inputs: MeteringFinalizeInput[] = [];
 
-  finalize(input: MeteringFinalizeInput): Promise<void> {
+  finalize(input: MeteringFinalizeInput): Promise<MeteringWriteResult> {
     this.inputs.push(input);
-    return Promise.resolve();
+    return Promise.resolve('landed');
   }
 }
 

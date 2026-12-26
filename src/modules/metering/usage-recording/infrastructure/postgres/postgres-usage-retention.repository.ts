@@ -1,30 +1,78 @@
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { internalError } from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
-import { asDateOrIso } from '@/common/postgres/row-readers';
+import type {
+  BillingIdentities,
+  BillingIdentityReader,
+} from '@/modules/metering/billing/application/billing-identity.port';
 import {
   type UsageRetentionBatch,
   type UsageRetentionBatchRequest,
-  type UsageRetentionCursor,
   type UsageRetentionPort,
-  compareUsageRetentionCursor,
 } from '@/modules/metering/usage-recording/application/retention/usage-retention';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 
 // The prune runs inside a SECURITY DEFINER function that computes its own
 // 13-month cutoff: the runtime role holds no DELETE on usage_records (#298).
+//
+// The keyset stays `(created_at, request_id)` (ADR-0023). PostgreSQL picks the
+// next cursor and checks it moved forward, because only it holds both halves of
+// that order: microsecond instants, which a JavaScript Date rounds, and the
+// collation of request IDs (#1253). The cursor travels as UTC text so nothing
+// rounds it on the way back.
+//
+// `orphaned` removes the attempts that the unresolved gauge leaves out only
+// because of a usage row in this batch, by the gauge's own rule
+// (UNRESOLVED_DISPATCH_ATTEMPTS_SQL, #891). Deletes made inside the function
+// are not visible to the statement that calls it, so the join still reads
+// `error_code` from the deleted usage rows. This has to stay one statement.
 export const USAGE_RETENTION_BATCH_SQL = `
-  SELECT created_at, request_id
-  FROM public.prune_expired_usage_records($1, $2, $3)
+  WITH pruned AS (
+    SELECT created_at, request_id
+    FROM public.prune_expired_usage_records($1, $2::text::timestamptz, $3)
+  ),
+  orphaned AS (
+    DELETE FROM dispatch_attempts AS attempt
+    USING pruned
+    JOIN usage_records AS usage ON usage.request_id = pruned.request_id
+    WHERE attempt.request_id = pruned.request_id
+      AND (attempt.outcome IS NULL OR attempt.outcome = 'outcome_unknown')
+      AND usage.error_code IS DISTINCT FROM 'AI_SERVICE_TIMEOUT'
+    RETURNING attempt.attempt_id
+  )
+  SELECT
+    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      AS created_at,
+    request_id,
+    (count(*) OVER ())::int AS deleted,
+    (SELECT count(*) FROM orphaned)::int AS dispatch_attempts_deleted,
+    ($2::text IS NULL
+      OR (pruned.created_at, request_id) > ($2::text::timestamptz, $3::text))
+      AS advanced
+  FROM pruned
+  ORDER BY pruned.created_at DESC, request_id DESC
+  LIMIT 1
 `;
 
 // Undelivered responses prune through their own SECURITY DEFINER function
 // (migration 0099): the runtime role holds no DELETE on the append-only
 // table, exactly as for usage_records.
 export const UNDELIVERED_RETENTION_BATCH_SQL = `
-  SELECT created_at, request_id
-  FROM public.prune_expired_undelivered_responses($1, $2, $3)
+  WITH pruned AS (
+    SELECT created_at, request_id
+    FROM public.prune_expired_undelivered_responses($1, $2::text::timestamptz, $3)
+  )
+  SELECT
+    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      AS created_at,
+    request_id,
+    (count(*) OVER ())::int AS deleted,
+    ($2::text IS NULL
+      OR (pruned.created_at, request_id) > ($2::text::timestamptz, $3::text))
+      AS advanced
+  FROM pruned
+  ORDER BY pruned.created_at DESC, request_id DESC
+  LIMIT 1
 `;
 
 export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
@@ -45,24 +93,27 @@ export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
 const USAGE_RETENTION_PREVIEW_SQL = `
   SELECT
     (SELECT count(*)::text FROM usage_records WHERE created_at < $1) AS usage_records,
-    (SELECT count(*)::text FROM dispatch_attempts WHERE created_at < $1) AS dispatch_attempts,
+    (SELECT count(*)::text
+     FROM dispatch_attempts AS attempt
+     WHERE attempt.created_at < $1
+       OR ((attempt.outcome IS NULL OR attempt.outcome = 'outcome_unknown')
+         AND EXISTS (
+           SELECT 1
+           FROM usage_records AS usage
+           WHERE usage.request_id = attempt.request_id
+             AND usage.created_at < $1
+             AND usage.error_code IS DISTINCT FROM 'AI_SERVICE_TIMEOUT'
+         ))) AS dispatch_attempts,
     (SELECT count(*)::text FROM undelivered_responses WHERE created_at < $1) AS undelivered_responses
 `;
 
-function cursorFromRow(value: unknown): UsageRetentionCursor {
-  if (!isRecord(value) || typeof value['request_id'] !== 'string') {
-    throw internalError('usage retention row is invalid');
-  }
-  const createdAt = asDateOrIso(value['created_at']);
-  if (createdAt === undefined || value['request_id'].length === 0) {
-    throw internalError('usage retention row is invalid');
-  }
-  return { createdAt, requestId: value['request_id'] };
-}
-
 interface UsageRetentionRow {
-  readonly created_at: Date;
+  readonly created_at: string;
   readonly request_id: string;
+  readonly deleted: number;
+  /** Absent for undelivered responses, which no attempt depends on. */
+  readonly dispatch_attempts_deleted?: number;
+  readonly advanced: boolean;
 }
 
 interface DispatchAttemptRetentionRow {
@@ -84,7 +135,11 @@ function countValue(value: string): number {
 }
 
 export class PostgresUsageRetentionRepository implements UsageRetentionPort {
-  constructor(private readonly client: PrismaMeteringClient) {}
+  constructor(
+    private readonly client: PrismaMeteringClient,
+    /** Composed by the caller: billing is read only through its port. */
+    private readonly billingIdentities?: BillingIdentityReader,
+  ) {}
 
   async pruneBatch(
     request: UsageRetentionBatchRequest,
@@ -112,11 +167,20 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
         request.after?.createdAt ?? null,
         request.after?.requestId ?? null,
       );
-      const cursors = rows.map(cursorFromRow).sort(compareUsageRetentionCursor);
-      const nextCursor = cursors[cursors.length - 1];
-      return nextCursor === undefined
-        ? { deleted: 0 }
-        : { deleted: cursors.length, nextCursor };
+      const last = rows[0];
+      if (last === undefined) return { deleted: 0 };
+      // Thrown inside the transaction, so a batch that did not move forward
+      // rolls back instead of committing deletes the run would not report.
+      if (!last.advanced) {
+        throw internalError('usage retention cursor did not advance');
+      }
+      return {
+        deleted: last.deleted,
+        ...(last.dispatch_attempts_deleted === undefined
+          ? {}
+          : { dispatchAttemptsDeleted: last.dispatch_attempts_deleted }),
+        nextCursor: { createdAt: last.created_at, requestId: last.request_id },
+      };
     }, CONTROL_PLANE_TRANSACTION_OPTIONS);
   }
 
@@ -146,6 +210,15 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
       dispatchAttempts: countValue(row.dispatch_attempts),
       undeliveredResponses: countValue(row.undelivered_responses),
     };
+  }
+
+  async readBillingIdentities(): Promise<BillingIdentities> {
+    // The billing feature owns these tables and their SQL (#2440); this
+    // feature only consumes its typed port, never its infrastructure.
+    if (this.billingIdentities === undefined) {
+      throw internalError('billing identity reader is not configured');
+    }
+    return this.billingIdentities.read();
   }
 
   async close(): Promise<void> {

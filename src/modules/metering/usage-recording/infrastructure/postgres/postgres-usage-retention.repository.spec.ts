@@ -25,12 +25,11 @@ describe('PostgresUsageRetentionRepository', () => {
   it('calls the append-only prune function with batch and cursor in a transaction, never the cutoff', async () => {
     const { client, query, runTransaction } = fakePrisma([
       {
-        created_at: new Date('2025-02-01T00:00:00.000Z'),
-        request_id: 'req_a',
-      },
-      {
-        created_at: new Date('2025-02-28T00:00:00.000Z'),
+        created_at: '2025-02-28T00:00:00.123456Z',
         request_id: 'req_b',
+        deleted: 2,
+        dispatch_attempts_deleted: 1,
+        advanced: true,
       },
     ]);
     const repository: UsageRetentionPort = new PostgresUsageRetentionRepository(
@@ -42,8 +41,9 @@ describe('PostgresUsageRetentionRepository', () => {
 
     await expect(repository.pruneBatch(request)).resolves.toEqual({
       deleted: 2,
+      dispatchAttemptsDeleted: 1,
       nextCursor: {
-        createdAt: new Date('2025-02-28T00:00:00.000Z'),
+        createdAt: '2025-02-28T00:00:00.123456Z',
         requestId: 'req_b',
       },
     });
@@ -60,7 +60,7 @@ describe('PostgresUsageRetentionRepository', () => {
     const { client, query } = fakePrisma();
     const repository = new PostgresUsageRetentionRepository(client);
     const after = {
-      createdAt: new Date('2025-01-31T00:00:00.000Z'),
+      createdAt: '2025-01-31T00:00:00.000001Z',
       requestId: 'req_previous',
     };
 
@@ -75,6 +75,29 @@ describe('PostgresUsageRetentionRepository', () => {
       after.createdAt,
       after.requestId,
     );
+  });
+
+  it('fails inside the transaction when the batch did not move forward', async () => {
+    const { client, runTransaction } = fakePrisma([
+      {
+        created_at: '2025-01-31T00:00:00.000001Z',
+        request_id: 'req_previous',
+        deleted: 1,
+        advanced: false,
+      },
+    ]);
+
+    await expect(
+      new PostgresUsageRetentionRepository(client).pruneBatch({
+        batchSize: 1000,
+        after: {
+          createdAt: '2025-01-31T00:00:00.000001Z',
+          requestId: 'req_previous',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    // The transaction callback itself rejects, which rolls the deletes back.
+    await expect(runTransaction.mock.results[0]?.value).rejects.toBeDefined();
   });
 
   it('prunes dispatch evidence in bounded strict-cutoff batches', async () => {
@@ -92,13 +115,15 @@ describe('PostgresUsageRetentionRepository', () => {
   it('prunes undelivered responses through their append-only function with the cursor', async () => {
     const { client, query, runTransaction } = fakePrisma([
       {
-        created_at: new Date('2025-02-28T00:00:00.000Z'),
+        created_at: '2025-02-28T00:00:00.123456Z',
         request_id: 'req_undelivered',
+        deleted: 1,
+        advanced: true,
       },
     ]);
     const repository = new PostgresUsageRetentionRepository(client);
     const after = {
-      createdAt: new Date('2025-01-31T00:00:00.000Z'),
+      createdAt: '2025-01-31T00:00:00.000001Z',
       requestId: 'req_previous',
     };
 
@@ -107,7 +132,7 @@ describe('PostgresUsageRetentionRepository', () => {
     ).resolves.toEqual({
       deleted: 1,
       nextCursor: {
-        createdAt: new Date('2025-02-28T00:00:00.000Z'),
+        createdAt: '2025-02-28T00:00:00.123456Z',
         requestId: 'req_undelivered',
       },
     });

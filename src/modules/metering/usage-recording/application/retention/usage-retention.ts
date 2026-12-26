@@ -1,12 +1,20 @@
+import { isUsableCount } from '@/common/counts/is-usable-count';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { calculateMonthAnchoredCutoff } from '@/common/time/month-anchored-cutoff';
+import type { BillingIdentities } from '@/modules/metering/public/billing-statement';
 
 export const USAGE_PRUNE_BATCH_SIZE = 1000;
 const USAGE_RETENTION_MONTHS = 13;
 
+/**
+ * The last row a batch deleted. `createdAt` is a string because the column
+ * holds microseconds and `Date` holds milliseconds: a rounded cursor makes a
+ * later row in the same millisecond look like a step backwards (#1253).
+ */
 export interface UsageRetentionCursor {
-  readonly createdAt: Date;
+  /** UTC with six fraction digits, so string order is time order. */
+  readonly createdAt: string;
   readonly requestId: string;
 }
 
@@ -17,10 +25,22 @@ export interface UsageRetentionBatchRequest {
 
 export interface UsageRetentionBatch {
   readonly deleted: number;
+  /** Attempts that left with their usage row; see `pruneBatch`. */
+  readonly dispatchAttemptsDeleted?: number;
   readonly nextCursor?: UsageRetentionCursor;
 }
 
 export interface UsageRetentionPort {
+  /**
+   * Deletes one batch after `request.after` in the database's
+   * `(created_at, request_id)` order. It rejects, and deletes nothing, when
+   * the batch would not move the cursor forward in that order.
+   *
+   * An attempt whose only final evidence is a deleted usage row is deleted
+   * with it, even when the attempt itself is not yet past the cutoff (#891).
+   * The two rows are stamped at different moments, so the cutoff can fall
+   * between them.
+   */
   pruneBatch(request: UsageRetentionBatchRequest): Promise<UsageRetentionBatch>;
   /**
    * The same cursor-batched prune for Undelivered responses (ADR-0258),
@@ -35,6 +55,14 @@ export interface UsageRetentionPort {
     readonly dispatchAttempts: number;
     readonly undeliveredResponses: number;
   }>;
+  /**
+   * Current closure and adjustment identities, read through this same
+   * repository connection, for the restore baseline guard (#2440). Optional
+   * like `previewPrune`; the command fails closed when a baseline is supplied
+   * and it is absent. The shape is billing's own typed identity, so the guard
+   * compares exact values instead of a narrow copy.
+   */
+  readBillingIdentities?(): Promise<BillingIdentities>;
   close?(): Promise<void>;
 }
 
@@ -105,29 +133,28 @@ function validDate(value: Date): boolean {
   return !Number.isNaN(value.getTime());
 }
 
-export function compareUsageRetentionCursor(
-  left: UsageRetentionCursor,
-  right: UsageRetentionCursor,
-): number {
-  const timeDifference = left.createdAt.getTime() - right.createdAt.getTime();
-  if (timeDifference !== 0) {
-    return timeDifference;
-  }
-  if (left.requestId < right.requestId) {
-    return -1;
-  }
-  if (left.requestId > right.requestId) {
-    return 1;
-  }
-  return 0;
+/**
+ * Whether the cursor moved on. The order of request IDs at one instant follows
+ * the database collation, so the port checks that order before it commits; here
+ * an equal instant only has to name another row.
+ */
+function cursorAdvanced(
+  next: UsageRetentionCursor,
+  after: UsageRetentionCursor,
+): boolean {
+  return next.createdAt === after.createdAt
+    ? next.requestId !== after.requestId
+    : next.createdAt > after.createdAt;
 }
+
+const CURSOR_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 function validCursor(value: unknown): value is UsageRetentionCursor {
   return (
     isRecord(value) &&
     'createdAt' in value &&
-    value['createdAt'] instanceof Date &&
-    validDate(value['createdAt']) &&
+    typeof value['createdAt'] === 'string' &&
+    CURSOR_INSTANT.test(value['createdAt']) &&
     'requestId' in value &&
     typeof value['requestId'] === 'string' &&
     value['requestId'].length > 0
@@ -167,7 +194,7 @@ export class UsageRetentionService {
     fetchBatch: (
       request: UsageRetentionBatchRequest,
     ) => Promise<UsageRetentionBatch>,
-    onBatch: (deleted: number) => void,
+    onBatch: (batch: UsageRetentionBatch) => void,
   ): Promise<void> {
     let after: UsageRetentionCursor | undefined;
     for (;;) {
@@ -188,20 +215,19 @@ export class UsageRetentionService {
         !isRecord(batch) ||
         !Number.isSafeInteger(batch.deleted) ||
         batch.deleted < 0 ||
-        batch.deleted > this.batchSize
+        batch.deleted > this.batchSize ||
+        !isUsableCount(batch.dispatchAttemptsDeleted ?? 0)
       ) {
         invalidBatch();
       }
       if (batch.deleted === 0) break;
+      // The batch has committed: count it before a check that may stop the run,
+      // so the failed event still reports every delete (#1253).
+      onBatch(batch);
       if (!validCursor(batch.nextCursor)) invalidBatch();
-      if (
-        after !== undefined &&
-        compareUsageRetentionCursor(batch.nextCursor, after) <= 0
-      ) {
+      if (after !== undefined && !cursorAdvanced(batch.nextCursor, after)) {
         invalidBatch();
       }
-
-      onBatch(batch.deleted);
       after = batch.nextCursor;
     }
   }
@@ -211,9 +237,10 @@ export class UsageRetentionService {
   ): Promise<void> {
     await this.pruneCursorBatches(
       async (request) => this.port.pruneBatch(request),
-      (deleted) => {
+      (batch) => {
         progress.batches += 1;
-        progress.deleted += deleted;
+        progress.deleted += batch.deleted;
+        progress.dispatchAttemptsDeleted += batch.dispatchAttemptsDeleted ?? 0;
       },
     );
   }
@@ -223,8 +250,8 @@ export class UsageRetentionService {
   ): Promise<void> {
     await this.pruneCursorBatches(
       async (request) => this.port.pruneUndeliveredBatch(request),
-      (deleted) => {
-        progress.undeliveredResponsesDeleted += deleted;
+      (batch) => {
+        progress.undeliveredResponsesDeleted += batch.deleted;
       },
     );
   }
@@ -276,8 +303,10 @@ export class UsageRetentionService {
         batchSize: this.batchSize,
       });
 
-      await this.pruneUsageRecords(progress);
+      // Attempts go first: a usage row is what keeps its attempt out of the
+      // unresolved gauge, so the usage must not leave before it (#891).
       await this.pruneDispatchAttempts(cutoff, progress);
+      await this.pruneUsageRecords(progress);
       await this.pruneUndeliveredResponses(progress);
 
       const summary = {

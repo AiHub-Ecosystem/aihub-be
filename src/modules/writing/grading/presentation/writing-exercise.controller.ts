@@ -148,21 +148,29 @@ export class WritingExerciseController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<DispatchResult<LongWritingExerciseResponse>> {
     return this.gradedRequest.execute(
-      createGradedPipelineContext(request, reply, LONG_CREATE, () => {
-        const input = parseRequestBody(
-          CreateLongWritingExerciseRequestSchema,
-          body,
-          request,
-        );
-        if (
-          input.errors.some(
-            (error) => !isValidWritingExerciseError(input.writing_task, error),
-          )
-        ) {
-          throw invalidRequest();
-        }
-        return { input };
-      }),
+      createGradedPipelineContext(
+        request,
+        reply,
+        LONG_CREATE,
+        () => {
+          const input = parseRequestBody(
+            CreateLongWritingExerciseRequestSchema,
+            body,
+            request,
+          );
+          if (
+            input.errors.some(
+              (error) =>
+                !isValidWritingExerciseError(input.writing_task, error),
+            )
+          ) {
+            throw invalidRequest();
+          }
+          return { input };
+        },
+        undefined,
+        () => this.practiceSnapshots.hooksForStandalone(ownerOf(request)),
+      ),
     );
   }
 

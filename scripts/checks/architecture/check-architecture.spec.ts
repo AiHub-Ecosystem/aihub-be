@@ -1907,6 +1907,9 @@ describe('cross-module table access', () => {
       'idempotency_records: idempotency + metering',
       // ADR-0074: Auth asks whether the credential is still actionable.
       'organization_invitations: auth + identity',
+      // #1041: Auth skips a pending account a Membership retains so its
+      // expiry sweep never fails on the foreign key.
+      'organization_members: auth + identity',
       // Metering and Gateway read Organization policy for durable admission.
       // ADR-0222 keeps creator and grant state in the control plane.
       'organizations: gateway + identity + metering + speaking',

@@ -17,7 +17,7 @@ const TEST_HMAC_KEY = Buffer.alloc(32, 0x5a);
 const RAW_KEY = `aihub_sk_${'R'.repeat(43)}`;
 const CREDENTIAL = {
   value: RAW_KEY,
-  environment: 'production',
+  environment: 'production' as const,
   clientIp: '203.0.113.7',
 };
 

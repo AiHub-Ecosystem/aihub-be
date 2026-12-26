@@ -5,6 +5,39 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - interval: 1m
+    input_series:
+      - series: 'aihub_security_journal_oldest_unshipped_timestamp_seconds{database="aihub"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSecurityJournalUnshippedOldest
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              database: aihub
+            exp_annotations:
+              summary: "Security journal rows are waiting to ship"
+              description: "The oldest unshipped Security journal row for aihub is 6m 0s old."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_security_journal_oldest_unshipped_timestamp_seconds{database="aihub"}'
+        values: "200x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSecurityJournalUnshippedOldest
+        exp_alerts: []
+
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSecurityJournalUnshippedOldest
+        exp_alerts: []
+
   - interval: 1h
     input_series:
       - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
@@ -290,6 +323,38 @@ tests:
         alertname: AIHUBScheduledJobAttention
         exp_alerts: []
 
+  # #2132: a failure that lasts 24 hours escalates; a job that recovered in
+  # between, or completed with findings, does not.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="public-ports-monitoring"}'
+        values: "60x1500"
+      - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="public-ports-monitoring"}'
+        values: "0x1500"
+      - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="prune"}'
+        values: "60x1500"
+      - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="prune"}'
+        values: "0x1000 60000x500"
+      - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "60x1500"
+      - series: 'aihub_host_job_last_attention_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "120x1500"
+    alert_rule_test:
+      - eval_time: 1439m
+        alertname: AIHUBScheduledJobStale
+        exp_alerts: []
+      - eval_time: 1441m
+        alertname: AIHUBScheduledJobStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-production-node
+              task: public-ports-monitoring
+            exp_annotations:
+              summary: "An AIHUB scheduled job has been failing for a day"
+              description: "public-ports-monitoring has reported failure for 24 hours without a newer healthy or attention outcome. Fix it, or open an issue with an owner."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
   # #396 container watchdog: an OOM kill at t=120 s, an exit at t=0, and an
   # unhealthy vault-agent from t=0. An empty exit_code label is dropped.
   - interval: 1m
@@ -676,6 +741,84 @@ tests:
         alertname: AIHUBUnmeteredResultsPresent
         exp_alerts: []
 
+  # #1962: three restarts in ten minutes fire for that container only; two do
+  # not. The alert clears once the restarts leave the window.
+  - interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{job="aihub-production-containers",host="production",name="aihub-app-blue"}'
+        values: "100x5 200 300 400x20"
+      - series: 'container_start_time_seconds{job="aihub-production-containers",host="production",name="aihub-app-green"}'
+        values: "100x5 200 300x21"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: AIHUBContainerRestartLoop
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: AIHUBContainerRestartLoop
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-containers
+              host: production
+              name: aihub-app-blue
+            exp_annotations:
+              summary: "An AIHUB container restarted more than twice in ten minutes"
+              description: "aihub-app-blue on the Production host restarted 3 times in ten minutes. Read its logs and exit code before restarting it by hand."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
+      - eval_time: 25m
+        alertname: AIHUBContainerRestartLoop
+        exp_alerts: []
+
+  # #1971: unverified usage without hard stop fires once it lasts fifteen
+  # minutes, once per operation for both instances reading one database.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="a",operation="writing.task1.grade",hard_stop="false"}'
+        values: "0 2x21 0"
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="b",operation="writing.task1.grade",hard_stop="false"}'
+        values: "0 3x21 0"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              operation: writing.task1.grade
+              hard_stop: "false"
+            exp_annotations:
+              summary: "Billable usage keeps being recorded without a verified quota"
+              description: "aihub-production-app has kept recording writing.task1.grade usage without a verified quota for over fifteen minutes (3 record(s) in the last fifteen). These Organizations have no hard stop, so successful requests are billed even past their quota. A record counted here may also have lost its usage: metering_status keeps one value by precedence (ADR-0016); check aihub_metering_incomplete_total and usage:report for the same window."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/quota-reconciliation.md#sustained-unverified-quota
+      - eval_time: 23m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+
+  # #1971: hard stop caps the bill, so its records never alert, and neither
+  # does one burst, which leaves the gauge's window after fifteen minutes.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="a",operation="writing.task1.grade",hard_stop="true"}'
+        values: "0 4x40"
+      - series: 'aihub_quota_unverified_records{job="aihub-production-app",instance="a",operation="writing.task2.grade",hard_stop="false"}'
+        values: "0 1x14 0x25"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: AIHUBQuotaUnverifiedSustained
+        exp_alerts: []
+
   # #902: a terminal email failure fires per job and kind for the 15-minute
   # window, summing the instances of one job. The counter is exposed at 0
   # before any failure, so the first failure of a kind is an increase.
@@ -708,6 +851,210 @@ tests:
       - eval_time: 25m
         alertname: AIHUBEmailDeliveryTerminalFailure
         exp_alerts: []
+
+  # #2313: Prometheus scrapes each deployment slot as its own target, so a
+  # process keeps its own counter history. A to B to A: A holds 100 earlier
+  # failures, flat across the window; B serves one 30-second scrape at 0, fails
+  # its smoke and stops, so its series goes stale. No new failure, no alert.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x39"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0 stale"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 16m30s
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313 control: the same rollback read through one routed series splices
+  # A's history into B's and back, which is the false alert this slot split
+  # removes. No scrape job reads the routed /metrics path any more.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",kind="verification_email"}'
+        values: "100x30 0 100x7"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+  # #2313: A finishes a failure after B takes traffic. Draining A stays
+  # scraped through its own slot, so the failure counts.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x31 101x7"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0x8"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+  # #2313 quiet control: draining A records no failure.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x38"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0x8"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313 final-scrape boundary: a failure A records after its last scrape,
+  # just before it exits, is never observed, so it cannot alert. The runbook
+  # documents this loss of at most one scrape interval.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "101x31 stale"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x30 0x8"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313: a genuine process reset or a same-release replacement starts the
+  # slot's counter again at 0, which Prometheus reads as a reset, not a failure.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x30 0x8"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x38"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts: []
+
+  # #2313: the replacement process's own first failure still fires.
+  - interval: 30s
+    input_series:
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="a",kind="verification_email"}'
+        values: "100x30 0 0 1x6"
+      - series: 'aihub_email_delivery_failed_total{job="aihub-production-app",instance="172.27.0.1:19103",slot="b",kind="verification_email"}'
+        values: "_x38"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+      - eval_time: 19m
+        alertname: AIHUBEmailDeliveryTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              kind: verification_email
+            exp_annotations:
+              summary: "An AIHUB email gave up without provider acceptance"
+              description: "A verification_email email on aihub-production-app used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+  # #2313: nginx answers a slot with no process with 200 and only
+  # aihub_scrape_slot_process_unavailable, so an expected stopped slot keeps
+  # up=1 and stays quiet. A slot target nginx cannot answer at all reads up=0
+  # and pages: that is a lost listener or tunnel, not a stopped slot.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="aihub-production-app",instance="172.27.0.1:19103",slot="a"}'
+        values: "1x20"
+      - series: 'up{job="aihub-production-app",instance="172.27.0.1:19103",slot="b"}'
+        values: "1x20"
+      - series: 'aihub_scrape_slot_process_unavailable{job="aihub-production-app",instance="172.27.0.1:19103",slot="b"}'
+        values: "1x20"
+      - series: 'up{job="aihub-sandbox-app",instance="172.27.0.1:19104",slot="b"}'
+        values: "1x4 0x15"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AIHUBMonitoringTargetDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: AIHUBMonitoringTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-sandbox-app
+              instance: 172.27.0.1:19104
+              slot: b
+            exp_annotations:
+              summary: "An AIHUB observability target is unavailable"
+              description: "Prometheus cannot scrape aihub-sandbox-app at 172.27.0.1:19104."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#target-health
 
   # #635: refusals of one gated kind fire per job and kind for the 15-minute
   # window; a flat counter and a series that starts already at 1 do not.
@@ -1628,3 +1975,193 @@ tests:
               summary: "AIHUB JWKS resolver hit its process-wide ceiling"
               description: "aihub-app of aihub-production-app refused JWKS resolutions three or more times in ten minutes because all 8 resolver slots were held (ADR-0255 section 8). This is local capacity, not a customer endpoint failure: the caller received a retryable 503 IDENTITY_JWKS_SOURCE_UNAVAILABLE and the log line carries diagnostic identity:jwks_resolver_full. Check which customer JWKS sources are slow to answer and hold slots. Threshold is provisional pending #903 and #2423 calibration."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#jwks-resolver-capacity
+
+  # #646: the series is exposed at 0, so a single lost usage write fires.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_metering_write_failed_total{job="aihub-production-app",instance="a",reason="error"}'
+        values: "0x5 1x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AIHUBMeteringWriteFailed
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AIHUBMeteringWriteFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              reason: error
+            exp_annotations:
+              summary: "A usage record write was not confirmed"
+              description: "aihub-production-app had Metering writes fail with reason=error in the last five minutes. Find the metering_write_failed log lines and confirm each request has a usage row, per the runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#metering-write-failures
+      - eval_time: 15m
+        alertname: AIHUBMeteringWriteFailed
+        exp_alerts: []
+
+  # #2451: cadence freshness is per cadence and per database, and it uses the
+  # older covered Restore point. t=0 is 2026-12-19T12:00:00Z; the daily window
+  # is 26 h (93600 s). aihub's daily point is 25 h old and aihub_sandbox's is
+  # 27 h old, so max by (cadence) is the older one and daily fires; hourly
+  # (fresh) stays quiet. A later hourly success does not clear daily.
+  - interval: 1h
+    input_series:
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="hourly"}'
+        values: "8400x27"
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="daily"}'
+        values: "93600x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="hourly",database="aihub"}'
+        values: "97200x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="hourly",database="aihub_sandbox"}'
+        values: "97200x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub"}'
+        values: "7200x27"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub_sandbox"}'
+        values: "0x27"
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+            exp_annotations:
+              summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+              description: "The daily backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # A task that never succeeded still alerts once its activation is older than
+  # its window: monthly activated at t=0 has no covered point, and at 32 days
+  # the 2764800 s window is exceeded.
+  - interval: 24h
+    input_series:
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="monthly"}'
+        values: "2764800x40"
+      - series: 'aihub_backup_cadence_activated_timestamp_seconds{cadence="monthly",database="aihub"}'
+        values: "3600x40"
+      - series: 'aihub_backup_cadence_activated_timestamp_seconds{cadence="monthly",database="aihub_sandbox"}'
+        values: "3600x40"
+    alert_rule_test:
+      - eval_time: 744h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts: []
+      - eval_time: 792h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: monthly
+            exp_annotations:
+              summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+              description: "The monthly backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # #2451: a missing period is a gap, not a success; the alert follows the
+  # count and clears only when every period is repaired or acknowledged.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_backup_cadence_missing_periods{cadence="daily",database="aihub"}'
+        values: "0 1x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBPostgresBackupMissingPeriod
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AIHUBPostgresBackupMissingPeriod
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+              database: aihub
+            exp_annotations:
+              summary: "An AIHUB Postgres backup period is missing"
+              description: "1 daily period(s) for aihub have no complete dump/manifest pair. Repair each from its original hourly pair or acknowledge it with a reason; a later dump cannot relabel them."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # #2451: repair or acknowledgement clears only the affected gap: the count
+  # for one database returns to zero while another database's gap keeps its
+  # own alert.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_backup_cadence_missing_periods{cadence="daily",database="aihub"}'
+        values: "1x10 0x10"
+      - series: 'aihub_backup_cadence_missing_periods{cadence="daily",database="aihub_sandbox"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBPostgresBackupMissingPeriod
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+              database: aihub_sandbox
+            exp_annotations:
+              summary: "An AIHUB Postgres backup period is missing"
+              description: "1 daily period(s) for aihub_sandbox have no complete dump/manifest pair. Repair each from its original hourly pair or acknowledge it with a reason; a later dump cannot relabel them."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # #2451 stories 28-29: one database's success does not hide another's
+  # never-successful task. aihub's daily Restore point is fresh, while
+  # aihub_sandbox's daily task never succeeded and was activated 30 h ago, past
+  # its 26 h window. The activation fallback applies per series, not per cadence.
+  - interval: 1h
+    input_series:
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="daily"}'
+        values: "93600x32"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub"}'
+        values: "72000x32"
+      - series: 'aihub_backup_cadence_activated_timestamp_seconds{cadence="daily",database="aihub"}'
+        values: "0x32"
+      - series: 'aihub_backup_cadence_activated_timestamp_seconds{cadence="daily",database="aihub_sandbox"}'
+        values: "0x32"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts: []
+      - eval_time: 30h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+            exp_annotations:
+              summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+              description: "The daily backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups
+
+  # #2451: a late repair does not make an old snapshot look fresh. The daily
+  # Restore point is fixed at t=0, so at exactly 26 h it is inside the window
+  # and at 27 h it is missed. A repair sets the operation time but keeps that
+  # old point, so the cadence stays missed until a newer Restore point is
+  # covered.
+  - interval: 1h
+    input_series:
+      - series: 'aihub_backup_cadence_max_age_seconds{cadence="daily"}'
+        values: "93600x30"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub"}'
+        values: "0x30"
+      - series: 'aihub_backup_cadence_covered_restore_point_seconds{cadence="daily",database="aihub_sandbox"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: AIHUBPostgresBackupCadenceMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              cadence: daily
+            exp_annotations:
+              summary: "An AIHUB Postgres backup cadence has no fresh evidence"
+              description: "The daily backup cadence has not covered a Restore point within its window for at least one database. Hourly, daily and monthly outcomes are independent, so a recent hourly dump does not clear this."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/deploy-vps.md#postgres-backups

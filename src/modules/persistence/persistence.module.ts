@@ -105,3 +105,4 @@ export {
   type OrganizationTransactionClient,
   organizationTransaction,
 } from './infrastructure/organization-transaction';
+export { recordSecurityJournalEntry } from './infrastructure/security-journal';

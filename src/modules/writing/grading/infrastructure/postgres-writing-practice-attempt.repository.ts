@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
@@ -164,23 +165,28 @@ export class PostgresWritingPracticeAttemptRepository
       orderBy: [{ serverReceiptTime: 'desc' }, { attemptId: 'desc' }],
       take: limit,
     });
-    return rows.map((row) => ({
-      attemptId: row.attemptId,
-      exerciseId: row.exerciseId,
-      environment: row.environment,
-      organizationId: row.organizationId,
-      endUserId: row.endUserId,
-      answersFormat: 'by-question-number',
-      answers: parseAnswers(row.answers),
-      reportedScore: parseScore(row.reportedScore),
-      verifiedScore: parseScore(row.verifiedScore),
-      aggregateTenths: row.aggregateTenths,
-      gradeVerification: parseVerification(row.gradeVerification),
-      durationMs: row.durationMs,
-      completedAt: row.completedAt,
-      serverReceiptTime: row.serverReceiptTime.toISOString(),
-      status: row.status === 'unverified' ? 'unverified' : 'verified',
-    }));
+    return rows.map((row) => {
+      if (!isAihubEnvironment(row.environment)) {
+        throw internalError('stored practice attempt environment is invalid');
+      }
+      return {
+        attemptId: row.attemptId,
+        exerciseId: row.exerciseId,
+        environment: row.environment,
+        organizationId: row.organizationId,
+        endUserId: row.endUserId,
+        answersFormat: 'by-question-number',
+        answers: parseAnswers(row.answers),
+        reportedScore: parseScore(row.reportedScore),
+        verifiedScore: parseScore(row.verifiedScore),
+        aggregateTenths: row.aggregateTenths,
+        gradeVerification: parseVerification(row.gradeVerification),
+        durationMs: row.durationMs,
+        completedAt: row.completedAt,
+        serverReceiptTime: row.serverReceiptTime.toISOString(),
+        status: row.status === 'unverified' ? 'unverified' : 'verified',
+      };
+    });
   }
 
   async eraseByEndUser(
@@ -203,6 +209,18 @@ export class PostgresWritingPracticeAttemptRepository
       where: { attemptId: { in: rows.map((row) => row.attemptId) } },
     });
     return result.count;
+  }
+
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.client.writingPracticeAttempt.count({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+    });
   }
 }
 

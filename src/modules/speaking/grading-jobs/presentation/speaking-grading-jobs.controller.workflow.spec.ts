@@ -39,6 +39,7 @@ describe('Speaking grading jobs HTTP flow', () => {
     const transport = {
       prepare: async (operation: OperationId) => ({
         send: async (call: TransportCall) => {
+          await call.onBeforeSend?.();
           operationCalls.push(operation);
           call.onResponseReceived(200);
           call.onAiServiceAttemptSettled?.({
@@ -97,7 +98,7 @@ describe('Speaking grading jobs HTTP flow', () => {
       } satisfies ConcurrencyLimiterPort,
       orchestrator: new GradingOrchestrator(dispatcher, harness.idempotency),
       finalizer: {
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       },
       meteringTelemetry: { recordWorkerDispatch },

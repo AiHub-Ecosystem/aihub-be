@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { TrialDispatchAuthorization } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 
 import type {
@@ -237,13 +238,15 @@ export class GuardedOperationDispatcher<
           let attemptId: string | undefined;
           let callStarted = false;
           let responseStatus: number | undefined;
+          const beforeSendState = { failed: false };
+          const beforeSend = run.context.onBeforeDownstreamSend;
           try {
             attemptId = await this.attempts.beginAttempt({
               requestId: run.context.requestId,
               organizationId,
               operation: operationId,
               environment:
-                run.context.environment === 'sandbox'
+                run.context.environment === AIHUB_ENVIRONMENT.sandbox
                   ? 'sandbox'
                   : 'production',
               operationTimeoutMs: run.context.operationTimeoutMs,
@@ -267,15 +270,24 @@ export class GuardedOperationDispatcher<
               run.context.environment ?? 'production',
               this.recordSuspensionRefusal,
             );
-            if (run.context.onBeforeDownstreamSend !== undefined) {
-              await run.context.onBeforeDownstreamSend();
-            }
             run.callStarted = true;
             run.callInFlight = true;
             callStarted = true;
             const result = await prepared.send({
               ...next,
               deadlineMs,
+              ...(beforeSend === undefined
+                ? {}
+                : {
+                    onBeforeSend: async () => {
+                      try {
+                        await beforeSend();
+                      } catch (error) {
+                        beforeSendState.failed = true;
+                        throw error;
+                      }
+                    },
+                  }),
               onResponseReceived: (statusCode) => {
                 responseStatus = statusCode;
                 run.responseStatus = statusCode;
@@ -292,7 +304,7 @@ export class GuardedOperationDispatcher<
           } catch (error) {
             if (
               responseStatus === undefined &&
-              this.transport.isUndelivered(error) &&
+              (beforeSendState.failed || this.transport.isUndelivered(error)) &&
               !run.hasReceivedResponse
             ) {
               callStarted = false;

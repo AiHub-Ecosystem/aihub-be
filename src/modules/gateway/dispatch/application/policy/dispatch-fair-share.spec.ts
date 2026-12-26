@@ -50,7 +50,114 @@ function acquireFor(
   });
 }
 
+describe('organizationSlotCeiling', () => {
+  it.each([
+    // limit, competing Organizations, ceiling
+    [10, 1, 8],
+    [10, 2, 5],
+    [10, 3, 4],
+    [2, 1, 1],
+    [2, 2, 1],
+    [2, 5, 1],
+    [20, 1, 17],
+  ])('of limit %i among %i is %i', (limit, competing, ceiling) => {
+    expect(organizationSlotCeiling(limit, competing)).toBe(ceiling);
+  });
+});
+
 describe('DispatchFairShare', () => {
+  describe('equal shares under competition (ADR-0279)', () => {
+    const origin = 'https://ai.test';
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    function fill(
+      fairShare: DispatchFairShare,
+      slots: FakeSlots,
+      owner: string,
+      count: number,
+    ): void {
+      for (let i = 0; i < count; i += 1) {
+        expect(acquireFor(fairShare, slots, owner)).toBe('admitted');
+      }
+    }
+
+    function finish(
+      fairShare: DispatchFairShare,
+      slots: FakeSlots,
+      owner: string,
+    ): void {
+      slots.release();
+      fairShare.release(origin, owner);
+    }
+
+    it('gives freed slots to the Organization below its share until both are equal', async () => {
+      const fairShare = new DispatchFairShare();
+      const slots = new FakeSlots(10);
+      fill(fairShare, slots, 'org_a', 8);
+      fill(fairShare, slots, 'org_b', 2);
+
+      // org_a is over its lowered ceiling: its running work goes on, but it
+      // takes no new slot.
+      const backlog = acquireFor(fairShare, slots, 'org_a');
+      const waiting = Array.from({ length: 4 }, () =>
+        acquireFor(fairShare, slots, 'org_b'),
+      );
+      for (let i = 0; i < 3; i += 1) finish(fairShare, slots, 'org_a');
+      expect(
+        await Promise.all(
+          waiting.slice(0, 3).map((entry) => Promise.resolve(entry)),
+        ),
+      ).toEqual(['admitted', 'admitted', 'admitted']);
+
+      // Five each: both wait at their own ceiling, so neither starves.
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(await backlog).toBe('over-share');
+      expect(await waiting[3]).toBe('over-share');
+      expect(fairShare.starvedWaits(origin)).toBe(0);
+    });
+
+    it('raises the ceiling again when the last competitor gives up waiting', async () => {
+      const fairShare = new DispatchFairShare();
+      const slots = new FakeSlots(10);
+      fill(fairShare, slots, 'org_a', 6);
+      slots.setLimit(6);
+      const caller = new AbortController();
+      const competitor = acquireFor(fairShare, slots, 'org_b', {
+        signal: caller.signal,
+      });
+      const waiting = acquireFor(fairShare, slots, 'org_a');
+      slots.setLimit(10);
+
+      caller.abort();
+
+      expect(await competitor).toBe('saturated');
+      expect(await waiting).toBe('admitted');
+    });
+
+    it('counts a wait that expires below the share, but not one its caller ended', async () => {
+      const fairShare = new DispatchFairShare();
+      const slots = new FakeSlots(10);
+      fill(fairShare, slots, 'org_a', 8);
+      fill(fairShare, slots, 'org_b', 2);
+
+      const caller = new AbortController();
+      const abandoned = acquireFor(fairShare, slots, 'org_b', {
+        signal: caller.signal,
+      });
+      caller.abort();
+      expect(await abandoned).toBe('saturated');
+      expect(fairShare.starvedWaits(origin)).toBe(0);
+
+      const starved = acquireFor(fairShare, slots, 'org_b');
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(await starved).toBe('saturated');
+      expect(fairShare.starvedWaits(origin)).toBe(1);
+      expect(fairShare.starvedWaits('https://other.test')).toBe(0);
+    });
+  });
+
   describe('sheddingDenominator', () => {
     const origin = 'https://ai.test';
 

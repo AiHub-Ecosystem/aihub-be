@@ -117,6 +117,38 @@ describe('UserAssertionVerifier', () => {
     ).resolves.toMatchObject({ userId: 'user_123' });
   });
 
+  it('does not pass a cached sub-2048-bit RSA key to signature verification', async () => {
+    const fixture = await rsaFixture();
+    const [key] = fixture.jwks.keys;
+    if (key === undefined) throw new Error('the RSA fixture has no key');
+    const weakKey = {
+      ...key,
+      n: Buffer.from(key.n ?? '', 'base64url')
+        .subarray(0, 128)
+        .toString('base64url'),
+    };
+    const crypto = new TestUserAssertionCrypto();
+    const verify = jest.spyOn(crypto, 'verify');
+    const subject = new UserAssertionVerifier(
+      new FakeKeyProvider({ keys: [weakKey] }),
+      crypto,
+      { currentTimeSeconds: async () => NOW, reserve: async () => true },
+      () => NOW,
+    );
+
+    await expect(
+      subject.verify({
+        signedAssertion: await token(fixture.privateKey, {
+          kid: 'rsa-1',
+          jti: 'weak-cached-key',
+        }),
+        organizationId: 'org_acme',
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
   it('never hands an RSA key to an ES256 verification', async () => {
     const fixture = await rsaFixture();
     const crypto = new TestUserAssertionCrypto();

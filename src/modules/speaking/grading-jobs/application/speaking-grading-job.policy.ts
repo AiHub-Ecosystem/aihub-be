@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type { SpeakingGradingJobError } from './speaking-grading-job';
 import type {
@@ -51,7 +52,7 @@ export function speakingGradingJobOrganizationClass(
   environment: SpeakingAudioEnvironment,
   selfServeOrganization: boolean,
 ): SpeakingGradingJobOrganizationClass {
-  if (environment === 'sandbox') return 'sandbox';
+  if (environment === AIHUB_ENVIRONMENT.sandbox) return 'sandbox';
   return selfServeOrganization ? 'self_serve' : 'provisioned';
 }
 
@@ -80,6 +81,7 @@ export const SPEAKING_GRADING_JOB_POLICY = {
    * A `succeeded` job still holding its quota reservation this long after
    * completion is released by the sweep: the metering handoff either finished or
    * was lost, and the reservation must not block the Organization's quota.
+   * End-User erasure waits as long before it anonymizes usage (#2259).
    */
   quotaReservationReleaseAfterMs: 2 * 60_000,
   /** Delay before a worker that found no Concurrency permit retries. */

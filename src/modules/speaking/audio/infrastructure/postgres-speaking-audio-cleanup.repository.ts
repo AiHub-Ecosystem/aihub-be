@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { SpeakingAudioCleanupCandidate } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
   type SpeakingAudioEnvironment,
@@ -17,7 +18,7 @@ interface CleanupRow {
   readonly assetId: string;
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly objectKey: string;
   readonly contentType: string | null;
   readonly byteSize: number | null;
@@ -43,7 +44,7 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
         readonly {
           assetId: string;
           organizationId: string;
-          environment: string;
+          environment: AihubEnvironment;
         }[]
       >(
         `SELECT id AS "assetId", organization_id AS "organizationId", environment
@@ -136,10 +137,6 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
           FROM speaking_audio_publication_reservations r
           WHERE status IN ('active', 'abandoned') AND expires_at <= $1
             AND expires_at <= clock_timestamp()
-            AND EXISTS (
-              SELECT 1 FROM speaking_audio_publication_protocol
-              WHERE id = true AND activated_at IS NOT NULL
-            )
             AND (last_cleaned_at IS NULL OR last_cleaned_at <= $1)
             AND (cleanup_claim_expires_at IS NULL OR
                  cleanup_claim_expires_at <= clock_timestamp())
@@ -262,10 +259,6 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
            AND end_user_id = $4 AND environment = $5 AND object_key = $6
            AND status IN ('active', 'abandoned') AND expires_at <= $9
            AND expires_at <= clock_timestamp()
-           AND EXISTS (
-             SELECT 1 FROM speaking_audio_publication_protocol
-             WHERE id = true AND activated_at IS NOT NULL
-           )
            AND (last_cleaned_at IS NULL OR last_cleaned_at <= $9)
            AND (cleanup_claim_expires_at IS NULL OR
                 cleanup_claim_expires_at <= clock_timestamp())

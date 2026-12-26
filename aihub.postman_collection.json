@@ -2728,7 +2728,7 @@
               "disabled": false,
               "key": "cursor",
               "value": "<string>",
-              "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected."
+              "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected."
             }
           ],
           "variable": [
@@ -2822,7 +2822,7 @@
               "disabled": false,
               "key": "cursor",
               "value": "<string>",
-              "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected."
+              "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected."
             }
           ],
           "variable": [
@@ -4454,7 +4454,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/speaking/library",
-            "description": "Lists Speaking library topics with cursor pagination."
+            "description": "Returns one uniformly random Speaking library topic, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -4944,7 +4944,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/writing/task1/templates",
-            "description": "Lists Task 1 writing templates with cursor pagination."
+            "description": "Returns one uniformly random Task 1 writing template, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -4969,7 +4969,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/writing/task2/templates",
-            "description": "Lists Task 2 writing templates with cursor pagination."
+            "description": "Returns one uniformly random Task 2 writing template, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -4987,7 +4987,7 @@
     },
     {
       "name": "Public API /v2 (Practice content)",
-      "description": "Listening and Reading full-test lists and details, authenticated with an Organization API key (ADR-0220). Run each list before its detail request to capture the test id.",
+      "description": "Listening and Reading full-test lists (one random test per call) and details, authenticated with an Organization API key (ADR-0220, ADR-0284). Run each list before its detail request to capture the test id.",
       "item": [
         {
           "name": "1. List Listening tests",
@@ -5004,7 +5004,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/listening/tests",
-            "description": "Lists Listening practice tests with cursor pagination."
+            "description": "Returns one uniformly random full Listening practice test, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -5035,7 +5035,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/reading/tests",
-            "description": "Lists Reading practice tests with cursor pagination."
+            "description": "Returns one uniformly random full Reading practice test, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -5066,7 +5066,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/listening/tests/{{v2ListeningTestId}}",
-            "description": "Opens the first full Listening test from step 1, with its audio array and question groups. Sanitize instruction and content HTML before rendering; gaps use {{q_N}} placeholders."
+            "description": "Opens the full Listening test returned by step 1, with its audio array and question groups. Sanitize instruction and content HTML before rendering; gaps use {{q_N}} placeholders."
           },
           "event": [
             {
@@ -5095,7 +5095,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/reading/tests/{{v2ReadingTestId}}",
-            "description": "Opens the first full Reading test from step 2, with stored passages embedded where available. Sanitize question-group and passage HTML before rendering; content gaps use {{q_N}} placeholders."
+            "description": "Opens the full Reading test returned by step 2, with stored passages embedded where available. Sanitize question-group and passage HTML before rendering; content gaps use {{q_N}} placeholders."
           },
           "event": [
             {
@@ -7390,7 +7390,7 @@
     {
       "key": "baseUrl",
       "value": "https://api.aihubproduction.com",
-      "description": "Production API base URL; select Sandbox in OpenAPI to test."
+      "description": "API base URL. Use a Sandbox API key to test; a Production key runs in Production."
     },
     {
       "key": "apiKey",
@@ -7511,6 +7511,6 @@
     "name": "AIHUB Writing API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Generated by `bun run generate:postman` from openapi.json — do not hand-edit. The \"D1 handover test cases\" folder is the D2 handover artifact described in docs/history/aihub-deliverable-1-historical-contract.md §G; it is not a CI regression suite.",
-    "version": "1.32.0"
+    "version": "1.33.0"
   }
 }

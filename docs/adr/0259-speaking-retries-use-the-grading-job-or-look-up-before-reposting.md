@@ -66,7 +66,7 @@ Today's source shows:
   if the measured count of duplicate runs shows a need.
 
 - **The grading job's key semantics are fixed.** These are the semantics #1973
-  implements:
+  implements (completed by the durable row fingerprint in #1973):
   - the fingerprint is the shared service's: the full JSON body, with the
     End-User ID as actor, kept for 24 hours;
   - a reused key with a different body answers `409 IDEMPOTENCY_CONFLICT` and

@@ -25,6 +25,10 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'AIHUB_DATABASE_NETWORK',
   'AIHUB_APP_PORT',
   'AIHUB_SOCKET_DIR',
+  // The restore:evidence one-off's writable host directory (#2440).
+  'AIHUB_EVIDENCE_HOST_DIR',
+  // The deployment directory whose held fence marker it mounts (#2440).
+  'AIHUB_DEPLOY_DIR',
   'CUSTOMER_WEB_SANDBOX_BASE_URL',
   'SEAWEEDFS_SANDBOX_USER_ASSET_BUCKET',
   'SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET',
@@ -32,6 +36,7 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'SEAWEEDFS_SANDBOX_CHART_STAGING_BUCKET',
   'SEAWEEDFS_SANDBOX_CHART_PUBLIC_BUCKET',
   'AIHUB_SANDBOX_CHART_PUBLIC_BASE_URL',
+  'AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION',
   'VAULT_IMAGE',
   'VAULT_ADDR',
   'VAULT_CA_CERT_FILE',
@@ -75,6 +80,23 @@ function productionAppEnvironmentNames(): string[] {
   // from the shared anchor (ADR-0243).
   return [...names, 'AIHUB_RUNTIME_DATABASE_SCOPE'];
 }
+
+// Blue-green alternates the two Sandbox services, so a pin on only one of them
+// would change the iframe with every deployment.
+it.each(['app-sandbox', 'app-sandbox-slot-b'])(
+  'pins its own Writing embed bundle on %s, falling back to the shared one',
+  (service) => {
+    const compose = readFileSync('docker-compose.production.yml', 'utf8');
+    const block = new RegExp(
+      `^ {2}${service}:\\r?\\n((?: {4}.*\\r?\\n|\\r?\\n)+)`,
+      'm',
+    ).exec(compose)?.[1];
+
+    expect(block).toContain(
+      'AIHUB_WRITING_EMBED_BUNDLE_VERSION: ${AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION:-${AIHUB_WRITING_EMBED_BUNDLE_VERSION:-}}',
+    );
+  },
+);
 
 describe('CI boot configuration', () => {
   let directory: string;

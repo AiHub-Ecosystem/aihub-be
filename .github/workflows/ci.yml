@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           printf '%s  %s\n' \
@@ -203,7 +203,7 @@ jobs:
         run: bun run format:check
 
       - name: Type-check
-        run: bun run type-check
+        run: bun run type-check && bun run type-check:scripts
 
       - name: Check migrations
         run: bun run check:migrations
@@ -276,7 +276,7 @@ jobs:
       # #1786: these suites ran only inside the local check:batch loop, so a
       # regression in the checkers they pin stayed invisible in CI.
       - name: Check the hook, drift, and register suites CI owns
-        run: bun run test:issue-triage && bun run test:duplication && bun run test:duplication-register && bun run test:lint-staged && bun run test:check-staged && bun run test:doc-drift && bun run test:commit-message && bun run test:bun-toolchain && bun run test:mutation-targets
+        run: bun run test:issue-triage && bun run test:duplication && bun run test:duplication-register && bun run test:lint-staged && bun run test:check-staged && bun run test:doc-drift && bun run test:commit-message && bun run test:bun-toolchain && bun run test:mutation-targets && bun run test:capacity-benchmark && bun run test:provider-contract-refresh
 
       # #1786: the commit-message gate exists only at hook time, so a
       # --no-verify commit landed a non-Conventional header with nothing to
@@ -350,6 +350,9 @@ jobs:
 
       - name: Verify scoped Speaking JSON gzip
         run: bash ops/nginx/check-gzip.sh
+
+      - name: Exercise per-slot scrape identity through cutover and rollback
+        run: bash test/ops/monitoring/slot-scrape-identity.spec.sh
 
       - name: Check nginx configuration headers
         run: bun run check:nginx-headers
@@ -626,6 +629,9 @@ jobs:
       - name: Exercise the Postgres backup job with stubs
         run: bash scripts/ops/backups/backup-postgres.spec.sh
 
+      - name: Exercise the Security journal shipper with stubs
+        run: bash scripts/ops/backups/ship-security-journal.spec.sh
+
       - name: Exercise the restore fence with stubs
         run: bash scripts/ops/backups/restore-fence.spec.sh
 
@@ -690,6 +696,11 @@ jobs:
         env:
           PRACTICE_BLOCK_REQUIRE_RUNTIME: "1"
         run: bash test/ops/blue-green/blue-green-practice-block.spec.sh
+
+      - name: Exercise the Sandbox gates for Sandbox keys on the Production hostname
+        env:
+          SANDBOX_KEY_GATE_REQUIRE_RUNTIME: "1"
+        run: bash test/ops/blue-green/route/blue-green-sandbox-key-gate.spec.sh
 
   dev-restart-budget:
     name: Dev restart budget
@@ -764,7 +775,7 @@ jobs:
         run: bun run build
 
       - name: Check build output imports
-        run: bun run check:imports:dist
+        run: bun run check:imports:dist && bun run check:build-output
 
   customer-web-contract:
     name: Customer Web contract
@@ -970,7 +981,7 @@ jobs:
         if: steps.targets.outputs.run == 'true'
         env:
           AIHUB_MUTATION_OUTPUT_DIR: temp/mutation-testing-pr
-        run: bun run stryker run --mutate $(cat temp/mutation-targets.txt)
+        run: bun run stryker run --mutate "$(paste -sd, temp/mutation-targets.txt)"
 
       - name: Upload mutation report
         if: always() && steps.targets.outputs.run == 'true'
@@ -1310,6 +1321,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Configure read-only host access
         shell: bash
         env:
@@ -1318,6 +1334,9 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
           VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          TUNNEL_SERVICE_HOSTNAME: ${{ secrets.VPS_TUNNEL_HOSTNAME }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.VPS_TUNNEL_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.VPS_TUNNEL_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           test -n "$VPS_SSH_PRIVATE_KEY"
@@ -1344,11 +1363,13 @@ jobs:
             printf '  ConnectTimeout 10\n'
           } > "$ssh_dir/config"
           chmod 600 "$ssh_dir/config"
+          bash scripts/ci/deploy/route-ssh-through-tunnel.sh "$ssh_dir/config" aihub-read-only
           printf 'AIHUB_SSH_CONFIG=%s\n' "$ssh_dir/config" >> "$GITHUB_ENV"
 
       - name: Read active tier revisions
         shell: bash
         env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
         run: |
           set -euo pipefail
@@ -1356,10 +1377,15 @@ jobs:
           printf -v app_dir_arg '%q' "$VPS_APP_DIR"
           # A CD deploy holds the host's exclusive lock while this job reads
           # status. Retry a bounded window instead of failing a read-only lane.
+          # A connection timeout is not the lock: this runner cannot reach the
+          # host and only another runner helps, so stop after three (#2516).
           attempt=1
           max_attempts=20
+          timeouts=0
+          max_timeouts=3
+          error_file="$RUNNER_TEMP/host-state.stderr"
           while :; do
-            if state="$(ssh -F "$AIHUB_SSH_CONFIG" aihub-read-only "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
+            if state="$(ssh -F "$AIHUB_SSH_CONFIG" aihub-read-only "APP_DIR=$app_dir_arg bash -se" 2>"$error_file" <<'REMOTE'
           set -euo pipefail
           cd "$APP_DIR"
           helper=./scripts/ops/blue-green/blue-green-host.sh
@@ -1370,6 +1396,23 @@ jobs:
           REMOTE
             )"; then
               break
+            fi
+            if grep -Eiq 'connect to host .*: (connection timed out|operation timed out)' "$error_file"; then
+              timeouts=$((timeouts + 1))
+            else
+              timeouts=0
+              cat "$error_file" >&2
+            fi
+            if (( timeouts >= max_timeouts )); then
+              runner_address="$(curl --silent --max-time 10 https://checkip.amazonaws.com || true)"
+              [[ "$runner_address" =~ ^[0-9a-f.:]+$ ]] || runner_address=unknown
+              host_https=unreachable
+              if timeout 10 bash -c 'exec 3<>"/dev/tcp/$VPS_HOST/443"' 2>/dev/null; then
+                host_https=reachable
+              fi
+              printf 'This runner cannot reach the host (class=connection_timeout). Re-run failed jobs to get another runner.\n' >&2
+              printf 'SSH setup diagnostics: runner_address=%s, host_https=%s.\n' "$runner_address" "$host_https" >&2
+              exit 1
             fi
             if (( attempt >= max_attempts )); then
               printf 'Host state unavailable after %d attempts\n' "$attempt" >&2
@@ -1503,6 +1546,7 @@ jobs:
           # Existing production env files may predate the optional pooler role ID.
           AIHUB_PGBOUNCER_VAULT_ROLE_ID_FILE: ""
         run: |
+          node scripts/ci/compose/check-required-compose-vars.cjs
           set -o pipefail
           docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
             | node scripts/ci/compose/check-trusted-proxy-compose.cjs
@@ -1563,7 +1607,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \
@@ -1847,7 +1891,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/syft.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
           printf '%s  %s\n' \
@@ -1875,7 +1919,7 @@ jobs:
         run: |
           set -euo pipefail
           binary="$RUNNER_TEMP/cosign"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$binary" \
             https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-amd64
           printf '%s  %s\n' \
@@ -1938,7 +1982,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             --output "$archive" \
             https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \

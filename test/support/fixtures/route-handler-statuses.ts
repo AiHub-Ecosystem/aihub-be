@@ -23,8 +23,8 @@ import { isRecord } from '@/common/is-record';
 
 const SOURCE_ROOT = join(__dirname, '../../../src');
 
-type Controller = new (...args: never[]) => object;
-type Handler = (...args: never[]) => unknown;
+export type Controller = new (...args: never[]) => object;
+export type Handler = (...args: never[]) => unknown;
 
 export interface DeclaredRoute {
   readonly routeId: string;
@@ -53,7 +53,7 @@ export function routePathsFromMetadata(path: unknown): readonly string[] {
 }
 
 /** Every controller reachable from `AppModule` through module imports. */
-function registeredControllers(): Set<Controller> {
+export function registeredControllers(): Set<Controller> {
   const controllers = new Set<Controller>();
   const seen = new Set<unknown>();
   const pending: unknown[] = [AppModule];
@@ -122,13 +122,13 @@ function routeShape(path: string): string {
   return joinPath('', path.replace(/\{([^}]+)\}/g, ':$1'));
 }
 
-interface ServedHandler {
+export interface ServedHandler {
   readonly controller: Controller;
   readonly name: string;
   readonly handler: Handler;
 }
 
-function servedHandlers(
+export function servedHandlers(
   controllers: Iterable<Controller>,
 ): Map<string, ServedHandler> {
   const served = new Map<string, ServedHandler>();

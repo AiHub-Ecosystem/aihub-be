@@ -1,11 +1,11 @@
 import { AppError, internalError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradingOrchestratorPort } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import {
   type OperationSuspensionPort,
-  OperationSuspensionRefusalError,
   type OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
@@ -29,6 +29,7 @@ import {
 import {
   SpeakingAudioAssetExpiredError,
   SpeakingDispatchOwnershipLostError,
+  isPassingRefusal,
   jobError,
   meteringOutcome,
 } from './speaking-grading-job-errors';
@@ -119,7 +120,7 @@ export async function failSpeakingJobBeforeDispatch(
     },
     { job, claimedAt },
   );
-  if (failed && job.environment === 'sandbox') {
+  if (failed && job.environment === AIHUB_ENVIRONMENT.sandbox) {
     await dependencies.sandboxBudget
       .release(job.organizationId, job.jobId)
       .catch(() => undefined);
@@ -247,10 +248,7 @@ export async function dispatchSpeakingGradingJob(
       );
       return;
     }
-    if (
-      error instanceof OperationSuspensionRefusalError &&
-      dispatchStartedAt === undefined
-    ) {
+    if (dispatchStartedAt === undefined && isPassingRefusal(error)) {
       await returnSpeakingJobToQueue(dependencies, job);
       return;
     }
@@ -431,7 +429,7 @@ export async function finalizeSpeakingGradingJob(
       ...(input.aiProcessingMs === undefined
         ? {}
         : { aiProcessingMs: input.aiProcessingMs }),
-      onStatusWritten: (status) => {
+      onRecordResolved: (status) => {
         meteringStatus = status;
       },
     })

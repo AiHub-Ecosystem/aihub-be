@@ -33,6 +33,7 @@ function setup(
     finalizer: {
       finalize: async (input) => {
         finalized.push(input);
+        return 'landed';
       },
       recordUndeliveredResponse: async () => undefined,
     },
@@ -47,7 +48,21 @@ function setup(
 
 describe('billBackgroundCompletion', () => {
   it('writes one billable record for the completed grading under its own id', async () => {
-    const { finalized, lifecycle } = setup();
+    const ev = evidence({ quotaUnverified: true });
+    const finalized: MeteringFinalizeInput[] = [];
+    const lifecycle = billBackgroundCompletion({
+      requestId: 'req_late',
+      receivedAt: new Date(1_000),
+      evidence: ev,
+      finalizer: {
+        finalize: async (input) => {
+          finalized.push(input);
+          return 'landed';
+        },
+        recordUndeliveredResponse: async () => undefined,
+      },
+      now: () => 66_000,
+    });
 
     await lifecycle?.completed?.();
 
@@ -63,6 +78,7 @@ describe('billBackgroundCompletion', () => {
         httpStatus: 200,
         totalMs: 65_000,
         quotaTracked: true,
+        quotaUnverified: true,
         billingBasis: 'background_completion',
       }),
     ]);
@@ -88,7 +104,7 @@ describe('billBackgroundCompletion', () => {
       receivedAt: new Date(1_000),
       evidence: evidence(),
       finalizer: {
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       },
       inner: {
@@ -114,7 +130,7 @@ describe('billBackgroundCompletion', () => {
       receivedAt: new Date(1_000),
       evidence: evidence(),
       finalizer: {
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       },
       inner: {
@@ -174,6 +190,27 @@ describe('billBackgroundCompletion', () => {
     expect(ev.settled).toBe(false);
   });
 
+  it.each(['failed', 'timeout'] as const)(
+    'leaves the evidence unsettled when the usage write reports %s (#945)',
+    async (result) => {
+      const ev = evidence({ settled: true });
+      const lifecycle = billBackgroundCompletion({
+        requestId: 'req_late',
+        receivedAt: new Date(0),
+        evidence: ev,
+        finalizer: {
+          finalize: async () => result,
+          recordUndeliveredResponse: async () => undefined,
+        },
+      });
+
+      await expect(lifecycle?.completed?.()).rejects.toMatchObject({
+        code: 'INTERNAL_ERROR',
+      });
+      expect(ev.settled).toBe(false);
+    },
+  );
+
   it('still runs the inner completion when the billing write fails', async () => {
     const innerCompleted = jest.fn();
     const lifecycle = billBackgroundCompletion({
@@ -204,7 +241,7 @@ describe('billBackgroundCompletion', () => {
       receivedAt: new Date(0),
       evidence: ev,
       finalizer: {
-        finalize: async () => undefined,
+        finalize: async () => 'landed',
         recordUndeliveredResponse: async () => undefined,
       },
     });

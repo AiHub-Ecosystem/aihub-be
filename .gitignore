@@ -34,6 +34,7 @@ bash.exe.stackdump
 /artifacts/capacity-benchmark/
 .workbuddy-ai/
 .perch/
+.commandcode/
 
 # Agent-authored throwaway files (issue-body scratch, ad-hoc captures, one-shot
 # scripts). The folder is created on demand and emptied when the task ends; see

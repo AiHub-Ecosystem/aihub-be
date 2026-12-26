@@ -8,6 +8,10 @@ import {
   verifyIdentityCacheEntry,
 } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import {
+  TEST_RSA_2048_MODULUS,
+  TEST_RSA_2048_MODULUS_ALT,
+} from '@/modules/identity/testing/jwks-key-provider.spec-support';
+import {
   DEAD_REDIS,
   FakeRedis,
   TEST_HMAC_KEY,
@@ -56,7 +60,7 @@ describe('RedisIdentityStore', () => {
     await reader.set(hash, record);
     await reader.setMiss('7'.repeat(64));
     await reader.setJwks('org_local', '1', '0', {
-      jwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }] },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     });
@@ -78,7 +82,9 @@ describe('RedisIdentityStore', () => {
     const staleKey = 'aihub:v1:jwks:org_local:1:1';
 
     await reader.setJwks('org_local', '1', '0', {
-      jwks: { keys: [{ kty: 'RSA', n: 'old-modulus', e: 'AQAB' }] },
+      jwks: {
+        keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }],
+      },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     });
@@ -260,7 +266,7 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const attackerKey = Buffer.alloc(32, 9);
     const entry = {
-      jwks: { keys: [{ kty: 'RSA', n: 'attacker', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS_ALT, e: 'AQAB' }] },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     };
@@ -278,7 +284,7 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const cacheKey = 'aihub:v1:jwks:org_acme:1:0';
     const entry = {
-      jwks: { keys: [{ kty: 'RSA', n: 'attacker', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS_ALT, e: 'AQAB' }] },
       freshUntil: Date.now() + 1_000,
       staleUntil: Date.now() + 60_000,
     };
@@ -299,7 +305,7 @@ describe('RedisIdentityStore', () => {
     const redis = new FakeRedis();
     const cacheKey = 'aihub:v1:jwks:org_acme:1:0';
     await createStore(redis).setJwks('org_acme', '1', '0', {
-      jwks: { keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB' }] },
+      jwks: { keys: [{ kty: 'RSA', n: TEST_RSA_2048_MODULUS, e: 'AQAB' }] },
       freshUntil: Date.now() + 10_000,
       staleUntil: Date.now() + 30_000,
     });

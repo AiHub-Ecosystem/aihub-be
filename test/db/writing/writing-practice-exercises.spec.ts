@@ -4,9 +4,11 @@ import { join } from 'node:path';
 
 import type { Pool } from 'pg';
 
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
 import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
@@ -32,11 +34,18 @@ const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_SESSION_ID = '22222222-2222-4222-8222-222222222222';
 const OPERATION =
   'writing.v2.practice-sessions.micro-exercises.create' as const;
+const LONG_WRITING_OPERATION =
+  'writing.v2.long-writing-exercises.create' as const;
+type GradeDispatchResult = {
+  operation: string;
+  downstreamMs: number;
+  data: { outcome: 'succeeded'; score: number; feedback: string };
+};
 const ACTOR_SCOPE = 'sandbox:learner-42';
 const FINGERPRINT = 'ab'.repeat(32);
 
 const owner = {
-  environment: 'sandbox',
+  environment: 'sandbox' as const,
   organizationId: ORGANIZATION_ID,
   endUserId: END_USER_ID,
 };
@@ -175,11 +184,14 @@ async function completeWith(
   key: string,
   requestId: string,
   prepared: PreparedCompletion,
+  operation: OperationId = OPERATION,
+  endUserId?: string,
 ): Promise<void> {
   const reservation = await idempotency.reserve({
     organizationId: ORGANIZATION_ID,
-    operation: OPERATION,
+    operation,
     actorScope: ACTOR_SCOPE,
+    ...(endUserId === undefined ? {} : { endUserId }),
     idempotencyKey: key,
     fingerprintHex: FINGERPRINT,
     requestId,
@@ -189,7 +201,7 @@ async function completeWith(
     throw new Error('fixture key was not claimed');
   await idempotency.complete({
     organizationId: ORGANIZATION_ID,
-    operation: OPERATION,
+    operation,
     actorScope: ACTOR_SCOPE,
     idempotencyKey: key,
     requestId,
@@ -225,6 +237,222 @@ describe('writing practice exercises (real Postgres)', () => {
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
     expect(replay.kind).toBe('replay');
+  });
+
+  it('retains, grades, attempts, lists and erases standalone Long Writing without session identity', async () => {
+    const result = {
+      data: {
+        meta: {
+          id: 'provider-long-1',
+          type: 'long_writing',
+          ai_grading: 'Write clearly.',
+          error_code: ['LR04'],
+          difficulty: 'B2',
+          topic: 'recycling',
+          instruction: 'Write an essay.',
+          number_of_questions: 2,
+        },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: 'Discuss the issue.',
+            question_image: null,
+            explanation: 'Develop your view.',
+            hint: ['Give a reason.'],
+            correct: {
+              sample_answer: 'A considered answer.',
+              ai_grading_rubric: 'Reward a supported argument.',
+            },
+          },
+          {
+            questions_no: 2,
+            question_text: 'Give one example.',
+            question_image: null,
+            explanation: 'Be specific.',
+            hint: ['Support your view.'],
+            correct: {
+              sample_answer: 'For example, ...',
+              ai_grading_rubric: 'Reward a relevant example.',
+            },
+          },
+        ],
+      },
+    };
+    const hooks = new WritingPracticeExerciseSnapshots(
+      exercises,
+    ).hooksForStandalone(owner);
+    await hooks.beforeResultStored(result);
+    const exerciseId = String(
+      (result.data.meta as Record<string, unknown>)['exercise_id'],
+    );
+    await completeWith(
+      'standalone-long-write',
+      'req-standalone-long-write',
+      { exerciseId, write: hooks.completionWrite(result) },
+      LONG_WRITING_OPERATION,
+      END_USER_ID,
+    );
+
+    const replay = await idempotency.reserve({
+      organizationId: ORGANIZATION_ID,
+      operation: LONG_WRITING_OPERATION,
+      actorScope: ACTOR_SCOPE,
+      endUserId: END_USER_ID,
+      idempotencyKey: 'standalone-long-write',
+      fingerprintHex: FINGERPRINT,
+      requestId: 'req-standalone-long-write-replay',
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+    expect(replay).toMatchObject({
+      kind: 'replay',
+      responseStatus: 200,
+      responseBody: result,
+    });
+    const changedBody = await idempotency.reserve({
+      organizationId: ORGANIZATION_ID,
+      operation: LONG_WRITING_OPERATION,
+      actorScope: ACTOR_SCOPE,
+      endUserId: END_USER_ID,
+      idempotencyKey: 'standalone-long-write',
+      fingerprintHex: 'cd'.repeat(32),
+      requestId: 'req-standalone-long-write-conflict',
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+    expect(changedBody).toEqual({ kind: 'conflict', reason: 'fingerprint' });
+
+    await expect(
+      exercises.findByIdForOwner(owner, exerciseId),
+    ).resolves.toMatchObject({
+      exerciseId,
+      meta: { exercise_id: exerciseId, type: 'long_writing' },
+      plannedTypes: [],
+      exercise: [
+        { questions_no: 1, correct: { sample_answer: 'A considered answer.' } },
+        { questions_no: 2, correct: { sample_answer: 'For example, ...' } },
+      ],
+    });
+    await expect(
+      exercises.findByIdForOwner(
+        { ...owner, endUserId: OTHER_END_USER_ID },
+        exerciseId,
+      ),
+    ).resolves.toBeUndefined();
+
+    const gradeRecorder = new RecordWritingPracticeGrade(
+      new PostgresWritingPracticeGradeRepository(client),
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    const gradeQuestion = async (
+      questionNo: number,
+      userAnswer: string,
+      score: number,
+    ) =>
+      gradeRecorder.run(
+        {
+          owner,
+          exerciseId,
+          questionNo,
+          userAnswer,
+          idempotencyKey: `standalone-grade-${questionNo}`,
+        },
+        async (dispatchInput, completionWrite) =>
+          (
+            await new IdempotencyService(
+              idempotency,
+            ).execute<GradeDispatchResult>(
+              {
+                organizationId: ORGANIZATION_ID,
+                operation: 'writing.practiceExercises.grades.create',
+                environment: 'sandbox' as const,
+                idempotencyKey: `standalone-grade-${questionNo}`,
+                actorId: END_USER_ID,
+                requestBody: {
+                  exercise_id: dispatchInput.exercise_id,
+                  question_no: dispatchInput.question_no,
+                  user_answer: dispatchInput.user_answer,
+                },
+                requestId: `req-standalone-grade-${questionNo}`,
+                timeoutMs: 20_000,
+                signal: new AbortController().signal,
+                deadlineAt: new Date(Date.now() + 20_000),
+                completionWrite: (stored) => completionWrite(stored),
+              },
+              async (): Promise<GradeDispatchResult> => ({
+                operation: 'writing.practiceExercises.grades.create',
+                downstreamMs: 1,
+                data: {
+                  outcome: 'succeeded',
+                  score,
+                  feedback: 'Clear answer.',
+                },
+              }),
+              (value) => value as GradeDispatchResult,
+            )
+          ).result,
+      );
+    const answers = {
+      '1': 'A considered answer.',
+      '2': 'For example, one idea.',
+    };
+    await gradeQuestion(1, answers['1'], 8);
+    const partial = await submitAttempt.execute({
+      owner,
+      exerciseId,
+      idempotencyKey: 'standalone-attempt-partial',
+      requestId: 'req-standalone-attempt-partial',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+      body: { answers },
+    });
+    expect(partial).toMatchObject({
+      status: 'unverified',
+      grade_verification: { reasons: { '2': 'missing_grade' } },
+    });
+
+    await gradeQuestion(2, answers['2'], 7);
+    const complete = await submitAttempt.execute({
+      owner,
+      exerciseId,
+      idempotencyKey: 'standalone-attempt-complete',
+      requestId: 'req-standalone-attempt-complete',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+      body: { answers },
+    });
+    expect(complete).toMatchObject({
+      status: 'verified',
+      aggregate_tenths: 75,
+      verified_score: { aggregate: 7.5 },
+    });
+    const history = await new ListWritingPracticeAttempts(
+      new WritingPracticeExerciseSnapshots(exercises),
+      new PostgresWritingPracticeAttemptRepository(client),
+    ).execute(owner, exerciseId, {});
+    expect(history.attempts.map((attempt) => attempt.attempt_id)).toEqual(
+      expect.arrayContaining([complete.attempt_id, partial.attempt_id]),
+    );
+
+    await expect(
+      new EraseWritingPracticeExercises(exercises).execute(
+        { organizationId: ORGANIZATION_ID, endUserId: END_USER_ID },
+        10,
+      ),
+    ).resolves.toEqual({ erased: 1 });
+    await expect(
+      exercises.findByIdForOwner(owner, exerciseId),
+    ).resolves.toBeUndefined();
+    const relatedRecords = await pool.query<{
+      attempts: string;
+      grades: string;
+    }>(
+      `SELECT
+         (SELECT count(*) FROM writing_practice_attempts WHERE exercise_id = $1) AS attempts,
+         (SELECT count(*) FROM writing_practice_grades WHERE exercise_id = $1) AS grades`,
+      [exerciseId],
+    );
+    expect(relatedRecords.rows[0]).toEqual({ attempts: '0', grades: '0' });
   });
 
   it('reopening under a new key keeps one row and the same exercise', async () => {
@@ -295,7 +523,7 @@ describe('writing practice exercises (real Postgres)', () => {
     ).resolves.toBeUndefined();
     await expect(
       exercises.findByIdForOwner(
-        { ...owner, environment: 'production' },
+        { ...owner, environment: 'production' as const },
         prepared.exerciseId,
       ),
     ).resolves.toBeUndefined();
@@ -620,7 +848,7 @@ describe('writing practice exercises (real Postgres)', () => {
       for (const foreign of [
         { ...owner, organizationId: OTHER_ORGANIZATION_ID },
         { ...owner, endUserId: OTHER_END_USER_ID },
-        { ...owner, environment: 'production' },
+        { ...owner, environment: 'production' as const },
       ]) {
         await expect(
           submitAttempt.execute({
@@ -744,7 +972,7 @@ describe('writing practice exercises (real Postgres)', () => {
       {
         organizationId: ORGANIZATION_ID,
         operation: 'writing.practiceExercises.grades.create',
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         idempotencyKey: 'grade-replay-subject',
         actorId: END_USER_ID,
         requestBody: { exercise_id: 'exercise-1' },
@@ -913,6 +1141,7 @@ describe('writing practice exercises (real Postgres)', () => {
       recordFailedGrade: (grade) => realGrades.recordFailedGrade(grade),
       eraseByEndUser: (subject, limit) =>
         realGrades.eraseByEndUser(subject, limit),
+      countByEndUser: (subject) => realGrades.countByEndUser(subject),
       findCandidatesForAttempt: async (owner, exercise, transaction) => {
         if (boundaryRead) await lateGrade;
         return realGrades.findCandidatesForAttempt(
@@ -929,6 +1158,7 @@ describe('writing practice exercises (real Postgres)', () => {
         realAttempts.listForExercise(owner, exercise, after, limit),
       eraseByEndUser: (subject, limit) =>
         realAttempts.eraseByEndUser(subject, limit),
+      countByEndUser: (subject) => realAttempts.countByEndUser(subject),
       now: async (transaction) => {
         const value = await realAttempts.now(transaction);
         boundaryRead = true;
@@ -998,7 +1228,7 @@ describe('writing practice exercises (real Postgres)', () => {
             {
               organizationId: ORGANIZATION_ID,
               operation: 'writing.practiceExercises.grades.create',
-              environment: 'sandbox',
+              environment: 'sandbox' as const,
               idempotencyKey: key,
               actorId: END_USER_ID,
               requestBody,
@@ -1069,7 +1299,7 @@ describe('writing practice exercises (real Postgres)', () => {
             {
               organizationId: ORGANIZATION_ID,
               operation: 'writing.practiceExercises.grades.create',
-              environment: 'sandbox',
+              environment: 'sandbox' as const,
               idempotencyKey: key,
               actorId: END_USER_ID,
               requestBody: { exercise_id: exerciseId, question_no: 1 },
@@ -1135,4 +1365,30 @@ describe('writing practice exercises (real Postgres)', () => {
     );
     expect(attemptsAfter.rows).toEqual(attemptsBefore.rows);
   });
+
+  it.each([
+    ['session is null', null, 1],
+    ['exercise index is null', '33333333-3333-4333-8333-333333333333', null],
+  ] as const)(
+    'rejects an exercise row where only one session field is set (%s)',
+    async (_label, sessionId, exerciseIndex) => {
+      await expect(
+        pool.query(
+          `INSERT INTO writing_practice_exercises (
+             exercise_id, environment, organization_id, end_user_id,
+             session_id, exercise_index, meta, exercise, planned_types
+           ) VALUES ($1, 'sandbox', $2, $3, $4, $5, '{}', '[]', '[]')`,
+          [
+            '33333333-3333-4333-8333-333333333334',
+            ORGANIZATION_ID,
+            END_USER_ID,
+            sessionId,
+            exerciseIndex,
+          ],
+        ),
+      ).rejects.toMatchObject({
+        constraint: 'writing_practice_exercises_scope_shape_check',
+      });
+    },
+  );
 });

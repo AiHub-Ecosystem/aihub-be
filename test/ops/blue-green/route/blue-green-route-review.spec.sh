@@ -26,10 +26,11 @@ mkdir -p "$STATE_DIR" "$NGINX_STAGING"
 cp ops/nginx/aihub-api.conf "$API_CONFIG"
 cp ops/nginx/sandbox.conf "$SANDBOX_CONFIG"
 for name in active_slot slot_for_port slot_for_socket service_for_slot port_for_slot \
-  config_source render_config retarget_config apply_slots load_sandbox_route_state \
+  config_source render_config retarget_config slot_scrape_target render_slot_scrape_targets apply_slots load_sandbox_route_state \
   reconcile_sandbox_configuration bootstrap_sandbox; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
+socket_dir=
 slot_target() { printf '127.0.0.1:%s\n' "$(port_for_slot "$1" "$2")"; }
 render_practice_policy() { printf '# unintended practice block\n' >>"$2"; printf 'false\n'; }
 sudo() {
@@ -53,6 +54,7 @@ setup_watchdog() {
   export APP_DIR="$test_root/app" HOME="$test_root/home" FIXTURE="$test_root"
   mkdir -p "$APP_DIR/scripts/ops/blue-green" "$HOME" "$test_root/bin"
   cp scripts/ops/blue-green/route-withdrawal.sh "$APP_DIR/scripts/ops/blue-green/"
+  cp scripts/ops/blue-green/nginx-upstream.sh "$APP_DIR/scripts/ops/blue-green/"
   cp scripts/ops/host-jobs/restore-fence-guard.sh "$test_root/restore-fence-guard.sh"
   sed "s|/etc/nginx/conf.d/aihub-api.conf|$API_CONFIG|g" scripts/ops/host-jobs/container-watchdog.sh >"$test_root/watchdog.sh"
   cat >"$test_root/bin/sudo" <<'STUB'

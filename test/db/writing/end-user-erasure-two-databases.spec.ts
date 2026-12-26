@@ -121,6 +121,7 @@ describe('end-user erasure against the Sandbox runtime database', () => {
     await expect(erase.execute(SUBJECT, 10)).resolves.toEqual({
       erased: 0,
       pending: 1,
+      reason_code: 'chart_store_unavailable',
     });
     const kept = await sandbox.query(
       'SELECT 1 FROM writing_chart_uploads WHERE id = $1',

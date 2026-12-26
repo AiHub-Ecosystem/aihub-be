@@ -87,7 +87,7 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
       idempotency,
     ),
     {
-      finalize: async () => undefined,
+      finalize: async () => 'landed',
       recordUndeliveredResponse: async () => undefined,
     },
     createAdmissionGate({
@@ -108,7 +108,7 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
     authenticated: {
       organizationId,
       apiKeyId: 'ak_writing',
-      environment: 'production',
+      environment: 'production' as const,
       allowedEnvironments: ['production'],
       scopes: ['writing.grade'],
       rateLimitRpm: 60,
@@ -127,7 +127,7 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
         operation,
         organizationId,
         apiKeyId: 'ak_writing',
-        environment: 'production',
+        environment: 'production' as const,
         settled: false,
       },
       setDimensions: () => undefined,
@@ -215,7 +215,7 @@ it('refreshes both Sandbox sets and makes an abandoned hold reclaimable after it
     organizationId: `org_${randomUUID()}`,
     requestId: 'req_sandbox',
     maxConcurrent: 1,
-    environment: 'sandbox',
+    environment: 'sandbox' as const,
   };
   const orgKey = `aihub:v1:inflight:${request.organizationId}`;
   const sandboxKey = 'aihub:v1:inflight:sandbox';

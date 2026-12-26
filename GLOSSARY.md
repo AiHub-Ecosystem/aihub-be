@@ -836,10 +836,15 @@ and one Writing task, owned by an **Organization** and **End-User ID** pair in
 one **Environment**. The learner can return to generated Micro-exercises in the
 session.
 
+**Standalone Long Writing exercise**:
+One independent Writing exercise generated from two to four selected Writing
+errors, owned by an **Organization** and **End-User ID** pair in one
+**Environment**. It has no practice session and retains its exercise snapshot,
+attempts, and grades.
+
 **Micro-exercise**:
-One generated Writing practice task in a **Writing practice session**. Its
-stable AIHUB identity is scoped by the caller's session and exercise index, and
-its provider identity remains downstream evidence.
+One generated Writing practice task. A Micro-exercise may be used independently
+or as one item in a **Writing practice session**.
 
 **Practice attempt**:
 One learner submission for one **Micro-exercise**. It carries the submitted
@@ -875,12 +880,20 @@ question and submitted answer match.
 
 **AIHUB-hosted iframe**:
 The static embed surface served by AIHUB and rendered inside a **Customer Web
-host page**. The iframe exchanges exercise data and learner events with its
-parent through the agreed message protocol and does not hold an AIHUB API key.
+host page**. In relay mode it exchanges exercise data and learner events with its
+parent through the agreed message protocol. In session mode it calls AIHUB with an
+**Embed session** token. It never holds an AIHUB API key.
+
+**Embed session**:
+A short-lived permission for one **AIHUB-hosted iframe** to open one retained
+Writing exercise for one **End-User ID**. The customer backend creates it, and it
+never gives access to answer material or another exercise.
+_Avoid_: practice session (an ordered series of exercises)
 
 **Customer Web host page**:
-The parent window that embeds an **AIHUB-hosted iframe**, calls AIHUB from its
-backend, and relays approved messages between the learner interface and AIHUB.
+The parent window that embeds an **AIHUB-hosted iframe**. In relay mode it calls
+AIHUB from its backend and relays approved messages between the learner interface
+and AIHUB. In session mode it only renders the iframe that its backend requested.
 
 **Writing practice session upstream assignment**:
 The binding of a Sandbox Writing practice session to Writing Dev or Writing

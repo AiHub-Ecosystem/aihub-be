@@ -42,6 +42,8 @@ assert_no_shared_start_minute() {
     /^#/ || NF == 0 { next }
     # The watchdog runs every minute and never takes the host lock.
     /container-watchdog\.sh/ { next }
+    # The Security journal has its own lock and intentionally runs each minute.
+    /ship-security-journal\.sh/ { next }
     {
       if ($3 != "*" || $4 != "*" || $5 != "*") {
         printf "unsupported day field in schedule: %s\n", $0 > "/dev/stderr"
@@ -96,10 +98,23 @@ cp "$repository_root/scripts/ops/host-jobs/finish-host-jobs.sh" \
   "$app_dir/scripts/ops/host-jobs/"
 cp "$repository_root/ops/host-jobs/aihub.crontab" \
   "$app_dir/.aihub-host-jobs-candidate/aihub.crontab"
+mkdir -p "$app_dir/scripts/ops/backups"
 chmod 755 "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" \
   "$app_dir/scripts/ops/logs/prune-deploy-log-snapshots.sh" \
   "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
   "$app_dir/scripts/ops/host-jobs/finish-host-jobs.sh"
+
+# The backup catch-up after an install or restore (#2451): it receives the
+# post-restore marker only from the Restore fence's lift, and its failure is
+# reported without undoing the committed schedule.
+cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "$*" "${AIHUB_BACKUP_POST_RESTORE:-}" >>"$FAKE_BACKUP_CALLS"
+[[ -z "${FAKE_BACKUP_FAIL:-}" ]] || exit 1
+STUB
+chmod 755 "$app_dir/scripts/ops/backups/backup-postgres.sh"
+export FAKE_BACKUP_CALLS="$test_root/backup-calls"
+: >"$FAKE_BACKUP_CALLS"
 
 cat >"$app_dir/scripts/ops/blue-green/blue-green-host.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -186,6 +201,11 @@ if [[ "${FAKE_DOCKER_FAIL_ONCE_SERVICE:-}" == "$service" &&
   : >"$FAKE_DOCKER_FAIL_ONCE_FILE"
   printf 'transient failure\n' >&2
   exit 7
+fi
+if [[ -n "${FAKE_DOCKER_STDOUT_FILE:-}" && "$service" == app-slot-b ]]; then
+  cat "$FAKE_DOCKER_STDOUT_FILE"
+  [[ "${FAKE_DOCKER_STDOUT_EXIT:-0}" == 0 ]] || printf 'usage prune stopped\n' >&2
+  exit "${FAKE_DOCKER_STDOUT_EXIT:-0}"
 fi
 if [[ "${FAKE_DOCKER_FAIL_SERVICE:-}" == "$service" ]] ||
   { [[ -n "${FAKE_DOCKER_FAIL_AFTER_CALLS:-}" ]] &&
@@ -306,6 +326,58 @@ assert_not_contains "$test_root/prune-dry-run.out" 'deploy_log_snapshots='
 assert_contains "$FAKE_DOCKER_CALLS" 'usage:prune --target production --dry-run true'
 assert_contains "$FAKE_DOCKER_CALLS" 'usage:prune --target sandbox --dry-run true'
 
+# A prune reports each phase on its own line (#892). The log keeps the summary
+# of every phase, whatever the exit code, and nothing else from stdout.
+usage_done='{"event":"usage_prune_completed","completed_at":"2026-12-24T02:30:04.000Z","cutoff":"2025-11-24T02:30:00.000Z","cutoff_source":"database","batch_size":1000,"batches":2,"deleted":1001,"dispatch_attempts_deleted":7,"undelivered_responses_deleted":3,"status":"completed"}'
+usage_failed='{"event":"usage_prune_failed","failed_at":"2026-12-24T02:30:04.000Z","cutoff":"2025-11-24T02:30:00.000Z","batch_size":1000,"batches":1,"deleted":1000,"dispatch_attempts_deleted":0,"undelivered_responses_deleted":0,"status":"failed","error_code":"DATABASE_FAILURE"}'
+audit_done='{"event":"writing_chart_revocation_audit_prune_completed","started_at":"2026-12-24T02:30:04.000Z","completed_at":"2026-12-24T02:30:05.000Z","cutoff":"2024-12-24T02:30:04.000Z","cutoff_source":"database","batch_size":1000,"batches":1,"deleted":2,"status":"completed"}'
+audit_failed='{"event":"writing_chart_revocation_audit_prune_failed","failed_at":"2026-12-24T02:30:05.000Z","status":"failed","error_code":"DATABASE_FAILURE"}'
+
+run_prune_with_stdout() {
+  local code=$1 expected_status=$2 run_status
+  shift 2
+  printf '%s\n' "$@" >"$test_root/prune-stdout"
+  : >"$AIHUB_HOST_JOB_LOG"
+  : >"$FAKE_DOCKER_CALLS"
+  rm -f "$home_dir/.aihub-host-job-metrics"/prune-*.prom
+  set +e
+  FAKE_DOCKER_STDOUT_FILE="$test_root/prune-stdout" FAKE_DOCKER_STDOUT_EXIT="$code" \
+    bash "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" prune \
+    >"$test_root/prune.out" 2>&1
+  run_status=$?
+  set -e
+  [[ "$run_status" == "$expected_status" ]]
+  # Sandbox runs whatever Production did.
+  assert_contains "$AIHUB_HOST_JOB_LOG" 'prune sandbox service=app-sandbox exit=0'
+}
+
+run_prune_with_stdout 0 0 '{"event":"usage_prune_started"}' "$usage_done" "$audit_done"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production service=app-slot-b exit=0 $usage_done"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production service=app-slot-b exit=0 $audit_done"
+assert_not_contains "$AIHUB_HOST_JOB_LOG" 'usage_prune_started'
+[[ -e "$home_dir/.aihub-host-job-metrics/prune-success.prom" ]]
+
+run_prune_with_stdout 1 1 "$usage_done" "$audit_failed"
+assert_contains "$AIHUB_HOST_JOB_LOG" 'prune production service=app-slot-b exit=1'
+assert_contains "$AIHUB_HOST_JOB_LOG" 'prune production stderr: usage prune stopped'
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production summary: $usage_done"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production summary: $audit_failed"
+[[ -e "$home_dir/.aihub-host-job-metrics/prune-failure.prom" ]]
+[[ ! -e "$home_dir/.aihub-host-job-metrics/prune-success.prom" ]]
+
+# A later batch failed: the committed progress is kept. Text that is not
+# exactly a summary is not, even when it starts or ends like one.
+run_prune_with_stdout 1 1 \
+  'postgres://private-marker@host failed' \
+  "$usage_failed" \
+  "private-marker $usage_failed" \
+  "${usage_failed%\}},\"detail\":\"private-marker\"}" \
+  "${usage_failed/DATABASE_FAILURE/private-marker}"
+assert_contains "$AIHUB_HOST_JOB_LOG" "prune production summary: $usage_failed"
+assert_not_contains "$AIHUB_HOST_JOB_LOG" 'private-marker'
+[[ "$(grep -c 'prune production summary: ' "$AIHUB_HOST_JOB_LOG")" == 1 ]]
+rm -f "$home_dir/.aihub-host-job-metrics"/prune-*.prom
+
 : >"$FAKE_DOCKER_CALLS"
 : >"$AIHUB_HOST_JOB_LOG"
 set +e
@@ -364,7 +436,7 @@ if [[ -n "$REAL_FLOCK" ]]; then
   wait "$first_pid"
 fi
 
-for job_and_limits in 'quota 900 90000' 'prune 1800 90000' 'report 180 8400' 'ttl-audit 900 90000' 'avatar-sweep 1800 90000' 'chart-upload-sweep 1800 3000' 'speaking-upload-sweep 1800 90000' 'notification-sweep 900 90000' 'registration-sweep 900 90000' 'idempotency-cleanup 900 90000'; do
+for job_and_limits in 'quota 900 90000' 'prune 1800 90000' 'report 180 8400' 'ttl-audit 900 90000' 'avatar-sweep 1800 90000' 'chart-upload-sweep 1800 3000' 'speaking-upload-sweep 1800 90000' 'notification-sweep 900 90000' 'registration-sweep 900 90000' 'idempotency-cleanup 900 90000' 'end-user-erase-sweep 1800 3000'; do
   read -r job expected_timeout expected_max_age <<<"$job_and_limits"
   : >"$FAKE_DOCKER_CALLS"
   APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" "$job" \
@@ -374,6 +446,11 @@ for job_and_limits in 'quota 900 90000' 'prune 1800 90000' 'report 180 8400' 'tt
   fi
   assert_contains "$FAKE_DOCKER_CALLS" "app-slot-b timeout=$expected_timeout"
   assert_contains "$FAKE_DOCKER_CALLS" "app-sandbox timeout=$expected_timeout"
+  # The CLI refuses a Production write that does not name its target.
+  if [[ "$job" != report && "$job" != ttl-audit ]]; then
+    assert_contains "$FAKE_DOCKER_CALLS" ' --target production'
+    assert_contains "$FAKE_DOCKER_CALLS" ' --target sandbox'
+  fi
   success_file="$home_dir/.aihub-host-job-metrics/$job-success.prom"
   assert_contains "$success_file" "aihub_host_job_last_success_timestamp_seconds{task=\"$job\"} "
   assert_contains "$success_file" "aihub_host_job_max_age_seconds{task=\"$job\"} $expected_max_age"
@@ -534,6 +611,9 @@ assert_not_contains "$test_root/install-crontab-failed.out" 'scheduled host job 
 FAKE_EXPECT_SUSPENDED_CRON=true APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
 assert_contains "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" 'CONTAINER_CLI'
 assert_contains "$app_dir/ops/host-jobs/aihub.crontab" 'BEGIN AIHUB MANAGED JOBS'
+# A successful install asks the backup for one catch-up, which decides
+# freshness itself under the backup lock.
+: >"$FAKE_BACKUP_CALLS"
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
 assert_contains "$FAKE_CRONTAB_FILE" '/home/operator/wispace-vault/snapshot.sh'
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' avatar-sweep"
@@ -549,6 +629,19 @@ assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-avatar-sweep.sh'
 [[ "$(grep -c 'host-scheduled-job.sh' "$FAKE_CRONTAB_FILE")" == 11 ]]
 # A second install keeps one separator line instead of adding another.
 [[ "$(grep -c '^$' "$FAKE_CRONTAB_FILE")" == 1 ]]
+assert_contains "$FAKE_BACKUP_CALLS" 'catch-up '
+assert_not_contains "$FAKE_BACKUP_CALLS" 'catch-up 1'
+
+# A stale catch-up that fails is reported while the schedule stays installed.
+: >"$FAKE_BACKUP_CALLS"
+set +e
+FAKE_BACKUP_FAIL=1 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
+  >"$test_root/install-catch-up-failed.out" 2>&1
+install_status=$?
+set -e
+[[ "$install_status" == 0 ]]
+assert_contains "$test_root/install-catch-up-failed.out" 'backup catch-up failed'
+assert_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB MANAGED JOBS'
 
 cp "$FAKE_CRONTAB_FILE" "$test_root/crontab.before-suspend"
 printf '1\n' >"$FAKE_PGREP_REMAINING_FILE"
@@ -566,6 +659,8 @@ assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/host-scheduled-job\.sh'
 assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/backups/backup-postgres\.sh'
+assert_contains "$FAKE_PGREP_PATTERN_FILE" \
+  '/scripts/ops/backups/ship-security-journal\.sh'
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend \
   >"$test_root/suspend-retry.out"
 assert_contains "$test_root/suspend-retry.out" 'already suspended and drained'
@@ -596,6 +691,16 @@ assert_contains "$FAKE_CRONTAB_FILE" '# BEGIN AIHUB MANAGED JOBS'
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
 cmp -s "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
 [[ ! -e "$app_dir/.aihub-host-jobs-state" ]]
+# A plain restore runs the catch-up, but the restore after a fence lift does
+# not: lift takes its own mandatory backup (#2451 story 38).
+: >"$FAKE_BACKUP_CALLS"
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
+[[ "$(grep -c '^catch-up $' "$FAKE_BACKUP_CALLS")" == 1 ]]
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend
+AIHUB_BACKUP_POST_RESTORE=1 APP_DIR="$app_dir" \
+  bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
+[[ "$(grep -c '^catch-up $' "$FAKE_BACKUP_CALLS")" == 1 ]]
 
 # A backup already running at pause time must finish before suspend returns.
 backup_active="$test_root/backup-active"
@@ -711,4 +816,4 @@ APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" su
 assert_contains "$test_root/fence-suspend.out" 'suspended and drained'
 rm "$app_dir/.aihub-restore-fence"
 
-printf 'host installer test passed: smoke rollback, schedule suspend/drain/restore, restore fence\n'
+printf 'host installer test passed: smoke rollback, schedule suspend/drain/restore, backup catch-up, restore fence\n'

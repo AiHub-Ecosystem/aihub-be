@@ -20,6 +20,7 @@ function records(answers: number[]): PendingRegistrationRecordPort & {
       calls.push({ ...input });
       return answers.shift() ?? 0;
     },
+    countRetainedPending: async () => 0,
     close: async () => {
       fake.closed += 1;
     },
@@ -39,11 +40,12 @@ describe('registrations:sweep', () => {
       now: () => NOW,
     });
 
-    expect(summary).toEqual({ deleted: 4, batches: 1 });
+    expect(summary).toEqual({ deleted: 4, batches: 1, retained: 0 });
     expect(lines).toEqual([
       JSON.stringify({
         deleted: 4,
         batches: 1,
+        retained: 0,
         cutoff_source: 'process',
       }),
     ]);

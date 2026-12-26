@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   SpeakingAudioErasureCandidate,
   SpeakingAudioErasureRepositoryPort,
@@ -13,7 +14,7 @@ interface ErasureRow {
   readonly assetId: string;
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly objectKey: string;
   readonly status: string;
   readonly expiresAt: Date;
@@ -69,6 +70,22 @@ export class PostgresSpeakingAudioErasureRepository
             : (row.status as 'open' | 'rejected'),
       }));
     });
+  }
+
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    const where = {
+      organizationId: subject.organizationId,
+      endUserId: subject.endUserId,
+    };
+    return this.transaction(
+      subject.organizationId,
+      async (client) =>
+        (await client.speakingAudioUploadIntent.count({ where })) +
+        (await client.speakingAudioAsset.count({ where })),
+    );
   }
 
   async removeErasedAudio(

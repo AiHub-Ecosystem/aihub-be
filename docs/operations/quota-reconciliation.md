@@ -84,10 +84,24 @@ compare-and-set against the earlier read. A request increment between the read
 and overwrite can be lost temporarily; the next pass repairs it from durable
 usage.
 
+The finalizer also keeps a per-organization spend set beside the counter. Its
+members are digests of request IDs and it expires with the counter's 40-day
+TTL. It is protection state, never billing evidence, and does not replace this
+reconciliation: a crash between the increment and the usage insert is still
+repaired from `usage_records` on the next pass.
+
 The background scrubber uses the configured drift threshold before writing.
 The manual `quota:reconcile` command has no threshold: it rewrites every key,
 including zero counters and the 40-day TTL, making it the operator path for
 exact reconciliation and retained-month backfills.
+
+`--never-lower true` is the restore path ([#2440](https://github.com/AiHub-Ecosystem/aihub-be/issues/2440),
+[ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)):
+a restore leaves the database older than Redis, so this mode raises a missing
+or lower counter to the durable count and keeps a higher surviving one,
+emitting `quota_reconcile_never_lower` with `outcome: preserved` or `raised`.
+A missing key reports `redis_count: null`, never zero. The default without the
+flag is unchanged for the daily job.
 
 ## Rerun and backfill
 
@@ -142,12 +156,15 @@ also include requests still in flight during the run.
 }
 ```
 
-An organization whose durable count is strictly greater than its quota is
-reported with `over_quota: true` and `excess` set to the difference. The
-summary's `status` is `attention` when `drift_requests > 0` or
+An organization whose durable count has reached its quota is reported with
+`over_quota: true` and `excess` set to the difference, which is 0 at the exact
+boundary. An organization with no billable requests in the month is never over
+quota: a quota of 0 means it has no Production access yet
+([ADR-0271](../adr/0271-a-zero-production-quota-means-no-production-access.md)).
+The summary's `status` is `attention` when `drift_requests > 0` or
 `over_quota > 0`, otherwise `healthy`. Any nonzero repaired difference or any
-strict over-quota organization needs operator attention; over-quota policy is
-never changed automatically.
+over-quota organization needs operator attention; over-quota policy is never
+changed automatically.
 
 An over-quota organization is not necessarily over-billed. `billing:statement`
 caps an Organization with Hard stop and a non-null quota at that quota for the
@@ -187,6 +204,92 @@ window.
 When an organization is reported over quota, inspect the durable records and
 the Redis outage/run logs. Do not automatically disable API keys, change the
 quota, or enable `hard_stop_on_quota`; those are deliberate operator actions.
+Make such a change with `org:set-terms`, never with SQL: the command records the
+audit event and purges the cached keys. See
+[Production access for an Organization](deploy-vps.md#production-access-for-an-organization).
+
+## After a quota change
+
+The counter holds only the month's usage; the quota is read with the API key. A
+raised or lowered quota therefore applies to the next request that sees the new
+terms, and the count stays. An Organization that had no quota has no counter:
+its first request under the new quota rebuilds the count from `usage_records`.
+
+One case needs a reconciliation. While the quota is `none`, usage is recorded
+but the counter does not move. If the Organization already had a counter and
+receives a quota again in the same month, that usage is missing from it, so
+admission can let too many requests through. The scrubber repairs the counter at
+its next five-minute pass when the gap is over its drift threshold, and the
+nightly run repairs any gap. To repair it at once, run the reconciliation above:
+preview it first, then apply it. A Hard stop still caps the bill
+([ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)).
+
+## Sustained unverified quota
+
+`AIHUBQuotaUnverifiedSustained` fires when
+`aihub_quota_unverified_records{hard_stop="false"}` stays above zero for
+fifteen minutes. The gauge counts `usage_records` rows with
+`metering_status = 'quota_unverified'` and `created_at` in the last fifteen
+minutes, read from PostgreSQL at scrape time, so the alert means that AIHUB
+keeps recording usage it could not check against a quota. One burst leaves the
+window before the alert fires.
+
+An Organization without Hard stop is admitted while its counter cannot be
+read, and that usage is billable (ADR-0260). Nothing bounds it by the quota
+until the counter is back. An Organization with Hard stop fails closed and its
+bill is capped, so its records appear on the gauge under `hard_stop="true"`
+and never alert.
+
+Limits of the count:
+
+- **A counted record may also have lost its usage.** `metering_status` keeps
+  one value by precedence, and `quota_unverified` comes first (ADR-0016). Check
+  `aihub_metering_incomplete_total` and `usage:report` for the same window.
+- `hard_stop` is the Organization's current setting. Changing it moves that
+  Organization's records from the last fifteen minutes to the other label. A
+  record whose Organization row is missing counts as `hard_stop="false"`.
+- `created_at` of a Speaking grading job's record is when its dispatch started,
+  so a slow job spends less than fifteen minutes in the count.
+- A failed query removes the series instead of reporting zero. If the metric is
+  absent, check PostgreSQL before concluding that quota is verified.
+
+The record does not say whether the counter failed at admission or at the
+increment after the result. Look at the evidence around it:
+
+1. `aihub_redis_unavailable_total{seam="quota"}` rising means the quota counter
+   could not reach Redis. Restore Redis first.
+2. `aihub_quota_counter_seeds_total{outcome="failed"}` rising means a missing
+   counter could not be rebuilt from `usage_records`. Check PostgreSQL.
+3. `quota_unverified` on `speaking_grading_jobs` means the job was already
+   unverified when it was admitted.
+
+   ```sql
+   SELECT job_id, organization_id, created_at
+   FROM speaking_grading_jobs
+   WHERE quota_unverified
+     AND created_at > now() - INTERVAL '1 hour'
+   ORDER BY created_at DESC;
+   ```
+
+To list the affected Organizations:
+
+```sql
+SELECT u.organization_id, u.operation, o.monthly_request_quota,
+       COUNT(*) AS records, SUM(u.billable_requests) AS billable
+FROM usage_records AS u
+LEFT JOIN organizations AS o ON o.id = u.organization_id
+WHERE u.metering_status = 'quota_unverified'
+  AND u.created_at > now() - INTERVAL '1 hour'
+  AND COALESCE(o.hard_stop_on_quota, false) = false
+GROUP BY 1, 2, 3
+ORDER BY records DESC;
+```
+
+Once the counter is readable, run [the reconciliation](#schedule) with
+`--dry-run true`, review it, then run it to restore the counts and see which
+Organizations are over quota. Records already written keep `quota_unverified`:
+they are valid billing evidence and are never rewritten. The alert clears once
+no such record is newer than fifteen minutes.
 
 ## Safety and verification
 

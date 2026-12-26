@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Value } from '@sinclair/typebox/value';
 import { ulid } from 'ulid';
 
@@ -25,9 +26,13 @@ import {
   type SandboxDispatchBudgetPort,
   sandboxBudgetUnavailable,
 } from '@/modules/gateway/public/sandbox-dispatch-budget';
-import { type IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
+import {
+  type IdempotencyExecution,
+  type IdempotencyServicePort,
+} from '@/modules/idempotency/application/idempotency-service.port';
 import {
   SPEAKING_GRADING_JOB_CREATE_OPERATION,
+  createIdempotencyFingerprint,
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
 import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
@@ -113,7 +118,7 @@ export class SubmitSpeakingGradingJob {
 
   async execute(
     input: SubmitSpeakingGradingJobInput,
-  ): Promise<SpeakingGradingJobAcceptedData> {
+  ): Promise<IdempotencyExecution<SpeakingGradingJobAcceptedData>> {
     const { context, authenticated, request } = input;
     const owner = ownerFromContext(context);
     const identityMode = context.identityMode;
@@ -155,44 +160,53 @@ export class SubmitSpeakingGradingJob {
       requestId: context.requestId,
       operation: 'speaking.v2.question-grading',
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      ...(idempotencyKey === undefined
+        ? {}
+        : {
+            idempotencyFingerprint: createIdempotencyFingerprint({
+              organizationId: owner.organizationId,
+              operation: SPEAKING_GRADING_JOB_CREATE_OPERATION,
+              environment: owner.environment,
+              actorId: owner.endUserId,
+              requestBody: request,
+            }),
+          }),
       environment: owner.environment,
       monthlyRequestQuota: authenticated.monthlyRequestQuota,
       hardStopOnQuota: authenticated.hardStopOnQuota,
     };
-    const { result } =
-      await this.idempotency.execute<SpeakingGradingJobAcceptedData>(
-        {
-          organizationId: owner.organizationId,
-          operation: SPEAKING_GRADING_JOB_CREATE_OPERATION,
-          environment: owner.environment,
-          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-          actorId: owner.endUserId,
-          requestBody: request,
-          requestId: context.requestId,
-          timeoutMs: context.operationTimeoutMs,
-          responseStatus: 202,
-          signal: context.signal,
-          deadlineAt: context.deadlineAt,
-          beforeDuplicate: async () => {
-            await this.admitRepeat(admissionInput, owner.organizationId);
-          },
+    return await this.idempotency.execute<SpeakingGradingJobAcceptedData>(
+      {
+        organizationId: owner.organizationId,
+        operation: SPEAKING_GRADING_JOB_CREATE_OPERATION,
+        environment: owner.environment,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        actorId: owner.endUserId,
+        requestBody: request,
+        requestId: context.requestId,
+        timeoutMs: context.operationTimeoutMs,
+        responseStatus: 202,
+        signal: context.signal,
+        deadlineAt: context.deadlineAt,
+        beforeDuplicate: async () => {
+          await this.admitRepeat(admissionInput, owner.organizationId);
         },
-        async () => {
-          if (noProductionAccess) {
-            throw productionAccessRequired();
-          }
-          return this.submit(
-            owner,
-            authenticated,
-            request,
-            admissionInput,
-            identityMode,
-            idempotencyKey,
-          );
-        },
-        (value) => Value.Parse(SpeakingGradingJobAcceptedDataSchema, value),
-      );
-    return result;
+      },
+      async () => {
+        if (noProductionAccess) {
+          throw productionAccessRequired();
+        }
+        return this.submit(
+          owner,
+          authenticated,
+          request,
+          admissionInput,
+          identityMode,
+          idempotencyKey,
+        );
+      },
+      (value) => Value.Parse(SpeakingGradingJobAcceptedDataSchema, value),
+    );
   }
 
   /**
@@ -268,7 +282,7 @@ export class SubmitSpeakingGradingJob {
           this.backlogBounds,
           this.now(),
         ),
-      monthlyQuota: environment === 'sandbox' ? null : quota,
+      monthlyQuota: environment === AIHUB_ENVIRONMENT.sandbox ? null : quota,
       hasQuotaRoom: (inFlight, monthlyUsage) =>
         hasSpeakingQuotaRoom(inFlight, quota ?? 0, monthlyUsage),
       admit: async (monthlyRequestQuota, repeatOnly) => {
@@ -286,7 +300,7 @@ export class SubmitSpeakingGradingJob {
         }
         quotaUnverified = admissionDecision.quotaUnverified === true;
 
-        if (repeatOnly === true || environment !== 'sandbox')
+        if (repeatOnly === true || environment !== AIHUB_ENVIRONMENT.sandbox)
           return { admitted: true };
         let reserved: boolean;
         try {

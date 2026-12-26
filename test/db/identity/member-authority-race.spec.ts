@@ -239,6 +239,7 @@ function createMutation(
     expiresAt: null,
     requiredEntitlements: ['writing'],
     activeKeyLimit: 50,
+    now: () => new Date(),
   });
 }
 
@@ -259,7 +260,7 @@ function rotateMutation(
     retiredAllowedEnvironments: ['production'],
     replacementAllowedEnvironments: ['production'],
     rotatedByUsername: 'rotator',
-    now: NOW,
+    now: () => NOW,
   });
 }
 

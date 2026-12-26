@@ -880,6 +880,7 @@ model SpeakingGradingJob {
   testCode          String?   @map("test_code")
   partResultId      String?   @map("part_result_id")
   idempotencyKey    String?   @map("idempotency_key")
+  idempotencyFingerprint Bytes?   @map("idempotency_fingerprint")
   status            String    @default("queued")
   leaseExpiresAt    DateTime? @map("lease_expires_at") @db.Timestamptz(6)
   dispatchStartedAt DateTime? @map("dispatch_started_at") @db.Timestamptz(6)
@@ -1036,17 +1037,18 @@ model WritingChartRevocationAudit {
   @@map("writing_chart_revocation_audits")
 }
 
-/// Immutable Writing practice-session exercise snapshot, retained until
-/// authorized erasure (ADR-0254 #2411). Value-shape and index constraints are
-/// owned by migration 0099.
+/// Immutable Writing exercise snapshot, retained until authorized erasure
+/// (ADR-0254 #2411, standalone Long Writing #2503). Session identity is set
+/// only for practice-session exercises; scope constraints are owned by the
+/// migrations.
 /// @owner writing
 model WritingPracticeExercise {
   exerciseId     String   @id @map("exercise_id")
   environment    String
   organizationId String   @map("organization_id")
   endUserId      String   @map("end_user_id")
-  sessionId      String   @map("session_id")
-  exerciseIndex  Int      @map("exercise_index")
+  sessionId      String?  @map("session_id")
+  exerciseIndex  Int?     @map("exercise_index")
   meta           Json
   exercise       Json
   plannedTypes   Json     @map("planned_types")
@@ -1142,6 +1144,7 @@ model UsageRecord {
   actorId          String?  @map("actor_id")
   service          String
   operation        String
+  /// The closed set is checked by migration 0119 and validated by 0120 (#242).
   environment      String
   outcome          String
   httpStatus       Int      @map("http_status")
@@ -1341,6 +1344,26 @@ model WebSession {
 
   @@index([userAccountId], map: "web_sessions_user_account_id")
   @@map("web_sessions")
+}
+
+/// The Security journal: restrictive security acts and their Lift entries.
+///
+/// Rows are written in the act's own transaction and shipped off-database
+/// (ADR-0263, ADR-0278). Migration 0117 owns the table, its default
+/// `recorded_at` clock and the partial index over unshipped rows. It has no
+/// foreign keys, so an erasure neither blocks nor cascades with it.
+/// @owner persistence
+model SecurityJournal {
+  id             String    @id
+  act            String
+  organizationId String?   @map("organization_id")
+  userAccountId  String?   @map("user_account_id")
+  recordedAt     DateTime  @default(dbgenerated("clock_timestamp()")) @map("recorded_at") @db.Timestamptz(6)
+  state          Json
+  shippedAt      DateTime? @map("shipped_at") @db.Timestamptz(6)
+
+  @@index([recordedAt, id], map: "security_journal_unshipped_idx", where: raw("(shipped_at IS NULL)"))
+  @@map("security_journal")
 }
 
 /// A correction to one Organization's bill for one UTC month (ADR-0097).

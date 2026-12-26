@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 
 import { bashExecutable } from '../../support/runtime/bash';
 
@@ -64,19 +64,112 @@ describe('CD SSH connection setup', () => {
     expect(configureSsh).toContain('class=%s, status=%s');
     expect(configureSsh).not.toContain('cat "$error_file"');
   });
+
+  // Runs the step against a stand-in that, like ssh, prints a connection error
+  // only when the log level lets it. LogLevel QUIET hid the timeout, so the step
+  // could not classify it and never retried.
+  function runWithTimeouts(timeouts: number) {
+    const root = mkdtempSync(join(tmpdir(), 'cd-ssh-setup-'));
+    try {
+      const run = configureSsh
+        .slice(configureSsh.indexOf('run: |\n') + 'run: |\n'.length)
+        .replace(/^ {10}/gm, '');
+      const standIns = `
+calls=0
+sleep() { :; }
+install() { mkdir -p "\${@: -1}"; }
+curl() { echo 192.0.2.10; }
+timeout() { return 124; }
+ssh() {
+  calls=$((calls + 1))
+  if ((calls > ${timeouts})); then return 0; fi
+  if [[ " $* " == *" LogLevel=ERROR "* ]] || ! grep -q 'LogLevel QUIET' "$2"; then
+    echo 'ssh: connect to host vps.example port 22: Connection timed out' >&2
+  fi
+  return 255
+}
+`;
+      return spawnSync(bashExecutable(), ['-s'], {
+        input: standIns + run,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env['PATH'] ?? '',
+          RUNNER_TEMP: root.replaceAll('\\', '/'),
+          GITHUB_ENV: join(root, 'github-env').replaceAll('\\', '/'),
+          VPS_PRIVATE_KEY: 'stand-in',
+          VPS_KNOWN_HOSTS: 'stand-in',
+          VPS_HOST: 'vps.example',
+          VPS_USER: 'deploy',
+          VPS_PORT: '22',
+        },
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it('retries a connection timeout until the connection opens', () => {
+    const result = runWithTimeouts(2);
+
+    expect(result.stdout).toContain('attempt=2/3');
+    expect(result.stdout).toContain('Opened the authenticated shared SSH');
+    expect(result.status).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain('vps.example');
+  });
+
+  it('reports the runner address, not the host, when every attempt times out', () => {
+    const result = runWithTimeouts(3);
+
+    expect(result.status).toBe(255);
+    expect(result.stderr).toContain(
+      'runner_address=192.0.2.10, host_https=unreachable',
+    );
+    expect(result.stdout + result.stderr).not.toContain('vps.example');
+  });
+});
+
+describe('CD shipping the backup scripts', () => {
+  // The host is not a git checkout: every file the backup reads at runtime
+  // must arrive in the sync step, or the first hourly backup fails after a
+  // deploy (#2451).
+  const sync = step(
+    'Sync deployment files to VPS',
+    'Restore host files and schedule after sync failure',
+  );
+  // The last remote block only chmods and tests the files; every scp line
+  // ships one, and it comes before that block.
+  const copies = sync.slice(0, sync.lastIndexOf("<<'REMOTE'"));
+  const backupScript = readFileSync(
+    resolve(__dirname, '../../../scripts/ops/backups/backup-postgres.sh'),
+    'utf8',
+  );
+
+  it.each([
+    ['sourced helpers', /source "\$SCRIPT_DIR\/([^"]+)"/g],
+    ['SQL files', /SNAPSHOT_SQL="\$SCRIPT_DIR\/([^"]+)"/g],
+    ['cadence helpers', /CADENCE_LIB="\$SCRIPT_DIR\/([^"]+)"/g],
+  ])('ships every %s that backup-postgres.sh reads', (_kind, pattern) => {
+    const reads = [...backupScript.matchAll(pattern)].map((match) => match[1]);
+    expect(reads.length).toBeGreaterThan(0);
+    for (const file of reads) {
+      const shipped = posix.normalize(`scripts/ops/backups/${file}`);
+      expect(copies).toContain(shipped);
+    }
+  });
 });
 
 const TARGET = 'a'.repeat(40);
 const OLDER = 'b'.repeat(40);
 
 it.each([false, true])(
-  'restores sourced route helpers after failed sync (previously present: %s)',
+  'restores sourced blue-green helpers after failed sync (previously present: %s)',
   (previouslyPresent) => {
     const root = mkdtempSync(join(tmpdir(), 'cd-rate-sync-'));
     const backup = join(root, '.aihub-host-jobs-state/sync-backup');
     const helperDir = join(root, 'scripts/ops/blue-green');
     const rateHelper = join(helperDir, 'rate-counter-cutover.sh');
     const routeHelper = join(helperDir, 'route-withdrawal.sh');
+    const nginxHelper = join(helperDir, 'nginx-upstream.sh');
     const hostJobsDir = join(root, 'scripts/ops/host-jobs');
     const watchdog = join(hostJobsDir, 'container-watchdog.sh');
     try {
@@ -96,6 +189,7 @@ it.each([false, true])(
       );
       writeFileSync(rateHelper, 'new rate helper\n');
       writeFileSync(routeHelper, 'new route helper\n');
+      writeFileSync(nginxHelper, 'new nginx helper\n');
       writeFileSync(watchdog, 'new watchdog\n');
       if (previouslyPresent)
         writeFileSync(join(backup, 'container-watchdog.sh'), 'old watchdog\n');
@@ -104,6 +198,8 @@ it.each([false, true])(
           join(backup, 'route-withdrawal.sh'),
           'old route helper\n',
         );
+      if (previouslyPresent)
+        writeFileSync(join(backup, 'nginx-upstream.sh'), 'old nginx helper\n');
       if (previouslyPresent)
         writeFileSync(
           join(backup, 'rate-counter-cutover.sh'),
@@ -137,6 +233,10 @@ it.each([false, true])(
       expect(existsSync(routeHelper)).toBe(previouslyPresent);
       expect(previouslyPresent ? readFileSync(routeHelper, 'utf8') : '').toBe(
         previouslyPresent ? 'old route helper\n' : '',
+      );
+      expect(existsSync(nginxHelper)).toBe(previouslyPresent);
+      expect(previouslyPresent ? readFileSync(nginxHelper, 'utf8') : '').toBe(
+        previouslyPresent ? 'old nginx helper\n' : '',
       );
       expect(existsSync(watchdog)).toBe(previouslyPresent);
       expect(previouslyPresent ? readFileSync(watchdog, 'utf8') : '').toBe(

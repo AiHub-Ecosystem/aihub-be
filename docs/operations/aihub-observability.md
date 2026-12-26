@@ -336,7 +336,25 @@ flowchart LR
 
 The `monitoring` Docker network is the existing `172.27.0.0/16` bridge; its observed gateway is `172.27.0.1`. AIHUB Prometheus reserves `172.27.0.12` on that bridge so the host firewall can allow only this scraper. On the monitoring host, UFW allows TCP from `172.27.0.12` through the `monitoring` bridge to `172.27.0.1:9100` and `172.27.0.1:19100-19106`; its default-deny input policy blocks other sources. No exporter on the monitoring host publishes a host port. Prometheus publishes only `127.0.0.1:9094`; operators reach it with an SSH local forward. #237 owns the shared monitoring stack's configuration source and clean-host recovery, with non-secret configuration versioned in the private monitoring repository. If this Docker network is recreated or its subnet changes, update the reserved address and matching firewall rules before restarting AIHUB Prometheus.
 
-On Production, node_exporter listens on `127.0.0.1:9100`, cAdvisor on `127.0.0.1:19101`, postgres_exporter on `127.0.0.1:9187`, redis_exporter on `127.0.0.1:9121`, and Nginx exposes app metrics on loopback ports `19103` (Production) and `19104` (Sandbox). redis_exporter joins the `backend` network, because `redis-production` and `redis-sandbox` publish no port, and publishes only that loopback port (ADR-0245). Those Nginx listeners proxy only the exact `/metrics` path to the active app slot; all other paths return 404. Public API and Sandbox listeners continue to return 404 for `/metrics`. The restricted key's `authorized_keys` `permitopen` list must allow only the approved loopback destinations `9100`, `19101`, `9187`, `19103`, `19104`, `19105`, and `9121`. The monitoring-host tunnel binds the forwards to `172.27.0.1:19100-19106`, with `19106` forwarding to `9121`. The SSH host key is pinned in a separate `known_hosts` file.
+On Production, node_exporter listens on `127.0.0.1:9100`, cAdvisor on `127.0.0.1:19101`, postgres_exporter on `127.0.0.1:9187`, redis_exporter on `127.0.0.1:9121`, and Nginx exposes app metrics on loopback ports `19103` (Production) and `19104` (Sandbox). redis_exporter joins the `backend` network, because `redis-production` and `redis-sandbox` publish no port, and publishes only that loopback port (ADR-0245). Those Nginx listeners proxy `/metrics/slot-a` and `/metrics/slot-b` to their own deployment slot and the exact `/metrics` path to the routed slot; all other paths return 404. Prometheus scrapes only the two slot paths, as described in [Per-slot application scrape](#per-slot-application-scrape). Public API and Sandbox listeners continue to return 404 for `/metrics`. The restricted key's `authorized_keys` `permitopen` list must allow only the approved loopback destinations `9100`, `19101`, `9187`, `19103`, `19104`, `19105`, and `9121`. The monitoring-host tunnel binds the forwards to `172.27.0.1:19100-19106`, with `19106` forwarding to `9121`. The SSH host key is pinned in a separate `known_hosts` file.
+
+### Per-slot application scrape
+
+Prometheus scrapes each deployment slot as its own target (#2313). Jobs `aihub-production-app` and `aihub-sandbox-app` each have two targets on the existing forward, one per slot, labelled `slot="a"` or `slot="b"` and read through `/metrics/slot-a` or `/metrics/slot-b`. The `aihub_api_slot_*` and `aihub_sandbox_slot_*` upstreams in the tier policies name their own slot whichever slot serves traffic: the blue-green deploy renders each from its `# aihub-slot-scrape` marker at every cutover and rollback, with the slot's port, or with its socket once `AIHUB_SOCKET_DIR` is set (a slot with no container yet gets its future socket). Their `max_fails=0` parameter keeps them out of the deploy scripts that read the active upstream, which match only a bare `server ADDRESS;` line, and `ops/status.sh` skips every upstream whose server line carries the marker.
+
+This keeps each process's cumulative series apart through candidate startup, cutover, a failed-smoke rollback, drain and replacement:
+
+- **Rollback:** a process restored to traffic keeps its own counter history. The routed `/metrics` path used to splice the old process's value into the candidate's series, so an A to B to A rollback raised `AIHUBEmailDeliveryTerminalFailure` with no new failure. No scrape job reads `/metrics` any more; it stays for manual checks and for a Prometheus that has not yet loaded the slot targets.
+- **Drain:** a process still finishing HTTP or background work after traffic switches stays scraped, so its later failures count. Rules apply `rate` or `increase` to each slot's series before they aggregate; the current rules already do, and new rules must keep that order.
+- **Replacement:** two processes running at the same time are always in different slots. A new process in the same slot, the same release or not, starts its counters at 0, which Prometheus reads as a counter reset, not as new events.
+
+A slot with no running process answers `200` with only `aihub_scrape_slot_process_unavailable 1`. An expected stopped or not-yet-started slot therefore keeps `up=1` and pages nothing. `up=0` on a slot target means the Nginx listener, the forward or the tunnel is gone, and `AIHUBMonitoringTargetDown` pages for it. A routed slot that stops answering is caught by `AIHUBEdgeProbeFailed` on its public `/health`. The listeners stay on Production loopback behind the same restricted forwards, ports and firewall rules, so the monitoring boundary is unchanged.
+
+The final-scrape boundary is one scrape interval (30 seconds): an increment a process records after its last successful scrape, just before it exits, is never observed. The drain budget in ADR-0085 keeps a draining process scraped while it works, but this last interval is an accepted loss, not an alert.
+
+The live target count stays within ADR-0085's overlap: each tier has two slot targets, and at most two processes per tier (three application containers in all) emit series at once. Active application series are the per-process series count times the processes running in that tier: the same as before outside a rollout, at most twice it during overlap. Retained series over the 35-day window are at most twice the per-process count per tier, one set per slot, because the only new label, `slot`, has two values derived from the deployment lifecycle. Read both with `count by (job, slot) ({job=~"aihub-(production|sandbox)-app"})` and `prometheus_tsdb_head_series` after rollout.
+
+Roll the change out in this order. Deploy the application first, so both tier policies carry the slot paths, then publish the Prometheus and Sandbox target files as in [Alert rule changes](#alert-rule-changes). Loaded the other way round, the slot targets read `404` and page as down. Adding the `slot` label starts every application series once; the old unlabelled series go stale and the new ones begin at their current value, which `increase` does not count. Until every retained release carries the slot paths, a rollback to a policy rendered before #2313 has no slot paths, so the slot targets of that tier read `404` until the next deploy renders the template.
 
 On the monitoring host, node_exporter listens on `172.27.0.1:9100`. Blackbox exporter has no published port and join only their required private Docker networks. The certificate job probes `api.aihubproduction.com`, `sandbox.aihubproduction.com`, `aihubproduction.com`, `www.aihubproduction.com`, `grafana.aihubproduction.com`, `otel.aihubproduction.com`, `s3.wispace.app`, `api-ielts-writing.aihubproduction.com`, and `api-ielts-speaking.aihubproduction.com` once per hour.
 
@@ -383,7 +401,7 @@ After migration `0051_operator_redis_failures` is applied to the shared `aihub` 
 
 On Production, set `AIHUB_METRICS_BIND_IP=127.0.0.1`, `AIHUB_POSTGRES_EXPORTER_URI=127.0.0.1:5434/aihub?sslmode=disable` (the loopback port `aihub-postgres` publishes, ADR-0246), the secret-file path, and `AIHUB_HOST_JOB_METRICS_DIR` to the operator's `~/.aihub-host-job-metrics` (absolute path). On the monitoring host, point `AIHUB_HOST_JOB_METRICS_DIR` at an empty directory. Set `AIHUB_REDIS_EXPORTER_PASSWORD_FILE` to the exporter password map, owned by the Production account with mode `0400`. Enable `production` and `container-metrics` profiles. On the monitoring host, set `AIHUB_METRICS_BIND_IP=172.27.0.1`, the restricted SSH identity, and its pinned host key; enable the `monitoring` profile. The `.env` file on each host must satisfy Compose interpolation for the complete file, including fields for inactive profiles.
 
-Before the tunnel starts, update the restricted key's `permitopen` entries and the monitoring-host UFW rule for forwarded ports `19103` and `19104`. Keep `sandbox-targets/targets.yml` aligned with `AIHUB_SANDBOX_ENABLED`: leave its target in place when Sandbox is enabled, and replace its contents with `[]` while Sandbox is disabled. Prometheus watches the mounted directory and updates the target set without a restart. Start Production exporters and monitoring-host node/blackbox exporters first. Verify their loopback or private-network `/metrics` endpoints. Start the restricted SSH tunnel and check all five forwarded endpoints when Sandbox is enabled, or the four active endpoints when it is disabled. Verify `curl http://127.0.0.1:19103/metrics` on Production, and verify other paths on that port return 404. When Sandbox is enabled, also check `curl http://127.0.0.1:19104/metrics` and verify other paths return 404. Check both public API hosts still return 404 for `/metrics`. Start `prometheus-aihub` last so the initial target set is available before alert evaluation.
+Before the tunnel starts, update the restricted key's `permitopen` entries and the monitoring-host UFW rule for forwarded ports `19103` and `19104`. Keep `sandbox-targets/targets.yml` aligned with `AIHUB_SANDBOX_ENABLED`: leave its two slot targets in place when Sandbox is enabled, and replace its contents with `[]` while Sandbox is disabled. Prometheus watches the mounted directory and updates the target set without a restart. Start Production exporters and monitoring-host node/blackbox exporters first. Verify their loopback or private-network `/metrics` endpoints. Start the restricted SSH tunnel and check all five forwarded endpoints when Sandbox is enabled, or the four active endpoints when it is disabled. Verify `curl http://127.0.0.1:19103/metrics/slot-a` and `/metrics/slot-b` on Production: the serving slot returns application metrics and a stopped slot returns only `aihub_scrape_slot_process_unavailable 1`. Verify other paths on that port return 404. When Sandbox is enabled, check the same paths on `19104`. Check both public API hosts still return 404 for `/metrics`. Start `prometheus-aihub` last so the initial target set is available before alert evaluation.
 
 Run the repository config checks before rollout:
 
@@ -443,9 +461,23 @@ Use `node_timex_offset_seconds` and `node_timex_sync_status` for Production and 
 
 Use the cAdvisor `name` label to identify the affected `aihub...` container, then inspect `docker stats`, `docker ps -a`, and that container's restart history. cAdvisor has no stopped-container history, so its OOM/restart series are not a complete event log.
 
+`AIHUBContainerRestartLoop` reads the Production cAdvisor job, `aihub-production-containers`. An OOM kill of a Production container fires `AIHUBContainerOOMKilled` from the [container watchdog](container-watchdog.md#oom-kill), not a cAdvisor rule.
+
+**Known gap (#1962):** nothing alerts on an OOM kill or a restart loop of the monitoring host's own containers: Prometheus, Grafana, Tempo and Alertmanager. The monitoring host runs the `monitoring` profile only, so no cAdvisor there produces those series. `AIHUBHostMemoryPressure` still covers that host's memory. Before enabling cAdvisor on it, add its scrape job and rules together, and apply the Docker Engine API containment criterion of [#474](https://github.com/AiHub-Ecosystem/aihub-be/issues/474) to that instance.
+
 ### Process CPU
 
 `AIHUBProcessCpuNearLimit` fires per Production or Sandbox target when the rate of `aihub_process_cpu_seconds_total` is at least 1.2 cores for five minutes. Check the `job` and `instance` labels, compare with event-loop lag and request load, and inspect recent workload or deployment changes. The signal measures Node process CPU; use `docker stats` to inspect the whole container.
+
+### Metering write failures
+
+`AIHUBMeteringWriteFailed` fires on any increase of `aihub_metering_write_failed_total`, per `job` and `reason`. The caller got their response, but the `usage_records` row was not confirmed: `error` means the insert was rejected, `timeout` means it exceeded 100 ms and may still land. `usage:report` reads only rows that exist, so a green report does not show that every graded request has a row.
+
+1. Check PostgreSQL health.
+2. Find the `metering_write_failed` log events. Each carries `record` with the request ID, Organization, API key, operation, environment, outcome, billable count, usage, models and timings.
+3. Look up each `record.requestId` in `usage_records`. If the row exists, nothing is lost.
+4. A missing row whose result AIHUB stored (an idempotency record or a Speaking grading job) is rewritten by the recovery sweep. What it cannot write appears under [Unmetered results](#unmetered-results).
+5. For any other missing row with `billableRequests: 1`, rebuild the charge from the log line with `billing:adjust` (command under [Unmetered results](#unmetered-results)), using the line's Organization, operation and request ID, for the month the request ran or, if that month is closed, the next open one. Never insert into `usage_records` by hand.
 
 ### Unmetered results
 
@@ -552,13 +584,14 @@ A lost subscription cannot let a revoked token through: `isRevoked` always asks 
 ### Prioritized load shedding
 
 `aihub_shed_level` is the level the gateway applies: `0` sheds nothing, `1`
-refuses `best-effort` grading, `2` refuses `standard` as well; `critical` routes
-are never refused. `aihub_shed_requests_total` and `aihub_tier_requests_total`
+refuses `best-effort` grading. `standard` and `critical` routes call no AI
+Service and are never refused. Shedding starts when a dispatch waits out its 2 s
+fair-share bound although its Organization is below its share, not when slots are
+full (ADR-0279); it ends after 20 s below 75% of the adaptive limit. `aihub_shed_requests_total` and `aihub_tier_requests_total`
 are labeled by `tier`, and `aihub:shed_ratio:rate5m` is their ratio per tier and
 per `instance`, so one saturated process is not averaged against an idle peer.
-`AIHUBSheddingSustained` fires when one process refuses more than 20% of one
-tier's arrivals — `best-effort` or `standard` — for ten minutes, and carries
-that `tier` and its `instance`. Read the level, then `aihub:shed_ratio:rate5m`, then the
+`AIHUBSheddingSustained` fires when one process refuses more than 20% of a
+tier's arrivals for ten minutes, and carries that `tier` and its `instance`. Read the level, then `aihub:shed_ratio:rate5m`, then the
 downstream concurrency gauges (`aihub_downstream_concurrency_limit`) and the AI
 Services' own health. Shedding is the correct answer to real saturation; the
 alert exists because ten minutes of it means capacity has to change. The level
@@ -581,7 +614,7 @@ Check the BFF's deployed `client_secret` against the `web-session.json` bundle t
 
 ### Target health
 
-Inspect `/api/v1/targets` through the loopback Prometheus tunnel and check the affected exporter and SSH forward. A target-down alert can indicate either source unavailability or the monitoring path.
+Inspect `/api/v1/targets` through the loopback Prometheus tunnel and check the affected exporter and SSH forward. A target-down alert can indicate either source unavailability or the monitoring path. On `aihub-production-app` and `aihub-sandbox-app`, a stopped slot is not down: it reports `aihub_scrape_slot_process_unavailable 1` with `up=1`, so a down slot target points at the Nginx listener or the forward (see [Per-slot application scrape](#per-slot-application-scrape)).
 
 ### Certificates
 
@@ -697,11 +730,28 @@ clears when attention is newer; infrastructure failures remain
 | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | `quota`, `prune`, `ttl-audit`, `avatar-sweep`, `speaking-upload-sweep`, `notification-sweep`, `registration-sweep`, `idempotency-cleanup` | 25 hours                                |
 | `report`, `postgres-backup`                                                                                                               | 2 hours 20 minutes                      |
+| `security-journal`                                                                                                                        | 5 minutes                               |
 | `chart-upload-sweep`                                                                                                                      | 50 minutes                              |
 | `sandbox-mint-probe` (monitoring host, below)                                                                                             | 5 minutes                               |
 | `alert-rule-drift` (monitoring host, below)                                                                                               | 2 hours 20 minutes                      |
 
+`AIHUBScheduledJobStale` is the escalation: it is `critical` and fires when the
+condition of `AIHUBScheduledJobFailed` has held for 24 hours (#2132). By then,
+fix the job, or open an issue that names the cause and an owner and silence the
+alert for that `task` with a link to it.
+
 `AIHUBScheduledJobFailed` fires as soon as a run's failure is newer than its last success, and clears on the next success. `AIHUBScheduledJobMissed` fires when no success arrived inside the window, which covers a stopped cron, a schedule CD left suspended, a deferred run (`deferred reason=host_job_active` is not a failure), and a host that is down. Faster jobs get two cadences so one run skipped during a deploy does not page. CD also records an unresolved host-job suspension as `aihub_host_jobs_suspended{reason}`; `AIHUBHostJobsSuspended` alerts immediately and names the reason, before the next scheduled job can be missed. Follow [the deployment runbook](deploy-vps.md#scheduled-operator-jobs) to resolve and clear it.
+
+The Postgres backup also exports per-cadence evidence (`aihub_backup_cadence_*`, bounded to two databases and three cadences) from `~/.aihub-backup-state/`. `AIHUBPostgresBackupCadenceMissed` compares each cadence's oldest covered Restore point across both databases against its window (hourly 8400 s, daily 26 h, monthly 32 days), falling back to activation time for a task that never succeeded; an hourly success cannot clear a stale daily or monthly one. `AIHUBPostgresBackupMissingPeriod` follows the count of unresolved periods per database and cadence, so it clears only when each gap is repaired or acknowledged with a reason. The per-period detail stays in the state directory for the operator (`backup-postgres.sh repair|acknowledge`); the deploy runbook's [Postgres backups](deploy-vps.md#postgres-backups) section explains both.
+
+The Security journal shipper keeps the last successfully queried oldest
+unshipped row timestamp per database. A successful empty query clears that
+database's series; a failed query, missing config, or restore fence preserves
+the previous value. Host jobs are suspended during deploys, so a deploy longer
+than five minutes can fire `AIHUBScheduledJobMissed` for `security-journal`;
+the alert clears on the next run. `AIHUBSecurityJournalUnshippedOldest` fires
+when the timestamp is more than five minutes old; no series means there are no
+unshipped rows after a successful query.
 
 Manual reruns with `--from`/`--to`, `--month`, or `--dry-run` write nothing. For either alert, read the newest lines of the job's log ([deploy-vps.md](deploy-vps.md#scheduled-operator-jobs)); the failure detail is there, never in the metric. A task that has never succeeded has no series and cannot alert as missed; after adding a job, check that its success series appears.
 
@@ -828,7 +878,8 @@ standing reserve must be smaller than the environment ceiling. Organization and
 environment concurrency defaults are 1 and 10 through the corresponding
 `AIHUB_SANDBOX_*_MAX_CONCURRENT` settings.
 
-The Operator CLI accepts `sandbox_standing` with `org:grant-entitlement`.
+The Operator CLI accepts `sandbox_standing` with `org:grant-entitlement`, and
+`org:set-terms --entitlements` removes it when the new list leaves it out.
 Existing reservations retain their pool through entitlement changes. New
 reservations read current entitlements directly from the control plane.
 The Organization's own allowance still applies. See

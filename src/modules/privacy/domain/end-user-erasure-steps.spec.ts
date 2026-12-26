@@ -83,6 +83,18 @@ describe('end-user erasure step graph', () => {
     ]);
   });
 
+  // Usage rows are not provider data, so a missing provider contract must not
+  // keep the subject's ID on them (ADR-0231 D5).
+  it('runs Sandbox usage while the assignment erasure waits for the provider', () => {
+    const steps = withPending([
+      'writing_practice_assignments',
+      'writing_provider',
+      'usage_records',
+    ]);
+
+    expect(runnableSteps(steps, 'sandbox')).toEqual(['usage_records']);
+  });
+
   it('reports completed only when every step completed', () => {
     expect(
       workflowStatusFor(END_USER_ERASURE_STEPS.map(() => 'completed')),

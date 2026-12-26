@@ -298,6 +298,11 @@ export const groups: readonly Group[] = [
           organizationId: ORG,
           environment: speakingIntent.environment,
         }),
+      countByEndUser: (client) =>
+        new PostgresSpeakingAudioErasureRepository(client).countByEndUser({
+          organizationId: ORG,
+          endUserId: speakingIntent.endUserId,
+        }),
       removeErasedAudio: (client) =>
         new PostgresSpeakingAudioErasureRepository(client).removeErasedAudio(
           {
@@ -366,6 +371,11 @@ export const groups: readonly Group[] = [
           },
           500,
         ),
+      countByEndUser: (client) =>
+        new PostgresWritingChartUploadRepository(client).countByEndUser({
+          organizationId: ORG,
+          endUserId: chartIntent.endUserId,
+        }),
       removeErasedUpload: (client) =>
         new PostgresWritingChartUploadRepository(client).removeErasedUpload(
           { ...chartIntent, generationKey: null, publicationStartedAt: null },
@@ -415,6 +425,11 @@ export const groups: readonly Group[] = [
         speakingGradingJobs(client).countInFlight({
           organizationId: ORG,
           environment: 'production',
+        }),
+      countByEndUser: (client) =>
+        speakingGradingJobs(client).countByEndUser({
+          organizationId: ORG,
+          endUserId: gradingJob.endUserId,
         }),
       countLiveByEndUser: (client) =>
         speakingGradingJobs(client).countLiveByEndUser({
@@ -530,6 +545,7 @@ export const groups: readonly Group[] = [
           expiresAt: null,
           requiredEntitlements: ['writing'],
           activeKeyLimit: 5,
+          now: () => new Date(),
         }),
       rotateApiKey: (client) =>
         new PostgresOrganizationApiKeyRepository(client).rotateApiKey({
@@ -543,7 +559,7 @@ export const groups: readonly Group[] = [
           retiredAllowedEnvironments: ['production'],
           replacementAllowedEnvironments: ['production'],
           rotatedByUsername: 'rotator',
-          now: NOW,
+          now: () => NOW,
         }),
       revokeApiKey: (client) =>
         new PostgresOrganizationApiKeyRepository(client).revokeApiKey({

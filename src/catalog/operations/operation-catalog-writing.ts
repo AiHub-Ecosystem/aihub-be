@@ -172,10 +172,16 @@ export const WRITING_OPERATIONS = {
     pathParamsSchema: WritingPracticeSessionPathSchema,
     responseContract: PracticeSessionExerciseResponseSchema,
     subjectScopedReplay: true,
-    namedDownstreamErrors: ['INVALID_REQUEST', 'WRITING_SESSION_CONFLICT'],
+    namedDownstreamErrors: [
+      'INVALID_REQUEST',
+      'WRITING_SESSION_CONFLICT',
+      'WRITING_GENERATION_IN_PROGRESS',
+    ],
   },
   'writing.v2.long-writing-exercises.create': {
-    openApi: { summary: 'Create a long Writing exercise' },
+    openApi: {
+      summary: 'Create and retain a standalone Long Writing exercise',
+    },
     method: 'POST',
     path: '/v2/ielts/writing/long-writing-exercises',
     graded: true,
@@ -195,7 +201,12 @@ export const WRITING_OPERATIONS = {
     downstreamPath: '/v2/create-longwriting-exercise',
     requestSchema: CreateLongWritingExerciseRequestSchema,
     responseContract: LongWritingExerciseResponseSchema,
-    namedDownstreamErrors: ['INVALID_REQUEST'],
+    subjectScopedReplay: true,
+    namedDownstreamErrors: [
+      'INVALID_REQUEST',
+      'IDEMPOTENCY_CONFLICT',
+      'WRITING_GENERATION_IN_PROGRESS',
+    ],
   },
   'writing.v2.micro-exercises.grade': {
     openApi: { summary: 'Grade a Writing micro-exercise' },

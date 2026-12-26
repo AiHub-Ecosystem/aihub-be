@@ -81,11 +81,17 @@ beforeAll(async () => {
     }
   }
   const now = () => clockMs;
-  admission = new RedisGradedAdmission(gateway, now);
   counter = new RedisQuotaCounter(metering, () => new Date(clockMs), {
     warn: () => undefined,
     log: () => undefined,
   });
+  admission = new RedisGradedAdmission(
+    gateway,
+    now,
+    Math.random,
+    undefined,
+    counter,
+  );
   reconciliation = new RedisQuotaReconciliationCounter(metering);
 });
 
@@ -192,6 +198,7 @@ class Harness {
 
     const outcome = counter.increment({
       organizationId: this.organizationId,
+      requestId: `req_${randomUUID()}`,
       occurredAt: new Date(done.admittedAtMs),
     });
     const held = this.expected.get(month);
@@ -328,6 +335,7 @@ describe('graded admission quota on a real Redis, model-based', () => {
               for (let index = 0; index < admitted; index += 1) {
                 await counter.increment({
                   organizationId: harness.organizationId,
+                  requestId: `req_${randomUUID()}`,
                 });
               }
               const finalCount = Number(await redis.get(key));

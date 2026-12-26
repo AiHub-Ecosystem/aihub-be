@@ -137,7 +137,7 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
           );
           app.useGlobalFilters(
             new HttpExceptionFilter({
-              finalize: async () => undefined,
+              finalize: async () => 'landed',
               recordUndeliveredResponse: async () => undefined,
             }),
           );

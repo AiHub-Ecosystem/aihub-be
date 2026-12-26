@@ -10,13 +10,14 @@ import { ORGANIZATION_A, ORGANIZATION_B, SHARED_SUBJECT } from './fixtures';
 // nothing. Rows are seeded directly; the repository is real.
 
 const EXERCISE_ID = '123e4567-e89b-52d3-a456-426614174000';
+const STANDALONE_EXERCISE_ID = '123e4567-e89b-52d3-a456-426614174005';
 const EXERCISE_ID_2 = '123e4567-e89b-52d3-a456-426614174001';
 const EXERCISE_ID_3 = '123e4567-e89b-52d3-a456-426614174002';
 const OTHER_ORGANIZATION_EXERCISE_ID = '123e4567-e89b-52d3-a456-426614174003';
 const OTHER_END_USER_EXERCISE_ID = '123e4567-e89b-52d3-a456-426614174004';
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const ownerA = {
-  environment: 'sandbox',
+  environment: 'sandbox' as const,
   organizationId: ORGANIZATION_A,
   endUserId: SHARED_SUBJECT,
 };
@@ -60,6 +61,19 @@ beforeEach(async () => {
       JSON.stringify(['gap_filling']),
     ],
   );
+  await pool.query(
+    `INSERT INTO writing_practice_exercises (
+       exercise_id, environment, organization_id, end_user_id, session_id,
+       exercise_index, meta, exercise, planned_types
+     ) VALUES ($1, 'sandbox', $2, $3, NULL, NULL, $4, $5, '[]')`,
+    [
+      STANDALONE_EXERCISE_ID,
+      ORGANIZATION_A,
+      SHARED_SUBJECT,
+      JSON.stringify({ id: 'provider-long', type: 'long_writing' }),
+      JSON.stringify([{ questions_no: 1 }]),
+    ],
+  );
 });
 
 describe('writing practice exercises tenant isolation', () => {
@@ -70,18 +84,24 @@ describe('writing practice exercises tenant isolation', () => {
       exerciseId: EXERCISE_ID,
       sessionId: SESSION_ID,
     });
+    await expect(
+      exercises.findByIdForOwner(ownerA, STANDALONE_EXERCISE_ID),
+    ).resolves.toMatchObject({ exerciseId: STANDALONE_EXERCISE_ID });
   });
 
   it.each([
     ['organization', { ...ownerA, organizationId: ORGANIZATION_B }],
     ['end user', { ...ownerA, endUserId: 'another-subject' }],
-    ['environment', { ...ownerA, environment: 'production' }],
+    ['environment', { ...ownerA, environment: 'production' as const }],
   ] as const)('hides the exercise from another %s', async (_label, owner) => {
     await expect(
       exercises.findByIdForOwner(owner, EXERCISE_ID),
     ).resolves.toBeUndefined();
     await expect(
       exercises.findByOwnerAndSessionIndex(owner, SESSION_ID, 1),
+    ).resolves.toBeUndefined();
+    await expect(
+      exercises.findByIdForOwner(owner, STANDALONE_EXERCISE_ID),
     ).resolves.toBeUndefined();
   });
 
@@ -107,6 +127,9 @@ describe('writing practice exercises tenant isolation', () => {
     await expect(
       exercises.findByIdForOwner(ownerA, EXERCISE_ID),
     ).resolves.toMatchObject({ exerciseId: EXERCISE_ID });
+    await expect(
+      exercises.findByIdForOwner(ownerA, STANDALONE_EXERCISE_ID),
+    ).resolves.toMatchObject({ exerciseId: STANDALONE_EXERCISE_ID });
 
     await expect(
       exercises.eraseByEndUser(
@@ -116,7 +139,7 @@ describe('writing practice exercises tenant isolation', () => {
         },
         10,
       ),
-    ).resolves.toBe(1);
+    ).resolves.toBe(2);
   });
 
   it('erases the subject in bounded stable batches and preserves other subjects', async () => {
@@ -161,7 +184,7 @@ describe('writing practice exercises tenant isolation', () => {
       endUserId: SHARED_SUBJECT,
     };
     await expect(exercises.eraseByEndUser(subject, 2)).resolves.toBe(2);
-    await expect(exercises.eraseByEndUser(subject, 2)).resolves.toBe(1);
+    await expect(exercises.eraseByEndUser(subject, 2)).resolves.toBe(2);
     await expect(exercises.eraseByEndUser(subject, 2)).resolves.toBe(0);
 
     const survivors = await pool.query<{

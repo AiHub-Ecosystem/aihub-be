@@ -1,10 +1,13 @@
 import { storageUnavailable } from '@/common/errors/upload-errors';
 import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
+import {
   type SpeakingAudioAsset,
   type SpeakingAudioContentType,
   type SpeakingAudioEnvironment,
   type SpeakingAudioUploadIntent,
-  isSpeakingAudioContentType,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import {
@@ -19,6 +22,12 @@ import type {
   SpeakingAudioCleanupCandidate,
   SpeakingAudioUploadOwner,
 } from './speaking-audio-upload.port';
+
+/** The environments an asset may be bound to; the storage layer refuses others. */
+const BINDABLE_ENVIRONMENTS: readonly AihubEnvironment[] = [
+  AIHUB_ENVIRONMENT.production,
+  AIHUB_ENVIRONMENT.sandbox,
+];
 
 export type CorePublished = PubBase<
   SpeakingAudioContentType,
@@ -36,10 +45,9 @@ export type CoreLookup = LookupBase<
 export type CoreOwner = OwnerBase<SpeakingAudioEnvironment>;
 
 export function speakingOwner(owner: CoreOwner): SpeakingAudioUploadOwner {
-  const environment: string = owner.environment;
   if (
     owner.organizationId === undefined ||
-    (environment !== 'production' && environment !== 'sandbox')
+    !BINDABLE_ENVIRONMENTS.includes(owner.environment)
   ) {
     throw storageUnavailable(
       'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
@@ -109,35 +117,6 @@ export function coreAsset(
     retentionExpiresAt: asset.retentionExpiresAt,
     imageUrl: '',
     created,
-  };
-}
-
-export function speakingCleanupIntent(
-  candidate: CoreCandidate,
-): SpeakingAudioUploadIntent | undefined {
-  if (
-    candidate.kind !== 'intent' ||
-    candidate.organizationId === undefined ||
-    candidate.endUserId === undefined ||
-    candidate.contentType === undefined ||
-    !isSpeakingAudioContentType(candidate.contentType) ||
-    candidate.byteSize === undefined ||
-    candidate.expiresAt === undefined ||
-    (candidate.status !== 'open' && candidate.status !== 'rejected')
-  ) {
-    return undefined;
-  }
-  return {
-    assetId: candidate.assetId,
-    organizationId: candidate.organizationId,
-    endUserId: candidate.endUserId,
-    environment: candidate.environment,
-    objectKey: candidate.publishedKey,
-    contentType: candidate.contentType,
-    byteSize: candidate.byteSize,
-    createdAt: candidate.createdAt,
-    expiresAt: candidate.expiresAt,
-    status: candidate.status,
   };
 }
 

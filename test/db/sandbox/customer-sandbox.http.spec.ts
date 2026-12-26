@@ -51,6 +51,7 @@ import {
 import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 import { waitFor } from '../shared/wait-for';
 import {
+  SHARED_SUBJECT,
   createTenantIdentity,
   signUserAssertion,
 } from '../tenant-isolation/fixtures';
@@ -213,6 +214,10 @@ beforeAll(async () => {
   await controlPlane.query(
     `GRANT EXECUTE ON FUNCTION public.aihub_current_organization()
      TO ${controlPlaneReaderRole}`,
+  );
+  await controlPlane.query(
+    `GRANT SELECT (organization_id, end_user_id, status)
+     ON end_user_erasure_workflows TO ${controlPlaneReaderRole}`,
   );
   const controlPlaneReaderUrl = new URL(testDatabaseUrl());
   controlPlaneReaderUrl.username = controlPlaneReaderRole;
@@ -1167,6 +1172,29 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
         [ORGANIZATION_ID],
       ),
     ).resolves.toMatchObject({ rows: [{ operation: 'writing.task2.grade' }] });
+  });
+
+  it('refuses a learner whose erasure was started on the Production control plane', async () => {
+    const operationId = `eue_${ulid()}`;
+    await controlPlane.query(
+      `INSERT INTO end_user_erasure_workflows
+         (operation_id, organization_id, end_user_id, reason, requested_by)
+       VALUES ($1, $2, $3, 'support-reference', 'operator_1')`,
+      [operationId, ORGANIZATION_ID, SHARED_SUBJECT],
+    );
+    try {
+      const refused = await grade('sandbox-http-erasure-fence');
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({
+        error: { code: 'END_USER_ERASURE_IN_PROGRESS', retryable: false },
+      });
+      expect(downstreamCalls).toBe(0);
+    } finally {
+      await controlPlane.query(
+        'DELETE FROM end_user_erasure_workflows WHERE operation_id = $1',
+        [operationId],
+      );
+    }
   });
 
   it('issues a trial key on Production and grades only bound Sandbox Task 2 requests within its budget', async () => {

@@ -30,6 +30,8 @@ import { eventually, postgresThroughProxy, redisTarget } from './fault-targets';
 // The compound case of #2019: the AI Service hangs and PostgreSQL is slow
 // while one Organization sends far more gradings than its permits allow.
 const LOAD = 120;
+// Gradings already waiting on the hung AI Service when PostgreSQL slows down.
+const HELD = 5;
 const MAX_CONCURRENT = 20;
 const GRADING_TIMEOUT_MS = OPERATION_CATALOG['writing.task1.grade'].timeoutMs;
 // Every caller hears back by the operation deadline plus time to unwind.
@@ -37,10 +39,10 @@ const ANSWER_BOUND_MS = GRADING_TIMEOUT_MS + 5_000;
 // ponytail: provisional heap ceiling for this load; #398 owns capacity sizing
 // and replaces it with a measured per-process budget.
 const HEAP_GROWTH_BOUND_BYTES = 200 * 1024 * 1024;
-// Saturating the AI origin raises shedding to level 2, which refuses every
-// grading (best-effort). Once the slots free, each level comes down after
-// `recoverAfterMs` below the recovery share, and a published level outlives
-// that by up to 15 s in Redis (SHARED_LEVEL_TTL_SECONDS).
+// If the AI origin sheds, every grading (best-effort) is refused until the
+// origin has stayed below the recovery share for `recoverAfterMs`, and a
+// published level outlives that by up to 15 s in Redis
+// (SHARED_LEVEL_TTL_SECONDS). The rest is room for the circuit breaker's probe.
 const RECOVERY_BOUND_MS = 2 * SHEDDING_POLICY.recoverAfterMs + 15_000 + 10_000;
 const RECOVERY_REFUSALS = ['SERVICE_OVERLOADED', 'AI_SERVICE_UNAVAILABLE'];
 const SLOW_POSTGRES_MS = 50;
@@ -175,7 +177,6 @@ describe('compound dependency fault under load in one app process', () => {
     );
 
     providerHangs = true;
-    await postgres.setMode('slow');
     let peakHeap = heapBefore;
     let peakDownstreamQueued = 0;
     let sampling = true;
@@ -202,9 +203,17 @@ describe('compound dependency fault under load in one app process', () => {
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
     })();
-    const answers = await Promise.all(
-      Array.from({ length: LOAD }, () => grade(app, tenant)),
-    );
+    // Hold some gradings on the hung AI Service before PostgreSQL slows down.
+    // The burst can need more connections than the pool has; the pool's
+    // starvation breaker then opens and refuses every caller before the AI
+    // Service, so the compound fault never happens (seen twice in CI).
+    const held = Array.from({ length: HELD }, () => grade(app, tenant));
+    await eventually(async () => providerInFlight === HELD, 10_000);
+    await postgres.setMode('slow');
+    const answers = await Promise.all([
+      ...held,
+      ...Array.from({ length: LOAD - HELD }, () => grade(app, tenant)),
+    ]);
     sampling = false;
     await sampler;
 

@@ -44,6 +44,7 @@ export function holdAcknowledgements(gate: Promise<void>, onlyFirst = false) {
 export class HeartbeatTestContext {
   harness!: WalHarness;
   errors!: { mock: { calls: unknown[][] } } & { mockRestore: () => void };
+  logs!: { mock: { calls: unknown[][] } } & { mockRestore: () => void };
   private restoreTransport: (() => void) | undefined;
 
   installTransport(): void {
@@ -58,6 +59,7 @@ export class HeartbeatTestContext {
     jest.useFakeTimers();
     this.harness = new WalHarness();
     this.errors = jest.spyOn(Logger.prototype, 'error');
+    this.logs = jest.spyOn(Logger.prototype, 'log');
     this.harness.senderTimeoutMs = 6_000;
   }
 
@@ -69,6 +71,7 @@ export class HeartbeatTestContext {
     await stopping;
     jest.useRealTimers();
     this.errors.mockRestore();
+    this.logs.mockRestore();
   }
 
   async reconnect(): Promise<void> {

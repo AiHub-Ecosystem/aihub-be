@@ -405,6 +405,37 @@ Between steps 2 and 5 the key set holds two keys. Every assertion must then carr
 
 If the private key is believed to be exposed, do steps 1–3 immediately and step 5 straight after, accepting that assertions minted in the last hour stop working. Nothing outside the sandbox is affected.
 
+## Sandbox keys on the Production hostname
+
+On `https://api.aihubproduction.com`, nginx sends a request whose `X-API-Key`
+starts with `aihub_sandbox_` to the Sandbox container, with
+`sandbox.aihubproduction.com` as its host
+([ADR-0277](../adr/0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)).
+Everything else goes to Production, including `aihub_sk_` keys and requests
+without a key. The prefix never authorizes: Sandbox still verifies the key.
+
+The routing lives in `ops/nginx/aihub-api.conf`. The blue-green script keeps its
+Sandbox line only while a Sandbox policy is live, so with Sandbox disabled those
+keys reach Production and are refused there. A Production rollback to a release
+from before the routing does the same until the next deploy. The Sandbox gates
+cover this traffic too
+([details](container-watchdog.md#sandbox-keys-on-the-production-hostname)).
+
+After a deploy, prove the routing with each bare prefix, which is not a key. The
+route calls no AI service:
+
+```bash
+for prefix in aihub_sandbox_ aihub_prod_; do
+  curl -s -o /dev/null -w "$prefix %{http_code}\n" -X POST \
+    -H 'content-type: application/json' -d '{}' -H "X-API-Key: $prefix" \
+    https://api.aihubproduction.com/v1/sandbox/assertions
+done
+```
+
+`aihub_sandbox_` must answer `401`: Sandbox received the request and refused the
+key. `aihub_prod_` must answer `404`: the route does not exist in Production. A
+`404` for both means Sandbox keys are not routed.
+
 ## Writing practice session routing
 
 ### Cutover from allowlist-only routing
@@ -443,7 +474,9 @@ route then answers `503 AI_SERVICE_UNAVAILABLE` with
 to automatic recovery after a failed cutover or drain, and to manual rollback.
 The script changes only the nginx policy. Stored assignments and the Dev pause
 state stay in PostgreSQL across the rollback.
-After the reload the script probes the route on the public edge. If the block
+The same reload blocks the route for Sandbox keys on the Production hostname
+([details](container-watchdog.md#sandbox-keys-on-the-production-hostname)).
+After the reload the script probes the route on both hostnames. If the block
 is not proven, an automatic recovery fails with
 `practice-session block not verified on sandbox`, and a manual rollback returns
 to the release that was serving. Either way, block the route through the
@@ -453,7 +486,8 @@ traffic reaches the older image.
 The route reopens when an assignment-aware release serves Sandbox again from
 the synced template or from its own retained policy. If the script warns that
 a compatible slot's policy still keeps the block, restore the location from
-`ops/nginx/sandbox.conf` through the same procedure.
+`ops/nginx/sandbox.conf` through the same procedure. The next deploy or route
+change then removes the matching gate from the Production policy.
 
 ### Pause and resume Writing Dev
 

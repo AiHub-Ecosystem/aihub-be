@@ -27,6 +27,7 @@ import {
   rethrowDatabaseFailure,
   revokeAccountSessions,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 /** Carries a dry run's report out of the transaction it rolls back. */
 class DryRunRollback extends Error {
@@ -248,6 +249,11 @@ export class PostgresUserAccountClosureRepository
       action: 'user_account.closed',
       fromStatus,
       toStatus: 'closed',
+    });
+    await recordSecurityJournalEntry(transaction, {
+      act: 'user.closed',
+      userAccountId: input.userAccountId,
+      state: { reason },
     });
     return {
       kind: 'closed',

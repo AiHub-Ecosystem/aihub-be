@@ -1,3 +1,4 @@
+import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
@@ -192,6 +193,31 @@ export function validateSpeakingV2Result(
   if (!Value.Check(schema, value)) {
     throw contractViolation(
       'normalized Speaking v2 response failed validation',
+    );
+  }
+}
+
+/**
+ * Refuses an aggregation that identifies another Part or Test than the one
+ * requested (#2301): it may belong to another Organization. The provider's own
+ * value is compared, not the parsed one, because parsing drops invisible
+ * characters and would make two different IDs equal.
+ */
+export function requireRequestedResult(
+  rawBody: unknown,
+  idField: 'part_result_id' | 'test_id',
+  requestedId: string | undefined,
+): void {
+  if (requestedId === undefined) {
+    throw internalError(
+      `Speaking v2 aggregation adapter requires the requested ${idField} to parse a response`,
+    );
+  }
+  const data = isRecord(rawBody) ? rawBody['data'] : undefined;
+  const meta = isRecord(data) ? data['meta'] : undefined;
+  if (!isRecord(meta) || meta[idField] !== requestedId) {
+    throw contractViolation(
+      `response ${idField} does not match the requested ${idField}`,
     );
   }
 }

@@ -1,5 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+
+import { ORGANIZATION_AUDIT_ACTIONS } from '@/contracts/organization/audit-event';
 
 /**
  * Holds the schema's intent visible in the fast lane. It asserts about a
@@ -189,5 +191,25 @@ describe('organization audit event migration', () => {
     expect(migration).toContain("'organization.entitlement_granted'");
     expect(migration).toContain("'organization.identity_config_set'");
     expect(migration).toContain("'api_key.revoked'");
+  });
+
+  it('keeps the newest action constraint equal to the published actions', async () => {
+    const root = join(__dirname, '../../../../../prisma/migrations');
+    const constraint =
+      /ADD CONSTRAINT organization_audit_events_action_check CHECK \(action IN \((?<actions>[^)]*)\)/u;
+    let newest: string | undefined;
+    for (const directory of (await readdir(root)).sort()) {
+      if (!/^\d/u.test(directory)) continue;
+      const migration = await readFile(
+        join(root, directory, 'migration.sql'),
+        'utf8',
+      );
+      newest = constraint.exec(migration)?.groups?.['actions'] ?? newest;
+    }
+
+    const allowed = [...(newest ?? '').matchAll(/'(?<action>[^']+)'/gu)].map(
+      (match) => match.groups?.['action'],
+    );
+    expect(new Set(allowed)).toEqual(new Set(ORGANIZATION_AUDIT_ACTIONS));
   });
 });

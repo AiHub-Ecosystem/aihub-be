@@ -1,6 +1,6 @@
 # ADR-0061: One module owns the Metering record and its completion
 
-- Status: Accepted; timing clauses amended by [ADR-0089](0089-ingress-based-request-timing.md); a recovery sweep added as a second writer by [ADR-0257](0257-recover-unmetered-results-from-evidence-stored-with-the-result.md)
+- Status: Accepted; timing clauses amended by [ADR-0089](0089-ingress-based-request-timing.md); a recovery sweep added as a second writer by [ADR-0257](0257-recover-unmetered-results-from-evidence-stored-with-the-result.md); evidence settles only on a durable row (amended 2026-12-24, #945)
 - Related issue: #181
 - Related: [ADR-0016](0016-metering-boundary-and-billing-evidence.md), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0058](0058-concurrency-permit-is-acquired-and-released-by-one-unit.md)
 
@@ -70,3 +70,29 @@ ADR-0089: success and failure now share the Fastify ingress clock, while
 The one-call-twice case is still covered by a behaviour test that calls the
 filter twice and asserts a single record, so the guarantee is proven at the
 boundary rather than against the claiming mechanism.
+
+## Amendment (2026-12-24, #945): settled means the row is durable
+
+Evidence was marked settled before its write, and the finalizer swallowed
+insert failures. A request whose usage row was lost looked recorded.
+
+- `finalize` reports what became of the row: `landed`, `failed` or `timeout`.
+  It still never rejects because of a failed write, so the customer response
+  does not change.
+- Only `landed` settles the evidence. A timed-out insert may still land, so it
+  counts as unconfirmed.
+- Two callers still cannot write one request at once: the second waits for the
+  write in flight.
+- After a write that did not land, the next completion call writes the first
+  completion again. The first completion decides the record, so an error raised
+  after a successful grading cannot replace the charge. The insert keeps one
+  row per request ID and the quota counter counts a request once.
+- A background completion whose row did not land rejects and stays unsettled.
+- When AIHUB cannot record who owns a synchronous Speaking result, the request
+  now leaves its non-billable record, with the usage the provider reported.
+  ADR-0016 already asked for one record per authenticated request.
+
+Durable recovery is unchanged. The sweep of ADR-0257 rebuilds the row for a
+result AIHUB stored. Synchronous Speaking stores no result, so a usage row lost
+after a successful synchronous Speaking grading is reported by
+`aihub_metering_write_failed_total` and has no source to rebuild it from.

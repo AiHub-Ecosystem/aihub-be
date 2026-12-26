@@ -232,6 +232,23 @@ describe('WebSessionService.createWebSession password hash upgrade', () => {
     expect(test.state.accounts.get(USER_ID)?.passwordHash).toBe(OLD_HASH);
   });
 
+  it('counts invalid MFA through the shared credential rejection path', async () => {
+    const test = harness({ kind: 'invalid' });
+
+    await expect(
+      test.service.createWebSession(
+        { email: EMAIL, password: PASSWORD, mfa_code: 'bad' },
+        '203.0.113.7',
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_CREDENTIALS_INVALID' });
+
+    expect(test.state.webSessions.size).toBe(0);
+    expect(test.updatePasswordHash).not.toHaveBeenCalled();
+    expect(test.securityEvents).toEqual([
+      { event: 'login_failed', userAccountId: USER_ID, occurredAt: NOW },
+    ]);
+  });
+
   it('fails closed when persisting the upgraded hash fails', async () => {
     const test = harness();
     test.updatePasswordHash.mockRejectedValue(new Error('storage unavailable'));
@@ -283,6 +300,47 @@ describe('WebSessionService verification sign-in failures', () => {
       ]);
     },
   );
+
+  it('shares the bound claim and issues at most one Web Session', async () => {
+    const test = harness();
+    const binding = 'b'.repeat(43);
+    test.state.accounts.get(USER_ID)!.status = 'pending_verification';
+    test.state.verificationTokens.set('hash:verification-token', {
+      tokenId: 'evt_test',
+      userId: USER_ID,
+      expiresAt: new Date(NOW.getTime() + 86_400_000),
+      browserBindingHash: `hash:${binding}`,
+      consumedAt: undefined,
+      consumedReason: undefined,
+      signedInAt: undefined,
+      requiresPassword: true,
+      passwordFailures: 0,
+    });
+    const input = {
+      token: 'verification-token',
+      browserBinding: binding,
+      password: PASSWORD,
+    };
+
+    await expect(
+      test.service.createWebSessionFromVerification(input),
+    ).resolves.toEqual({
+      token: 'web-session-token',
+      expiresAt: new Date(NOW.getTime() + 86_400_000),
+    });
+    await expect(
+      test.service.createWebSessionFromVerification(input),
+    ).resolves.toBeUndefined();
+
+    expect(test.state.webSessions.size).toBe(1);
+    expect(test.securityEvents).toEqual([
+      {
+        event: 'verification_sign_in',
+        userAccountId: USER_ID,
+        occurredAt: NOW,
+      },
+    ]);
+  });
 });
 
 describe('WebSessionService access token session identity', () => {

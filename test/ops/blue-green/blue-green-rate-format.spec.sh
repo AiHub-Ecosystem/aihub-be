@@ -84,6 +84,8 @@ HISTORY_FILE="$STATE_DIR/history.tsv"
 DEPLOY_ENV="$STATE_DIR/deploy.env"
 new_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 old_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+# Separate from rate_format_cutover's `local old_sha` (dynamic scoping in bash).
+rollback_target_sha="$old_sha"
 rollback_nginx_config=retained.conf
 rollback_compose_file=retained.yml
 sandbox_routed=true
@@ -97,9 +99,15 @@ other_slot() { printf 'b\n'; }
 service_for_slot() { printf '%s-%s\n' "$1" "$2"; }
 container_id() { printf '%s\n' "$1"; }
 container_running() { [[ "$running" == true ]]; }
-container_revision() { printf '%s\n' "$new_sha"; }
+container_revision() { [[ "$1" == production-b && "$failure" != wrong_revision ]] && printf '%s\n' "$rollback_target_sha" || printf '%s\n' "$new_sha"; }
 ensure_local_image() { :; }
 rate_counter_format() { [[ "$1" != image && !( "$candidate" == true && "$1" == production-b ) ]] && printf '%s\n' "$FORMAT_OUT" || printf '%s\n' "$FORMAT_IN"; }
+verify_container_release_identity() {
+  local id="$1" expected_sha="$2" expected_image="$3"
+  [[ "$(sudo -n docker inspect --format '{{.Config.Image}}' "$id")" == "$expected_image" ]] || return 1
+  [[ "$(container_revision "$id")" == "$expected_sha" ]] || return 1
+  printf '%s\n' "$expected_image"
+}
 retain_live_nginx() { :; }
 write_pending() { touch "$PENDING_FILE"; }
 clear_pending() { rm "$PENDING_FILE"; }
@@ -159,8 +167,9 @@ apply_slots() {
   opened=true
 }
 for action in deploy rollback; do
-  for failure in none gate stop writer candidate wrong_image time dependencies verification restarted_writer reopen retain history; do
+  for failure in none gate stop writer candidate wrong_image wrong_revision time dependencies verification restarted_writer reopen retain history; do
     [[ "$action:$failure" != rollback:retain ]] || continue
+    [[ "$action:$failure" != deploy:wrong_revision ]] || continue
     rm -f "$STATE_DIR/rate-maintenance-production" "$PENDING_FILE"
     AIHUB_IMAGE=image
     compose=(compose_stub)

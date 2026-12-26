@@ -121,7 +121,7 @@ export async function buildPostmanCollection(
         key: 'baseUrl',
         value: baseUrl,
         description:
-          'Production API base URL; select Sandbox in OpenAPI to test.',
+          'API base URL. Use a Sandbox API key to test; a Production key runs in Production.',
       },
       { key: 'apiKey', value: 'REPLACE_WITH_A_VALID_ORGANIZATION_API_KEY' },
       {

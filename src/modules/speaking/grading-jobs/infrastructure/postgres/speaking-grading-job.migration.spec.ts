@@ -2,6 +2,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 describe('Speaking grading jobs migration', () => {
+  it('stores a bounded idempotency fingerprint with each keyed job', () => {
+    const sql = readFileSync(
+      join(
+        __dirname,
+        '../../../../../../prisma/migrations/0112_speaking_job_idempotency_fingerprint/migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain('ADD COLUMN idempotency_fingerprint bytea');
+  });
+
   it('stores durable jobs with bounded status, concurrency and sweep indexes', () => {
     const sql = readFileSync(
       join(

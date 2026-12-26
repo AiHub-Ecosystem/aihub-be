@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { ExecutionContext } from '@nestjs/common';
 import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 
@@ -46,7 +47,7 @@ class RecordingAuthenticator implements ApiKeyAuthenticatorPort {
 
   async authenticate(input: {
     value: string;
-    environment: string;
+    environment: AihubEnvironment;
     clientIp: string;
     forceFresh?: boolean;
   }): Promise<typeof AUTHENTICATED> {

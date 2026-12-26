@@ -1,6 +1,7 @@
 import { LogicalReplicationService } from 'pg-logical-replication';
 
 import { EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
+import { sample } from '../../../../../../../test/support/metrics/metric-sample';
 import { RECONNECT_DELAY_MS } from './email-outbox-wal.admission';
 
 import {
@@ -143,7 +144,9 @@ describe('email outbox WAL standby-status heartbeat', () => {
   });
 
   it('cleans up heartbeat work when subscription fails', async () => {
-    ctx.harness.rejectSubscription = true;
+    ctx.harness.subscriptionErrors.push(
+      new Error('could not start WAL streaming'),
+    );
     ctx.harness.begin();
     await pumpUntil(
       () =>
@@ -162,6 +165,59 @@ describe('email outbox WAL standby-status heartbeat', () => {
     await pump();
     expect(ctx.harness.clients[1]?.connection.acks).toEqual([ACKED_LSN]);
   });
+
+  it.each([
+    ['another process owns the slot', '55006', 'standby'],
+    ['the publication is missing', '42704', 'cannot_consume'],
+  ] as const)(
+    'reports %s and logs only state transitions',
+    async (_description, code, expectedState) => {
+      const subscriptionError = Object.assign(
+        new Error('replication subscription failed'),
+        { code },
+      );
+      ctx.harness.subscriptionErrors.push(subscriptionError, subscriptionError);
+      ctx.harness.begin();
+      await pumpUntil(
+        () =>
+          events(ctx.logs, 'email_outbox_wal_consumer_state_changed').some(
+            ([entry]) =>
+              typeof entry === 'object' &&
+              entry !== null &&
+              (entry as { state?: unknown }).state === expectedState,
+          ) ||
+          events(ctx.errors, 'email_outbox_wal_connection_failed').some(
+            ([entry]) =>
+              typeof entry === 'object' &&
+              entry !== null &&
+              (entry as { state?: unknown }).state === expectedState,
+          ),
+      );
+
+      expect(
+        await sample('aihub_email_outbox_wal_consumer_state', {
+          state: expectedState,
+        }),
+      ).toBe('1');
+      expect(
+        await sample('aihub_email_outbox_wal_consumer_state', {
+          state: expectedState === 'standby' ? 'cannot_consume' : 'standby',
+        }),
+      ).toBe('0');
+
+      await ctx.reconnect();
+      const transitions = [
+        ...events(ctx.logs, 'email_outbox_wal_consumer_state_changed'),
+        ...events(ctx.errors, 'email_outbox_wal_connection_failed'),
+      ].filter(
+        ([entry]) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          (entry as { state?: unknown }).state === expectedState,
+      );
+      expect(transitions).toHaveLength(1);
+    },
+  );
 
   it('stops the schedule at shutdown and never sends afterwards', async () => {
     await ctx.harness.start();

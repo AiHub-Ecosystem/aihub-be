@@ -1,0 +1,6 @@
+{
+  "calibratedFrom": "https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51629768867",
+  "workload": "victim=3rps:writing_task2+speaking_json+speaking_v2_part phases=20/120/30s stub=2000ms redis=60ms",
+  "p95Ratio": 1.05,
+  "minimumAcceptedShare": 1
+}

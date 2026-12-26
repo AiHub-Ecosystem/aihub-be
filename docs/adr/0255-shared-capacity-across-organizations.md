@@ -164,6 +164,20 @@ value is taken from measured ownership-query capacity (latency and pool wait
 at the maximum array size, per the #398 scenario). Over-limit input is
 rejected before the ownership query. No guessed interim cap is shipped.
 
+**Measured value (#2420, accepted by the owner on 2026-12-26): 512
+identifiers in each list.** [Run 51819798366](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51819798366)
+compared 16 to 7,912 identifiers on three runners. Up to 1,024 per request the
+event loop was not slower and CPU rose 4% to 11% over 16; at 4,096 the event loop
+slowed and CPU rose 34% to 55%. A Test can send both lists, so
+512 each stays inside 1,024. The numbers are in
+[the capacity benchmark](../operations/capacity-benchmark.md#speaking-v2-identifier-maximum).
+
+This narrows a published `/v2` request, which the release gate treats as
+breaking. It ships in 2.36.0 as an accepted change, not in a new major, on this
+evidence: the learner with the most results in Production owns 43 responses and 8
+Parts, and a request may name only results that its learner owns. A list above 512
+could only repeat identifiers. Rolling back restores the unbounded lists.
+
 ### 10. Invalid Signed User Assertions get a bounded pre-admission budget
 
 Today a holder of one valid API key can spend JWKS resolution and

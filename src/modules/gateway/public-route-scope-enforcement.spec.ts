@@ -9,7 +9,11 @@ import {
 } from '@nestjs/common/constants';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { publicRouteEntries } from '@/catalog/public-routes';
+import {
+  type CallerAuth,
+  PUBLIC_ROUTES,
+  publicRouteEntries,
+} from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { routePathsFromMetadata } from '../../../test/support/fixtures/route-handler-statuses';
 import {
@@ -21,12 +25,24 @@ import {
   REQUIRED_API_KEY_SCOPE_METADATA,
   REQUIRED_OPERATION_METADATA,
   RequireApiKeyScope,
+  SandboxApiKeyGuard,
+  SandboxDemoKeyValidationGuard,
+  SandboxManagementGuard,
+  SandboxTrialClientGuard,
+  UserAccessJwtGuard,
+  WebSessionClientGuard,
 } from '../../../test/support/gateway/cross-module-identity';
 import { getOwnPrototypeMethod } from '../../../test/support/gateway/own-prototype-method';
 
 type Handler = (...args: never[]) => unknown;
 interface Controller_ {
   readonly prototype: object;
+  readonly name: string;
+}
+interface ServedRoute {
+  readonly controller: Controller_;
+  readonly handler: Handler;
+  readonly file: string;
 }
 
 const SOURCE_ROOT = join(__dirname, '../..');
@@ -120,31 +136,27 @@ function enforcedScopes(
   return undefined;
 }
 
-async function loadControllers(): Promise<Controller_[]> {
+async function loadServedRoutes(): Promise<Map<string, ServedRoute>> {
   const files = readdirSync(SOURCE_ROOT, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.controller.ts'))
     .sort();
-  const controllers: Controller_[] = [];
+  const served = new Map<string, ServedRoute>();
   for (const file of files) {
     const loaded: unknown = await import(join(SOURCE_ROOT, file));
-    controllers.push(
-      ...Object.values(loaded as Record<string, unknown>).filter(isController),
-    );
+    for (const controller of Object.values(
+      loaded as Record<string, unknown>,
+    ).filter(isController)) {
+      for (const [key, handler] of routesServedBy(controller)) {
+        served.set(key, { controller, handler, file });
+      }
+    }
   }
-  return controllers;
+  return served;
 }
 
 describe('API-key route scope enforcement', () => {
   it('has a guard chain that checks the scope every API-key route declares', async () => {
-    const served = new Map<
-      string,
-      { controller: Controller_; handler: Handler }
-    >();
-    for (const controller of await loadControllers()) {
-      for (const [key, handler] of routesServedBy(controller)) {
-        served.set(key, { controller, handler });
-      }
-    }
+    const served = await loadServedRoutes();
 
     const unenforced: Record<string, string> = {};
     for (const [routeId, route] of publicRouteEntries()) {
@@ -153,10 +165,7 @@ describe('API-key route scope enforcement', () => {
       }
       const entries = compatibleRoutePaths(routeId)
         .map((path) => served.get(`${route.method} ${path}`))
-        .filter(
-          (entry): entry is { controller: Controller_; handler: Handler } =>
-            entry !== undefined,
-        );
+        .filter((entry): entry is ServedRoute => entry !== undefined);
       const enforced = entries
         .map((entry) => enforcedScopes(entry.controller, entry.handler))
         .find((scopes): scopes is readonly string[] => scopes !== undefined);
@@ -205,5 +214,246 @@ describe('API-key route scope enforcement', () => {
         ),
       ).toBeUndefined();
     });
+  });
+});
+
+interface CallerAuthExpectation {
+  readonly requiredGroups: readonly (readonly unknown[])[];
+  readonly allowedCredentialGuards: readonly unknown[];
+}
+
+const API_KEY_GUARDS: readonly unknown[] = [
+  ApiKeyGuard,
+  ApiKeyUserIdentityGuard,
+  PracticeContentApiKeyGuard,
+  SandboxApiKeyGuard,
+];
+const BFF_SECRET_GUARDS: readonly unknown[] = [
+  WebSessionClientGuard,
+  SandboxTrialClientGuard,
+];
+const REQUIRED_CREDENTIAL_GUARDS: readonly unknown[] = [
+  UserAccessJwtGuard,
+  ...API_KEY_GUARDS,
+  ...BFF_SECRET_GUARDS,
+  SandboxDemoKeyValidationGuard,
+];
+
+/** A missing key in this map fails type-check when `CallerAuth` grows. */
+const EXPECTATION_BY_CALLER_AUTH = {
+  bearer: {
+    requiredGroups: [[UserAccessJwtGuard]],
+    allowedCredentialGuards: [UserAccessJwtGuard],
+  },
+  none: { requiredGroups: [], allowedCredentialGuards: [] },
+  'bff-client-secret': {
+    // `sandbox.demo-key.trial` checks a derived BFF secret so its issuance
+    // credential stays distinct from the Web Session client secret.
+    requiredGroups: [BFF_SECRET_GUARDS],
+    allowedCredentialGuards: BFF_SECRET_GUARDS,
+  },
+  'bff-api-key': {
+    requiredGroups: [[WebSessionClientGuard], [SandboxDemoKeyValidationGuard]],
+    allowedCredentialGuards: [
+      WebSessionClientGuard,
+      SandboxDemoKeyValidationGuard,
+    ],
+  },
+  'bff-dpop': {
+    requiredGroups: [[WebSessionClientGuard], [UserAccessJwtGuard]],
+    allowedCredentialGuards: [WebSessionClientGuard, UserAccessJwtGuard],
+  },
+  'refresh-cookie': {
+    // The refresh cookie is validated inside the route handler; only optional
+    // BFF client detection may run beside it.
+    requiredGroups: [],
+    allowedCredentialGuards: [],
+  },
+  'api-key': {
+    requiredGroups: [API_KEY_GUARDS],
+    allowedCredentialGuards: API_KEY_GUARDS,
+  },
+} satisfies Record<CallerAuth, CallerAuthExpectation>;
+
+function guardName(guard: unknown): string {
+  return typeof guard === 'function' ? guard.name : String(guard);
+}
+
+function guardChain(controller: Controller_, handler: Handler): unknown[] {
+  return [...guardsOn(controller), ...guardsOn(handler)];
+}
+
+function authMismatch(
+  callerAuth: string,
+  guards: readonly unknown[],
+): string | undefined {
+  const expectation: CallerAuthExpectation | undefined = (
+    EXPECTATION_BY_CALLER_AUTH as Record<
+      string,
+      CallerAuthExpectation | undefined
+    >
+  )[callerAuth];
+  if (expectation === undefined) {
+    return `no expected authentication for ${callerAuth}`;
+  }
+  const missing = expectation.requiredGroups
+    .filter((group) => !group.some((guard) => guards.includes(guard)))
+    .map((group) => group.map(guardName).join(' or '));
+  const forbidden = guards
+    .filter(
+      (guard) =>
+        REQUIRED_CREDENTIAL_GUARDS.includes(guard) &&
+        !expectation.allowedCredentialGuards.includes(guard),
+    )
+    .map(guardName);
+  if (missing.length === 0 && forbidden.length === 0) return undefined;
+  return [
+    ...(missing.length > 0 ? [`missing ${missing.join(', ')}`] : []),
+    ...(forbidden.length > 0 ? [`forbidden ${forbidden.join(', ')}`] : []),
+  ].join('; ');
+}
+
+/** `none` routes must not read an authenticated caller's key or identity. */
+const NONE_AUTH_READ_EXCEPTIONS: Readonly<Record<string, string>> = {};
+
+describe('public route caller-auth parity', () => {
+  it('matches every declared callerAuth to the guards the real handlers run', async () => {
+    const served = await loadServedRoutes();
+    const mismatches: Record<string, string> = {};
+    let checked = 0;
+
+    for (const [routeId, route] of publicRouteEntries()) {
+      checked++;
+      for (const path of compatibleRoutePaths(routeId)) {
+        const entry = served.get(`${route.method} ${path}`);
+        const key = `${routeId} ${route.method} ${path}`;
+        if (entry === undefined) {
+          mismatches[key] = 'no controller handler serves this path';
+          continue;
+        }
+        const mismatch = authMismatch(
+          route.callerAuth,
+          guardChain(entry.controller, entry.handler),
+        );
+        if (mismatch !== undefined) mismatches[key] = mismatch;
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(mismatches).toEqual({});
+  });
+
+  it('keeps none routes free of required credential guards and authenticated caller context', async () => {
+    const served = await loadServedRoutes();
+    const violations: Record<string, string> = {};
+    let checked = 0;
+
+    for (const [routeId, route] of publicRouteEntries()) {
+      if (route.callerAuth !== 'none') continue;
+      checked++;
+      for (const path of compatibleRoutePaths(routeId)) {
+        const entry = served.get(`${route.method} ${path}`);
+        if (entry === undefined) continue;
+        const required = guardChain(entry.controller, entry.handler).filter(
+          (guard) => REQUIRED_CREDENTIAL_GUARDS.includes(guard),
+        );
+        const readsAuth = /getAuthenticatedApiKey|aihubAuth|aihubIdentity/.test(
+          entry.handler.toString(),
+        );
+        if (
+          required.length > 0 ||
+          (readsAuth && !Object.hasOwn(NONE_AUTH_READ_EXCEPTIONS, routeId))
+        ) {
+          violations[routeId] = [
+            ...(required.length > 0
+              ? [`required guard ${required.map(guardName).join(', ')}`]
+              : []),
+            ...(readsAuth ? ['reads authenticated caller context'] : []),
+          ].join('; ');
+        }
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(
+      Object.keys(NONE_AUTH_READ_EXCEPTIONS).filter(
+        (id) => !Object.hasOwn(PUBLIC_ROUTES, id),
+      ),
+    ).toEqual([]);
+    expect(violations).toEqual({});
+  });
+
+  it('requires SandboxManagementGuard on Identity controllers serving Organization bearer routes', async () => {
+    const served = await loadServedRoutes();
+    const missing: Record<string, string[]> = {};
+    let checked = 0;
+
+    for (const [routeId, route] of publicRouteEntries()) {
+      if (
+        route.callerAuth !== 'bearer' ||
+        (route.organizationResolution !== 'path' &&
+          route.organizationResolution !== 'caller')
+      ) {
+        continue;
+      }
+      checked++;
+      for (const path of compatibleRoutePaths(routeId)) {
+        const entry = served.get(`${route.method} ${path}`);
+        if (
+          entry === undefined ||
+          !entry.file.startsWith('modules/identity/')
+        ) {
+          continue;
+        }
+        if (!guardsOn(entry.controller).includes(SandboxManagementGuard)) {
+          (missing[entry.controller.name] ??= []).push(routeId);
+        }
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(missing).toEqual({});
+  });
+
+  it('validates the refresh cookie in the flow of each refresh-cookie route', async () => {
+    const served = await loadServedRoutes();
+    const missing: string[] = [];
+    let checked = 0;
+
+    for (const [routeId, route] of publicRouteEntries()) {
+      if (route.callerAuth !== 'refresh-cookie') continue;
+      checked++;
+      const handlers = compatibleRoutePaths(routeId).map(
+        (path) => served.get(`${route.method} ${path}`)?.handler,
+      );
+      if (
+        handlers.length === 0 ||
+        handlers.some(
+          (handler) =>
+            handler === undefined ||
+            !handler.toString().includes('refreshCookieFrom'),
+        )
+      ) {
+        missing.push(routeId);
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+  });
+
+  it('fails a deliberately mismatched caller-auth declaration and guard chain', () => {
+    expect(authMismatch('bearer', [ApiKeyGuard])).toContain(
+      'missing UserAccessJwtGuard',
+    );
+    expect(authMismatch('bearer', [ApiKeyGuard])).toContain(
+      'forbidden ApiKeyGuard',
+    );
+    expect(authMismatch('none', [UserAccessJwtGuard])).toContain(
+      'forbidden UserAccessJwtGuard',
+    );
+    expect(authMismatch('undeclared-auth', [])).toContain(
+      'no expected authentication for undeclared-auth',
+    );
   });
 });

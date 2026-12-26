@@ -1,4 +1,5 @@
 import type { CallerAuth } from '@/catalog/public-routes';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   type PublicApiMajorCollectorRow,
   type PublicApiMajorCoverage,
@@ -89,7 +90,7 @@ export interface PublicApiMajorWindow {
 }
 
 export interface PublicApiMajorTotalRow {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly major: number;
   readonly requestCount: number;
   readonly failureCount: number;
@@ -98,7 +99,7 @@ export interface PublicApiMajorTotalRow {
 }
 
 export interface PublicApiMajorOrganizationRow {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly major: number;
   readonly organizationId: string;
   readonly requestCount: number;
@@ -106,7 +107,7 @@ export interface PublicApiMajorOrganizationRow {
 }
 
 export interface PublicApiMajorUnattributedTotalRow {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly major: number;
   readonly callerKind: string;
   readonly requestCount: number;
@@ -129,7 +130,10 @@ export interface PublicApiMajorUsageRepositoryPort {
    * Adds these counts to the day rows of this process's Environment and
    * extends its collection record, in one transaction.
    */
-  add(environment: string, write: PublicApiMajorUsageWrite): Promise<void>;
+  add(
+    environment: AihubEnvironment,
+    write: PublicApiMajorUsageWrite,
+  ): Promise<void>;
   snapshot(window: PublicApiMajorWindow): Promise<PublicApiMajorSnapshot>;
   close?(): Promise<void>;
 }
@@ -152,7 +156,7 @@ export interface PublicApiMajorReport {
   /** The earliest day any row exists for, so a reader sees what was retained. */
   readonly coverageStartDay: string | undefined;
   readonly majors: readonly {
-    readonly environment: string;
+    readonly environment: AihubEnvironment;
     readonly major: number;
     readonly requestCount: number;
     readonly failureCount: number;
@@ -397,7 +401,7 @@ export function buildPublicApiMajorReport(
   input: PublicApiMajorSnapshot & {
     readonly window: PublicApiMajorWindow;
     /** The Environment whose database the snapshot was read from. */
-    readonly environment: string;
+    readonly environment: AihubEnvironment;
   },
 ): PublicApiMajorReport {
   const majors = [...input.totals]

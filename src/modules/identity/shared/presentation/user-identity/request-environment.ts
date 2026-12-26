@@ -1,16 +1,15 @@
 import type { FastifyRequest } from 'fastify';
 
 import { AppError } from '@/common/errors/app-error';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/application/request-environment-config.port';
 
+export type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 export type { RequestEnvironmentConfig } from '@/modules/identity/shared/application/request-environment-config.port';
-
-export type AihubEnvironment =
-  | 'development'
-  | 'staging'
-  | 'production'
-  | 'sandbox';
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
 
@@ -26,7 +25,7 @@ function configuredHosts(
 
   if (scope === 'sandbox') {
     for (const server of PUBLIC_API_SERVERS) {
-      if (server.environment === 'sandbox') {
+      if (server.environment === AIHUB_ENVIRONMENT.sandbox) {
         hosts.set(server.hostname, server.environment);
       }
     }
@@ -34,14 +33,14 @@ function configuredHosts(
     if (sandboxHost !== undefined) {
       const hostname = normalizeHostname(sandboxHost);
       if (hostname.length > 0) {
-        hosts.set(hostname, 'sandbox');
+        hosts.set(hostname, AIHUB_ENVIRONMENT.sandbox);
       }
     }
     return hosts;
   }
 
   for (const server of PUBLIC_API_SERVERS) {
-    if (server.environment === 'production') {
+    if (server.environment === AIHUB_ENVIRONMENT.production) {
       hosts.set(server.hostname, server.environment);
     }
   }
@@ -49,21 +48,21 @@ function configuredHosts(
   if (productionHost !== undefined) {
     const hostname = normalizeHostname(productionHost);
     if (hostname.length > 0) {
-      hosts.set(hostname, 'production');
+      hosts.set(hostname, AIHUB_ENVIRONMENT.production);
     }
   }
   const stagingHost = config.AIHUB_STAGING_HOST;
   if (stagingHost !== undefined) {
     const hostname = normalizeHostname(stagingHost);
     if (hostname.length > 0) {
-      hosts.set(hostname, 'staging');
+      hosts.set(hostname, AIHUB_ENVIRONMENT.staging);
     }
   }
   const devHost = config.AIHUB_DEVELOPMENT_HOST;
   if (devHost !== undefined) {
     const hostname = normalizeHostname(devHost);
     if (hostname.length > 0) {
-      hosts.set(hostname, 'development');
+      hosts.set(hostname, AIHUB_ENVIRONMENT.development);
     }
   }
   return hosts;
@@ -94,7 +93,7 @@ export function resolveAihubEnvironment(
     LOCAL_HOSTNAMES.has(hostname) &&
     (config.NODE_ENV === 'development' || config.NODE_ENV === 'test')
   ) {
-    return 'development';
+    return AIHUB_ENVIRONMENT.development;
   }
 
   throw new AppError({

@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Type } from '@sinclair/typebox';
@@ -136,7 +137,7 @@ describe('Writing /v2 grading HTTP flow', () => {
       })
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue({
-        async authenticate({ environment }: { environment: string }) {
+        async authenticate({ environment }: { environment: AihubEnvironment }) {
           return {
             organizationId: ORGANIZATION_ID,
             apiKeyId: 'ak_writing_v2',

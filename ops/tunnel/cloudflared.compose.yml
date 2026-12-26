@@ -1,0 +1,34 @@
+# The production host's end of the Cloudflare Tunnel that CI and CD use for SSH
+# (#2533). It only opens connections outwards; no public port is added. See
+# "SSH through the Cloudflare Tunnel" in docs/operations/deploy-vps.md.
+name: aihub-cloudflared
+
+services:
+  cloudflared:
+    container_name: aihub-cloudflared
+    # Keep the version equal to scripts/ci/deploy/route-ssh-through-tunnel.sh.
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --metrics
+      - 127.0.0.1:20241
+      - run
+      - --token-file
+      - /etc/cloudflared/token
+    # The tunnel's target is sshd on the host's own loopback.
+    network_mode: host
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 128m
+    pids_limit: 100
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    volumes:
+      - ./token:/etc/cloudflared/token:ro

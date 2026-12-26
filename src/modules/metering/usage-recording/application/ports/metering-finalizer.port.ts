@@ -1,4 +1,5 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { UndeliveredResponseRecord } from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
 
 export type MeteringOutcome =
@@ -46,7 +47,7 @@ export interface MeteringFinalizeInput {
   readonly apiKeyId: string;
   readonly actorId?: string;
   readonly operation: OperationId;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: MeteringOutcome;
   readonly httpStatus: number;
   readonly errorCode?: string;
@@ -64,8 +65,15 @@ export interface MeteringFinalizeInput {
   /** Defaults to `response`. */
   readonly billingBasis?: BillingBasis;
   /**
+   * Called once the quota mutation is done and the record's status is decided,
+   * before the write and whatever its outcome. For a caller settling a quota
+   * reservation, which a lost row must not leave in place (ADR-0159).
+   */
+  readonly onRecordResolved?: (status: MeteringStatus) => void;
+  /**
    * Called with the status the record was finally written with, after every
-   * mutation the finalizer applies.
+   * mutation the finalizer applies. Not called when the usage write fails or
+   * times out, because no row is confirmed (#646).
    *
    * The port returns `void`, so without this a reader that needs the persisted
    * status has no way to learn it and recomputes one that can disagree with
@@ -86,8 +94,21 @@ export interface MeteringFinalizeInput {
   readonly connectionAbortedBeforeResponse?: boolean;
 }
 
+/**
+ * What became of the usage row. Only `landed` confirms a durable record.
+ * `failed` left no row; `timeout` stopped waiting for an insert that may
+ * still land, so a caller must treat it as unconfirmed (#945).
+ */
+export type MeteringWriteResult = 'landed' | 'failed' | 'timeout';
+
 export interface MeteringFinalizerPort {
-  finalize(input: MeteringFinalizeInput): Promise<void>;
+  /**
+   * Writes the record and reports whether its row is durable. A failed write
+   * is a result, not a rejection, so it never reaches the customer response.
+   * Finalizing the same request again is safe: the insert keeps one row per
+   * request ID and the quota counter counts a request once.
+   */
+  finalize(input: MeteringFinalizeInput): Promise<MeteringWriteResult>;
   /**
    * Records an Undelivered response detected after the Metering record was
    * already written (the client left while the reply was being sent).
@@ -111,7 +132,7 @@ export interface StoredMeteringEvidence {
   readonly apiKeyId: string;
   readonly actorId?: string;
   readonly operation: OperationId;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: MeteringOutcome;
   readonly httpStatus: number;
   readonly usage?: MeteringUsage;

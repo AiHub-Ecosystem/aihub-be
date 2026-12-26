@@ -87,8 +87,8 @@ import {
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import {
-  QUOTA_COUNTER_SEED,
-  type QuotaCounterSeedPort,
+  QUOTA_COUNTER,
+  type QuotaCounterPort,
 } from '@/modules/metering/public/quota-counter';
 import {
   METERING_FINALIZER,
@@ -214,10 +214,16 @@ export const GATEWAY_PROVIDERS: Provider[] = [
     provide: GRADED_ADMISSION,
     useFactory: (
       client: RedisGatewayClient | undefined,
-      seeder: QuotaCounterSeedPort | undefined,
+      quotaCounter: QuotaCounterPort,
     ): RedisGradedAdmission =>
-      new RedisGradedAdmission(client, undefined, undefined, undefined, seeder),
-    inject: [REDIS_GATEWAY_CLIENT, QUOTA_COUNTER_SEED],
+      new RedisGradedAdmission(
+        client,
+        undefined,
+        undefined,
+        undefined,
+        quotaCounter,
+      ),
+    inject: [REDIS_GATEWAY_CLIENT, QUOTA_COUNTER],
   },
   {
     provide: DOWNSTREAM_RETRY_BUDGET,
@@ -257,6 +263,7 @@ export const GATEWAY_PROVIDERS: Provider[] = [
           holdMs: configuration.AIHUB_PROCESS_PRESSURE_HOLD_MS,
         },
         configuration.AIHUB_PROCESS_PRESSURE_SAMPLE_MS,
+        configuration.AIHUB_PROCESS_PRESSURE_COUNT_ONLY,
       ),
     inject: [appConfig.KEY],
   },

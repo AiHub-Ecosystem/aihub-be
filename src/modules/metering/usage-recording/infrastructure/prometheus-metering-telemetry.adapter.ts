@@ -29,6 +29,10 @@ const writeFailures = new Counter({
   labelNames: ['reason'],
   registers: [registry],
 });
+// Present at zero from boot, so increase() sees the first lost write (#646).
+for (const reason of ['error', 'timeout'] as const) {
+  writeFailures.inc({ reason }, 0);
+}
 
 const workerDispatchAttempts = new Counter({
   name: 'aihub_worker_dispatch_attempts_total',

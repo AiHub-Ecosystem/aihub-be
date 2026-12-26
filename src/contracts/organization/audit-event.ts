@@ -18,6 +18,7 @@ export const ORGANIZATION_AUDIT_ACTIONS = [
   'organization.identity_config_set',
   'organization.identity_issuer_released',
   'organization.entitlement_granted',
+  'organization.terms_changed',
   'organization.writing_embed_origin_added',
   'organization.writing_embed_origin_removed',
   'invitation.sent',

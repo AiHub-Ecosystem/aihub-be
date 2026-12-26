@@ -201,7 +201,7 @@ describe('buildPublicApiMajorReport', () => {
   const WINDOW = { fromDay: '2026-10-01', toDay: '2026-10-29' };
   const AS_OF = at('2026-10-28T12:00:00Z');
   const TOTAL = {
-    environment: 'production',
+    environment: 'production' as const,
     major: 1,
     requestCount: 10,
     failureCount: 2,
@@ -209,7 +209,7 @@ describe('buildPublicApiMajorReport', () => {
     unattributedFailureCount: 1,
   };
   const COLLECTOR = {
-    environment: 'production',
+    environment: 'production' as const,
     startedAt: at('2026-09-30T00:00:00Z'),
     coveredThrough: at('2026-10-28T11:59:40Z'),
     stoppedCleanlyAt: null,
@@ -218,13 +218,13 @@ describe('buildPublicApiMajorReport', () => {
   it('groups totals by major and Environment and lists Organizations per major', () => {
     const report = buildPublicApiMajorReport({
       window: WINDOW,
-      environment: 'production',
+      environment: 'production' as const,
       asOf: AS_OF,
       coverageStartDay: '2026-10-05',
       totals: [TOTAL],
       organizations: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           organizationId: 'org_a',
           requestCount: 7,
@@ -233,7 +233,7 @@ describe('buildPublicApiMajorReport', () => {
       ],
       unattributed: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           callerKind: 'bearer',
           requestCount: 3,
@@ -250,7 +250,7 @@ describe('buildPublicApiMajorReport', () => {
       coverageStartDay: '2026-10-05',
       coverage: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           verdict: 'complete',
           inconclusiveDays: [],
           uncleanExitDays: [],
@@ -258,7 +258,7 @@ describe('buildPublicApiMajorReport', () => {
       ],
       majors: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           requestCount: 10,
           failureCount: 2,
@@ -281,14 +281,14 @@ describe('buildPublicApiMajorReport', () => {
   it('reports unattributed counts a release without the breakdown wrote as unclassified', () => {
     const report = buildPublicApiMajorReport({
       window: WINDOW,
-      environment: 'production',
+      environment: 'production' as const,
       asOf: AS_OF,
       coverageStartDay: undefined,
       totals: [TOTAL],
       organizations: [],
       unattributed: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           callerKind: 'api-key',
           requestCount: 1,
@@ -308,16 +308,19 @@ describe('buildPublicApiMajorReport', () => {
   it('marks only the Environment and days of a dropped interval inconclusive', () => {
     const report = buildPublicApiMajorReport({
       window: WINDOW,
-      environment: 'production',
+      environment: 'production' as const,
       asOf: AS_OF,
       coverageStartDay: undefined,
-      totals: [TOTAL, { ...TOTAL, environment: 'sandbox' }],
+      totals: [TOTAL, { ...TOTAL, environment: 'sandbox' as const }],
       organizations: [],
       unattributed: [],
-      collectors: [COLLECTOR, { ...COLLECTOR, environment: 'sandbox' }],
+      collectors: [
+        COLLECTOR,
+        { ...COLLECTOR, environment: 'sandbox' as const },
+      ],
       droppedIntervals: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           droppedFrom: at('2026-10-10T23:59:50Z'),
           droppedThrough: at('2026-10-11T00:00:10Z'),
         },
@@ -326,13 +329,13 @@ describe('buildPublicApiMajorReport', () => {
 
     expect(report.coverage).toEqual([
       {
-        environment: 'production',
+        environment: 'production' as const,
         verdict: 'inconclusive',
         inconclusiveDays: ['2026-10-10', '2026-10-11'],
         uncleanExitDays: [],
       },
       {
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         verdict: 'complete',
         inconclusiveDays: [],
         uncleanExitDays: [],
@@ -345,8 +348,8 @@ describe('buildPublicApiMajorReport', () => {
       window: { fromDay: '2026-10-27', toDay: '2026-10-29' },
       asOf: AS_OF,
       coverageStartDay: undefined,
-      environment: 'sandbox',
-      totals: [{ ...TOTAL, environment: 'sandbox' }],
+      environment: 'sandbox' as const,
+      totals: [{ ...TOTAL, environment: 'sandbox' as const }],
       organizations: [],
       unattributed: [],
       collectors: [],
@@ -355,7 +358,7 @@ describe('buildPublicApiMajorReport', () => {
 
     expect(report.coverage).toEqual([
       {
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         verdict: 'inconclusive',
         inconclusiveDays: ['2026-10-27', '2026-10-28'],
         uncleanExitDays: [],
@@ -367,7 +370,7 @@ describe('buildPublicApiMajorReport', () => {
   it('judges the database Environment inconclusive when nothing was recorded', () => {
     const report = buildPublicApiMajorReport({
       window: { fromDay: '2026-10-27', toDay: '2026-10-29' },
-      environment: 'production',
+      environment: 'production' as const,
       asOf: AS_OF,
       coverageStartDay: undefined,
       totals: [],
@@ -379,7 +382,7 @@ describe('buildPublicApiMajorReport', () => {
 
     expect(report.coverage).toEqual([
       {
-        environment: 'production',
+        environment: 'production' as const,
         verdict: 'inconclusive',
         inconclusiveDays: ['2026-10-27', '2026-10-28'],
         uncleanExitDays: [],

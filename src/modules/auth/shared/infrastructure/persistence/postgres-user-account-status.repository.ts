@@ -33,6 +33,7 @@ import {
   revokeAccountSessions,
   withLockedActorAndTarget,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 /**
  * The longest the command waits for refresh_tokens writers. It must end inside
@@ -86,6 +87,11 @@ export class PostgresUserAccountStatusRepository
           toStatus: 'disabled',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
+        });
+        await recordSecurityJournalEntry(transaction, {
+          act: 'user.disabled',
+          userAccountId: target.id,
+          state: {},
         });
 
         return {
@@ -149,6 +155,11 @@ export class PostgresUserAccountStatusRepository
           toStatus: 'active',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
+        });
+        await recordSecurityJournalEntry(transaction, {
+          act: 'user.restored',
+          userAccountId: target.id,
+          state: {},
         });
 
         return {
@@ -266,6 +277,11 @@ export class PostgresUserAccountStatusRepository
           toStatus: 'pending_verification',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
+        });
+        await recordSecurityJournalEntry(transaction, {
+          act: 'user.verification_reopened',
+          userAccountId: target.id,
+          state: {},
         });
 
         return {

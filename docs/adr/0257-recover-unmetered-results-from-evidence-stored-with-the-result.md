@@ -72,9 +72,10 @@ counted as a write failure.
   lost therefore leave exactly one row.
 - **The sweep does not touch Redis quota.** The quota reconciler (ADR-0019)
   corrects counters from `usage_records`, in the app every 5 minutes and
-  nightly. Drift is bounded and observable. The double `INCR` on repeated
-  finalization remains #918. No exactly-once guarantee across Postgres and
-  Redis is claimed.
+  nightly. Drift is bounded and observable. Since #918 a finalization claims a
+  per-request spend set before incrementing, so repeated finalization cannot
+  add a second unit; a failed usage insert releases the claim and the unit.
+  No exactly-once guarantee across Postgres and Redis is claimed.
 - **Recovered rows are marked** with a nullable `usage_records.recovered_at`.
   `billing_basis` keeps meaning why a row is billed.
 - **No backfill of history.** Only results committed after the evidence
@@ -110,3 +111,15 @@ Out of scope:
   harmless.
 - Unrecoverable cases stay durable and queryable through the gauge and the
   runbook. They are never silently treated as billed or absent.
+
+## Amendment (2026-12-24, #2494): a subject under erasure is recovered without its actor
+
+End-User erasure (ADR-0231 D7) sets `usage_records.actor_id` to `NULL`, but a
+finished Speaking job keeps its evidence, with the actor, until the Speaking
+provider step has a contract (#288). A row recovered from it would bring the
+actor back.
+
+- The sweep reads the erasure fence for each candidate that has an actor. When
+  the subject is fenced, it writes the row without `actor_id`. Billing fields do
+  not change.
+- When the fence cannot be read, the candidate is left for the next tick.

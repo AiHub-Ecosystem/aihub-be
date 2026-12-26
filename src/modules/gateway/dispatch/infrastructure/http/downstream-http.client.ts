@@ -1,5 +1,6 @@
 import { lookup as systemDnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { type Dispatcher, Pool } from 'undici/index.js';
@@ -62,12 +63,14 @@ export interface DownstreamHttpRequestOptions {
   readonly signal: AbortSignal;
   /** Whose AI Service Dispatch Fair Share the dispatch draws on; none shares one bucket. */
   readonly organizationId?: string;
-  readonly environment?: string;
+  readonly environment?: AihubEnvironment;
   /**
    * The most response body to read. The dispatcher passes the operation's own
    * limit; a caller that names none gets the default, so no read is unbounded.
    */
   readonly maxResponseBytes?: number;
+  /** Runs once the request holds a slot, right before it leaves. */
+  readonly onBeforeSend?: () => Promise<void>;
   readonly onResponseReceived?: (statusCode: number) => void;
 }
 
@@ -181,8 +184,13 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     // The AI service is told only the time the wait left over.
     const deadlineMs = Math.max(1, Math.ceil(options.deadlineMs - waitedMs));
 
-    const startedAt = performance.now();
+    let startedAt = performance.now();
     try {
+      if (options.onBeforeSend !== undefined) {
+        await options.onBeforeSend();
+        // The adaptive limit learns from the AI Service's time alone.
+        startedAt = performance.now();
+      }
       let response: Dispatcher.ResponseData;
       try {
         const headers = aiServiceRequestHeaders(
@@ -284,8 +292,8 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
 
   /**
    * The live adaptive capacity per origin. Read by the shedding governor: the
-   * adaptive `limit` remains the target, while `sheddingDenominator` coordinates
-   * single-Organization drain across a downshift with Fair Share.
+   * adaptive `limit` remains the target, `starvedWaits` starts shedding, and
+   * `sheddingDenominator` judges its recovery across a downshift.
    */
   concurrencySnapshot(): readonly DownstreamConcurrencySample[] {
     return this.concurrencyLimiter.snapshot().map((sample) => ({
@@ -294,6 +302,7 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
         sample.origin,
         sample.limit,
       ),
+      starvedWaits: this.fairShare.starvedWaits(sample.origin),
     }));
   }
 

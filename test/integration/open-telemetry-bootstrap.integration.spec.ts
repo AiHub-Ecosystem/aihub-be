@@ -16,6 +16,7 @@ import { InboundTraceContextPropagator } from '@/common/observability/tracing/in
 import { downstreamUrlAttributes } from '@/common/observability/tracing/span-sanitizers';
 import { ResendEmailSender } from '@/modules/auth/email-delivery/infrastructure/resend/resend-email.sender';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import { fetchRemoteJwks } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-remote-fetch';
 
 interface Received {
@@ -161,7 +162,7 @@ describe('outbound trace context', () => {
                 keys: [
                   {
                     kty: 'RSA',
-                    n: 'modulus',
+                    n: TEST_RSA_2048_MODULUS,
                     e: 'AQAB',
                     alg: 'RS256',
                     kid: 'rsa-1',
@@ -330,7 +331,7 @@ describe('outbound trace context', () => {
             keys: [
               {
                 kty: 'RSA',
-                n: 'modulus',
+                n: TEST_RSA_2048_MODULUS,
                 e: 'AQAB',
                 alg: 'RS256',
                 kid: 'rsa-1',

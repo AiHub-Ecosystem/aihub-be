@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type { StoredMeteringEvidence } from '@/modules/metering/public/metering-finalizer';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
@@ -11,6 +12,7 @@ import type {
   SpeakingGradingJobKeyedLookup,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
+import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
@@ -140,6 +142,17 @@ export class PostgresSpeakingGradingJobRepository
     );
   }
 
+  async countByEndUser(input: ErasureSubject): Promise<number> {
+    return this.scoped(input.organizationId, async (transaction) =>
+      transaction.speakingGradingJob.count({
+        where: {
+          organizationId: input.organizationId,
+          endUserId: input.endUserId,
+        },
+      }),
+    );
+  }
+
   async countLiveByEndUser(input: ErasureSubject): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
       const [row] = await transaction.$queryRawUnsafe<
@@ -147,9 +160,11 @@ export class PostgresSpeakingGradingJobRepository
       >(
         `SELECT count(*) AS count FROM speaking_grading_jobs
          WHERE organization_id = $1 AND end_user_id = $2
-           AND status IN ('queued', 'running')`,
+           AND (status IN ('queued', 'running')
+             OR completed_at > now() - $3 * INTERVAL '1 millisecond')`,
         input.organizationId,
         input.endUserId,
+        SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs,
       );
       return Number(row?.count ?? 0);
     });
@@ -320,7 +335,10 @@ export class PostgresSpeakingGradingJobRepository
   > {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string; readonly environment: string }[]
+        readonly {
+          readonly jobId: string;
+          readonly environment: AihubEnvironment;
+        }[]
       >(
         `SELECT job_id AS "jobId", environment FROM speaking_grading_jobs WHERE status = 'queued' AND created_at < $1 ORDER BY created_at ASC LIMIT $2`,
         input.createdBefore,
@@ -338,7 +356,10 @@ export class PostgresSpeakingGradingJobRepository
   > {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string; readonly environment: string }[]
+        readonly {
+          readonly jobId: string;
+          readonly environment: AihubEnvironment;
+        }[]
       >(
         `UPDATE speaking_grading_jobs SET status = 'queued', lease_expires_at = NULL WHERE status = 'running' AND dispatch_started_at IS NULL AND lease_expires_at <= $1 RETURNING job_id AS "jobId", environment`,
         now,

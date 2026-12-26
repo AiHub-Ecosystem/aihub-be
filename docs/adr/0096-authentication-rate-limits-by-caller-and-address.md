@@ -1,6 +1,6 @@
 # ADR-0096: Scope authentication rate budgets to caller and address
 
-- Status: Accepted; caller IP dimensions amended by [ADR-0203](0203-authentication-caller-budgets-group-ipv6-prefixes.md); distributed-guessing delay amended by [ADR-0268](0268-delay-distributed-login-guessing-per-attempted-email.md)
+- Status: Accepted; caller IP dimensions amended by [ADR-0203](0203-authentication-caller-budgets-group-ipv6-prefixes.md); distributed-guessing delay amended by [ADR-0268](0268-delay-distributed-login-guessing-per-attempted-email.md); Web Session client-secret failure budget amended by [ADR-0282](0282-bound-web-session-client-secret-attempts-and-rotate-within-a-tier.md) (#2579)
 - Date: 2026-10-13
 - Related issue: [#422](https://github.com/AiHub-Ecosystem/aihub-be/issues/422)
 - Amends: [ADR-0074](0074-transactional-email-outbox.md) for authentication email rate limits; [ADR-0086](0086-trust-single-nginx-hop-for-caller-ips.md) for authentication rate-limit IP dimensions and forwarding trust

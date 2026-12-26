@@ -27,6 +27,7 @@ import {
   stringArrayValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
@@ -100,6 +101,10 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: 'key_not_found' as const };
         }
 
+        // Read only now that both locks are held: an expiry that passed while
+        // this request waited must refuse it, not mint a key dead at birth.
+        const now = input.now();
+
         if (typeof key['trial_user_id'] === 'string') {
           return { kind: 'key_not_rotatable' as const };
         }
@@ -139,8 +144,7 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: 'key_not_rotatable' as const };
         }
         if (
-          apiKeyStatus({ status: key['status'], expiresAt }, input.now) !==
-          'active'
+          apiKeyStatus({ status: key['status'], expiresAt }, now) !== 'active'
         ) {
           return { kind: 'key_not_rotatable' as const };
         }
@@ -156,7 +160,7 @@ export class PostgresOrganizationApiKeyRepository
 
         await transaction.apiKey.updateMany({
           where: { id: input.apiKeyId },
-          data: { status: 'revoked', revokedAt: input.now },
+          data: { status: 'revoked', revokedAt: now },
         });
 
         // Rotation narrows environment authority to one. It is exempt from the
@@ -184,7 +188,7 @@ export class PostgresOrganizationApiKeyRepository
 
         await recordOrganizationAuditEvent(
           transaction,
-          auditStamp(input, input.actorUserId, input.now),
+          auditStamp(input, input.actorUserId, now),
           {
             action: 'api_key.rotated',
             apiKeyId: input.apiKeyId,
@@ -196,6 +200,14 @@ export class PostgresOrganizationApiKeyRepository
             allowedEnvironments: input.replacementAllowedEnvironments,
           },
         );
+        await recordSecurityJournalEntry(transaction, {
+          act: 'api_key.rotated',
+          organizationId: input.organizationId,
+          state: {
+            apiKeyId: input.apiKeyId,
+            replacementId: input.replacementId,
+          },
+        });
 
         return {
           kind: 'rotated' as const,
@@ -290,6 +302,11 @@ export class PostgresOrganizationApiKeyRepository
               keyPrefix: key.keyPrefix,
             },
           );
+          await recordSecurityJournalEntry(transaction, {
+            act: 'api_key.revoked',
+            organizationId: input.organizationId,
+            state: { apiKeyId: key.apiKeyId },
+          });
         }
 
         return { kind: 'revoked' as const, keyHash, key };
@@ -446,6 +463,17 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: locked.refusal } as const;
         }
         const organization = locked.organization;
+
+        // The application validated the expiry before this transaction waited
+        // for its lock; it may have passed since.
+        if (
+          apiKeyStatus(
+            { status: 'active', expiresAt: input.expiresAt },
+            input.now(),
+          ) !== 'active'
+        ) {
+          return { kind: 'expiry_elapsed' as const };
+        }
 
         const entitlements = stringArrayValue(organization, 'entitlements');
         if (entitlements === undefined) {

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-10
+- Amended 2026-12-23 ([#891](https://github.com/AiHub-Ecosystem/aihub-be/issues/891)): an attempt whose only final evidence is a usage row is deleted in the same transaction as that row, even when the attempt was stamped slightly after the cutoff. Keeping it would report a resolved request as unresolved. Every other attempt keeps its own 13-month window.
 - Renumbered: from ADR-0088 on 2026-10-12, because ADR-0088 was already taken by the Prisma persistence decision
 - Related: [#477](https://github.com/AiHub-Ecosystem/aihub-be/issues/477), [#472](https://github.com/AiHub-Ecosystem/aihub-be/issues/472), [ADR-0016](0016-metering-boundary-and-billing-evidence.md), [ADR-0019](0019-quota-reconciliation-from-durable-usage.md), [ADR-0023](0023-thirteen-month-usage-retention.md), [ADR-0061](0061-one-module-owns-the-metering-record-and-its-completion.md)
 

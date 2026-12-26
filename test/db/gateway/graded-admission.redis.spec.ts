@@ -21,6 +21,8 @@ import {
   quotaKeyForMonth,
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
+import { createRedisMeteringClient } from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { sandboxTestRedisUrl } from '../shared/database';
 import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 
@@ -30,6 +32,7 @@ import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redi
 
 let redis: Redis;
 let client: RedisGatewayClient;
+let meteringClient: NonNullable<ReturnType<typeof createRedisMeteringClient>>;
 let admission: RedisGradedAdmission;
 
 function digest(value: string): string {
@@ -66,6 +69,10 @@ beforeAll(async () => {
   const created = createRedisGatewayClient(sandboxTestRedisUrl());
   if (created === undefined) throw new Error('expected a Redis gateway client');
   client = created;
+  const createdMetering = createRedisMeteringClient(sandboxTestRedisUrl());
+  if (createdMetering === undefined)
+    throw new Error('expected a Redis metering client');
+  meteringClient = createdMetering;
   // The gateway client has no offline queue, so a command sent before the
   // socket connects fails; wait for the first PING.
   for (let attempt = 0; ; attempt += 1) {
@@ -78,11 +85,28 @@ beforeAll(async () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
-  admission = new RedisGradedAdmission(client);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await meteringClient.get('aihub:v1:quota:__warmup__:2026-01');
+      break;
+    } catch (error) {
+      if (attempt >= 50) throw error;
+      // real-timer-ok: this database-lane assertion requires a live Redis client
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  admission = new RedisGradedAdmission(
+    client,
+    undefined,
+    undefined,
+    undefined,
+    new RedisQuotaCounter(meteringClient),
+  );
 });
 
 afterAll(async () => {
   await client?.quit();
+  await meteringClient.quit();
   await redis?.quit().catch(() => undefined);
 });
 
@@ -257,7 +281,9 @@ describe('graded admission script on a real Redis', () => {
     const input = request({ monthlyRequestQuota: 5 });
     await redis.set(quotaKey(input.organizationId), 'not-a-number');
 
-    await expect(admission.consume(input)).rejects.toMatchObject({
+    await expect(
+      admission.consume({ ...input, hardStopOnQuota: true }),
+    ).rejects.toMatchObject({
       code: 'REDIS_UNAVAILABLE',
     });
 
@@ -286,9 +312,8 @@ describe('graded admission script on a real Redis', () => {
 
   it('rebuilds a missing counter through the seeder and then admits', async () => {
     const input = request({ monthlyRequestQuota: 5, hardStopOnQuota: true });
-    const seeded = new RedisGradedAdmission(
-      client,
-      undefined,
+    const seededCounter = new RedisQuotaCounter(
+      meteringClient,
       undefined,
       undefined,
       {
@@ -296,6 +321,13 @@ describe('graded admission script on a real Redis', () => {
           await redis.set(quotaKey(organizationId), '0');
         },
       },
+    );
+    const seeded = new RedisGradedAdmission(
+      client,
+      undefined,
+      undefined,
+      undefined,
+      seededCounter,
     );
 
     const decision = await seeded.consume(input);
@@ -324,7 +356,6 @@ describe('graded admission retry ledger', () => {
       `${prefix}:first`,
       `${prefix}:repeats`,
       `${prefix}:seen`,
-      quotaKey(organizationId),
       sandboxApiKeyRateLimitKey(apiKeyId),
     ];
   }
@@ -338,7 +369,7 @@ describe('graded admission retry ledger', () => {
     const policy = ORGANIZATION_RETRY_BUDGET_POLICY;
     return client.evalNumbers(
       GRADED_ADMISSION_SCRIPT,
-      6,
+      5,
       ...keys,
       '1000',
       '1',
@@ -354,6 +385,7 @@ describe('graded admission retry ledger', () => {
       '0',
       '',
       '0',
+      '',
     );
   }
 

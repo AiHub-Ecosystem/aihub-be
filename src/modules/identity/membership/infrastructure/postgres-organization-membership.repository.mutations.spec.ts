@@ -9,6 +9,7 @@ import {
   targetAdminResultRow,
   targetMemberRow,
 } from '../../../../../test/support/identity/postgres-organization-membership.repository.spec-support';
+import { securityJournalWrites } from '../../../../../test/support/security-journal';
 import { PostgresOrganizationMembershipRepository } from './postgres-organization-membership.repository';
 
 describe('PostgresOrganizationMembershipRepository', () => {
@@ -48,6 +49,14 @@ describe('PostgresOrganizationMembershipRepository', () => {
     // The audit event shares the mutation's transaction, so a failure to
     // record it takes the role change down with it.
     expect(membershipAuditWrites(client.transactionQueries)).toHaveLength(1);
+    expect(securityJournalWrites(client)).toEqual([
+      expect.objectContaining({
+        act: 'membership.role_promoted',
+        organizationId: 'org_acme',
+        userAccountId: 'usr_bob',
+        state: { fromRole: 'member', toRole: 'admin' },
+      }),
+    ]);
   });
 
   it('rejects demoting the last active owner with a conflict', async () => {
@@ -97,6 +106,7 @@ describe('PostgresOrganizationMembershipRepository', () => {
       [callerOwnerRow, targetMemberRow],
       [{ role: 'member', membership_status: 'disabled' }],
       [],
+      [],
       [
         { id: 'key_1', name: 'CI key', key_prefix: 'ak_live_01' },
         { id: 'key_2', name: 'Batch key', key_prefix: 'ak_live_02' },
@@ -111,9 +121,17 @@ describe('PostgresOrganizationMembershipRepository', () => {
       { id: 'key_1', name: 'CI key', keyPrefix: 'ak_live_01' },
       { id: 'key_2', name: 'Batch key', keyPrefix: 'ak_live_02' },
     ]);
-    expect(client.transactionQueries[4]?.values).toEqual([
+    expect(client.transactionQueries[5]?.values).toEqual([
       'org_acme',
       targetMemberRow.user_account_id,
+    ]);
+    expect(securityJournalWrites(client)).toEqual([
+      expect.objectContaining({
+        act: 'membership.removed',
+        organizationId: 'org_acme',
+        userAccountId: 'usr_bob',
+        state: { role: 'member' },
+      }),
     ]);
   });
 
@@ -123,6 +141,7 @@ describe('PostgresOrganizationMembershipRepository', () => {
       [organizationRow],
       [callerOwnerRow, targetMemberRow],
       [{ role: 'member', membership_status: 'disabled' }],
+      [],
       [],
       [{ id: 'key_1', name: 'CI key' }],
     ];
@@ -141,6 +160,7 @@ describe('PostgresOrganizationMembershipRepository', () => {
       [callerOwnerRow, { ...targetMemberRow, role: 'admin' }],
       [{ role: 'member', membership_status: 'active' }],
       [],
+      [],
       [{ id: 'key_1', name: 'CI key', key_prefix: 'ak_live_01' }],
     ];
 
@@ -153,6 +173,14 @@ describe('PostgresOrganizationMembershipRepository', () => {
 
     expect(result.handledApiKeys).toEqual([
       { id: 'key_1', name: 'CI key', keyPrefix: 'ak_live_01' },
+    ]);
+    expect(securityJournalWrites(client)).toEqual([
+      expect.objectContaining({
+        act: 'membership.role_demoted',
+        organizationId: 'org_acme',
+        userAccountId: 'usr_bob',
+        state: { fromRole: 'admin', toRole: 'member' },
+      }),
     ]);
   });
 
@@ -216,5 +244,68 @@ describe('PostgresOrganizationMembershipRepository', () => {
       membershipRow.user_account_id,
     ]);
     expect(membershipAuditWrites(client.transactionQueries)).toHaveLength(1);
+    expect(securityJournalWrites(client)).toEqual([
+      expect.objectContaining({
+        act: 'membership.ownership_transferred',
+        organizationId: 'org_acme',
+        userAccountId: null,
+        state: {
+          previousOwnerId: membershipRow.user_account_id,
+          newOwnerId: 'usr_bob',
+        },
+      }),
+    ]);
+  });
+
+  it('fails a role change when the journal insert fails', async () => {
+    const client = new FakePostgres();
+    client.failSecurityJournal = true;
+    client.transactionRows = [
+      [organizationRow],
+      [callerOwnerRow, targetMemberRow],
+      [targetAdminResultRow],
+    ];
+
+    await expect(
+      new PostgresOrganizationMembershipRepository(
+        prismaFromQueryFake(client),
+      ).changeRole({ ...mutationInput(), role: 'admin' }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('fails a membership removal when the journal insert fails', async () => {
+    const client = new FakePostgres();
+    client.failSecurityJournal = true;
+    client.transactionRows = [
+      [organizationRow],
+      [callerOwnerRow, targetMemberRow],
+      [{ role: 'member', membership_status: 'disabled' }],
+      [],
+      [],
+      [],
+    ];
+
+    await expect(
+      new PostgresOrganizationMembershipRepository(
+        prismaFromQueryFake(client),
+      ).disable(mutationInput()),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('fails an ownership transfer when the journal insert fails', async () => {
+    const client = new FakePostgres();
+    client.failSecurityJournal = true;
+    client.transactionRows = [
+      [organizationRow],
+      [callerOwnerRow, targetMemberRow],
+      [{ ...targetMemberRow, role: 'owner' }],
+      [{ role: 'admin' }],
+    ];
+
+    await expect(
+      new PostgresOrganizationMembershipRepository(
+        prismaFromQueryFake(client),
+      ).transfer(mutationInput()),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
   });
 });

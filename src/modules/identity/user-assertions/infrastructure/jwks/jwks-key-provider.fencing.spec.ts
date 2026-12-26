@@ -2,6 +2,7 @@ import { JWKS_CACHE_FENCED_SET_SCRIPT } from '@/modules/identity/shared/infrastr
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
+  TEST_RSA_2048_MODULUS,
   deferred,
   publicLookup,
   remoteConfig,
@@ -45,7 +46,15 @@ class JwksRedis extends FakeIdentityRedis {
 }
 
 const keys = (kid: string) => ({
-  keys: [{ kty: 'RSA', n: 'modulus', e: 'AQAB', alg: 'RS256', kid }],
+  keys: [
+    {
+      kty: 'RSA',
+      n: TEST_RSA_2048_MODULUS,
+      e: 'AQAB',
+      alg: 'RS256',
+      kid,
+    },
+  ],
 });
 const HMAC = Buffer.alloc(32, 8);
 

@@ -24,13 +24,13 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       }),
     ).resolves.toEqual({
       organizationId: 'org_acme',
       apiKeyId: 'ak_backend',
-      environment: 'production',
+      environment: 'production' as const,
       scopes: ['writing.grade'],
       rateLimitRpm: 600,
       maxConcurrent: 20,
@@ -52,7 +52,7 @@ describe('ApiKeyAuthenticator', () => {
     );
     const credentials = {
       value: VALID_KEY,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     };
 
@@ -82,7 +82,7 @@ describe('ApiKeyAuthenticator', () => {
       cache.value = undefined;
       await authenticator.authenticate({
         value: `aihub_sk_${String(index).padStart(43, 'A')}`,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       });
     }
@@ -92,7 +92,7 @@ describe('ApiKeyAuthenticator', () => {
     cache.value = undefined;
     await authenticator.authenticate({
       value: `aihub_sk_${'A'.repeat(42)}1`,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     });
     expect(repository.touchCalls).toBe(API_KEY_LAST_USED_TOUCH_TRACKING_LIMIT);
@@ -102,7 +102,7 @@ describe('ApiKeyAuthenticator', () => {
     cache.value = repository.record;
     await authenticator.authenticate({
       value: `aihub_sk_${'A'.repeat(42)}0`,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     });
     expect(repository.touchCalls).toBe(API_KEY_LAST_USED_TOUCH_TRACKING_LIMIT);
@@ -110,7 +110,7 @@ describe('ApiKeyAuthenticator', () => {
     now = new Date(now.getTime() + 1);
     await authenticator.authenticate({
       value: `aihub_sk_${'A'.repeat(42)}0`,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     });
     expect(repository.touchCalls).toBe(
@@ -121,7 +121,7 @@ describe('ApiKeyAuthenticator', () => {
     cache.value = repository.record;
     await authenticator.authenticate({
       value: `aihub_sk_${'A'.repeat(42)}1`,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     });
     expect(repository.touchCalls).toBe(

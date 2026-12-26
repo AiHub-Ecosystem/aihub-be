@@ -15,6 +15,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 import {
   membershipDisabledAuditDraft,
   ownerTransferredAuditDraft,
@@ -76,6 +77,14 @@ export class PostgresOrganizationMembershipMutationRepository
           stamp,
           roleChangedAuditDraft(target, updated.role),
         );
+        await recordSecurityJournalEntry(transaction, {
+          act: demotesOrganizationMembershipRole(target.role, updated.role)
+            ? 'membership.role_demoted'
+            : 'membership.role_promoted',
+          organizationId: input.organizationId,
+          userAccountId: target.userId,
+          state: { fromRole: target.role, toRole: updated.role },
+        });
         // A demotion removes authority the member's API keys still act with;
         // the same transaction surfaces those keys for review or revocation.
         const handledApiKeys = demotesOrganizationMembershipRole(
@@ -133,6 +142,12 @@ export class PostgresOrganizationMembershipMutationRepository
           stamp,
           membershipDisabledAuditDraft(target),
         );
+        await recordSecurityJournalEntry(transaction, {
+          act: 'membership.removed',
+          organizationId: input.organizationId,
+          userAccountId: target.userId,
+          state: { role: updated.role },
+        });
         // The disabled member's API keys still act with the authority the
         // disable removed; the same transaction surfaces them for review or
         // revocation.
@@ -189,6 +204,14 @@ export class PostgresOrganizationMembershipMutationRepository
           stamp,
           ownerTransferredAuditDraft(target),
         );
+        await recordSecurityJournalEntry(transaction, {
+          act: 'membership.ownership_transferred',
+          organizationId: input.organizationId,
+          state: {
+            previousOwnerId: caller.userId,
+            newOwnerId: target.userId,
+          },
+        });
         return mutationResult(target, promoted.role, promoted.status);
       },
     );

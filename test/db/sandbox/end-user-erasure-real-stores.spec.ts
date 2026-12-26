@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -41,6 +42,8 @@ const ORG = 'org_real_store_erasure';
 const OTHER_ORG = 'org_real_store_erasure_other';
 const SUBJECT = { organizationId: ORG, endUserId: 'learner-real' };
 const OTHER_USER = { organizationId: ORG, endUserId: 'learner-real-other' };
+const LONG_WRITING_CREATE_OPERATION =
+  'writing.v2.long-writing-exercises.create' as const;
 const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
@@ -89,7 +92,7 @@ describe('end-user erasure sweep with real stores', () => {
         audioStorage: () => audioStorage,
         releaseSandboxDispatchReservations,
         databaseNow: async () => new Date(),
-      }),
+      }).steps,
       writingProvider: completedWritingProvider,
     };
   }
@@ -228,7 +231,12 @@ describe('end-user erasure sweep with real stores', () => {
       reason: 'real-store-proof',
       requestedBy: 'operator',
     });
-    await completedIdempotencyRecord(idempotency, 'req_a', SUBJECT);
+    await completedIdempotencyRecord(
+      idempotency,
+      'req_a',
+      SUBJECT,
+      LONG_WRITING_CREATE_OPERATION,
+    );
     await completedIdempotencyRecord(idempotency, 'req_b', otherUser);
     await completedIdempotencyRecord(
       idempotency,
@@ -266,7 +274,7 @@ describe('end-user erasure sweep with real stores', () => {
           }
           return {
             erased: await idempotencyErasure.eraseBatch(subject, limit),
-            pending: 0,
+            pending: await idempotencyErasure.countErasable(subject),
           };
         },
       },
@@ -369,10 +377,8 @@ describe('end-user erasure sweep with real stores', () => {
     const usage = new PostgresUsageActorAnonymizationRepository(client);
     const executors = stepsFor('production', {
       usageRecords: {
-        eraseBatch: async (subject, limit) => ({
-          erased: await usage.anonymizeActorBatch(subject, limit),
-          pending: 0,
-        }),
+        eraseBatch: async (subject, limit) =>
+          await usage.eraseActorBatch(subject, limit),
       },
     });
 
@@ -518,7 +524,7 @@ describe('end-user erasure sweep with real stores', () => {
       // The seed writes each row with its database's environment, so a
       // Sandbox chart row says 'sandbox' (a row's own column, not the label).
       const chartEnvironments = await runtime.$queryRawUnsafe<
-        readonly { environment: string }[]
+        readonly { environment: AihubEnvironment }[]
       >(
         `SELECT DISTINCT environment FROM writing_chart_uploads
          WHERE organization_id = ANY($1)`,
@@ -602,6 +608,55 @@ describe('end-user erasure sweep with real stores', () => {
     }
   });
 
+  // #2497: a step completes on `pending`, so every store must count the rows
+  // its batch left behind and must not count another owner's.
+  it('reports the exact rows each store still holds after a batch', async () => {
+    await seedEveryStore(sandboxClient, [
+      { label: 'subject_1', value: SUBJECT },
+      { label: 'subject_2', value: SUBJECT },
+      { label: 'subject_3', value: SUBJECT },
+      { label: 'other_user', value: OTHER_USER },
+      { label: 'other_org', value: SAME_ID_OTHER_ORG },
+    ]);
+    await sandboxClient.writingPracticeSessionAssignment.createMany({
+      data: [SUBJECT, SUBJECT, SUBJECT, OTHER_USER, SAME_ID_OTHER_ORG].map(
+        (owner, index) => ({
+          ...owner,
+          sessionKey: `session_exact_${index}`,
+          useDev: false,
+        }),
+      ),
+    });
+    const stores = storesFor('sandbox');
+
+    for (const name of [
+      'writingChartUploads',
+      'speakingAudio',
+      'speakingGradingJobs',
+      'speakingResultOwnership',
+      'idempotencyRecords',
+      // Children first: deleting an exercise cascades to its attempts.
+      'writingPracticeAttempts',
+      'writingPracticeGrades',
+      'writingPracticeExercises',
+      'usageRecords',
+      'writingPracticeAssignments',
+    ] as const) {
+      const passes = [
+        await stores[name].eraseBatch(SUBJECT, 2),
+        // Exactly the last row: nothing is left, so no empty pass follows.
+        await stores[name].eraseBatch(SUBJECT, 1),
+      ];
+      expect({ name, passes }).toEqual({
+        name,
+        passes: [
+          { erased: 2, pending: 1 },
+          { erased: 1, pending: 0 },
+        ],
+      });
+    }
+  });
+
   type Runtime = ReturnType<typeof createFixturePrismaClient>;
 
   /**
@@ -611,7 +666,10 @@ describe('end-user erasure sweep with real stores', () => {
    */
   async function seedEveryStore(
     runtime: Runtime,
-    subjects: typeof SUBJECTS,
+    subjects: readonly {
+      readonly label: string;
+      readonly value: typeof SUBJECT;
+    }[],
   ): Promise<void> {
     // Each row carries the environment of the database it lives in, so the
     // stores read exactly what a real tier would have written; the chart seed
@@ -683,7 +741,11 @@ describe('end-user erasure sweep with real stores', () => {
         // settle it in.
         await runtime.speakingGradingJob.updateMany({
           where: { organizationId, endUserId },
-          data: { status: 'succeeded', completedAt: new Date() },
+          // Long finished: usage waits for a freshly finished job (#2259).
+          data: {
+            status: 'succeeded',
+            completedAt: new Date(Date.now() - 3_600_000),
+          },
         });
       }
       await runtime.speakingV2ResultOwnership.create({

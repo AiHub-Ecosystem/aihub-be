@@ -72,7 +72,7 @@ let breakers: DownstreamCircuitBreakers;
 let submit: SubmitSpeakingGradingJob;
 let worker: ProcessSpeakingGradingJob;
 const providerRequest = jest.fn(() => PROVIDER_RESPONSE);
-const finalize = jest.fn(async () => undefined);
+const finalize = jest.fn(async () => 'landed' as const);
 const recordWorkerDispatch = jest.fn();
 const beginAttempt = jest.fn(async () => 'attempt');
 
@@ -187,7 +187,7 @@ async function submitJob(): Promise<string> {
     environment: OWNER.environment,
     scopes: ['speaking.grade'],
   });
-  const accepted = await submit.execute({
+  const { result: accepted } = await submit.execute({
     context,
     authenticated: {
       organizationId: OWNER.organizationId,

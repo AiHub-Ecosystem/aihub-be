@@ -38,11 +38,17 @@ conditions and does not authorize deployment.
 
 ## Process-pressure refusal thresholds (#2424)
 
-The best-effort dispatch refusal stays disabled until calibration exists:
-`AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
+**Production only counts for now** (ADR-0280, decision 7).
+`docker-compose.production.yml` sets a 200 ms enter threshold, a 120 ms exit
+threshold and `AIHUB_PROCESS_PRESSURE_COUNT_ONLY=true` on the Production app
+services. AIHUB then counts each time it would start to refuse `best-effort`
+work, and refuses nobody. The event loop starts at its second one-second sample
+over the threshold within 60 s.
+
+In the application `AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
 `AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO` default to `0`, and a zero enter
-threshold disables its signal. Take the values from the evidence published by
-#2423 and the separately accepted ADR-0255 policy; never guess them. The exit
+threshold disables its signal, so Sandbox and the heap signal stay off until
+they have a measured threshold. Never guess a value. The exit
 thresholds must stay below their enter thresholds, and
 `AIHUB_PROCESS_PRESSURE_HOLD_MS` (default 20000) is how long a signal must stay
 below its exit threshold before recovering. `AIHUB_PROCESS_PRESSURE_SAMPLE_MS`
@@ -54,6 +60,8 @@ sample, never on scrape, so the `/metrics` histogram cannot be read as pressure
 state and one historical spike cannot hold p99 elevated forever. Refusals are
 counted as `aihub_capacity_refusals_total{kind="process_pressure",tier=...}`,
 and `aihub_process_pressure_active{signal=...}` reports the active signals.
+`aihub_process_pressure_starts_total{signal=...}` counts each start. The last two
+also move in count-only mode, when no request is refused.
 Health, metrics and critical auth routes are never refused.
 
 Operator response: a rising `aihub_capacity_refusals_total` with an active

@@ -86,4 +86,22 @@ describe('end-user erasure batch evidence', () => {
       batches: [{ erased: 2, pending: 1 }],
     });
   });
+
+  it('drops a reason once a later pass reports pending without one', () => {
+    const refused = mergeEvidence(undefined, {
+      erased: 0,
+      pending: 1,
+      reason_code: 'chart_store_unavailable',
+    });
+
+    // The store answered again: a completed step must not still blame it.
+    expect(mergeEvidence(refused, { erased: 1, pending: 0 })).toEqual({
+      erased: 1,
+      pending: 0,
+      batch_count: 1,
+      batches: [{ erased: 1, pending: 0 }],
+    });
+    // An outcome that reports no pass says nothing about the reason.
+    expect(mergeEvidence(refused, {})).toEqual(refused);
+  });
 });

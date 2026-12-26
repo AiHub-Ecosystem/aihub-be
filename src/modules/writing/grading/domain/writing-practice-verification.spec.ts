@@ -1,7 +1,7 @@
 import {
   type CandidateGrade,
   selectNewestGrade,
-  verifyShortWritingAttempt,
+  verifyWritingAttempt,
 } from './writing-practice-verification';
 
 const BOUNDARY = new Date('2026-12-16T00:00:00.000Z');
@@ -19,9 +19,9 @@ function grade(
   };
 }
 
-describe('verifyShortWritingAttempt', () => {
+describe('verifyWritingAttempt', () => {
   it('selects the newest matching grade and retains its ID', () => {
-    const result = verifyShortWritingAttempt(
+    const result = verifyWritingAttempt(
       [1],
       {
         '1': 'answer-1',
@@ -48,7 +48,7 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('excludes a grade with another answer hash', () => {
-    const result = verifyShortWritingAttempt([1], { '1': 'answer-1' }, [
+    const result = verifyWritingAttempt([1], { '1': 'answer-1' }, [
       grade({ gradeId: 'selected' }),
       grade({ gradeId: 'other-answer', answerSha256: 'answer-2' }),
     ]);
@@ -71,7 +71,7 @@ describe('verifyShortWritingAttempt', () => {
     [[5, 6], 55],
     [[8, 9, 9], 87],
   ])('rounds the mean %j half-up to %i tenths', (scores, tenths) => {
-    const result = verifyShortWritingAttempt(
+    const result = verifyWritingAttempt(
       scores.map((_, index) => index + 1),
       Object.fromEntries(
         scores.map((_, index) => [String(index + 1), `answer-${index + 1}`]),
@@ -91,7 +91,7 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('breaks a timestamp tie by the greatest grade ID', () => {
-    const result = verifyShortWritingAttempt([1], { '1': 'answer-1' }, [
+    const result = verifyWritingAttempt([1], { '1': 'answer-1' }, [
       grade({ gradeId: 'grade-a', score: 8 }),
       grade({ gradeId: 'grade-b', score: 9 }),
     ]);
@@ -102,7 +102,7 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('leaves no aggregate when any question is unanswered', () => {
-    const result = verifyShortWritingAttempt([1, 2], { '1': 'answer-1' }, [
+    const result = verifyWritingAttempt([1, 2], { '1': 'answer-1' }, [
       grade({ gradeId: 'a' }),
     ]);
 
@@ -117,7 +117,7 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('selects an older success over a newer failure', () => {
-    const result = verifyShortWritingAttempt([1], { '1': 'answer-1' }, [
+    const result = verifyWritingAttempt([1], { '1': 'answer-1' }, [
       grade({ gradeId: 'older-success', score: 8 }),
       grade({
         gradeId: 'newer-failure',
@@ -138,7 +138,7 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('reports a failed newest matching grade and keeps no aggregate', () => {
-    const result = verifyShortWritingAttempt(
+    const result = verifyWritingAttempt(
       [1, 2],
       { '1': 'answer-1', '2': 'answer-2' },
       [
@@ -173,7 +173,7 @@ describe('verifyShortWritingAttempt', () => {
     [[6, 7, 7, 7], 68],
     [[10], 100],
   ])('rounds the mean of %j half-up to one decimal', (scores, tenths) => {
-    const result = verifyShortWritingAttempt(
+    const result = verifyWritingAttempt(
       scores.map((_, index) => index + 1),
       Object.fromEntries(
         scores.map((_, index) => [String(index + 1), 'answer-1']),

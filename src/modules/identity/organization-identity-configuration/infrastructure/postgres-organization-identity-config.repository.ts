@@ -7,7 +7,10 @@ import type {
   SaveOrganizationIdentityConfigResult,
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import type { IdentityConfigStatus } from '@/modules/identity/shared/domain/organization-identity-config';
+import {
+  type IdentityConfigStatus,
+  projectPublicJsonWebKeySet,
+} from '@/modules/identity/shared/domain/organization-identity-config';
 
 import { isRecord } from '@/common/is-record';
 import {
@@ -27,6 +30,7 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 import {
   bigintDigitsValue,
@@ -243,6 +247,26 @@ export async function saveIdentityConfigChange(
       issuer: input.issuer,
       sourceKind: input.sourceKind,
       keyThumbprints: input.keyThumbprints,
+    });
+    if (config.jwksCacheVersion === undefined) {
+      throw invalidIdentityData();
+    }
+    await recordSecurityJournalEntry(transaction, {
+      act: 'organization.identity_config_set',
+      organizationId: input.organizationId,
+      state: {
+        issuer: config.issuer,
+        jwksUrl: config.jwksUrl,
+        publicKeysJwks:
+          config.publicKeysJwks === null
+            ? null
+            : projectPublicJsonWebKeySet(config.publicKeysJwks),
+        allowedAlgorithms: config.allowedAlgorithms,
+        maxAssertionTtlSeconds: config.maxAssertionTtlSeconds,
+        status: config.status,
+        revision: config.revision,
+        jwksCacheVersion: config.jwksCacheVersion,
+      },
     });
   }
 

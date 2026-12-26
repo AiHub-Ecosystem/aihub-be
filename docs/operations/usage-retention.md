@@ -56,6 +56,15 @@ are eligible. Rows exactly at the cutoff and future-dated rows remain. All
 outcomes are subject to the same boundary; there is no billable/success
 exception.
 
+Dispatch attempts are pruned before usage records, because a usage record is
+what keeps its attempt out of the `aihub_dispatch_attempts_unresolved` gauge.
+The two rows of one request are stamped at different moments, so the cutoff can
+fall between them. When a usage record is deleted, an attempt that only that
+record resolved is deleted in the same transaction, even if the attempt is
+slightly newer than the cutoff. It counts toward `dispatch_attempts_deleted`.
+Attempts that are genuinely unresolved, or that recorded their own outcome,
+stay until they pass the cutoff themselves.
+
 ## Safety and batching
 
 Before the first production run:
@@ -81,8 +90,19 @@ Successful output is stable JSONL:
 
 ```json
 {"event":"usage_prune_started","started_at":"2026-09-18T02:30:00.000Z","cutoff":"2025-08-18T02:30:00.000Z","cutoff_source":"database","batch_size":1000}
-{"event":"usage_prune_completed","completed_at":"2026-09-18T02:30:04.000Z","cutoff":"2025-08-18T02:30:00.000Z","cutoff_source":"database","batch_size":1000,"batches":2,"deleted":1234,"status":"completed"}
+{"event":"usage_prune_completed","completed_at":"2026-09-18T02:30:04.000Z","cutoff":"2025-08-18T02:30:00.000Z","cutoff_source":"database","batch_size":1000,"batches":2,"deleted":1234,"dispatch_attempts_deleted":1200,"undelivered_responses_deleted":0,"status":"completed"}
+{"event":"writing_chart_revocation_audit_prune_completed","started_at":"2026-09-18T02:30:04.000Z","completed_at":"2026-09-18T02:30:05.000Z","cutoff":"2024-09-18T02:30:04.000Z","cutoff_source":"database","batch_size":1000,"batches":1,"deleted":0,"status":"completed"}
 ```
+
+The usage completion line is printed as soon as the usage deletes are committed.
+The Writing chart revocation audit prune runs after it and reports its own
+`writing_chart_revocation_audit_prune_completed` or
+`writing_chart_revocation_audit_prune_failed` line, so the command can exit `1`
+after a completed usage prune.
+
+The scheduled wrapper copies each of these completion and failure lines to
+`~/aihub-ops-job.log`. On a non-zero exit they follow the stderr tail as
+`prune <tier> summary: {...}`; all other command output is left out of the log.
 
 An operational failure emits a `usage_prune_failed` event with the cutoff,
 batch count, deleted count, status, and a stable safe error code. It never

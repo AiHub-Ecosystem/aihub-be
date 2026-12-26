@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import { practiceExerciseContentEqual } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
@@ -14,8 +15,8 @@ type WritingPracticeExerciseRow = {
   environment: string;
   organizationId: string;
   endUserId: string;
-  sessionId: string;
-  exerciseIndex: number;
+  sessionId: string | null;
+  exerciseIndex: number | null;
   meta: unknown;
   exercise: unknown;
   plannedTypes: unknown;
@@ -25,23 +26,31 @@ function toSnapshot(
   row: WritingPracticeExerciseRow,
 ): WritingPracticeExerciseSnapshot {
   if (
+    !isAihubEnvironment(row.environment) ||
     !isRecord(row.meta) ||
     !Array.isArray(row.exercise) ||
     !Array.isArray(row.plannedTypes)
   ) {
     throw internalError('stored practice exercise snapshot is malformed');
   }
-  return {
+  const snapshot = {
     exerciseId: row.exerciseId,
     environment: row.environment,
     organizationId: row.organizationId,
     endUserId: row.endUserId,
-    sessionId: row.sessionId,
-    exerciseIndex: row.exerciseIndex,
     meta: row.meta,
     exercise: row.exercise,
     plannedTypes: row.plannedTypes,
   };
+  if (row.sessionId === null && row.exerciseIndex === null) return snapshot;
+  if (row.sessionId !== null && row.exerciseIndex !== null) {
+    return {
+      ...snapshot,
+      sessionId: row.sessionId,
+      exerciseIndex: row.exerciseIndex,
+    };
+  }
+  throw internalError('stored practice exercise snapshot is malformed');
 }
 
 const INSERT_SNAPSHOT_SQL = `
@@ -77,14 +86,17 @@ export class PostgresWritingPracticeExerciseRepository
       snapshot.environment,
       snapshot.organizationId,
       snapshot.endUserId,
-      snapshot.sessionId,
-      snapshot.exerciseIndex,
+      snapshot.sessionId ?? null,
+      snapshot.exerciseIndex ?? null,
       JSON.stringify(snapshot.meta),
       JSON.stringify(snapshot.exercise),
       JSON.stringify(snapshot.plannedTypes),
     );
     const insertedRow = inserted[0];
     if (insertedRow !== undefined) return insertedRow.exercise_id;
+    if (snapshot.sessionId === undefined) {
+      throw internalError('standalone Writing exercise id already exists');
+    }
     // A concurrent request stored this owner/session/index first: the unique
     // owner-session constraint decided, and both callers answer with its id.
     const existing = await client.writingPracticeExercise.findFirst({
@@ -169,5 +181,17 @@ export class PostgresWritingPracticeExerciseRepository
       where: { exerciseId: { in: rows.map((row) => row.exerciseId) } },
     });
     return result.count;
+  }
+
+  async countByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return await this.client.writingPracticeExercise.count({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+    });
   }
 }

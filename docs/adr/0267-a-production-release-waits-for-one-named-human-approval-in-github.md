@@ -1,6 +1,6 @@
 # ADR-0267: A Production release waits for one named human approval in GitHub
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-25 for #2063 (the approval has its own environment)
 - Date: 2026-12-14
 - Approval: The AIHUB owner confirmed the design-session recommendations
   (round 1 Q1-Q8 and round 2 Q1-Q5) for #2063.
@@ -61,6 +61,32 @@ as a convention but nothing in GitHub enforces it.
 - **`docs/operations/deploy-vps.md` describes the approval step**, the
   incident path and the bypass record, so an operator knows why a deployment
   is waiting.
+
+## Amendment for #2063 (2026-12-25)
+
+The reviewer is on a separate `production-release` environment, not on
+`production`. A new `approve` job in `cd.yml` references it, runs after
+`resolve` has verified the image, and must succeed before `deploy` starts.
+
+The original decision counted only the two jobs in `cd.yml`. Two CI jobs on
+`main` also use `production`: `resolve-active-release`, which reads the deployed
+revision from the host, and `publish-image`. A reviewer on `production` would
+hold every CI run on `main`, and each release would need several approvals.
+
+This replaces three points above; the approver, self-approval, the missing wait
+timer, administrator bypass and the Sandbox tier are unchanged:
+
+- `production` keeps its secrets and its `main` branch policy and gets no
+  reviewer. `resolve` may keep referencing it.
+- `production-release` holds no secrets. The `approve` job fails when the
+  environment has no required reviewer, because GitHub creates a missing
+  environment without rules.
+- A run waiting for approval no longer holds the `production-deploy` concurrency
+  group.
+
+The cost: GitHub does not hold the VPS secrets back until the approval. A
+workflow change on `main` could use them without it, as before this decision, so
+the gate relies on review of `.github/workflows/`.
 
 ## Failure this does not cover
 

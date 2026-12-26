@@ -88,14 +88,21 @@ If any verification check fails, CD aborts immediately without establishing an S
 
 ## Release approval (#2063)
 
-The `production` GitHub environment requires one approval from
-`@lengocanh2005it` before the `deploy` job starts
+The `approve` job in `cd.yml` waits for one approval from `@lengocanh2005it`
+before the `deploy` job starts. The reviewer is set on the `production-release`
+GitHub environment, which holds no secrets
 ([ADR-0267](../adr/0267-a-production-release-waits-for-one-named-human-approval-in-github.md)).
 A push to `main` that passes CI leaves the deployment in "Waiting for review"
-on the run page; nothing contacts the host until someone approves it. The
-`resolve` job no longer references the environment, so there is exactly one
-approval per run, and it covers both the Production and Sandbox tiers of
-that run. Self-approval is allowed; there is no wait timer.
+on the run page; nothing contacts the host until someone approves it. There is
+exactly one approval per run, and it covers both the Production and Sandbox
+tiers of that run. Self-approval is allowed; there is no wait timer. GitHub
+fails a run that nobody approves within 30 days.
+
+Do not add a reviewer to the `production` environment. CI on `main` uses it to
+read the deployed revision and to publish the image, so those jobs would wait
+too. If `production-release` loses its reviewer, the `approve` job fails and
+nothing is deployed; restore the reviewer in the repository's environment
+settings and re-run the failed job.
 
 An operator approves with the run page button or
 `gh api repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments` to
@@ -106,10 +113,11 @@ Rejecting uses `state=rejected`.
 **Incident path.** Rollback never waits for an approval: it runs inside an
 already-approved job or directly on the host with
 `./scripts/ops/blue-green/blue-green-host.sh rollback <production|sandbox>`.
-A deployment waiting for approval still holds the `production-deploy`
-concurrency group (`cancel-in-progress: false`), so cancel it
-(`gh run cancel <run-id>`) or approve it before re-running. In an emergency,
-roll back on the host and ignore the queued run.
+A run waiting for approval does not hold the `production-deploy` concurrency
+group, because only the `deploy` job is in it. In an emergency, roll back on the
+host and leave the waiting run unapproved, or cancel it with
+`gh run cancel <run-id>`. Re-running a failed `deploy` job of an approved run
+does not ask again.
 
 **Old pending runs.** Approving a run whose revision is no longer current
 `main` is safe: `deploy-target-guard.cjs` refuses a superseded target, so the
@@ -120,10 +128,23 @@ rules. GitHub records the actor and revision in the environment's deployment
 history; whoever bypasses must record the reason on the incident issue
 before closing it. There is no automated record of the reason.
 
-**Rehearsal.** On the first planned release after the approval was enabled:
-confirm the deployment is pending before any host step, cancel it with
-`gh run cancel`, run a no-op rollback on the host to the running revision,
-and record the run id and deployment id on #2063.
+**Rehearsal.** Done on 2026-12-25; #2063 has the run and deployment ids. The
+helper has no no-op rollback: `rollback` always returns the tier to the release
+before its latest deployment. To repeat the rehearsal without changing
+Production:
+
+1. When both tiers run the current `main`, re-run its CD run
+   (`gh run rerun <run-id>`) and confirm it waits for approval.
+2. On the host, suspend the host jobs with
+   `APP_DIR="$PWD" ./scripts/ops/host-jobs/install-host-jobs.sh suspend`, then
+   [roll back Sandbox](#roll-back-a-blue-green-release). Do not approve the
+   waiting run while the rollback is running.
+3. Cancel the waiting run with `gh run cancel <run-id>`, re-run it, and approve
+   it. It skips Production, deploys Sandbox, and restores the host jobs.
+
+Nothing may merge to `main` until the last step has finished: the run would be
+superseded, and the host jobs, including the hourly backup, would stay suspended
+until the next release.
 
 ## Shared PostgreSQL connection budget (#560, #1589)
 
@@ -145,7 +166,7 @@ Before production rollout:
 
 1. Record fresh dated PostgreSQL settings and host CPU, RAM, swap, and available memory. The shared-cluster owner must set `capacity_evidence_valid_through` in the pooler bundle; provisioning rejects it after that date. Keep `max_connections = 100` and other server settings unchanged unless workload evidence and written shared-cluster-owner approval justify a change.
 2. Obtain written, dated budgets from the owners of all four AIHUB applications and every other client of the cluster, plus a newly agreed operational/monitoring reserve. Have the shared-cluster owner attest that the enumerated aliases and direct clients cover the complete client inventory; record approver, amount, evidence, and date. Unknown or unbounded direct clients block rollout.
-3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap.
+3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap. The backup holds two direct PostgreSQL sessions per database (#2451, ADR-0276): the read-only repeatable-read snapshot session and the `pg_dump` session importing it. It processes one database at a time and never overlaps itself (the backup lock), so at most two direct sessions are counted for `backup-postgres.sh`.
 4. Sum each PgBouncer alias `max_db_connections`, direct-client pool maxima across their own process overlaps, configured PostgreSQL reserved slots, and approved headroom against the fresh `max_connections` measurement. Separately verify the sum of app client caps against `max_client_conn` and set bounded `max_db_client_connections` queues.
 5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; after the ADR-0246 cutover PostgreSQL is the `aihub-postgres` service in the same Compose project, on the `backend` network. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation is ADR-0246's owner/runtime roles.
 6. Keep the single PgBouncer endpoint's single-point-of-failure behavior, health check, restart/rollback procedure, and HA trigger documented. Fail closed with retryable `DATABASE_UNAVAILABLE`; do not fall back to direct PostgreSQL.
@@ -277,29 +298,45 @@ which means no Production access: every Production graded request answers
 own dispatch ceilings. The quota is not deployment configuration, so no
 environment variable can change it.
 
-Grant Production access by raising the Organization's quota. The operator
-command for commercial terms (#146) does not exist yet, so the interim step is
-this SQL, run by an operator against the control-plane database:
+Grant Production access by raising the Organization's quota with
+`org:set-terms`. It is a control-plane command: open the tunnel and define
+`operator_cli` as in [Sandbox provisioning](sandbox-provisioning.md), then
+preview the change:
 
-```sql
-BEGIN;
-UPDATE organizations
-   SET monthly_request_quota = <new quota>,
-       hard_stop_on_quota = true
- WHERE id = '<org_id>'
-RETURNING id, monthly_request_quota, hard_stop_on_quota;
-COMMIT;
+```sh
+operator_cli org:set-terms --target production --dry-run true \
+  --org <org_id> --actor <you> --monthly-quota <new quota> --hard-stop true
 ```
 
-- The `WHERE id` names exactly one Organization and `RETURNING` prints the row
-  that changed; check it before committing.
-- The gateway reads the key through the identity cache, so it sees the change
-  within that cache's ceiling (at most 60 seconds), not immediately.
-- This statement records **no audit event**, a temporary exception to
-  [ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)
-  that ends when #146 ships. Record the operator, Organization and time in an
-  ops log.
-- Setting the quota back to `0` removes Production access again.
+Then repeat it without `--dry-run true`. The preview repeats the input; it does
+not read the Organization.
+
+| Option             | Value                                                                    |
+| ------------------ | ------------------------------------------------------------------------ |
+| `--monthly-quota`  | `0` for no Production access, a number, or `none` for no ceiling         |
+| `--hard-stop`      | `true` or `false`                                                        |
+| `--rate-limit-rpm` | A positive integer                                                       |
+| `--max-concurrent` | A positive integer                                                       |
+| `--entitlements`   | The whole list, comma-separated: an entitlement you leave out is removed |
+
+- Name at least one option. Terms you do not name stay as they are.
+- `--actor` is your own active AIHUB User Account. The change records one
+  `organization.terms_changed` audit event, which the Organization's owners and
+  admins can read. It names the changed terms, never their values
+  ([ADR-0044](../adr/0044-organization-suspension-boundary.md)).
+- The command prints each old and new value. Keep that output in the ticket:
+  nothing else records the value that was replaced.
+- With the Production `REDIS_URL` set, the next request uses the new terms.
+  Without it, or when the purge fails, the command says so and the change can
+  take up to 60 seconds. Running it again retries the purge.
+- To keep the Sandbox standing grant, include `sandbox_standing` in
+  `--entitlements`. To add one entitlement, use `org:grant-entitlement` instead.
+- A billing month is capped with the quota and Hard stop held when it is read or
+  closed ([ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)),
+  so a change also applies to usage from earlier in the month.
+- `--monthly-quota 0` removes Production access again.
+- Setting a quota again in a month in which it was `none` can leave the live
+  counter short; see [After a quota change](quota-reconciliation.md#after-a-quota-change).
 
 To review the existing Self-serve Organizations, largest quota first:
 
@@ -313,7 +350,7 @@ SELECT o.id, o.monthly_request_quota, o.hard_stop_on_quota, o.created_at
 A Self-serve Organization is one an AIHUB User Account created, so it carries
 `created_by_user_account_id`; operator-provisioned Organizations leave it null
 and are not part of this review. Recognised ones keep an explicit quota; the
-rest are set to `0` with the statement above, one at a time.
+rest are set to `0` with the command above, one at a time.
 
 Point the gateway at AIHUB's own PostgreSQL (ADR-0246) over the `backend`
 network; until the cutover below, the URLs still name the shared `aihub-db`.
@@ -343,7 +380,8 @@ login, as required by [ADR-0056](../adr/0056-customer-sandbox-test-tier.md) and
 [ADR-0182](../adr/0182-security-reads-use-postgres-writer.md). Point its
 direct and PgBouncer URLs at that primary. The provisioning script creates
 the reader role on the production database with only the columns needed for
-Sandbox admission and authentication (`aihub_sandbox_reader`, Q14) — the
+Sandbox admission, authentication and End-User erasure
+(`aihub_sandbox_reader`, Q14) — the
 grant set it applies is:
 
 ```sql
@@ -362,6 +400,16 @@ GRANT SELECT (organization_id, issuer, jwks_url, public_keys_jwks,
               allowed_algorithms, max_assertion_ttl_seconds, status,
               jwks_cache_version)
   ON organization_identity_configs TO aihub_sandbox_reader;
+-- End-User erasure fence and Sandbox steps; row policies limit the updates
+-- to Sandbox steps (migration 0115, ADR-0231).
+GRANT SELECT (operation_id, organization_id, end_user_id, status,
+              fence_started_at, created_at, completed_at),
+      UPDATE (status, completed_at, updated_at)
+  ON end_user_erasure_workflows TO aihub_sandbox_reader;
+GRANT SELECT,
+      UPDATE (status, attempts, last_error_code, completion_evidence, cursor,
+              claim_token, claimed_by, lease_expires_at, not_before, updated_at)
+  ON end_user_erasure_steps TO aihub_sandbox_reader;
 ```
 
 Set the role password interactively with `\password aihub_sandbox_reader`;
@@ -557,6 +605,21 @@ business value from ADR-0100; do not invent or publish a placeholder. The
 response target is one business day for triage and a response to the reporter,
 not a promise that public access or every outside copy will be removed in that
 time.
+
+### Writing iframe bundle
+
+The Writing iframe bundle is built in `AiHub-Frontend` and stored at
+`embed/writing-micro/<version>/` in `SEAWEEDFS_WRITING_EMBED_BUCKET`. A published
+version is immutable: publish a change under a new version, never over an old
+one ([ADR-0254](../adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md)
+decision 26).
+
+`AIHUB_WRITING_EMBED_BUNDLE_VERSION` in `.env.production` pins both tiers. To try
+a version in Sandbox first, set `AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION` and
+leave the shared pin alone. After Sandbox acceptance, move the shared pin to that
+version and empty the Sandbox one, so Sandbox follows Production again. A changed
+pin applies when the app container is recreated. Roll back by restoring the
+previous value.
 
 ### Sweeping Speaking Audio upload orphans
 
@@ -1764,16 +1827,87 @@ Prometheus as task `postgres-backup`: a failed run alerts at once, and two
 hours and 20 minutes without a success alert as missed
 ([Scheduled jobs](aihub-observability.md#scheduled-jobs)).
 
-| Bucket prefix   | Written by               | Kept (R2 lifecycle rule) |
-| --------------- | ------------------------ | ------------------------ |
-| `hourly/<db>/`  | every run                | 2 days (48 dumps)        |
-| `daily/<db>/`   | the 00 UTC run           | 30 days                  |
-| `monthly/<db>/` | the 00 UTC run on day 01 | 365 days                 |
+Since #2451 ([ADR-0276](../adr/0276-a-postgres-backup-carries-a-manifest-from-its-own-snapshot.md))
+each dump is published with an encrypted Backup manifest taken from the same
+PostgreSQL snapshot: one read-only repeatable-read session exports the
+snapshot, counts every application table and reads the newest applied
+`schema_migrations` row, and `pg_dump --snapshot` imports that same snapshot.
+The manifest (version 1 JSON) records the dump object name, Restore point,
+source database and host, encrypted dump size and SHA-256, recipient
+fingerprints, schema-qualified table row counts, and the newest migration
+filename with its applied time. It is encrypted with the same `AGE_RECIPIENT`
+as the dump. Each retention prefix receives the dump first and the manifest
+last, so a `.manifest.age` without its `.dump.age` is incomplete; restore
+selectors glob `*.dump.age` only, never the sidecar.
 
-Retention is enforced by the three lifecycle rules on the bucket, not by the
-script. The **RPO is about one hour**.
+The encrypted size of the last complete hourly pair is kept per database in
+`~/.aihub-backup-state/shrink/<db>`. A dump strictly below half that size fails
+before publication; exactly half is admissible. The first run bootstraps the
+baseline from the newest complete hourly pair in the bucket, or logs
+`shrink_baseline bootstrap reason=no_prior_evidence` when no reliable evidence
+exists, and a corrupt baseline fails the run. For a deliberate purge, add
+`AIHUB_BACKUP_SHRINK_OVERRIDE=<db>:<reason>` to `~/.aihub-backup.env` (mode
+0600): the next run that would fail consumes the line atomically after the
+lock and fence checks and logs the reason. A skipped or restore-fenced run
+does not consume it, and it is never logged with secret values.
+
+Hourly, daily and monthly outcomes are tracked separately (windows 8400 s,
+26 h and 32 days) in `~/.aihub-backup-state/cadence/`, with one record per
+unresolved missing period under `~/.aihub-backup-state/missing/`. A later
+success never rewrites a missing period. Repair one from its original
+retained hourly pair (never from a later dump), or accept it explicitly:
+
+```sh
+./scripts/ops/backups/backup-postgres.sh repair aihub daily 2026-12-02
+./scripts/ops/backups/backup-postgres.sh acknowledge aihub daily 2026-12-02 \
+  --reason 'accepted gap: <why>'
+```
+
+Repair records the actual operation time while keeping the pair's covered
+Restore point, so a late repair never makes an old snapshot look fresh.
+Acknowledgement clears only that gap and never creates success evidence. The
+alerts are `AIHUBPostgresBackupCadenceMissed` (freshness from the older covered
+Restore point across both databases, or from activation for a task that never
+succeeded) and `AIHUBPostgresBackupMissingPeriod`. After a deployment installs
+or restores the schedule, one catch-up backup runs only when hourly evidence is
+stale; it rechecks freshness under the backup lock and refuses while the
+restore fence holds. A failed catch-up is reported but does not undo the
+installed schedule. The Restore fence's post-lift backup stays the only
+mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
+so that restore takes no catch-up.
+
+`ship-security-journal.sh` runs every minute from the managed crontab. It
+uploads bounded batches to `journal/<database>/<UTC stamp>-<random>.jsonl.age`
+and marks only uploaded rows shipped after the upload succeeds. Shipped rows
+older than 30 days are pruned from Postgres. The job uses the backup job's
+config, pinned `age` and `rclone`, bucket, recipient and database container.
+Failures are logged to `~/aihub-security-journal.log` as `step=... error=...`
+or `reason=...`.
+Prometheus reports task `security-journal` with a five-minute missed-job
+window and alerts when the oldest unshipped row exceeds five minutes.
+
+The restore fence flushes the journal once after every app writer stops. A
+failed flush does not remove the fence: `restore-fence.sh status` shows
+`security_journal_flush=failed`, warns that acts from about the last minute may
+be missing, and `~/aihub-restore.log` records the failure.
+
+| Bucket prefix   | Written by                           | Kept (R2 lifecycle rule) |
+| --------------- | ------------------------------------ | ------------------------ |
+| `hourly/<db>/`  | every run                            | 2 days (48 pairs)        |
+| `daily/<db>/`   | the 00 UTC run                       | 30 days                  |
+| `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                 |
+| `journal/<db>/` | every minute when rows are unshipped | 400 days                 |
+
+Retention is enforced by the four lifecycle rules on the bucket, not by the
+script. The `journal/` prefix has its own 400-day lifecycle rule and an R2
+object-lock rule that prevents overwrites. The **backup RPO is about one
+hour**; Security journal shipping runs every minute.
 
 Host setup, once:
+
+- The bucket owner creates a lock rule that prevents overwrites under
+  `journal/`, and a lifecycle rule that expires `journal/` objects after 400
+  days. The shipper never deletes objects or reuses an object name.
 
 - `~/.aihub-backup.env`, mode `0600`, holds `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (an R2 token limited to Object
@@ -1830,9 +1964,17 @@ names only the CLI target and its arguments.
 
 Use `app-sandbox` instead of `app` for the Sandbox tier. Only the HTTP
 bootstrap starts the email poller and schedulers, and the CLI dispatcher
-never loads it, so a one-off container cannot send email or mutate state
-behind the fence. The database container below is `AIHUB_POSTGRES_CONTAINER`
-from `~/.aihub-backup.env` (default `aihub-db`).
+never loads it, so a one-off container cannot run those background writers.
+The database container below is `AIHUB_POSTGRES_CONTAINER` from
+`~/.aihub-backup.env` (default `aihub-db`).
+
+The ordinary `app` and `app-sandbox` one-offs do not mount the restore-fence
+marker. Run `billing:statement --close`, `billing:adjust` and `usage:prune`
+through `restore-fence.sh evidence-run` with `ops-evidence` or
+`ops-evidence-sandbox` for the matching tier, passing
+`--baseline /evidence/restore-baseline.json`. Run `email:restore-recover` the
+same way; it reads the held fence marker instead of a baseline. Do not run
+these guarded commands through the ordinary app one-offs during a restore.
 
 1. **Fence.** Stop every writer before touching the database:
 
@@ -1848,7 +1990,8 @@ from `~/.aihub-backup.env` (default `aihub-db`).
    Postgres, Redis, the Vault agents, PgBouncer and nginx keep running;
    the app services use `restart: unless-stopped`, so a stopped slot stays
    down across a host reboot. While the marker exists, the backup job, the
-   host-scheduled wrapper, the container watchdog, the host-job installer
+   host-scheduled wrapper, the container watchdog, the
+   scheduled Security journal shipper, the host-job installer
    (`install`/`restore`) and `blue-green-host.sh` refuse to run, so neither
    a hand-started backup nor a CD release can write or restart apps
    mid-restore. `status` shows the fence state, recorded steps, waivers
@@ -1859,16 +2002,44 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 2. **Baseline capture.** Before the restore, capture the usage, quota,
    Sandbox, idempotency and billing evidence the restore will lose
    ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)),
-   with the one-off container from the preamble:
+   after recording the Restore point on the fence: the capture requires a
+   held fence with `restore_point`, and binds its window to it.
+   `baseline-capture` is recordable once the operator declares its command
+   available:
 
    ```sh
-   # restore:evidence ships in #2440; until it exists, waive this step.
-   ./scripts/ops/backups/restore-fence.sh waive baseline-capture --reason '<why>'
+   export AIHUB_RESTORE_COMMANDS_AVAILABLE=baseline-capture
+   ./scripts/ops/backups/restore-fence.sh record baseline-capture \
+     --restore-point <Restore point ISO>
    ```
 
-   When #2440 ships, run its `--capture` mode instead and record the step.
+   Then capture with a one-off container that has the evidence directory
+   mounted. The plain `app` one-off is read-only with no evidence mount, so
+   use the `ops-evidence` service and point `AIHUB_EVIDENCE_HOST_DIR` at a
+   persistent host directory (it is mounted writable at `/evidence` and holds
+   no secrets):
+
+   ```sh
+   export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
+   # The deployment directory holding the held fence marker, mounted
+   # read-only; the one-off sets APP_DIR and AIHUB_RESTORE_FENCE_MARKER to it.
+   export AIHUB_DEPLOY_DIR=$PWD
+   # Compose creates a missing bind source as root, but the one-off runs as
+   # 10001, so the directory must exist and belong to it first.
+   sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
+   ./scripts/ops/backups/restore-fence.sh evidence-run ops-evidence \
+     scripts/cli/cli.mjs restore:evidence --capture true --actor <you> \
+     --target production \
+     --restore-point <Restore point ISO> \
+     --out /evidence/restore-baseline.json
+   ```
+
    The capture reads the live database and Redis while they are still
-   readable; when they are not, #2440 falls back to the latest dump.
+   readable; when they are not, restore the latest dump into a scratch
+   database and capture with `--source dump --dump <object name>
+--scratch-database <scratch db>`.
+   See [`restore-evidence.md`](restore-evidence.md) for the baseline contents
+   and the full gate checklist.
 
 3. **Build the restored database beside the live one.** Check free disk
    first — the cluster temporarily holds a second copy of the database:
@@ -1978,6 +2149,19 @@ from `~/.aihub-backup.env` (default `aihub-db`).
    not exist yet can only be waived with a reason, which stays visible in
    the restore log and is repeated by `lift`:
 
+   - `email-restore-recover` — runs `email:restore-recover` through
+     `restore-fence.sh evidence-run` for every tier that was restored
+     (`ops-evidence` with `--target production`, `ops-evidence-sandbox` with
+     `--target sandbox`) before recording this step, so the restored outbox is
+     resolved before dispatch resumes
+     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md),
+     [email-outbox](email-outbox.md#after-a-database-restore)). Run it first
+     without `--apply` (with `--actor`, `--target` and `--restore-point`),
+     read the dry run, then add `--apply true` and run it again for each
+     restored tier. It runs first
+     because account erasure decrypts queued email, so a missing payload key
+     has to surface before `closed-account-reerase`. If the Restore point has
+     passed 20 hours when you are ready to lift, run it again.
    - `restore-reapply` — `restore:reapply --since <Restore point ISO>`
      re-applies restrictive security acts journaled after the Restore
      point ([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md)).
@@ -2001,15 +2185,12 @@ from `~/.aihub-backup.env` (default `aihub-db`).
    - `identity-cache-purge` — `identity:cache-purge --actor <you>` (#2437),
      after the baseline capture so surviving quota counters are captured
      first ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)).
-   - `email-restore-recover` — runs `email:restore-recover` with
-     `--restore-point <ISO>` and `--apply`, so the restored outbox is
-     resolved before dispatch resumes
-     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)).
-     Ships in #2439; waive with a reason until then.
-   - `restore-evidence` — `restore:evidence --apply` plus
+   - `restore-evidence` — `restore:evidence --apply true --target production`
+     (the tier being restored) plus
      `quota:reconcile --target <tier> --never-lower true`, so the restored
-     database never lowers a surviving quota counter (#2440). Waive with
-     a reason until #2440 ships.
+     database never lowers a surviving quota counter (#2440). Record it only
+     once every remaining unknown is reconciled, or waived with a reason and
+     the admission policy for it ([`restore-evidence.md`](restore-evidence.md)).
 
    Record each step as it completes, for example
    `./scripts/ops/backups/restore-fence.sh record session-token-reset`.
@@ -2676,9 +2857,11 @@ application output.
 Do not enable this CD step until migration and bootstrap are complete. The API
 and Sandbox configs keep the 27 MiB request ceiling, 75-second proxy timeouts,
 forwarding headers, HSTS, hidden nginx version, and edge 404s for `/metrics`
-and `/ready`. Both `Host` and `X-Forwarded-Host` are set from nginx's routed
-`$host`; the latter must not pass through caller input because the app resolves
-its runtime environment from the hostname.
+and `/ready`. nginx sets both `Host` and `X-Forwarded-Host`; the latter must not
+pass through caller input because the app resolves its runtime environment from
+the hostname. They carry the routed `$host`, except for a Sandbox key on the API
+hostname, which gets the fixed Sandbox hostname
+([routing](sandbox-provisioning.md#sandbox-keys-on-the-production-hostname)).
 
 Speaking gzip is scoped to JSON responses from the two grading routes. The
 multipart audio request passes unchanged, and request buffering is disabled
@@ -2692,7 +2875,10 @@ stricter zone for the `/v1/auth/` prefix, 429 refusals in the application
 error envelope, and upstream keepalive to the app. The zones, values, and
 reasoning live in `ops/nginx/aihub-api.conf` (mirrored in `sandbox.conf`) and
 are summarized in `ops/nginx/README.md`; refusals are visible as 429s in
-`/var/log/aihub-access.log`. A deploy renders the named upstream's `server`
+`/var/log/aihub-access.log`. On the API hostname the limits are counted per tier
+as well as per address. nginx refuses to reload a zone whose key changed under
+the same name, and `nginx -t` accepts it, so rename a zone when changing its
+key. A deploy renders the named upstream's `server`
 line for the slot it routes to and reads the active slot back from that line,
 so a retained pre-#455 config (direct `proxy_pass` ports) still parses.
 
@@ -2859,16 +3045,19 @@ stops after 100 batches, so a larger backlog finishes on the next day.
 Each run prints one line of counts, with no address or username:
 
 ```text
-{"deleted":4,"batches":1}
+{"deleted":4,"batches":1,"retained":0}
 ```
+
+`deleted` is how many expired registrations went; `retained` counts expired
+pending accounts an Organization Membership keeps alive (a pending account
+attached as a first owner, ADR-0045) so their retention is visible without
+blocking the sweep. A nonzero `retained` is expected, not a failure: those
+accounts are skipped, and the rest of the batch is still deleted (#1041).
 
 To run it by hand, use the operator command form in
 [Incident response](incident-response.md) with `registrations:sweep` and no
-options. A run that fails because
-a pending account is still referenced by another table (a session or a
-membership, which a pending account should not have) reports the foreign-key
-error and `AIHUBScheduledJobFailed` fires; find that account before running
-again.
+options. A pending account a Membership retains is skipped, so it no longer
+fails the run on the foreign key and starve the rest of the batch.
 
 ### Checking deployed state
 
@@ -3134,48 +3323,30 @@ The Production handoff matrix is split by safety boundary:
 ### Activate coordinated Speaking audio publication
 
 [ADR-0198](../adr/0198-speaking-audio-publication-and-cleanup-coordinate-through-postgres.md)
-uses two releases. Deploy the bridge with the switch disabled. After a later
-release passes CD, run [the deployed state check](#checking-deployed-state)
-against that release's full SHA. Confirm the recorded rollback target for each
-enabled tier is the bridge or newer, the previous application slots have
-stopped, and CD drained the old host jobs. Confirm both migrations
-`0072_speaking_audio_publication_coordination.sql` and
-`0073_validate_speaking_audio_publication_coordination.sql` are present in
-`schema_migrations` on each enabled database.
+coordinated reservation publication is the only Speaking upload publication path;
+the pre-activation publication bridge is retired (#2383). Production and Sandbox
+activated the protocol on 2026-11-27. Migration
+`0118_speaking_audio_publication_activation` sets `activated_at` on every row where
+it is still `NULL`, so fresh and restored databases start on the coordinated
+protocol when migrations run. No manual SQL activation step is needed after this
+migration is deployed. Never clear `activated_at` or drop the
+`speaking_audio_publication_protocol` table, and leave rollback target selection to
+the blue-green release history.
 
-Activate Sandbox first if it is enabled. Set `db=aihub_sandbox` for Sandbox and
-`db=aihub` for Production. Run this as the approved database operator once per
-tier, after the release checks:
-
-```bash
-: "${db:?set db to aihub_sandbox or aihub}"
-case "$db" in aihub|aihub_sandbox) ;; *) exit 1 ;; esac
-sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -X -w -U postgres -d "$db" \
-  -v ON_ERROR_STOP=1 <<'SQL'
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '15s';
-UPDATE speaking_audio_publication_protocol
-SET activated_at = clock_timestamp()
-WHERE id = true AND activated_at IS NULL;
-SELECT activated_at FROM speaking_audio_publication_protocol WHERE id = true;
-COMMIT;
-SQL
-```
-
-Require one non-null timestamp. This switch is one-way. An application
-rollback must keep the timestamp and use the bridge or a newer revision.
-
-Use a dedicated test Organization, a tier-specific key with `speaking.grade`,
-and a non-customer audio fixture to follow the
+To confirm an enabled tier writes reservation keys after deploy, use a dedicated
+test Organization, a tier-specific key with `speaking.grade`, and a non-customer
+audio fixture to follow the
 [recording upload flow](../integration-guide.md#retaining-a-speaking-recording).
-Require completion to return `201` and replay to return `200` with the same
-asset ID. In the matching database, verify the test asset's
-`speaking_audio_assets.object_key` has the `/publication/pub_` segment and
-`accepted_at` is at or after the switch timestamp. Record the verdict without
-logging the API key, user assertion, or signed upload URL. This upload probe
-does not dispatch a grading request. Complete the Sandbox probe before turning
-on Production, then repeat the probe and deployed state check on Production.
+Require completion to return `201` and replay to return `200` with the same asset
+ID. In the matching database, verify the test asset's `speaking_audio_assets.object_key`
+has the `/publication/pub_` segment. Record the verdict without logging the API key,
+user assertion, or signed upload URL. This upload probe does not dispatch a grading
+request.
+
+Rolling back from the bridge-retiring release to the immediately preceding release
+is safe because `activated_at` remains set and the preceding release still runs the
+coordinated protocol. Rolling back to any release older than the ADR-0198 bridge
+remains unsupported.
 
 ## Rollback
 
@@ -3229,9 +3400,10 @@ not add cleanup that removes this floor. #115 may set a finite depth later, but
 it must preserve at least these two releases. Before rollback, verify the
 chosen digest is still listed in the private package. The blue-green helper
 rolls back to the image digest it recorded for that release in `releases.tsv`
-(a release recorded before digests were kept resolves the digest of the image
-its retained container ran, and a release with neither is refused rather than
-pulled by tag). It uses that image from the host's local cache and pulls it
+(a release recorded before digests were kept verifies the retained container's
+revision and immutable image ID digest, never its mutable tag, and a release
+with a missing/mismatched revision or unverifiable digest is refused before
+changing the deploy environment, Compose, or routing). It uses that image from the host's local cache and pulls it
 only when the host no longer holds it, so a rollback to a release that ran here
 needs no registry login. When the image is absent, authenticate that Docker daemon to GHCR with
 an operator-managed `read:packages` credential through
@@ -3317,6 +3489,10 @@ After rolling back one tier:
   host jobs stay suspended with a pending rollout, finish the recovery and run
   `./scripts/ops/host-jobs/install-host-jobs.sh restore` from the deployment
   directory. Deploying a new revision also works, and deploys both tiers.
+- CD refuses to replace a revision that its CI run did not test against. CI reads
+  both active revisions from the host when it runs, so a new revision whose CI
+  started before the rollback can be refused, even if it is already waiting for
+  approval. Release a revision whose CI started after the rollback instead.
 
 ### Legacy direct Compose rollback
 
@@ -3781,7 +3957,11 @@ The helper first installs and verifies an nginx gate for every business route of
 the affected tier, including Bearer routes. Responses carry retryable `503`,
 `Retry-After: 120`, and `X-AIHUB-Rate-Maintenance: true`. `/health` remains public;
 readiness remains on the private application port/socket (`/ready` stays hidden
-at the public edge). The other tier retains its live policy. Both affected-tier
+at the public edge). The other tier retains its live policy, with one addition:
+Sandbox maintenance also gates Sandbox keys on the Production hostname, and is
+verified there, while Production maintenance stops Sandbox-key traffic on that
+hostname too ([details](container-watchdog.md#sandbox-keys-on-the-production-hostname)).
+Both affected-tier
 slots stop with the existing 630-second graceful drain budget. A forced kill,
 nonzero exit, unknown state, or unexpected application container prevents
 reopening. The deployment inventory is the two Compose slots per tier; do not
@@ -3824,9 +4004,12 @@ syncs the helper and deployment files and deploys over SSH. CD hands the host
 so a tag overwritten after the check cannot change what runs. The helper
 records that digest per release in `releases.tsv` and rolls back by it. CD migrates once, then gates each enabled tier: it cuts over Production,
 checks caller-IP resolution, and only then cuts over Sandbox. For each proof,
-the Actions runner requests the read-only `/docs` route on the public hostname,
-captures `X-Request-Id`, and asks the host to compare the matching application
-completion event with the AIHUB nginx access record. The check waits up to ten
+the Actions runner requests the read-only `/docs` route on the public hostname
+(`scripts/ci/deploy/request-public-docs.sh`). If it gets no valid answer, because
+the provider blocks some runner addresses, the host requests the same public
+hostname and must get the same `401`. CD captures `X-Request-Id` and asks the
+host to compare the matching application completion event with the AIHUB nginx
+access record. The check waits up to ten
 seconds for both records and prints only pass/fail. It requires
 `client_ip_source=nginx` and equal application/nginx `client_ip` values. A
 missing record or mismatch fails the gate and rolls back only that tier; a
@@ -3852,12 +4035,95 @@ secrets:
 - `VPS_APP_DIR`
 - `VPS_SSH_PRIVATE_KEY`
 - `VPS_SSH_KNOWN_HOSTS` (the trusted host-key line for the VPS)
+- `VPS_TUNNEL_HOSTNAME`, `VPS_TUNNEL_CLIENT_ID`, `VPS_TUNNEL_CLIENT_SECRET`
+  (optional; without them SSH is direct, see below)
 - `GHCR_USERNAME`
 - `GHCR_READ_TOKEN` (a token with `read:packages` and nothing else; CD uses it
   to read the registry digest and to log the host in for the pull)
 - `GHCR_PULL_TOKEN` (write-capable: `read:packages` and `write:packages`; only
   the main-only CI image publisher uses it, to push. The name is historical.
   CD and the host never receive it)
+
+#### SSH through the Cloudflare Tunnel
+
+The hosting provider blocks some GitHub runner addresses, on every port, because
+of the address's reputation (#2533). So the two steps that open an SSH
+connection from a runner, "Read active tier revisions" in CI and "Configure SSH"
+in CD, go through a Cloudflare Tunnel:
+
+```text
+GitHub runner ---> Cloudflare <--- cloudflared on the production host ---> sshd
+```
+
+- `scripts/ci/deploy/route-ssh-through-tunnel.sh` makes a test connection
+  through the tunnel. If it works, the job uses the tunnel and logs
+  `SSH route: tunnel.` Otherwise SSH stays direct and it logs
+  `SSH route: direct (<reason>).` A tunnel outage at that point does not stop a
+  deployment.
+- The choice is made once per job. If the tunnel fails later in a deployment, the
+  deployment fails like any lost SSH connection.
+- SSH keys and strict host-key checking are the same on both routes. SSH is
+  encrypted from the runner to the host, so Cloudflare carries it but cannot read
+  it.
+- A Cloudflare Access policy admits only the service token `aihub-be-cd`.
+  `cloudflared` checks that decision again before it contacts sshd.
+- The tunnel helps CI and CD only. It does not change how API callers reach the
+  host.
+- It carries SSH only. A blocked runner still cannot call the public API, so the
+  caller-IP check then asks from the host and logs `asking from the host`.
+
+**Install on the host.** The container uses the host network to reach sshd on
+loopback, opens no public port, and serves its status on `127.0.0.1:20241`.
+Copy `ops/tunnel/cloudflared.compose.yml` to `~/aihub-cloudflared/` on the host.
+Then write the tunnel token from a workstation signed in to the AIHUB Cloudflare
+account. The token goes over standard input, so it is in no command line:
+
+```sh
+cf tunnels token get <tunnel-id> --quiet | tr -d '"[:space:]' | ssh <user>@<host> \
+  'sudo -n docker run -i --rm --network none -v "$HOME/aihub-cloudflared:/t" alpine:3.20 \
+     sh -c "umask 077; cat > /t/token; chown 65532:65532 /t/token; chmod 400 /t/token"'
+```
+
+Start it, and expect `"status":200` and four ready connections:
+
+```sh
+sudo -n docker compose -f ~/aihub-cloudflared/cloudflared.compose.yml up -d
+curl -s http://127.0.0.1:20241/ready
+```
+
+**Restart or upgrade.** Do it when no deployment is running, because an open SSH
+session through the tunnel is cut. To restart:
+`sudo -n docker restart aihub-cloudflared`. To upgrade, change the image in the
+compose file and the version and checksum in the script together, copy the
+compose file to the host, and run `up -d` again.
+
+**Rotate the service token.** It expires on **2027-12-24**; after that every job
+uses direct SSH. In Cloudflare Zero Trust, rotate the client secret of
+`aihub-be-cd` and keep the previous one valid for a few hours. Set
+`VPS_TUNNEL_CLIENT_SECRET` in the `production` environment, then confirm that the
+next CI run on `main` logs `SSH route: tunnel.` If the token has leaked, do not
+keep the previous secret valid.
+
+**Deploy while the tunnel is down.** Nothing needs changing, because the job uses
+direct SSH. If direct SSH also fails, continue below.
+
+#### When a runner cannot reach the host over SSH
+
+This applies when a job logs `SSH route: direct` and the direct connection then
+times out. Both steps stop after three connection timeouts and
+log `class=connection_timeout`, the runner's public address, and whether the
+host answered on port 443. They never log the host's address, user, or port.
+
+1. Check that the host is up from another network: `ops/status.sh`, or the
+   public `/health` route. If the host is down, this section does not apply.
+2. Check the tunnel on the host with the `/ready` command above, and read
+   `sudo -n docker logs --tail 50 aihub-cloudflared`.
+3. If the host is up, use "Re-run failed jobs" on that run. GitHub assigns
+   another runner, and both steps come before any change on the host. If the
+   failed run is CI, CD starts by itself once CI passes.
+4. If two re-runs also fail, stop and record the `SSH setup diagnostics` line of
+   each attempt in #2533. Do not open another public port: the block covers every
+   port.
 
 #### Registry credentials
 

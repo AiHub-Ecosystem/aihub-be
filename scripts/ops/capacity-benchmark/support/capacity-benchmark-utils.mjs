@@ -855,3 +855,7 @@ function parseBytes(value) {
   }[unit];
   return multiplier === undefined ? null : Math.round(amount * multiplier);
 }
+
+/** The public sample recording: the gateway refuses any other unowned URL. */
+export const APPROVED_SPEAKING_AUDIO_URL =
+  'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm';

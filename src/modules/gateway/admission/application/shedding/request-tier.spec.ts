@@ -72,19 +72,20 @@ describe('requestTierOf', () => {
 });
 
 describe('shedsAtLevel', () => {
-  it('sheds from the lowest tier upward and never critical', () => {
+  it('sheds only the tier that calls an AI Service (ADR-0279)', () => {
     expect(shedsAtLevel('best-effort', 0)).toBe(false);
     expect(shedsAtLevel('best-effort', 1)).toBe(true);
     expect(shedsAtLevel('standard', 1)).toBe(false);
-    expect(shedsAtLevel('standard', 2)).toBe(true);
-    expect(shedsAtLevel('critical', 2)).toBe(false);
+    expect(shedsAtLevel('critical', 1)).toBe(false);
+    // A peer on the previous release can still publish level 2.
+    expect(shedsAtLevel('standard', 2)).toBe(false);
     expect(shedsAtLevel('best-effort', 9)).toBe(true);
   });
 
   it('clamps a level read from Redis or a peer', () => {
     expect(clampSheddingLevel(-1)).toBe(0);
     expect(clampSheddingLevel(1.7)).toBe(1);
-    expect(clampSheddingLevel(99)).toBe(2);
+    expect(clampSheddingLevel(99)).toBe(1);
     expect(clampSheddingLevel(Number.NaN)).toBe(0);
   });
 });
