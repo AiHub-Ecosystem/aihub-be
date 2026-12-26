@@ -94,7 +94,7 @@
     "type-check:verify": "tsc --noEmit",
     "test:verify": "node --test scripts/generate/provider-contract-refresh/fetch.spec.mjs && node scripts/cli/run-bun-test.mjs",
     "build:verify": "node scripts/generate/compile-auth-email-template.mjs && node scripts/generate/clean-dist.cjs && nest build",
-    "verify": "bun run generate:prisma-client --runtime && bun run knip:verify && bun run lint:verify && bun run check:batch --verify && bun run type-check:verify && bun run test:verify && bun run check:duplication && bun run test:duplication && bun run test:duplication-register && bun run test:monitoring-config && bun run build:verify && bun run check:build-output && bun run type-check:scripts && bun run check:imports:dist",
+    "verify": "bun run generate:prisma-client --runtime && bun run knip:verify && bun run lint:verify && bun run check:batch --verify && bun run type-check:verify && bun run check:duplication && bun run test:duplication && bun run test:duplication-register && bun run test:monitoring-config && bun run build:verify && bun run check:build-output && bun run type-check:scripts && bun run check:imports:dist && bun run test:verify",
     "prepare": "husky",
     "generate:data-dictionary": "bun scripts/generate/generate-data-dictionary.ts",
     "check:data-dictionary": "node scripts/checks/data/check-data-dictionary.mjs",

@@ -12,7 +12,7 @@ retention surfaces over those records.
 admission policy, downstream adapters, or another module's infrastructure.
 
 **Required checks:** focused metering tests, `bun run type-check`, `bun run
-arch-check`, and `bun run verify` before handoff.
+arch-check`, and `bun run check:changed` before handoff.
 
 **Conventions:** one module assembles the record and offers one completion
 path (ADR-0061); the record's required shape is validated where the record is

@@ -153,6 +153,12 @@ const SHELL_SPECS_GATE = 'test:shell-specs';
 /** Independent gates that `check:changed` may run together. */
 const BATCHABLE = new Set(BATCHED_GATES);
 
+/**
+ * Gates that take minutes, cheapest first. They run after every other selected
+ * gate, so a type or lint error is reported before the unit lane, not after it.
+ */
+const SLOW_GATES = [JEST_SPECS_GATE, 'test:related', 'test', 'coverage:unit'];
+
 /** Extensions jest can trace a dependency edge back from. */
 const CODE_FILE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
@@ -169,6 +175,9 @@ const CODERABBIT_CONFIG_INPUT =
  */
 const FOLDER_ENTRIES_INPUT =
   /^(?:src\/(?:modules|cli)\/|scripts\/(?:ci|cli|generate|checks|ops|runtime)\/|test\/)/;
+
+/** The files `tsconfig.scripts.json` checks. */
+const SCRIPT_JAVASCRIPT = /^scripts\/.*\.(?:mjs|cjs|js)$/;
 
 /** @param {string} dir @returns {string[]} */
 function listDirEntries(dir) {
@@ -630,10 +639,17 @@ export function classifyPath(p) {
   // its recorded baseline fails with the change that grew it. Empty no-gate
   // answers stay empty: the folder count is not a content gate, and adding it
   // to a recorded no-gate answer would replace the full loop with a count.
+  const added = [];
+  if (gates.length > 0 && FOLDER_ENTRIES_INPUT.test(path)) {
+    added.push('check:folder-entries');
+  }
+  // `type-check` reads TypeScript only; the JavaScript scripts have their own
+  // project (#1776), whichever tool-specific branch claimed the path above.
+  if (gates.length > 0 && SCRIPT_JAVASCRIPT.test(path)) {
+    added.push('type-check:scripts');
+  }
   const withFolderEntries =
-    gates.length > 0 && FOLDER_ENTRIES_INPUT.test(path)
-      ? sorted(new Set([...gates, 'check:folder-entries']))
-      : gates;
+    added.length > 0 ? sorted(new Set([...gates, ...added])) : gates;
   if (
     !DOC_DRIFT_INPUT.test(path) ||
     withFolderEntries.includes('check:doc-drift')
@@ -796,7 +812,9 @@ export async function runCheckChanged({
     }
   }
 
-  for (const gate of plan.gates) {
+  const slow = SLOW_GATES.filter((gate) => plan.gates.includes(gate));
+  const quick = plan.gates.filter((gate) => !slow.includes(gate));
+  for (const gate of [...quick, ...slow]) {
     if (batch.length > 1 && BATCHABLE.has(gate)) continue;
     const status = await runGate(gate);
     if (status !== 0) {
