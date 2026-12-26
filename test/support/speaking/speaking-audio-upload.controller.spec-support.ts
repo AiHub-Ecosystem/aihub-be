@@ -341,6 +341,9 @@ export class SpeakingAudioUploadHarness {
           allowedEnvironments: ['production'],
         };
       },
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
     };
     const identities: UserIdentityResolverPort = {
       resolve: async ({ organizationId, value, generate }) => ({

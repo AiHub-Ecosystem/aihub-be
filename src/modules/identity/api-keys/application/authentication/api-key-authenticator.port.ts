@@ -156,10 +156,9 @@ export const AUTH_FAILURE_COUNTER = Symbol('AUTH_FAILURE_COUNTER');
 
 export interface ApiKeyAuthenticatorPort {
   authenticate(credentials: ApiKeyCredential): Promise<AuthenticatedApiKey>;
-  authenticateByHash?(input: {
+  authenticateByHash(input: {
     readonly hash: string;
-    readonly environment: string;
-    readonly clientIp: string;
+    readonly environment: AihubEnvironment;
   }): Promise<AuthenticatedApiKey>;
 }
 

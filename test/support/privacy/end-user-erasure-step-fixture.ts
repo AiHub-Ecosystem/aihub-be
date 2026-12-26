@@ -13,7 +13,6 @@ export function erasureStepFixture(
     idempotencyRecords: { eraseBatch: erased },
     writingPracticeAttempts: { eraseBatch: erased },
     writingPracticeGrades: { eraseBatch: erased },
-    writingEmbedSessions: { eraseBatch: erased },
     writingPracticeExercises: { eraseBatch: erased },
     usageRecords: { eraseBatch: erased },
     writingPracticeAssignments: { eraseBatch: erased },

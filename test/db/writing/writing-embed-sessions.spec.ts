@@ -1,9 +1,9 @@
 import type { Pool } from 'pg';
 
-import { operatorErasureSteps } from '@/cli/clients/operator/operator-end-user-erasure-steps';
 import { runIdempotencyCleanupCommand } from '@/cli/sweeps/idempotency-cleanup';
 import { hashOpaqueToken } from '@/common/security/opaque-token-issuer';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
+import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-session.repository';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
@@ -81,7 +81,7 @@ function makeSessions(environment: 'production' | 'sandbox') {
     attempts,
     { enabled: true },
   );
-  return { service, sessions, client };
+  return { service, sessions, exercises };
 }
 
 async function seedExercise(
@@ -227,7 +227,7 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
   });
 
   it.each(['production', 'sandbox'] as const)(
-    'deletes expired sessions and runs explicit learner erasure in %s',
+    'deletes expired sessions and cascades learner erasure in %s',
     async (environment) => {
       const owner = OWNERS[environment];
       const exerciseId = EXERCISES[environment];
@@ -240,7 +240,7 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
         },
         OTHER_EXERCISE,
       );
-      const { service, sessions, client } = makeSessions(environment);
+      const { service, exercises } = makeSessions(environment);
       const active = await service.create({
         owner,
         apiKeyHash: 'a'.repeat(64),
@@ -278,24 +278,11 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
         service.find(erasedOwnerExpiredToken),
       ).resolves.toBeUndefined();
 
-      const composed = operatorErasureSteps({
-        runtime: client,
-        chartStorage: () => ({}) as never,
-        audioClient: {} as never,
-        audioStorage: () => ({ deleteObject: async () => undefined }),
-        releaseSandboxDispatchReservations: async () => undefined,
-        databaseNow: async () => new Date(),
-      });
-      try {
-        await expect(
-          composed.steps.writingEmbedSessions.eraseBatch(owner, 10),
-        ).resolves.toEqual({ erased: 1, pending: 0 });
-      } finally {
-        await composed.close();
-      }
+      await expect(
+        new EraseWritingPracticeExercises(exercises).execute(owner, 10),
+      ).resolves.toEqual({ erased: 1 });
       await expect(service.find(activeToken)).resolves.toBeUndefined();
       await expect(service.find(otherToken)).resolves.toBeDefined();
-      await expect(sessions.countByEndUser(OTHER_OWNER)).resolves.toBe(1);
     },
   );
 });

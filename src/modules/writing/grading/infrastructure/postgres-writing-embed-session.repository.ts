@@ -44,31 +44,6 @@ export class PostgresWritingEmbedSessionRepository
         };
   }
 
-  async eraseByEndUser(
-    subject: { organizationId: string; endUserId: string },
-    limit: number,
-  ): Promise<number> {
-    const rows = await this.client.writingEmbedSession.findMany({
-      where: subject,
-      select: { tokenHash: true },
-      orderBy: { tokenHash: 'asc' },
-      take: limit,
-    });
-    if (rows.length === 0) return 0;
-    return (
-      await this.client.writingEmbedSession.deleteMany({
-        where: { tokenHash: { in: rows.map((row) => row.tokenHash) } },
-      })
-    ).count;
-  }
-
-  async countByEndUser(subject: {
-    organizationId: string;
-    endUserId: string;
-  }): Promise<number> {
-    return await this.client.writingEmbedSession.count({ where: subject });
-  }
-
   async deleteExpired(cutoff: Date, limit: number): Promise<number> {
     const rows = await this.client.$queryRawUnsafe<{ token_hash: string }[]>(
       `WITH expired AS (SELECT token_hash FROM writing_embed_sessions WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED) DELETE FROM writing_embed_sessions s USING expired e WHERE s.token_hash = e.token_hash RETURNING s.token_hash`,

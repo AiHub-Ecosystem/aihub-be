@@ -3,7 +3,10 @@ import { AppError } from '@/common/errors/app-error';
 import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
-import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
   SANDBOX_TRIAL_SCOPE,
@@ -171,12 +174,7 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
         });
       }
 
-      if (forceFresh) {
-        await this.requireLookupBudget();
-        record = await this.repository.findByHash(hashHex);
-      } else {
-        record = await this.findAndCache(hashHex);
-      }
+      record = await this.lookupAfterCacheMiss(hashHex, forceFresh);
     }
 
     return await this.authenticatedRecord(
@@ -188,52 +186,47 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
 
   async authenticateByHash(input: {
     readonly hash: string;
-    readonly environment: string;
-    readonly clientIp: string;
+    readonly environment: AihubEnvironment;
   }): Promise<AuthenticatedApiKey> {
-    const forceFresh = input.environment === 'sandbox';
+    const forceFresh = input.environment === AIHUB_ENVIRONMENT.sandbox;
     let record = forceFresh
       ? undefined
       : await this.getCachedRecord(input.hash);
-    if (record === undefined) {
-      if (!forceFresh) {
-        record = await this.findAndCache(input.hash);
-      } else {
-        if (
-          !(await this.failureCounter
-            .consumeSandboxKeyLookup(input.hash)
-            .catch(() => false))
-        ) {
-          throw new AppError({
-            code: 'RATE_LIMITED',
-            message: 'Too many Sandbox API-key requests',
-            retryable: true,
-            retryAfterMs: 60_000,
-          });
-        }
-        await this.requireLookupBudget();
-        record = await this.repository.findByHash(input.hash);
-      }
-    }
-    return await this.authenticatedRecord(
-      record,
-      input.environment,
-      input.clientIp,
-    );
+    if (record === undefined)
+      record = await this.lookupAfterCacheMiss(input.hash, forceFresh);
+    return await this.authenticatedRecord(record, input.environment);
+  }
+
+  private async lookupAfterCacheMiss(
+    hashHex: string,
+    forceFresh: boolean,
+  ): Promise<ApiKeyRecord | null> {
+    if (!forceFresh) return await this.findAndCache(hashHex);
+    return await this.lookupFreshRecord(hashHex);
+  }
+
+  private async lookupFreshRecord(
+    hashHex: string,
+  ): Promise<ApiKeyRecord | null> {
+    await this.requireLookupBudget();
+    return await this.repository.findByHash(hashHex);
   }
 
   private async authenticatedRecord(
     record: ApiKeyRecord | null | undefined,
-    environment: string,
-    clientIp: string,
+    environment: AihubEnvironment,
+    clientIp?: string,
   ): Promise<AuthenticatedApiKey> {
-    if (record?.status !== 'active')
+    if (record?.status !== 'active') {
+      if (clientIp === undefined) throw unauthorized();
       throw await this.invalidCredential(clientIp);
+    }
     const now = this.now();
     if (
       record.expiresAt !== null &&
       record.expiresAt.getTime() <= now.getTime()
     ) {
+      if (clientIp === undefined) throw unauthorized();
       throw await this.invalidCredential(clientIp);
     }
     if (record.organizationStatus !== 'active') {
@@ -241,7 +234,8 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       throw organizationSuspended();
     }
     if (!record.allowedEnvironments.includes(environment)) {
-      await this.failureCounter.recordFailure(clientIp).catch(() => 0);
+      if (clientIp !== undefined)
+        await this.failureCounter.recordFailure(clientIp).catch(() => 0);
       recordRejected('auth');
       this.logEnvironmentRefusal(record.apiKeyId);
       throw environmentNotAllowed();

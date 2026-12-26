@@ -71,14 +71,20 @@ function context(
 
 function guard(
   options: {
-    readonly authenticator?: ApiKeyAuthenticatorPort;
+    readonly authenticator?: Pick<ApiKeyAuthenticatorPort, 'authenticate'>;
     readonly resolver?: UserIdentityResolverPort;
     readonly fence?: EndUserErasureFencePort;
   } = {},
 ) {
   return new ApiKeyUserIdentityGuard(
     new Reflector(),
-    options.authenticator ?? { authenticate: async () => authenticated },
+    {
+      authenticate:
+        options.authenticator?.authenticate ?? (async () => authenticated),
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
+    },
     options.resolver ?? { resolve: async () => resolved },
     {
       NODE_ENV: 'test',

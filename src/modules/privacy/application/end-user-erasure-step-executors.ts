@@ -79,7 +79,6 @@ export interface EndUserErasureStoreSteps {
   readonly idempotencyRecords: ErasureStoreStep;
   readonly writingPracticeAttempts: ErasureStoreStep;
   readonly writingPracticeGrades: ErasureStoreStep;
-  readonly writingEmbedSessions: ErasureStoreStep;
   readonly writingPracticeExercises: ErasureStoreStep;
   readonly usageRecords: ErasureStoreStep;
   readonly writingPracticeAssignments: ErasureStoreStep;
@@ -255,8 +254,6 @@ export function endUserErasureStepExecutors(
       ),
     writing_practice_grades: async (claim) =>
       await batchedStep(batchSize, steps.writingPracticeGrades, claim.subject),
-    writing_embed_sessions: async (claim) =>
-      await batchedStep(batchSize, steps.writingEmbedSessions, claim.subject),
     writing_practice_exercises: async (claim) =>
       await batchedStep(
         batchSize,

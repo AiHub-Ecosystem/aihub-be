@@ -104,9 +104,9 @@ import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructu
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
+import { CreateWritingEmbedSessionController } from './grading/presentation/create-writing-embed-session.controller';
 import { WritingEmbedSessionController } from './grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from './grading/presentation/writing-embed-session.guard';
-import { WritingEmbedSessionsController } from './grading/presentation/writing-embed-sessions.controller';
 import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
 import { WritingGradingController } from './grading/presentation/writing-grading.controller';
@@ -131,7 +131,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingExerciseController,
     WritingPracticeExerciseController,
     WritingEmbedController,
-    WritingEmbedSessionsController,
+    CreateWritingEmbedSessionController,
     WritingEmbedSessionController,
     WritingChartUploadController,
   ],

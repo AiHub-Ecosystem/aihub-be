@@ -45,13 +45,12 @@ describe('ApiKeyAuthenticator', () => {
     expect(await rejectedAuthCount()).toBe(before);
   });
 
-  it('revalidates a stored session key through the existing Production cache and fresh Sandbox path', async () => {
+  it('revalidates a stored session key through the Production cache and fresh Sandbox path', async () => {
     const production = createAuthenticator();
     const hash = hashApiKey(VALID_KEY);
     const credential = {
       hash,
-      environment: 'production',
-      clientIp: '203.0.113.10',
+      environment: 'production' as const,
     };
     await production.authenticator.authenticateByHash(credential);
     await production.authenticator.authenticateByHash(credential);
@@ -64,15 +63,118 @@ describe('ApiKeyAuthenticator', () => {
     });
     await sandbox.authenticator.authenticateByHash({
       ...credential,
-      environment: 'sandbox',
+      environment: 'sandbox' as const,
     });
     await sandbox.authenticator.authenticateByHash({
       ...credential,
-      environment: 'sandbox',
+      environment: 'sandbox' as const,
     });
     expect(sandbox.repository.calls).toBe(2);
-    expect(sandbox.failures.sandboxLookups).toBe(2);
+    expect(sandbox.failures.sandboxLookups).toBe(0);
+    expect(sandbox.failures.uncachedLookups).toBe(2);
+    expect(sandbox.failures.getCalls).toBe(0);
+    expect(sandbox.failures.recordFailureCalls).toBe(0);
   });
+
+  it('does not spend Sandbox key or IP failure budgets across many session calls', async () => {
+    const sandbox = createAuthenticator({
+      ...activeRecord,
+      allowedEnvironments: ['sandbox'],
+    });
+    const credential = {
+      hash: hashApiKey(VALID_KEY),
+      environment: 'sandbox' as const,
+    };
+
+    for (let index = 0; index < 50; index += 1) {
+      await sandbox.authenticator.authenticateByHash(credential);
+    }
+
+    expect(sandbox.repository.calls).toBe(50);
+    expect(sandbox.failures.uncachedLookups).toBe(50);
+    expect(sandbox.failures.sandboxLookups).toBe(0);
+    expect(sandbox.failures.getCalls).toBe(0);
+    expect(sandbox.failures.recordFailureCalls).toBe(0);
+  });
+
+  it('returns a retryable lookup refusal without consuming the Sandbox key budget', async () => {
+    const sandbox = createAuthenticator({
+      ...activeRecord,
+      allowedEnvironments: ['sandbox'],
+    });
+    sandbox.failures.uncachedLookupAllowed = false;
+
+    await expect(
+      sandbox.authenticator.authenticateByHash({
+        hash: hashApiKey(VALID_KEY),
+        environment: 'sandbox',
+      }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', retryAfterMs: 45_000 });
+    expect(sandbox.failures.sandboxLookups).toBe(0);
+    expect(sandbox.failures.getCalls).toBe(0);
+    expect(sandbox.failures.recordFailureCalls).toBe(0);
+  });
+
+  it('does not record repeated failures for a revoked Sandbox key', async () => {
+    const sandbox = createAuthenticator({
+      ...activeRecord,
+      allowedEnvironments: ['sandbox'],
+      status: 'revoked',
+    });
+    const credential = {
+      hash: hashApiKey(VALID_KEY),
+      environment: 'sandbox' as const,
+    };
+
+    for (let index = 0; index < 25; index += 1) {
+      await expect(
+        sandbox.authenticator.authenticateByHash(credential),
+      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    }
+
+    expect(sandbox.failures.sandboxLookups).toBe(0);
+    expect(sandbox.failures.getCalls).toBe(0);
+    expect(sandbox.failures.recordFailureCalls).toBe(0);
+    expect(sandbox.failures.failures).toBe(0);
+  });
+
+  it.each([
+    { name: 'unknown', record: null, code: 'UNAUTHORIZED' },
+    {
+      name: 'revoked',
+      record: { ...activeRecord, status: 'revoked' as const },
+      code: 'UNAUTHORIZED',
+    },
+    {
+      name: 'expired',
+      record: { ...activeRecord, expiresAt: new Date(0) },
+      code: 'UNAUTHORIZED',
+    },
+    {
+      name: 'suspended Organization',
+      record: { ...activeRecord, organizationStatus: 'suspended' as const },
+      code: 'FORBIDDEN',
+    },
+    {
+      name: 'disallowed Environment',
+      record: { ...activeRecord, allowedEnvironments: ['production'] },
+      code: 'ENVIRONMENT_NOT_ALLOWED',
+    },
+  ])(
+    'revalidates the stored key when it is $name without IP counters',
+    async ({ record, code }) => {
+      const sandbox = createAuthenticator(record);
+      await expect(
+        sandbox.authenticator.authenticateByHash({
+          hash: hashApiKey(VALID_KEY),
+          environment: 'sandbox',
+        }),
+      ).rejects.toMatchObject({ code });
+      expect(sandbox.failures.getCalls).toBe(0);
+      expect(sandbox.failures.recordFailureCalls).toBe(0);
+      expect(sandbox.failures.sandboxLookups).toBe(0);
+    },
+  );
 
   it('dispatches last-used touches once per minute, then resumes after the window', async () => {
     let now = new Date('2026-11-19T12:00:00.000Z');

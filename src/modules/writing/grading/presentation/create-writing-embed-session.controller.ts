@@ -1,3 +1,5 @@
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { AppError } from '@/common/errors/app-error';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
@@ -23,16 +25,16 @@ import {
 
 @Controller()
 @UseGuards(ApiKeyGuard, UserIdentityGuard)
-export class WritingEmbedSessionsController {
+export class CreateWritingEmbedSessionController {
   constructor(
     @Inject(WritingEmbedSessions)
     private readonly sessions: WritingEmbedSessions,
   ) {}
 
-  @Post('/v2/ielts/writing/embed-sessions')
+  @Post(compatibleRoutePaths('writing.embedSessions.create'))
   @RequireOperation('writing.v2.practice-sessions.micro-exercises.create')
   @UseGuards(RateLimitGuard)
-  @HttpCode(201)
+  @HttpCode(PUBLIC_ROUTES['writing.embedSessions.create'].successStatus)
   async create(
     @Req() request: AuthenticatedRequest,
     @Body() body: unknown,

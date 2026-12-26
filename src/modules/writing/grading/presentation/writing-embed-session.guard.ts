@@ -37,14 +37,6 @@ declare module 'fastify' {
   }
 }
 
-function unauthorized(): AppError {
-  return new AppError({
-    code: 'UNAUTHORIZED',
-    message: 'Writing embed session is unavailable',
-    retryable: false,
-  });
-}
-
 @Injectable()
 export class WritingEmbedSessionGuard implements CanActivate {
   constructor(
@@ -63,48 +55,37 @@ export class WritingEmbedSessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    if (this.config.AIHUB_WRITING_EMBED_SESSIONS_ENABLED !== true) {
-      throw new AppError({
-        code: 'FORBIDDEN',
-        message: 'Writing embed sessions are disabled for this tier',
-        retryable: false,
-      });
-    }
+    this.sessions.requireEnabled();
     const token = this.token(request.headers.authorization);
     const session =
       token === undefined ? undefined : await this.sessions.find(token);
     if (session === undefined || session.expiresAt.getTime() <= Date.now())
-      throw unauthorized();
+      throw this.sessions.unauthorizedSession();
     const environment = this.config.AIHUB_RUNTIME_DATABASE_SCOPE;
-    if (environment !== session.environment) throw unauthorized();
+    if (environment !== session.environment)
+      throw this.sessions.unauthorizedSession();
 
-    if (this.authenticator.authenticateByHash === undefined)
-      throw unauthorized();
     let key: AuthenticatedApiKey;
     try {
       key = await this.authenticator.authenticateByHash({
         hash: session.apiKeyHash,
         environment,
-        clientIp: request.ip || 'unknown',
       });
     } catch (error) {
       if (
         error instanceof AppError &&
-        [
-          'UNAUTHORIZED',
-          'FORBIDDEN',
-          'ENVIRONMENT_NOT_ALLOWED',
-          'RATE_LIMITED',
-        ].includes(error.code)
+        ['UNAUTHORIZED', 'FORBIDDEN', 'ENVIRONMENT_NOT_ALLOWED'].includes(
+          error.code,
+        )
       )
-        throw unauthorized();
+        throw this.sessions.unauthorizedSession();
       throw error;
     }
     if (
       key.organizationId !== session.organizationId ||
       !key.scopes.includes('writing.exercise')
     )
-      throw unauthorized();
+      throw this.sessions.unauthorizedSession();
 
     const embed = await this.configs.findByEmbedId(session.embedId);
     if (
@@ -113,7 +94,7 @@ export class WritingEmbedSessionGuard implements CanActivate {
       embed.environment !== session.environment ||
       !embed.origins.includes(session.parentOrigin)
     )
-      throw unauthorized();
+      throw this.sessions.unauthorizedSession();
     try {
       if (
         await this.fence.isFenced({
@@ -121,10 +102,10 @@ export class WritingEmbedSessionGuard implements CanActivate {
           endUserId: session.endUserId,
         })
       )
-        throw unauthorized();
+        throw this.sessions.unauthorizedSession();
     } catch (error) {
       if (error instanceof AppError && error.code === 'UNAUTHORIZED')
-        throw error;
+        throw this.sessions.unauthorizedSession();
       throw databaseUnavailableError(
         error,
         'End-user erasure fence unavailable',

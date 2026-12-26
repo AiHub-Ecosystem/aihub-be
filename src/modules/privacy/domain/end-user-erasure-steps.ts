@@ -23,7 +23,6 @@ export type ErasureStepName =
   | 'idempotency_records'
   | 'writing_practice_attempts'
   | 'writing_practice_grades'
-  | 'writing_embed_sessions'
   | 'writing_practice_exercises'
   | 'usage_records'
   | 'writing_dev_provider'
@@ -78,13 +77,8 @@ export const END_USER_ERASURE_STEPS = [
         },
         {
           environment,
-          name: 'writing_embed_sessions',
-          after: ['drain'],
-        },
-        {
-          environment,
           name: 'writing_practice_exercises',
-          after: ['writing_practice_grades', 'writing_embed_sessions'],
+          after: ['writing_practice_grades'],
         },
         {
           environment,
@@ -94,7 +88,6 @@ export const END_USER_ERASURE_STEPS = [
             'writing_practice_exercises',
             'writing_practice_attempts',
             'writing_practice_grades',
-            'writing_embed_sessions',
             'writing_chart_uploads',
             'speaking_audio',
             // Not the assignments: they wait for the Writing provider, which

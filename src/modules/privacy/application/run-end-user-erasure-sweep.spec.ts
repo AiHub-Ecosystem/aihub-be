@@ -20,7 +20,6 @@ function executors(
     speaking_result_ownership: noop,
     usage_records: noop,
     writing_chart_uploads: noop,
-    writing_embed_sessions: noop,
     writing_dev_provider: noop,
     writing_practice_assignments: noop,
     writing_practice_attempts: noop,

@@ -1,25 +1,42 @@
 import { Readable } from 'node:stream';
 import { AppError } from '@/common/errors/app-error';
+import { createAppFastifyErrorOptions } from '@/common/http/transport/framework-error-responses';
+import { createRequestLogging } from '@/common/observability/logging/request-logger';
+import { generateRequestId } from '@/common/request-context/request-id';
 import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import {
+  API_KEY_AUTHENTICATOR,
+  type AuthenticatedApiKey,
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
+import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
+import { writeRequestCompletion } from '@/modules/metering/public/http-hooks';
+import { METERING_FINALIZER } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import { END_USER_ERASURE_FENCE } from '@/modules/privacy/public/end-user-erasure-fence';
 import type { WritingEmbedSession } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
+import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
-import { WritingEmbedSessionsController } from '@/modules/writing/grading/presentation/writing-embed-sessions.controller';
 import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
 import type { ExecutionContext } from '@nestjs/common';
-import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { APP_FILTER } from '@nestjs/core';
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
+import {
+  bootTestHttpApplication,
+  registerTestHttpApplication,
+} from '../../../../../test/support/http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const token = 'a'.repeat(43);
@@ -95,6 +112,15 @@ function guardHarness(
     ),
   };
   const sessions = {
+    requireEnabled: jest.fn(() => {
+      if (overrides.enabled === false)
+        throw new AppError({
+          code: 'FORBIDDEN',
+          message: 'Writing embed sessions are disabled for this tier',
+          retryable: false,
+        });
+    }),
+    isEnabled: () => overrides.enabled ?? true,
     find: jest.fn(async () => found),
     learnerView: jest.fn(async () => ({
       exercise: {
@@ -138,6 +164,27 @@ function guardHarness(
   return { guard, request, sessions, authenticator, configs, fence, limiter };
 }
 
+const apiKeyGuard = {
+  canActivate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    request.aihubAuth = key;
+    request.aihubApiKeyHash = session.apiKeyHash;
+    return true;
+  },
+};
+
+const identityGuard = {
+  canActivate(context: ExecutionContext) {
+    context.switchToHttp().getRequest<AuthenticatedRequest>().aihubIdentity = {
+      userId: session.endUserId,
+      organizationId: session.organizationId,
+      scopes: [],
+      mode: 'declared_id',
+    };
+    return true;
+  },
+};
+
 describe('Writing embed session route and guard', () => {
   it('creates through the authenticated request context and does not reread x-api-key', async () => {
     const service = {
@@ -147,31 +194,8 @@ describe('Writing embed session route and guard', () => {
         expires_at: session.expiresAt.toISOString(),
       })),
     };
-    const apiKeyGuard = {
-      canActivate(context: ExecutionContext) {
-        const request = context
-          .switchToHttp()
-          .getRequest<AuthenticatedRequest>();
-        request.aihubAuth = key;
-        request.aihubApiKeyHash = session.apiKeyHash;
-        return true;
-      },
-    };
-    const identityGuard = {
-      canActivate(context: ExecutionContext) {
-        context
-          .switchToHttp()
-          .getRequest<AuthenticatedRequest>().aihubIdentity = {
-          userId: session.endUserId,
-          organizationId: session.organizationId,
-          scopes: [],
-          mode: 'declared_id',
-        };
-        return true;
-      },
-    };
     const moduleBuilder = Test.createTestingModule({
-      controllers: [WritingEmbedSessionsController],
+      controllers: [CreateWritingEmbedSessionController],
       providers: [{ provide: WritingEmbedSessions, useValue: service }],
     })
       .overrideGuard(ApiKeyGuard)
@@ -204,6 +228,166 @@ describe('Writing embed session route and guard', () => {
     }
   });
 
+  it('keeps the token and iframe fragment URL out of real request logs, including refused calls', async () => {
+    const written: string[] = [];
+    const fragmentUrl = `https://sandbox.aihubproduction.com/embed/writing-micro/v1/#token=${token}`;
+    const learnerView = {
+      exercise: {
+        meta: { type: 'gap_filling', exercise_id: session.exerciseId },
+        exercise: [],
+      },
+      attempts: [],
+    };
+    const service = {
+      create: jest.fn(async () => ({
+        iframe_url: fragmentUrl,
+        exercise_id: session.exerciseId,
+        expires_at: session.expiresAt.toISOString(),
+      })),
+      requireEnabled: jest.fn(),
+      find: jest.fn(async (rawToken: string) =>
+        rawToken === token ? session : undefined,
+      ),
+      learnerView: jest.fn(async () => learnerView),
+      unauthorizedSession: () =>
+        new AppError({
+          code: 'UNAUTHORIZED',
+          message: 'Writing embed session is unavailable',
+          retryable: false,
+        }),
+    };
+    let lookupError: AppError | undefined;
+    const authenticator = {
+      authenticateByHash: jest.fn(async () => {
+        if (lookupError !== undefined) throw lookupError;
+        return key;
+      }),
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [
+        CreateWritingEmbedSessionController,
+        WritingEmbedSessionController,
+      ],
+      providers: [
+        { provide: WritingEmbedSessions, useValue: service },
+        { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
+        { provide: API_KEY_AUTHENTICATOR, useValue: authenticator },
+        {
+          provide: WRITING_EMBED_CONFIG_REPOSITORY,
+          useValue: {
+            findByEmbedId: jest.fn(async () => embed),
+          },
+        },
+        {
+          provide: END_USER_ERASURE_FENCE,
+          useValue: {
+            isFenced: jest.fn(async () => false),
+          },
+        },
+        {
+          provide: RATE_LIMITER,
+          useValue: {
+            consume: jest.fn(async () => ({ allowed: true })),
+          },
+        },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
+        { provide: APP_FILTER, useClass: HttpExceptionFilter },
+      ],
+    })
+      .overrideGuard(ApiKeyGuard)
+      .useValue(apiKeyGuard)
+      .overrideGuard(UserIdentityGuard)
+      .useValue(identityGuard)
+      .overrideGuard(RateLimitGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    const app = moduleRef.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter({
+        ...createRequestLogging(
+          { write: (line) => written.push(line) },
+          'info',
+        ),
+        ...createAppFastifyErrorOptions(writeRequestCompletion),
+        genReqId: () => generateRequestId(),
+      }),
+      { bufferLogs: true },
+    );
+    registerTestHttpApplication(app);
+    try {
+      await app.init();
+      await app.getHttpAdapter().getInstance().ready();
+      const created = await app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/embed-sessions',
+        headers: { 'x-api-key': 'not-a-log-field' },
+        payload: { exercise_id: session.exerciseId },
+      });
+      expect(created.statusCode).toBe(201);
+      const read = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(read.statusCode).toBe(200);
+
+      lookupError = new AppError({
+        code: 'RATE_LIMITED',
+        message: 'Too many API-key lookups',
+        retryable: true,
+        retryAfterMs: 45_000,
+      });
+      const refused = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(refused.statusCode).toBe(429);
+      expect(refused.headers['retry-after']).toBe('45');
+      expect(refused.json<unknown>()).toMatchObject({
+        error: { code: 'RATE_LIMITED', retry_after_ms: 45_000 },
+      });
+
+      lookupError = new AppError({
+        code: 'UNAUTHORIZED',
+        message: 'Authentication is required',
+        retryable: false,
+      });
+      const unauthorized = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(unauthorized.statusCode).toBe(401);
+      expect(unauthorized.json<unknown>()).toMatchObject({
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Writing embed session is unavailable',
+        },
+      });
+
+      const logText = written.join('');
+      const events = written
+        .map(
+          (line) =>
+            JSON.parse(line) as { event?: string; http_status?: number },
+        )
+        .filter((entry) => entry.event === 'request_completed');
+      expect(events.map((entry) => entry.http_status)).toEqual([
+        201, 200, 429, 401,
+      ]);
+      expect(logText).not.toContain(token);
+      expect(logText).not.toContain(fragmentUrl);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('serves the exact session route before the public wildcard asset route', async () => {
     const configuration = httpConfig(true);
     const bundle = {
@@ -217,6 +401,7 @@ describe('Writing embed session route and guard', () => {
       attempts: [],
     };
     const service = {
+      isEnabled: () => true,
       learnerView: jest.fn(async () => learnerView),
       unauthorizedSession: () =>
         new AppError({
@@ -293,7 +478,10 @@ describe('Writing embed session route and guard', () => {
   });
 
   it('relaxes CSP and keeps no-transform only when mode=session and the tier is enabled', async () => {
-    async function entry(enabled: boolean, mode: string | undefined) {
+    async function entry(
+      enabled: boolean,
+      mode: string | readonly string[] | undefined,
+    ) {
       const configuration = httpConfig(enabled);
       const moduleRef = await Test.createTestingModule({
         controllers: [WritingEmbedController],
@@ -311,6 +499,10 @@ describe('Writing embed session route and guard', () => {
               })),
             },
           },
+          {
+            provide: WritingEmbedSessions,
+            useValue: { isEnabled: () => enabled },
+          },
         ],
       }).compile();
       const app = await bootTestHttpApplication(moduleRef);
@@ -318,8 +510,9 @@ describe('Writing embed session route and guard', () => {
         const query = new URLSearchParams({
           e: embed.embedId,
           parent: embed.origins[0]!,
-          ...(mode === undefined ? {} : { mode }),
         });
+        if (typeof mode === 'string') query.set('mode', mode);
+        else mode?.forEach((value) => query.append('mode', value));
         return await app.inject({
           method: 'GET',
           url: `/embed/writing-micro/v1?${query.toString()}`,
@@ -330,14 +523,19 @@ describe('Writing embed session route and guard', () => {
       }
     }
     const enabled = await entry(true, 'session');
+    expect(enabled.statusCode).toBe(200);
     expect(enabled.headers['content-security-policy']).toContain(
       "connect-src 'self'",
     );
     expect(enabled.headers['cache-control']).toBe('no-store, no-transform');
     const disabled = await entry(false, 'session');
     const unknown = await entry(true, 'unknown');
+    const empty = await entry(true, '');
+    const repeated = await entry(true, ['session', 'session']);
+    const long = await entry(true, 'x'.repeat(128));
     const legacy = await entry(true, undefined);
-    for (const response of [disabled, unknown, legacy]) {
+    for (const response of [disabled, unknown, empty, repeated, long, legacy]) {
+      expect(response.statusCode).toBe(200);
       expect(response.headers['content-security-policy']).toContain(
         "connect-src 'none'",
       );
@@ -347,14 +545,10 @@ describe('Writing embed session route and guard', () => {
   });
 
   it.each([
-    ['missing token', { headers: {} }, undefined],
-    [
-      'malformed token',
-      { headers: { authorization: 'Bearer bad' } },
-      undefined,
-    ],
-    ['unknown token', { headers: { authorization: `Bearer ${token}` } }, null],
-  ])('returns one 401 for %s', async (_case, headers, found) => {
+    ['missing token', {}, undefined, false],
+    ['malformed token', { authorization: 'Bearer bad' }, undefined, false],
+    ['unknown token', { authorization: `Bearer ${token}` }, null, true],
+  ])('returns one 401 for %s', async (_case, headers, found, shouldFind) => {
     const harness = guardHarness(found === null ? { found: null } : {});
     const request = { ...harness.request, headers };
     await expect(
@@ -363,10 +557,23 @@ describe('Writing embed session route and guard', () => {
       code: 'UNAUTHORIZED',
       message: 'Writing embed session is unavailable',
     });
+    expect(harness.sessions.find.mock.calls).toEqual(
+      shouldFind ? [[token]] : [],
+    );
   });
 
   it.each([
     ['expired session', { found: { ...session, expiresAt: new Date(0) } }],
+    [
+      'unknown creating key',
+      {
+        keyError: new AppError({
+          code: 'UNAUTHORIZED',
+          message: 'Authentication is required',
+          retryable: false,
+        }),
+      },
+    ],
     [
       'revoked creating key',
       {
@@ -390,6 +597,16 @@ describe('Writing embed session route and guard', () => {
       },
     ],
     [
+      'creating key is not allowed in this Environment',
+      {
+        keyError: new AppError({
+          code: 'ENVIRONMENT_NOT_ALLOWED',
+          message: 'API key is not allowed in this environment',
+          retryable: false,
+        }),
+      },
+    ],
+    [
       'creating key moved to another Organization',
       { authenticatedKey: { ...key, organizationId: 'org_other' } },
     ],
@@ -405,6 +622,25 @@ describe('Writing embed session route and guard', () => {
       code: 'UNAUTHORIZED',
       message: 'Writing embed session is unavailable',
     });
+  });
+
+  it('keeps repeated revoked-key calls at the same 401 session response', async () => {
+    const harness = guardHarness({
+      keyError: new AppError({
+        code: 'UNAUTHORIZED',
+        message: 'Authentication is required',
+        retryable: false,
+      }),
+    });
+    for (let index = 0; index < 25; index += 1) {
+      await expect(
+        harness.guard.canActivate(contextFor(harness.request)),
+      ).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+        message: 'Writing embed session is unavailable',
+      });
+    }
+    expect(harness.authenticator.authenticateByHash).toHaveBeenCalledTimes(25);
   });
 
   it('refuses an off tier, uses only Authorization, reauthenticates the key hash, then spends the session limit', async () => {
@@ -429,7 +665,6 @@ describe('Writing embed session route and guard', () => {
     expect(harness.authenticator.authenticateByHash).toHaveBeenCalledWith({
       hash: session.apiKeyHash,
       environment: 'sandbox',
-      clientIp: '127.0.0.1',
     });
     expect(harness.limiter.consume).toHaveBeenNthCalledWith(
       1,
@@ -449,5 +684,38 @@ describe('Writing embed session route and guard', () => {
       harness.guard.canActivate(contextFor(harness.request)),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED', retryAfterMs: 5_000 });
     expect(harness.limiter.consume).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes an API-key lookup limit through as a retryable rate limit', async () => {
+    const harness = guardHarness({
+      keyError: new AppError({
+        code: 'RATE_LIMITED',
+        message: 'Too many API-key lookups',
+        retryable: true,
+        retryAfterMs: 45_000,
+      }),
+    });
+    await expect(
+      harness.guard.canActivate(contextFor(harness.request)),
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryAfterMs: 45_000,
+    });
+    expect(harness.sessions.find).toHaveBeenCalledWith(token);
+    expect(harness.limiter.consume).not.toHaveBeenCalled();
+  });
+
+  it('keeps authenticator infrastructure failures as 5xx errors', async () => {
+    const harness = guardHarness({
+      keyError: new AppError({
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'API-key store unavailable',
+        retryable: true,
+      }),
+    });
+    await expect(
+      harness.guard.canActivate(contextFor(harness.request)),
+    ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE', httpStatus: 503 });
   });
 });

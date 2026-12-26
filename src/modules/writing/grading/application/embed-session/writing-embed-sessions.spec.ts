@@ -194,6 +194,18 @@ describe('Writing embed session creation and learner view', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
+  it('rejects a non-Writing environment before looking up the exercise', async () => {
+    const { service, snapshots } = createService();
+    await expect(
+      service.create({
+        owner: { ...owner, environment: 'development' },
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
+      }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(snapshots.get).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['multiple_choice_single', 'micro-multiple_choice_single.response.json'],
     [

@@ -69,6 +69,9 @@ describe('Sandbox demo key validation HTTP flow', () => {
   beforeAll(async () => {
     const authenticator: ApiKeyAuthenticatorPort = {
       authenticate: async () => authenticated,
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
     };
     const budget: SandboxDispatchBudgetPort = {
       // Validation reserves nothing, so reaching this is a test failure on its

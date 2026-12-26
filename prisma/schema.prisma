@@ -1133,7 +1133,7 @@ model WritingEmbedConfig {
 }
 
 /// Short-lived credential binding an iframe to one retained Writing exercise.
-/// Only the token hash is stored; the row is removed on learner erasure and expiry.
+/// Only the token hash is stored; learner exercise deletion cascades and expiry cleanup removes old rows.
 /// @owner writing
 model WritingEmbedSession {
   tokenHash      String   @id @map("token_hash")

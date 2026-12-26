@@ -13,6 +13,7 @@ import type {
 import { type WritingEmbedConfigRepositoryPort } from '@/modules/writing/grading/application/writing-embed-config.port';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import { isWritingEmbedEnvironment } from '@/modules/writing/grading/domain/writing-embed-config';
 import { isObjectiveExerciseType } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
@@ -38,13 +39,11 @@ export class WritingEmbedSessions {
     readonly exerciseId: string;
     readonly parentOrigin?: string;
   }): Promise<{ iframe_url: string; exercise_id: string; expires_at: string }> {
-    if (!this.runtime.enabled) {
-      throw new AppError({
-        code: 'FORBIDDEN',
-        message: 'Writing embed sessions are disabled for this tier',
-        retryable: false,
-      });
-    }
+    this.requireEnabled();
+    if (!isWritingEmbedEnvironment(input.owner.environment))
+      throw internalError(
+        'Writing embed sessions require a Production or Sandbox environment',
+      );
     const exercise = await this.snapshots.get(input.owner, input.exerciseId);
     if (!isObjectiveExerciseType(exercise.meta.type)) {
       throw new AppError({
@@ -56,7 +55,7 @@ export class WritingEmbedSessions {
     }
     const config = await this.configs.findConfig(
       input.owner.organizationId,
-      input.owner.environment as 'production' | 'sandbox',
+      input.owner.environment,
     );
     const parent =
       input.parentOrigin ??
@@ -105,6 +104,20 @@ export class WritingEmbedSessions {
     return await this.sessions.find(issuer.hash(rawToken));
   }
 
+  isEnabled(): boolean {
+    return this.runtime.enabled;
+  }
+
+  requireEnabled(): void {
+    if (!this.runtime.enabled) {
+      throw new AppError({
+        code: 'FORBIDDEN',
+        message: 'Writing embed sessions are disabled for this tier',
+        retryable: false,
+      });
+    }
+  }
+
   async learnerView(
     session: WritingEmbedSession,
   ): Promise<WritingEmbedLearnerViewEnvelope['data']> {
@@ -145,24 +158,23 @@ export class WritingEmbedSessions {
         ? { number_of_questions: stored.meta['number_of_questions'] }
         : {}),
     };
-    const exercise = stored.exercise.map((value) => {
+    const exercise = stored.exercise.map((value: unknown) => {
       if (!isRecord(value))
         throw internalError('stored Writing question is malformed');
-      const question = value as Record<string, unknown>;
       if (
-        typeof question['questions_no'] !== 'number' ||
-        !Number.isInteger(question['questions_no']) ||
-        typeof question['question_text'] !== 'string'
+        typeof value['questions_no'] !== 'number' ||
+        !Number.isInteger(value['questions_no']) ||
+        typeof value['question_text'] !== 'string'
       ) {
         throw internalError('stored Writing question is malformed');
       }
-      const image = question['question_image'];
-      const options = learnerOptions(question['options']);
-      const annotation = learnerAnnotation(question['text_for_annotation']);
-      const hint = learnerHints(question['hint']);
+      const image = value['question_image'];
+      const options = learnerOptions(value['options']);
+      const annotation = learnerAnnotation(value['text_for_annotation']);
+      const hint = learnerHints(value['hint']);
       return {
-        questions_no: question['questions_no'],
-        question_text: question['question_text'],
+        questions_no: value['questions_no'],
+        question_text: value['question_text'],
         ...(image === null ||
         (typeof image === 'string' && safeChartImage(image))
           ? { question_image: image }

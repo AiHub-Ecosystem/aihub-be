@@ -123,16 +123,20 @@ export class FakeCache implements ApiKeyCachePort {
 
 export class FakeFailureCounter implements AuthFailureCounterPort {
   failures = 0;
+  getCalls = 0;
+  recordFailureCalls = 0;
   sandboxLookups = 0;
   sandboxLookupAllowed = true;
   uncachedLookups = 0;
   uncachedLookupAllowed = true;
 
   get(_ip: string): Promise<number> {
+    this.getCalls += 1;
     return Promise.resolve(this.failures);
   }
 
   recordFailure(_ip: string): Promise<number> {
+    this.recordFailureCalls += 1;
     this.failures += 1;
     return Promise.resolve(this.failures);
   }

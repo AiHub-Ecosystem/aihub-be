@@ -60,6 +60,9 @@ const testApiKeyAuthenticator: ApiKeyAuthenticatorPort = {
       allowedEnvironments: ['production'],
     });
   },
+  authenticateByHash: async () => {
+    throw new Error('authenticateByHash is not used in this spec');
+  },
 };
 
 class CapturedLog {

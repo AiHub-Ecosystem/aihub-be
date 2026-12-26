@@ -12,14 +12,6 @@ export type WritingEmbedSession = WritingPracticeExerciseOwner & {
 export interface WritingEmbedSessionRepositoryPort {
   insert(session: WritingEmbedSession): Promise<void>;
   find(tokenHash: string): Promise<WritingEmbedSession | undefined>;
-  eraseByEndUser(
-    subject: { organizationId: string; endUserId: string },
-    limit: number,
-  ): Promise<number>;
-  countByEndUser(subject: {
-    organizationId: string;
-    endUserId: string;
-  }): Promise<number>;
   deleteExpired(cutoff: Date, limit: number): Promise<number>;
 }
 
