@@ -295,7 +295,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "59f15573ac32bf2f20141ebc095d3c6ab9954006a5396119e4dd4b04bebaf185"
+          rules_sha256: "014652d7efe7d9f516c65a7e721c3811fbe805066648e9407b9721d87b88804f"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -698,6 +698,19 @@ groups:
         annotations:
           summary: "An AIHUB scheduled job failed"
           description: "The latest {{ $labels.task }} run failed; a newer healthy or attention outcome clears this alert."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+      # Same condition as AIHUBScheduledJobFailed: a warning nobody owns escalates
+      # after a day (#2132).
+      - alert: AIHUBScheduledJobStale
+        expr: (aihub_host_job_last_failure_timestamp_seconds > aihub_host_job_last_success_timestamp_seconds or (aihub_host_job_last_failure_timestamp_seconds unless aihub_host_job_last_success_timestamp_seconds)) unless aihub_host_job_last_attention_timestamp_seconds > aihub_host_job_last_failure_timestamp_seconds
+        for: 24h
+        labels:
+          severity: critical
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB scheduled job has been failing for a day"
+          description: "{{ $labels.task }} has reported failure for 24 hours without a newer healthy or attention outcome. Fix it, or open an issue with an owner."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
 
       - alert: AIHUBScheduledJobAttention
