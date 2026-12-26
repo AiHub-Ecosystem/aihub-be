@@ -1,3 +1,6 @@
+const { existsSync } = require('node:fs');
+const path = require('node:path');
+
 /**
  * Option parsers that are worth testing on their own.
  *
@@ -153,9 +156,19 @@ function organizationTermsOptions(options) {
   return terms;
 }
 
-const {
-  AIHUB_ENVIRONMENTS,
-} = require('../../src/common/request-context/aihub-environment.ts');
+// The image ships dist/ but not src/; a checkout may not be built yet.
+const builtEnvironmentPath = path.join(
+  __dirname,
+  '../../dist/common/request-context/aihub-environment.js',
+);
+const { AIHUB_ENVIRONMENTS } =
+  /** @type {typeof import('../../src/common/request-context/aihub-environment')} */ (
+    require(
+      existsSync(builtEnvironmentPath)
+        ? builtEnvironmentPath
+        : '../../src/common/request-context/aihub-environment.ts',
+    )
+  );
 
 /** @param {string} name @returns {string} */
 function environmentRequiredMessage(name) {
