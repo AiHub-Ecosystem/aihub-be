@@ -1,6 +1,6 @@
 import { Blob } from 'node:buffer';
 import { readFileSync } from 'node:fs';
-import { AppError } from '@/common/errors/app-error';
+import type { AppError } from '@/common/errors/app-error';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
@@ -10,7 +10,6 @@ import type {
   BaseGradingCommand,
   GradingOrchestratorPort,
 } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
-import { OperationSuspensionRefusalError } from '@/modules/gateway/public/graded-pipeline';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type {
   MeteringFinalizeInput,
@@ -97,6 +96,8 @@ export function harness(
     readonly readError?: unknown;
     readonly advanceReadClockMs?: number;
     readonly dispatchError?: unknown;
+    /** Refused before the send, so the dispatch mark is never written. */
+    readonly refusal?: AppError;
     readonly attempt?: {
       outcome: 'success' | 'downstream_error';
       downstreamMs: number;
@@ -195,14 +196,7 @@ export function harness(
     }),
   } satisfies ConcurrencyLimiterPort;
   const execute = jest.fn(async (command: BaseGradingCommand) => {
-    // Both refusals happen before the dispatcher authorizes the send.
-    if (
-      options.dispatchError instanceof OperationSuspensionRefusalError ||
-      (options.dispatchError instanceof AppError &&
-        options.dispatchError.code === 'SERVICE_OVERLOADED')
-    ) {
-      throw options.dispatchError;
-    }
+    if (options.refusal !== undefined) throw options.refusal;
     await command.onBeforeDownstreamSend?.();
     if (options.attempt !== undefined) {
       command.onAiServiceAttemptSettled?.({

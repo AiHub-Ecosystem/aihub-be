@@ -46,11 +46,10 @@ const usageRowsPerOrganization = positiveInteger(
   5000,
 );
 const seedsIsolation = process.env.BENCHMARK_PROFILE === 'isolation';
-// The most 30-character identifiers a 256 KiB Speaking v2 body can carry,
-// until #2420 sets the contract's own maximum.
+// SPEAKING_V2_MAX_RESULT_IDS, the most `response_ids` one request may list.
 const aggregationIdCount = positiveInteger(
   process.env.BENCHMARK_ISOLATION_AGGREGATION_IDS,
-  Math.floor((256 * 1024 - 1024) / 33),
+  512,
 );
 const JWKS_MAX_PUBLIC_KEYS = 16;
 const password = 'BenchmarkOnly!2026';

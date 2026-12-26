@@ -159,5 +159,15 @@
       "the `data/attempts/items/answers/patternProperties[^[1-9][0-9]*$]/anyOf[subschema #1]/` response property's maxLength was increased from `2000` to `4000` for the response status `200`",
       "the `data/answers/patternProperties[^[1-9][0-9]*$]/anyOf[subschema #1]/` response property's maxLength was increased from `2000` to `4000` for the response status `200`"
     ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.35.0",
+    "candidateVersion": "2.36.0",
+    "decision": "docs/adr/0255-shared-capacity-across-organizations.md",
+    "changes": [
+      "the `response_ids` request property's maxItems was set to `512`",
+      "removed `subschema #1, subschema #2` from the request body `anyOf` list"
+    ]
   }
 ]

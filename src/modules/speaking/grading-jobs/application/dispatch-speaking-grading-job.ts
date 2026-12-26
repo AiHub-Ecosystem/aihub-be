@@ -5,7 +5,6 @@ import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/applica
 import type { GradingOrchestratorPort } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import {
   type OperationSuspensionPort,
-  OperationSuspensionRefusalError,
   type OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
@@ -29,6 +28,7 @@ import {
 import {
   SpeakingAudioAssetExpiredError,
   SpeakingDispatchOwnershipLostError,
+  isPassingRefusal,
   jobError,
   meteringOutcome,
 } from './speaking-grading-job-errors';
@@ -247,13 +247,7 @@ export async function dispatchSpeakingGradingJob(
       );
       return;
     }
-    // AIHUB refused before anything was sent, for a reason that passes: the
-    // operation is suspended, or this process is overloaded (ADR-0280).
-    if (
-      dispatchStartedAt === undefined &&
-      (error instanceof OperationSuspensionRefusalError ||
-        (error instanceof AppError && error.code === 'SERVICE_OVERLOADED'))
-    ) {
+    if (dispatchStartedAt === undefined && isPassingRefusal(error)) {
       await returnSpeakingJobToQueue(dependencies, job);
       return;
     }

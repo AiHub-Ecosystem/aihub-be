@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import type { ErrorCode } from '@/common/errors/error-code';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { OperationSuspensionRefusalError } from '@/modules/gateway/public/graded-pipeline';
 import {
@@ -44,20 +45,18 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.finalize).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['suspension', new OperationSuspensionRefusalError('suspended')],
-    [
-      'process-pressure',
-      new AppError({
-        code: 'SERVICE_OVERLOADED',
-        message: 'Service is temporarily overloaded',
-        retryable: true,
-      }),
-    ],
+  const refused = (code: ErrorCode) =>
+    new AppError({ code, message: 'refused', retryable: true });
+
+  it.each<[string, AppError]>([
+    ['a suspended operation', new OperationSuspensionRefusalError('suspended')],
+    ['a full AI Service', refused('AI_SERVICE_UNAVAILABLE')],
+    ['an exceeded fair share', refused('CONCURRENCY_LIMIT')],
+    ['an overloaded process', refused('SERVICE_OVERLOADED')],
   ])(
-    'returns a job to the queue without metering after a %s refusal',
-    async (_reason, dispatchError) => {
-      const subject = harness({ dispatchError });
+    'returns a job refused for %s to the queue without metering',
+    async (_reason, refusal) => {
+      const subject = harness({ refusal });
 
       await subject.processor.execute({
         environment: job.environment,

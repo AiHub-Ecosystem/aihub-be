@@ -162,16 +162,16 @@ and its recorded runner; it is not an exact capacity claim for the shared
 
 One victim Organization sends 3 requests per second in every stage, split evenly over Writing Task 2, Speaking JSON, and Speaking v2 Part grading. A stage has a 20-second warm-up, 120 seconds of contention, and 30 seconds of recovery. Only the offender changes between stages:
 
-| Arm               | Offender during contention                                                            |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| `control`         | None.                                                                                 |
-| `same_operation`  | One Organization, three API keys, 12 requests per second, half of them slow.          |
-| `tenant_slow`     | The same, all slow. The provider still answers the victim normally.                   |
-| `provider_slow`   | The same, all slow, and the victim's requests are slow too.                           |
-| `aggregation_max` | Speaking v2 Part grading with as many owned `response_ids` as a 256 KiB body carries. |
-| `jwks_max`        | Valid Signed User Assertions checked against an inline set of 16 keys.                |
-| `assertion_abuse` | 50 assertions per second with a known key ID and a wrong signature.                   |
-| `login_storm`     | 16 password logins per second.                                                        |
+| Arm               | Offender during contention                                                      |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `control`         | None.                                                                           |
+| `same_operation`  | One Organization, three API keys, 12 requests per second, half of them slow.    |
+| `tenant_slow`     | The same, all slow. The provider still answers the victim normally.             |
+| `provider_slow`   | The same, all slow, and the victim's requests are slow too.                     |
+| `aggregation_max` | Speaking v2 Part grading with 512 owned `response_ids`, the contract's maximum. |
+| `jwks_max`        | Valid Signed User Assertions checked against an inline set of 16 keys.          |
+| `assertion_abuse` | 50 assertions per second with a known key ID and a wrong signature.             |
+| `login_storm`     | 16 password logins per second.                                                  |
 
 A slow request takes 8 seconds in the stub instead of 2. The offender's rates exceed its allowance on purpose, so `max_concurrent=20` decides what it holds. Before each stage the runner restarts AIHUB and empties Redis, so an adaptive limit or a rate window cannot leak into the next stage. Three controls run at the start, middle, and end. The run stops after the first control when AIHUB accepts no request on one of the victim's routes.
 
@@ -196,6 +196,23 @@ The tolerance comes from controls, before the validation run it judges:
 A tolerance applies only to the victim workload it names. Changing the victim rate, the phase lengths, the stub latency, or the Redis delay makes verdicts `uncalibrated` again.
 
 ### Process pressure
+
+#### Speaking v2 identifier maximum
+
+[Run 51819798366](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/51819798366) (`260a17317`, three runners) chose the maximum of 512 identifiers per list (#2420). One Organization sent Part grading at 12 requests per second with a growing `response_ids` list, beside a normal second Organization:
+
+| Identifiers | Body    | Ownership read, mean (ms) | Ownership read, highest (ms) | Event loop p50 (ms) | CPU (s)   | Highest p95 ratio of the other Organization |
+| ----------: | ------- | ------------------------- | ---------------------------: | ------------------- | --------- | ------------------------------------------: |
+|          16 | 0.5 KiB | 0.07-0.10                 |                         0.61 | 21.4-21.5           | 23.5-29.7 |                                       1.005 |
+|          64 | 2.1 KiB | 0.20-0.27                 |                         2.98 | 21.5-21.6           | 26.5-28.2 |                                       1.007 |
+|         256 | 8.2 KiB | 1.30-1.61                 |                         5.97 | 21.4-21.6           | 22.9-29.4 |                                       1.006 |
+|       1,024 | 33 KiB  | 1.56-1.97                 |                         6.74 | 21.6-21.7           | 24.4-32.9 |                                       1.008 |
+|       4,096 | 132 KiB | 2.14-2.83                 |                        14.30 | 22.3-23.5           | 31.6-44.0 |                                       1.018 |
+|       7,912 | 255 KiB | 2.80-3.71                 |                        27.21 | 25.5-28.9           | 44.2-57.1 |                                       1.038 |
+
+Up to 1,024 identifiers the event loop stays where the controls have it (21.3 to 21.5 ms), and CPU time is 4% to 11% above 16 identifiers on the same runner. At 4,096 the event loop slows and CPU time is 34% to 55% higher. No request waited for a PostgreSQL connection at any size, the offender was held at its `max_concurrent` of 20, and the other Organization lost no request. A Test can send two lists, so 512 each keeps one request within 1,024.
+
+Measure again when the ownership table, its query or Speaking admission changes, or before raising the maximum. A larger list needs a build with a higher `SPEAKING_V2_MAX_RESULT_IDS`; commit `260a17317` holds the workflow profile.
 
 The workflow's `pressure` profile looks for the `AIHUB_PROCESS_PRESSURE_*` thresholds (#2424). It sends only the victim's traffic, judged against the same tolerance, while AIHUB itself runs short of a resource:
 

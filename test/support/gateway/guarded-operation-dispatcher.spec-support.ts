@@ -63,6 +63,7 @@ export class FakeTransport implements OperationTransportPort {
       send: async (call) => {
         this.calls.push(call);
         await call.onAttemptAdmitted?.();
+        await call.onBeforeSend?.();
         // The fake returns one canned result whatever the operation.
         return await this.behavior(call);
       },
