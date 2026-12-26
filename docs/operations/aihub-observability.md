@@ -784,25 +784,28 @@ CD deploys the application, not the monitoring stack. The AIHUB overlay in
 bind-mounted rule file is what Prometheus loads. Publishing a change in the
 monitoring configuration repository is a separate deployment authorization.
 After the source change is on `origin/main`, an operator copies the changed
-`ops/monitoring/alert.rules.yml` and `alert.rules.test.yml` (and any changed
+`ops/monitoring/alert.rules.yml`, `alert.rules.test.yml` and
+`alert.rules.long.test.yml` (and any changed
 Prometheus, Compose, or blackbox files) byte-for-byte into the monitoring
 repository's `aihub/` directory, commits that snapshot, and then performs these
 steps on the monitoring host. The hourly drift check compares the host file
 with this application repository's `main`, so a source-only or canonical-repo-only
 update leaves the drift alert firing until all three copies match:
 
-1. Copy `alert.rules.yml` and `alert.rules.test.yml` to a new staging directory
-   under `~/aihub-monitoring` on the monitoring host (mode `0755`, so the
+1. Copy `alert.rules.yml`, `alert.rules.test.yml` and
+   `alert.rules.long.test.yml` to a new staging directory under `~/aihub-monitoring` on the monitoring host (mode `0755`, so the
    `nobody` user of the Prometheus image can read it).
 2. Run `node scripts/ops/monitoring/update-alert-rules-fingerprint.mjs` before
    validation. This updates the recording-rule fingerprint for the source file;
    CI checks that it matches the expressions, labels, and annotations.
 3. Run `promtool check rules` and `promtool test rules` on the staged files with
    `prom/prometheus:v3.13.4`. Stop if either fails.
-4. Keep a dated backup of both files in `~/aihub-monitoring/ops/monitoring`.
+   A test that simulates a day or more and checks at whole hours belongs in
+   `alert.rules.long.test.yml`, which steps by the hour: `promtool` evaluates every rule at every step.
+4. Keep a dated backup of the three files in `~/aihub-monitoring/ops/monitoring`.
 5. Replace `alert.rules.yml` **in place** (`cat staged > alert.rules.yml`). It
    is bind-mounted on its own, so a new inode (`mv`, `cp` over a new file) is
-   not seen by the container. Keep the test file beside it for the next check.
+   not seen by the container. Keep the test files beside it for the next check.
 6. Reload with `docker kill -s HUP aihub-monitoring-exporters-prometheus-aihub-1`
    (the container has no lifecycle API).
 7. Read `http://127.0.0.1:9094/api/v1/rules` and confirm the alert names and
