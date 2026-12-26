@@ -331,6 +331,17 @@ const pathCases = [
     ],
   },
   {
+    path: 'scripts/generate/provider-contract-refresh/fetch.mjs',
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'lint',
+      'test:provider-contract-refresh',
+      'test:related',
+      'type-check:scripts',
+    ],
+  },
+  {
     path: 'scripts/ops/capacity-benchmark/capacity-benchmark.mjs',
     gates: [
       'check:doc-drift',

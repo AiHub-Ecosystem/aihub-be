@@ -108,6 +108,7 @@ export const GATE_COMMANDS = {
   lint: 'lint',
   test: 'test',
   'test:capacity-benchmark': 'test:capacity-benchmark',
+  'test:provider-contract-refresh': 'test:provider-contract-refresh',
   'test:check-changed': 'test:check-changed',
   'test:secret-scan': 'test:secret-scan',
   'test:affected-jobs': 'test:affected-jobs',
@@ -500,6 +501,11 @@ function classifyPathGates(p) {
 
   if (/\.(?:md|ya?ml)$/.test(path)) {
     return ['format:check'];
+  }
+
+  // A Node-only suite: neither the Bun lane nor Jest matches `.spec.mjs`.
+  if (path.startsWith('scripts/generate/provider-contract-refresh/')) {
+    return ['lint', 'test:provider-contract-refresh', 'test:related'];
   }
 
   if (/(^|\/)scripts\/ops\/capacity-benchmark\//.test(path)) {
