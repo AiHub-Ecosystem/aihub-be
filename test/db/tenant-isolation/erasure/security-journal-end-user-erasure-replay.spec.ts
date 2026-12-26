@@ -14,8 +14,8 @@ import {
 } from '../../shared/database';
 import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 import {
-  dropTenantIsolationTestRoles,
   prepareTenantIsolationTestRoles,
+  releaseTenantIsolationTestRoles,
 } from '../../shared/tenant-isolation-test-roles';
 
 const RESTORE_POINT = '2026-12-20T09:00:00.000Z';
@@ -79,16 +79,6 @@ beforeAll(async () => {
   } finally {
     await admin.end();
   }
-  // Match ops/postgres/provision-roles.sql after its broad fixture grant.
-  await pool.query(
-    'GRANT EXECUTE ON FUNCTION public.redact_account_audit_events(text[], text) TO aihub_production_runtime',
-  );
-  await pool.query(
-    'REVOKE UPDATE, DELETE, TRUNCATE ON public.organization_audit_events FROM aihub_production_runtime',
-  );
-  await pool.query(
-    'REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON public.security_journal FROM aihub_production_runtime',
-  );
 });
 
 beforeEach(async () => {
@@ -113,15 +103,14 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await runtime.close();
-  await pool.end();
   const admin = new Client({ connectionString: adminDatabaseUrl() });
-  await admin.connect();
-  try {
-    await dropTenantIsolationTestRoles(admin);
-  } finally {
-    await admin.end();
-  }
+  await releaseTenantIsolationTestRoles(admin, async () => {
+    try {
+      await runtime.close();
+    } finally {
+      await pool.end();
+    }
+  });
 });
 
 it('recreates a fenced workflow, leaves preview untouched, and marks the second run held', async () => {

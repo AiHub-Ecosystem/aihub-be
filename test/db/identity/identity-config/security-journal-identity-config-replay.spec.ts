@@ -18,8 +18,8 @@ import {
 } from '../../shared/database';
 import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 import {
-  dropTenantIsolationTestRoles,
   prepareTenantIsolationTestRoles,
+  releaseTenantIsolationTestRoles,
 } from '../../shared/tenant-isolation-test-roles';
 
 let ORGANIZATION_A = '';
@@ -249,9 +249,14 @@ async function withAdminDatabase(operation: (admin: Client) => Promise<void>) {
 beforeAll(async () => await withAdminDatabase(prepareTenantIsolationTestRoles));
 
 afterAll(async () => {
-  await runtime.close();
-  await withAdminDatabase(dropTenantIsolationTestRoles);
-  await pool.end();
+  const admin = new Client({ connectionString: adminDatabaseUrl() });
+  await releaseTenantIsolationTestRoles(admin, async () => {
+    try {
+      await runtime.close();
+    } finally {
+      await pool.end();
+    }
+  });
 });
 
 beforeEach(async () => {

@@ -16,8 +16,8 @@ import {
 } from '../../shared/database';
 import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 import {
-  dropTenantIsolationTestRoles,
   prepareTenantIsolationTestRoles,
+  releaseTenantIsolationTestRoles,
 } from '../../shared/tenant-isolation-test-roles';
 
 const RESTORE_POINT = '2026-12-20T09:00:00.000Z';
@@ -305,15 +305,14 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await runtime.close();
   const admin = new Client({ connectionString: adminDatabaseUrl() });
-  await admin.connect();
-  try {
-    await dropTenantIsolationTestRoles(admin);
-  } finally {
-    await admin.end();
-    await pool.end();
-  }
+  await releaseTenantIsolationTestRoles(admin, async () => {
+    try {
+      await runtime.close();
+    } finally {
+      await pool.end();
+    }
+  });
 });
 
 it.each([
