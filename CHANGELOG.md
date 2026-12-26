@@ -9,6 +9,24 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.37.1] - Unreleased
+
+### Changed
+
+- The `cursor` query parameter of the Organization audit event list routes is
+  now documented as bound to the Organization it was issued under as well as to
+  its filters: replaying it under a different Organization, or with different
+  filters, is rejected (#2406). The matching `/v1` change ships as 1.33.1.
+
+## [1.33.1] - Unreleased
+
+### Changed
+
+- The `cursor` query parameter of the Organization audit event list routes is
+  now documented as bound to the Organization it was issued under as well as to
+  its filters: replaying it under a different Organization, or with different
+  filters, is rejected (#2406). The matching `/v2` change ships as 2.37.1.
+
 ## [2.37.0] - Unreleased
 
 ### Changed
