@@ -154,4 +154,33 @@ describe('loadRuntimeConnectionEnvironment', () => {
 
     expect(env['AIHUB_IDENTITY_CACHE_HMAC_KEY']).toBeUndefined();
   });
+
+  it('applies the optional breaker recovery Redis URL and clears it when absent', () => {
+    const present = JSON.parse(document()) as {
+      redis: Record<string, string>;
+    };
+    present.redis['breaker_recovery_url'] = 'redis://shared/3';
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+    };
+    loadRuntimeConnectionEnvironment({
+      env,
+      readFile: () => JSON.stringify(present),
+    });
+    expect(env['AIHUB_BREAKER_RECOVERY_REDIS_URL']).toBe('redis://shared/3');
+
+    const absent = JSON.parse(document()) as {
+      redis: Record<string, string>;
+    };
+    delete absent.redis['breaker_recovery_url'];
+    const staleEnv: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_BREAKER_RECOVERY_REDIS_URL: 'redis://stale/3',
+    };
+    loadRuntimeConnectionEnvironment({
+      env: staleEnv,
+      readFile: () => JSON.stringify(absent),
+    });
+    expect(staleEnv['AIHUB_BREAKER_RECOVERY_REDIS_URL']).toBeUndefined();
+  });
 });

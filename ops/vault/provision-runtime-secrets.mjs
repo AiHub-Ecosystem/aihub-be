@@ -382,10 +382,11 @@ if (sandbox) {
 // The Production run provisions these connections, which both realms share.
 const emailLimitsPath = sandbox
   ? undefined
-  : readBundle('email-limits.json', [
-      'email_send_budget_url',
-      'email_send_rate_url',
-    ]);
+  : readBundle(
+      'email-limits.json',
+      ['email_send_budget_url', 'email_send_rate_url'],
+      ['breaker_recovery_url'],
+    );
 
 const poolerBundlePath = join(credentialsDirectory, 'database-pooler.json');
 /** @type {{ secretIdFile: string, policyName: string, policyPath: string } | undefined} */

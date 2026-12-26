@@ -52,7 +52,9 @@ export class Gradient2Limit {
   }
 
   onSample(rttMs: number, inFlight: number, allowLowLoadBaseline = true): void {
-    if (!Number.isFinite(rttMs) || rttMs < 0) return;
+    // A slot returned without reaching the provider has no RTT to learn from;
+    // a zero or negative sample would poison the baseline and the limit.
+    if (!Number.isFinite(rttMs) || rttMs <= 0) return;
     this.lastRtt = rttMs;
     if (this.warmupCount < WARMUP) {
       this.warmupCount += 1;
@@ -134,19 +136,27 @@ export class Gradient2ConcurrencyLimiter {
   }
 
   /**
+   * Returns one slot. `rttMs` is undefined when the call never reached the
+   * provider: the slot comes back without recording a latency sample.
    * `demandQueued` says dispatches are waiting at this origin for their fair
    * share (ADR-0218). Such a sample is load held back, not an idle origin, so
    * it counts as load at the limit: otherwise an origin whose only demand is
    * one capped Organization never earns capacity back.
    */
-  release(origin: string, rttMs: number, demandQueued = false): void {
+  release(
+    origin: string,
+    rttMs: number | undefined,
+    demandQueued = false,
+  ): void {
     const state = this.origins.get(origin);
     if (state === undefined || state.inFlight === 0) return;
     const load = demandQueued
       ? Math.max(state.inFlight, state.limit.getLimit())
       : state.inFlight;
     state.inFlight -= 1;
-    state.limit.onSample(rttMs, load, !state.saturated && !demandQueued);
+    if (rttMs !== undefined) {
+      state.limit.onSample(rttMs, load, !state.saturated && !demandQueued);
+    }
     if (state.inFlight === 0) state.saturated = false;
   }
 

@@ -5,17 +5,27 @@ import type { AihubEnvironment } from '@/common/request-context/aihub-environmen
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { type Dispatcher, Pool } from 'undici/index.js';
 
-import { AppError } from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 import {
   type DownstreamPoolQueuedSample,
   setDownstreamPoolQueuedSource,
 } from '@/common/observability/metrics/metrics';
 import { contractViolation } from '@/downstream/contract-violation';
 import type {
+  DownstreamErrorHint,
   DownstreamId,
   DownstreamRequest,
   InternalAIServiceResponse,
 } from '@/downstream/downstream.types';
+import type {
+  AiServiceRecoveryGateOutcome,
+  AiServiceRecoveryGatePermit,
+  AiServiceRecoveryGatePort,
+} from '@/modules/gateway/dispatch/application/policy/ai-service-recovery-gate.port';
+import {
+  recoveryOutcomeForFailure,
+  recoveryOutcomeForResponse,
+} from '@/modules/gateway/dispatch/application/policy/ai-service-recovery-outcome';
 import {
   DISPATCH_FAIR_SHARE_POLICY,
   DispatchFairShare,
@@ -35,6 +45,7 @@ import {
 import { createCachingDnsLookup } from './downstream-dns-cache';
 import {
   configurationError,
+  isProviderTimeout,
   isTransportFailure,
   markNotDispatched,
   transportError,
@@ -46,6 +57,11 @@ import {
   readJsonWithin,
   toRequestBody,
 } from './downstream-http-support';
+import {
+  RECOVERY_PERMIT_MAX_HOLD_MS,
+  acquireRecoveryPermit,
+  renewRecoveryPermit,
+} from './downstream-recovery-permit';
 
 export {
   isDefinitelyNotDispatched,
@@ -72,6 +88,11 @@ export interface DownstreamHttpRequestOptions {
   /** Runs once the request holds a slot, right before it leaves. */
   readonly onBeforeSend?: () => Promise<void>;
   readonly onResponseReceived?: (statusCode: number) => void;
+  /** The adapter's provider-error classifier, for recovery accounting. */
+  readonly parseError?: (
+    status: number,
+    body: unknown,
+  ) => DownstreamErrorHint | undefined;
 }
 
 export const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -122,6 +143,7 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     private readonly configuredHeaders: DownstreamHeaders = {},
     concurrencyConfig?: Gradient2Config,
     dnsLookup?: LookupFunction,
+    private readonly recoveryGate?: AiServiceRecoveryGatePort,
   ) {
     this.concurrencyLimiter = new Gradient2ConcurrencyLimiter(
       concurrencyConfig,
@@ -182,16 +204,55 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
       throw markNotDispatched(fairShareRefusal(outcome));
     }
     // The AI service is told only the time the wait left over.
-    const deadlineMs = Math.max(1, Math.ceil(options.deadlineMs - waitedMs));
+    let deadlineMs = Math.max(1, Math.ceil(options.deadlineMs - waitedMs));
 
     let startedAt = performance.now();
+    const recoveryPool =
+      downstream === 'ai-writing' || downstream === 'ai-speaking'
+        ? downstream
+        : undefined;
+    const recoveryGate =
+      recoveryPool === undefined ? undefined : this.recoveryGate;
+    let gatePermit: AiServiceRecoveryGatePermit | undefined;
+    let dispatched = false;
+    let responseStatus: number | undefined;
+    let sampleRttMs: number | undefined;
+    let recoveryOutcome: AiServiceRecoveryGateOutcome | undefined;
+    let response: InternalAIServiceResponse<unknown> | undefined;
+    let failure: unknown;
+    let failed = false;
     try {
-      if (options.onBeforeSend !== undefined) {
-        await options.onBeforeSend();
-        // The adaptive limit learns from the AI Service's time alone.
-        startedAt = performance.now();
+      const permit = await acquireRecoveryPermit(
+        recoveryPool,
+        recoveryGate,
+        options,
+        waitedMs,
+      );
+      if (permit !== undefined) {
+        gatePermit = permit.permit;
+        deadlineMs = permit.deadlineMs;
       }
-      let response: Dispatcher.ResponseData;
+      if (options.onBeforeSend !== undefined) {
+        const heldSince = performance.now();
+        await options.onBeforeSend();
+        if (
+          recoveryGate !== undefined &&
+          gatePermit !== undefined &&
+          performance.now() - heldSince > RECOVERY_PERMIT_MAX_HOLD_MS
+        ) {
+          const deadlineAt = heldSince + deadlineMs;
+          gatePermit = await renewRecoveryPermit(
+            recoveryGate,
+            gatePermit.pool,
+            options.signal,
+            deadlineAt,
+          );
+          deadlineMs = Math.max(1, Math.ceil(deadlineAt - performance.now()));
+        }
+      }
+      // The adaptive limit learns from the AI Service's time alone.
+      startedAt = performance.now();
+      let received: Dispatcher.ResponseData;
       try {
         const headers = aiServiceRequestHeaders(
           request.headers,
@@ -215,47 +276,47 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
         if (body !== undefined) {
           requestOptions.body = body;
         }
-        response = await this.getDispatcher(base).request(requestOptions);
+        dispatched = true;
+        received = await this.getDispatcher(base).request(requestOptions);
       } catch (error) {
         throw transportError(error, options.signal.aborted);
       }
-      options.onResponseReceived?.(response.statusCode);
+      responseStatus = received.statusCode;
+      options.onResponseReceived?.(received.statusCode);
 
-      const headers = normalizeHeaders(response.headers);
-      const maxResponseBytes =
-        options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-      if (Number(headers['content-length']) > maxResponseBytes) {
-        response.body.destroy();
-        throw contractViolation(
-          `response body exceeds the ${maxResponseBytes} byte limit`,
-        );
+      const read = await this.readResponse(received, options, startedAt);
+      sampleRttMs = read.rttMs;
+      const providerErrorCode =
+        gatePermit !== undefined &&
+        (received.statusCode < 200 || received.statusCode >= 300)
+          ? options.parseError?.(received.statusCode, read.response.body)?.code
+          : undefined;
+      recoveryOutcome = recoveryOutcomeForResponse(
+        received.statusCode,
+        providerErrorCode,
+      );
+      response = read.response;
+    } catch (error) {
+      if (!dispatched && typeof error === 'object' && error !== null) {
+        markNotDispatched(error);
       }
-
-      let parsedBody: unknown;
-      try {
-        parsedBody = await readJsonWithin(response.body, maxResponseBytes);
-      } catch (error) {
-        // An oversized body is a contract violation on any status.
-        if (error instanceof AppError) throw error;
-        if (options.signal.aborted || isTransportFailure(error)) {
-          throw transportError(error, options.signal.aborted);
-        }
-        if (response.statusCode >= 400) {
-          parsedBody = undefined;
-        } else {
-          throw contractViolation(undefined, error);
-        }
+      if (dispatched) sampleRttMs = Math.max(0, performance.now() - startedAt);
+      if (
+        dispatched &&
+        recoveryGate !== undefined &&
+        gatePermit !== undefined
+      ) {
+        recoveryOutcome = recoveryOutcomeForFailure(error, {
+          providerTimeout: isProviderTimeout(error, options.signal),
+          responseStatus,
+        });
       }
-
-      return {
-        status: response.statusCode,
-        headers,
-        body: parsedBody,
-      };
+      failure = error;
+      failed = true;
     } finally {
       this.concurrencyLimiter.release(
         base.origin,
-        Math.max(0, performance.now() - startedAt),
+        sampleRttMs,
         this.fairShare.consumeDemand(base.origin),
       );
       const remaining = (this.inFlightByOrigin.get(base.origin) ?? 1) - 1;
@@ -267,6 +328,16 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
       // After the slot is back, so freed capacity reaches the next waiter.
       this.fairShare.release(base.origin, options.organizationId);
     }
+    // The slot is back before the shared bookkeeping round trip; the RTT
+    // sample above excludes it.
+    await this.reportRecoveryOutcome(recoveryGate, gatePermit, recoveryOutcome);
+    if (failed) throw failure;
+    if (response === undefined) {
+      throw internalError(
+        'downstream response was neither returned nor thrown',
+      );
+    }
+    return response;
   }
 
   /**
@@ -359,6 +430,64 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     pools.add(dispatcher);
     downstreamPools.set(base.origin, pools);
     return dispatcher;
+  }
+
+  private async readResponse(
+    received: Dispatcher.ResponseData,
+    options: DownstreamHttpRequestOptions,
+    startedAt: number,
+  ): Promise<{
+    readonly response: InternalAIServiceResponse<unknown>;
+    readonly rttMs: number;
+  }> {
+    const headers = normalizeHeaders(received.headers);
+    const maxResponseBytes =
+      options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    if (Number(headers['content-length']) > maxResponseBytes) {
+      received.body.destroy();
+      throw contractViolation(
+        `response body exceeds the ${maxResponseBytes} byte limit`,
+      );
+    }
+
+    let parsedBody: unknown;
+    try {
+      parsedBody = await readJsonWithin(received.body, maxResponseBytes);
+    } catch (error) {
+      // An oversized body is a contract violation on any status.
+      if (error instanceof AppError) throw error;
+      if (options.signal.aborted || isTransportFailure(error)) {
+        throw transportError(error, options.signal.aborted);
+      }
+      if (received.statusCode >= 400) {
+        parsedBody = undefined;
+      } else {
+        throw contractViolation(undefined, error);
+      }
+    }
+    return {
+      response: {
+        status: received.statusCode,
+        headers,
+        body: parsedBody,
+      },
+      rttMs: Math.max(0, performance.now() - startedAt),
+    };
+  }
+
+  private async reportRecoveryOutcome(
+    gate: AiServiceRecoveryGatePort | undefined,
+    permit: AiServiceRecoveryGatePermit | undefined,
+    outcome: AiServiceRecoveryGateOutcome | undefined,
+  ): Promise<void> {
+    if (gate === undefined || permit === undefined || outcome === undefined) {
+      return;
+    }
+    try {
+      await gate.reportOutcome(permit, outcome);
+    } catch {
+      // Reporting is bookkeeping after a dispatch; it cannot replace its result.
+    }
   }
 
   private parseBaseUrl(downstream: DownstreamTarget): URL {

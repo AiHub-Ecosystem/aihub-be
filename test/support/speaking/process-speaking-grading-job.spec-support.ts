@@ -117,10 +117,13 @@ export function harness(
   let clock = new Date(NOW);
   const release = jest.fn(async () => undefined);
   const repository = {
-    claimNext: jest.fn(async () =>
-      options.claimed === null
-        ? undefined
-        : (options.claimed ?? { ...job, status: 'running' as const }),
+    claimNext: jest.fn(
+      async (
+        _claim: Parameters<SpeakingGradingJobRepositoryPort['claimNext']>[0],
+      ) =>
+        options.claimed === null
+          ? undefined
+          : (options.claimed ?? { ...job, status: 'running' as const }),
     ),
     returnToQueue: jest.fn(async () => true),
     markDispatchStarted: jest.fn(async () => {
