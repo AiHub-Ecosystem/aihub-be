@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   PublicApiMajorCollector,
   PublicApiMajorUsageBuffer,
@@ -28,7 +29,7 @@ export class PublicApiMajorUsageFlusher {
   constructor(
     private readonly buffer: PublicApiMajorUsageBuffer,
     private readonly repository: PublicApiMajorUsageRepositoryPort,
-    private readonly environment: string,
+    private readonly environment: AihubEnvironment,
     private readonly collector: PublicApiMajorCollector,
     private readonly report: (event: string) => void,
     private readonly now: () => Date = () => new Date(),

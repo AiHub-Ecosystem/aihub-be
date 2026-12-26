@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -523,7 +524,7 @@ describe('end-user erasure sweep with real stores', () => {
       // The seed writes each row with its database's environment, so a
       // Sandbox chart row says 'sandbox' (a row's own column, not the label).
       const chartEnvironments = await runtime.$queryRawUnsafe<
-        readonly { environment: string }[]
+        readonly { environment: AihubEnvironment }[]
       >(
         `SELECT DISTINCT environment FROM writing_chart_uploads
          WHERE organization_id = ANY($1)`,

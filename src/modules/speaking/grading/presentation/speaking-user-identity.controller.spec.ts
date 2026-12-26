@@ -26,13 +26,13 @@ const jsonUrl = '/v1/ielts/speaking/grading-json';
 const authenticatedApiKey: AuthenticatedApiKey = {
   organizationId: 'org_acme',
   apiKeyId: 'ak_test',
-  environment: 'test',
+  environment: 'development' as const,
   scopes: ['speaking.grade'],
   rateLimitRpm: 60,
   maxConcurrent: 2,
   monthlyRequestQuota: null,
   hardStopOnQuota: true,
-  allowedEnvironments: ['test'],
+  allowedEnvironments: ['development'],
 };
 
 type CapturedBody = Record<string, unknown> | UndiciFormData;
@@ -102,6 +102,9 @@ describe('Speaking user identity HTTP flow', () => {
             allowedEnvironments: [environment],
           }
         : authenticatedApiKey,
+    authenticateByHash: async () => {
+      throw new Error('authenticateByHash is not used in this spec');
+    },
   };
 
   beforeAll(async () => {

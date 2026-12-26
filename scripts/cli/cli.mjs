@@ -23,6 +23,7 @@ import {
   booleanOption,
   environmentOption,
   environmentRequiredMessage,
+  environmentValue,
   listOption,
   organizationTermsOptions,
   positiveIntegerOption,
@@ -693,10 +694,15 @@ function selectedDatabaseConfigurationSource(command) {
   return databaseConfigurationSource('DATABASE_URL');
 }
 
-/** The runtime tier name, defaulting to production like the CLI always did. */
+/**
+ * The runtime tier name, defaulting to production like the CLI always did.
+ * @returns {import('../../src/common/request-context/aihub-environment').AihubEnvironment}
+ */
 function runtimeDatabaseScope() {
   const scope = process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() ?? '';
-  return scope === '' ? 'production' : scope;
+  return scope === ''
+    ? 'production'
+    : environmentValue(scope, 'AIHUB_RUNTIME_DATABASE_SCOPE');
 }
 
 /** @param {string[]} values @returns {CliOptions} */

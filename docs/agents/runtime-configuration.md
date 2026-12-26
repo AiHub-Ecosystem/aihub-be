@@ -36,6 +36,13 @@ accepted-job processing. Lowering limits does not cancel jobs. No database
 constraint prevents older writers from inserting. This describes release
 conditions and does not authorize deployment.
 
+## Writing embed sessions (#2594)
+
+Writing embed sessions use `AIHUB_WRITING_EMBED_SESSIONS_ENABLED` for
+Production and `AIHUB_SANDBOX_WRITING_EMBED_SESSIONS_ENABLED` for Sandbox in
+Compose. Both default to off; a disabled tier returns `403` for session
+creation and refuses token-authenticated session calls.
+
 ## Process-pressure refusal thresholds (#2424)
 
 **Production only counts for now** (ADR-0280, decision 7).

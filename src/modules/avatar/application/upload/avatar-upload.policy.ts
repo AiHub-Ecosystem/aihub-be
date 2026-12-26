@@ -1,7 +1,11 @@
 import { createRasterImageProcessingAdmission } from '@/common/image/raster-image';
 
 export const AVATAR_COMPLETION_DEADLINE_MS = 20_000;
-// Invariant: the callback deadline < transaction timeout <= server idle timeout.
+// Invariant: the callback deadline < publication hold < transaction timeout <=
+// server idle timeout.
+// An abandoned publication frees its hold here (#2585): no caller can still start
+// a public write, and the lock transaction can still end cleanly.
+export const AVATAR_PUBLICATION_HOLD_TIMEOUT_MS = 25_000;
 export const AVATAR_COMPLETION_LOCK_TRANSACTION_TIMEOUT_MS = 30_000;
 export const AVATAR_LOCK_IDLE_TRANSACTION_TIMEOUT_MS = 35_000;
 

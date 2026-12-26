@@ -6,7 +6,7 @@ import {
   type WritingTask2TemplatesResponse,
   WritingTask2TemplatesResponseSchema,
 } from '@/contracts/writing/v2/templates';
-import { encodeCursor } from '@/modules/content-proxy/application/cursor-pagination';
+import { pickAtMostOne } from '@/modules/content-proxy/application/random-selection';
 import { LegacyContentTransport } from './legacy-content-transport';
 
 interface LegacyWritingItem {
@@ -61,25 +61,10 @@ function mapBaseWritingTemplate(item: LegacyWritingItem) {
   };
 }
 
-function paginateSlice<T>(
-  items: readonly T[],
-  limit: number,
-  page: number,
-): { readonly paged: readonly T[]; readonly nextCursor: string | null } {
-  const startIndex = (page - 1) * limit;
-  const paged = items.slice(startIndex, startIndex + limit);
-  const nextCursor =
-    startIndex + limit < items.length
-      ? encodeCursor({ page: page + 1, limit })
-      : null;
-  return { paged, nextCursor };
-}
-
 export async function fetchWritingTask1Templates(
   transport: LegacyContentTransport,
-  limit: number,
-  page: number,
   requestId: string,
+  random: () => number,
 ): Promise<WritingTask1TemplatesResponse> {
   const raw = await transport.fetchJson<unknown>(
     `${transport.baseUrl}/api/WritingTemplate`,
@@ -98,9 +83,8 @@ export async function fetchWritingTask1Templates(
     image_url: item.image ?? '',
     ...mapBaseWritingTemplate(item),
   }));
-  const { paged, nextCursor } = paginateSlice(mapped, limit, page);
   const response: WritingTask1TemplatesResponse = {
-    data: { templates: [...paged], next_cursor: nextCursor },
+    data: { templates: [...pickAtMostOne(mapped, random)], next_cursor: null },
     meta: { request_id: requestId },
   };
   transport.assertValid(
@@ -113,9 +97,8 @@ export async function fetchWritingTask1Templates(
 
 export async function fetchWritingTask2Templates(
   transport: LegacyContentTransport,
-  limit: number,
-  page: number,
   requestId: string,
+  random: () => number,
 ): Promise<WritingTask2TemplatesResponse> {
   const raw = await transport.fetchJson<unknown>(
     `${transport.baseUrl}/api/WritingTemplate`,
@@ -133,9 +116,8 @@ export async function fetchWritingTask2Templates(
     task_type: 'Task 2' as const,
     ...mapBaseWritingTemplate(item),
   }));
-  const { paged, nextCursor } = paginateSlice(mapped, limit, page);
   const response: WritingTask2TemplatesResponse = {
-    data: { templates: [...paged], next_cursor: nextCursor },
+    data: { templates: [...pickAtMostOne(mapped, random)], next_cursor: null },
     meta: { request_id: requestId },
   };
   transport.assertValid(

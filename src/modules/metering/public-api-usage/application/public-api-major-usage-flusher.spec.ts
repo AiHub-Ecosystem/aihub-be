@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   PublicApiMajorUsageBuffer,
   type PublicApiMajorUsageRepositoryPort,
@@ -6,8 +7,10 @@ import {
 import { PublicApiMajorUsageFlusher } from './public-api-major-usage-flusher';
 
 class RecordingRepository implements PublicApiMajorUsageRepositoryPort {
-  readonly writes: { environment: string; write: PublicApiMajorUsageWrite }[] =
-    [];
+  readonly writes: {
+    environment: AihubEnvironment;
+    write: PublicApiMajorUsageWrite;
+  }[] = [];
   fail = false;
   /** Commits the write, then loses the response, as a dropped connection can. */
   loseResponse = false;
@@ -15,7 +18,7 @@ class RecordingRepository implements PublicApiMajorUsageRepositoryPort {
   gate: Promise<void> | undefined;
 
   async add(
-    environment: string,
+    environment: AihubEnvironment,
     write: PublicApiMajorUsageWrite,
   ): Promise<void> {
     await this.gate;

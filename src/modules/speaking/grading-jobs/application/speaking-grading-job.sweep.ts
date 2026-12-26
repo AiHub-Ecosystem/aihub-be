@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import {
   SPEAKING_GRADING_JOB_ERRORS,
@@ -133,7 +134,7 @@ export class SpeakingGradingJobSweep {
         } else {
           count.count += 1;
         }
-        if (job.environment !== 'sandbox') continue;
+        if (job.environment !== AIHUB_ENVIRONMENT.sandbox) continue;
         try {
           await this.sandboxBudget.release(job.organizationId, job.jobId);
           sandboxReservationsReleased += 1;

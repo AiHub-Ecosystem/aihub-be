@@ -17,7 +17,7 @@ const OTHER_ORGANIZATION_EXERCISE_ID = '123e4567-e89b-52d3-a456-426614174003';
 const OTHER_END_USER_EXERCISE_ID = '123e4567-e89b-52d3-a456-426614174004';
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const ownerA = {
-  environment: 'sandbox',
+  environment: 'sandbox' as const,
   organizationId: ORGANIZATION_A,
   endUserId: SHARED_SUBJECT,
 };
@@ -92,7 +92,7 @@ describe('writing practice exercises tenant isolation', () => {
   it.each([
     ['organization', { ...ownerA, organizationId: ORGANIZATION_B }],
     ['end user', { ...ownerA, endUserId: 'another-subject' }],
-    ['environment', { ...ownerA, environment: 'production' }],
+    ['environment', { ...ownerA, environment: 'production' as const }],
   ] as const)('hides the exercise from another %s', async (_label, owner) => {
     await expect(
       exercises.findByIdForOwner(owner, EXERCISE_ID),

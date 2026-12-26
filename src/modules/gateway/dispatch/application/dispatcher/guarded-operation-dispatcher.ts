@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { TrialDispatchAuthorization } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 
 import type {
@@ -245,7 +246,7 @@ export class GuardedOperationDispatcher<
               organizationId,
               operation: operationId,
               environment:
-                run.context.environment === 'sandbox'
+                run.context.environment === AIHUB_ENVIRONMENT.sandbox
                   ? 'sandbox'
                   : 'production',
               operationTimeoutMs: run.context.operationTimeoutMs,

@@ -307,6 +307,9 @@ export class SpeakingV2Harness {
           hardStopOnQuota: true,
           allowedEnvironments: [environment],
         }),
+        authenticateByHash: async () => {
+          throw new Error('authenticateByHash is not used in this spec');
+        },
       } satisfies ApiKeyAuthenticatorPort)
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
       .useValue({ findActiveByOrganizationId: async () => null })

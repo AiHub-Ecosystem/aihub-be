@@ -40,7 +40,8 @@ describe('AuthMfaService', () => {
   });
 
   it('confirms a pending factor, returns one-time recovery codes, and queues an email-only notice', async () => {
-    const { service, state, limiter } = harness();
+    const { service, state, limiter, repository } = harness();
+    const confirmFactor = jest.spyOn(repository, 'confirmFactor');
     state.mfaFactors.set(USER_ID, {
       factorId: FACTOR_ID,
       status: 'pending',
@@ -54,6 +55,9 @@ describe('AuthMfaService', () => {
       ip: '192.0.2.1',
     });
 
+    expect(confirmFactor).toHaveBeenCalledWith(
+      expect.objectContaining({ totpStep: 1 }),
+    );
     expect(codes).toHaveLength(8);
     expect(state.mfaFactors.get(USER_ID)?.status).toBe('enabled');
     const storedHashes = state.recoveryCodes.get(USER_ID);

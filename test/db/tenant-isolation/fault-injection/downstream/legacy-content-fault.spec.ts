@@ -28,7 +28,7 @@ let answer: { readonly status: number; readonly body: string } = {
 };
 
 function templates(): Promise<unknown> {
-  return client.fetchWritingTask1Templates(10, 1, generateRequestId());
+  return client.fetchWritingTask1Templates(generateRequestId());
 }
 
 beforeAll(async () => {

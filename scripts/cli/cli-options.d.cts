@@ -1,3 +1,5 @@
+import type { AihubEnvironment } from '../../src/common/request-context/aihub-environment';
+
 export class CliUsageError extends Error {}
 
 export function usageError(): never;
@@ -30,8 +32,12 @@ export interface OrganizationTermsOptions {
 export function organizationTermsOptions(
   options: ReadonlyMap<string, string>,
 ): OrganizationTermsOptions;
+export function environmentValue(
+  value: string,
+  source: string,
+): AihubEnvironment;
 export function environmentOption(
   options: ReadonlyMap<string, string>,
   name: string,
-): string;
+): AihubEnvironment;
 export function environmentRequiredMessage(name: string): string;

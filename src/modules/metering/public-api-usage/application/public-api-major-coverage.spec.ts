@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { assessPublicApiMajorCoverage } from './public-api-major-coverage';
 
 const at = (iso: string): Date => new Date(iso);
@@ -9,7 +10,7 @@ function collector(
   stoppedCleanlyAt: string | null = coveredThrough,
 ) {
   return {
-    environment: 'production',
+    environment: 'production' as const,
     startedAt: at(startedAt),
     coveredThrough: at(coveredThrough),
     stoppedCleanlyAt: stoppedCleanlyAt === null ? null : at(stoppedCleanlyAt),
@@ -20,13 +21,13 @@ function assess(
   collectors: ReturnType<typeof collector>[],
   asOf = '2026-10-04T00:00:00Z',
   droppedIntervals: {
-    environment: string;
+    environment: AihubEnvironment;
     droppedFrom: Date;
     droppedThrough: Date;
   }[] = [],
 ) {
   return assessPublicApiMajorCoverage({
-    environment: 'production',
+    environment: 'production' as const,
     window: WINDOW,
     asOf: at(asOf),
     collectors,
@@ -39,7 +40,7 @@ describe('assessPublicApiMajorCoverage', () => {
     expect(
       assess([collector('2026-09-30T00:00:00Z', '2026-10-04T00:00:00Z')]),
     ).toEqual({
-      environment: 'production',
+      environment: 'production' as const,
       verdict: 'complete',
       inconclusiveDays: [],
       uncleanExitDays: [],
@@ -62,7 +63,7 @@ describe('assessPublicApiMajorCoverage', () => {
         collector('2026-10-02T12:04:59Z', '2026-10-04T00:00:00Z'),
       ]),
     ).toEqual({
-      environment: 'production',
+      environment: 'production' as const,
       verdict: 'complete',
       inconclusiveDays: [],
       uncleanExitDays: ['2026-10-02'],
@@ -103,7 +104,7 @@ describe('assessPublicApiMajorCoverage', () => {
         '2026-10-03T12:00:00Z',
       ),
     ).toEqual({
-      environment: 'production',
+      environment: 'production' as const,
       verdict: 'complete',
       inconclusiveDays: [],
       uncleanExitDays: [],
@@ -117,7 +118,7 @@ describe('assessPublicApiMajorCoverage', () => {
         '2026-10-03T12:00:00Z',
       ),
     ).toEqual({
-      environment: 'production',
+      environment: 'production' as const,
       verdict: 'inconclusive',
       inconclusiveDays: ['2026-10-03'],
       uncleanExitDays: ['2026-10-03'],
@@ -140,14 +141,14 @@ describe('assessPublicApiMajorCoverage', () => {
         '2026-10-05T00:00:00Z',
         [
           {
-            environment: 'production',
+            environment: 'production' as const,
             droppedFrom: at('2026-10-02T23:59:00Z'),
             droppedThrough: at('2026-10-03T00:01:00Z'),
           },
         ],
       ),
     ).toEqual({
-      environment: 'production',
+      environment: 'production' as const,
       verdict: 'inconclusive',
       inconclusiveDays: ['2026-10-02', '2026-10-03'],
       uncleanExitDays: [],
@@ -161,7 +162,7 @@ describe('assessPublicApiMajorCoverage', () => {
         '2026-10-04T00:00:00Z',
         [
           {
-            environment: 'production',
+            environment: 'production' as const,
             droppedFrom: at('2026-10-02T12:00:00Z'),
             droppedThrough: at('2026-10-02T12:00:00Z'),
           },

@@ -6,7 +6,9 @@ The default `bun run test` and `bun run verify` unit lane uses Bun 1.4.5-canary.
 
 Check free memory before running `bun run coverage:unit`. Jest lowers its worker count from measured free memory (`scripts/checks/jest/jest-worker-cap.cjs`: a two GiB per worker budget, never above the two it replaces, never below one) and prints one warning line when it does. With less than 4 GiB free it uses one worker; otherwise it uses two. Proceed with `bun run verify` without asking for confirmation or deferring it solely because free RAM is low. Pin a count with `AIHUB_JEST_MAX_WORKERS` when you know the machine better than the budget does; an unusable value fails at config load, not silently. One worker can still exhaust memory on a saturated host; if that happens, follow the worker/heap-death procedure in `AGENTS.md` and report the run as inconclusive. Setting `NODE_OPTIONS=--max-old-space-size` helps only while physical memory remains; on a saturated host it postpones the crash and makes it larger.
 
-Run one full loop at a time on a machine. Concurrent agents double the resident workers, and that overlap, not the code under test, is the usual source of a heap death here.
+Local handoff needs one passing `bun run check:changed`, not `bun run verify` as well: CI runs every gate `verify` contains, and a spec in `check-changed.spec.mjs` fails when one is missing from `ci.yml`. A spec that reads a file without importing it (a config, a workflow, a document) can escape the changed-file graph, so such a failure can first appear in CI.
+
+One broad unit run at a time is allowed on a machine. `scripts/cli/run-bun-test.mjs` holds a loopback port while the whole lane or a `--changed` selection runs, and a second one waits for up to 15 minutes. A focused spec or directory never waits. The runner starts one worker per free GiB, up to four; CI uses one. On 2026-12-26 four concurrent runs of about 700 MB each filled the 37.6 GB commit limit of a 16 GB machine, and recorded wall times for the lane on that machine ranged from 265 s to 595 s.
 
 ## Reading a red CI run
 

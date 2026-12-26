@@ -1,6 +1,6 @@
 # ADR-0142: A released contract defect is corrected through an accepted-change entry
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-01 in [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374).
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-01 in [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374); amended by [ADR-0284](0284-practice-content-lists-return-one-random-item.md) (one explicit exception for the deliberate `/v2` 2.37.0 Practice Content behavior break).
 - Date: 2026-11-01
 - Amends: [ADR-0127](0127-public-api-uri-major-versioning.md)
 - Related: [ADR-0134](0134-bounding-an-existing-collection-is-a-breaking-change-accepted-once-under-v1.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374)

@@ -35,40 +35,33 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     baseUrl: string,
     fetchFn: typeof undiciFetch = undiciFetch,
     internalKey?: string,
+    private readonly random: () => number = Math.random,
   ) {
     this.transport = new LegacyContentTransport(baseUrl, fetchFn, internalKey);
   }
 
   async fetchWritingTask1Templates(
-    limit: number,
-    page: number,
     requestId: string,
   ): Promise<WritingTask1TemplatesResponse> {
-    return fetchWritingTask1Templates(this.transport, limit, page, requestId);
+    return fetchWritingTask1Templates(this.transport, requestId, this.random);
   }
 
   async fetchWritingTask2Templates(
-    limit: number,
-    page: number,
     requestId: string,
   ): Promise<WritingTask2TemplatesResponse> {
-    return fetchWritingTask2Templates(this.transport, limit, page, requestId);
+    return fetchWritingTask2Templates(this.transport, requestId, this.random);
   }
 
   async fetchSpeakingLibrary(
-    limit: number,
-    page: number,
     requestId: string,
   ): Promise<SpeakingLibraryResponse> {
-    return fetchSpeakingLibrary(this.transport, limit, page, requestId);
+    return fetchSpeakingLibrary(this.transport, requestId, this.random);
   }
 
   async fetchListeningTests(
-    limit: number,
-    page: number,
     requestId: string,
   ): Promise<ListeningTestsResponse> {
-    return fetchListeningTests(this.transport, limit, page, requestId);
+    return fetchListeningTests(this.transport, requestId, this.random);
   }
 
   async fetchListeningTest(
@@ -85,11 +78,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     return fetchReadingTest(this.transport, id, requestId);
   }
 
-  async fetchReadingTests(
-    limit: number,
-    page: number,
-    requestId: string,
-  ): Promise<ReadingTestsResponse> {
-    return fetchReadingTests(this.transport, limit, page, requestId);
+  async fetchReadingTests(requestId: string): Promise<ReadingTestsResponse> {
+    return fetchReadingTests(this.transport, requestId, this.random);
   }
 }

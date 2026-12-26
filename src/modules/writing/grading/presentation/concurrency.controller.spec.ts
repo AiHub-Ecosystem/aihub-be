@@ -168,6 +168,9 @@ describe('Writing concurrency HTTP flow', () => {
 
   const authenticator: ApiKeyAuthenticatorPort = {
     authenticate: async (_credentials: ApiKeyCredential) => authenticatedApiKey,
+    authenticateByHash: async () => {
+      throw new Error('authenticateByHash is not used in this spec');
+    },
   };
   const idempotencyService: IdempotencyServicePort = {
     async execute<T>(

@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
 
 import type { SpeakingGradingJob } from './speaking-grading-job';
@@ -20,7 +21,7 @@ export async function settleSuccessfulSpeakingJob(input: {
   readonly finalize: () => Promise<MeteringStatus | undefined>;
 }): Promise<void> {
   const { job, repository } = input;
-  if (job.environment === 'production' && job.quotaTracked) {
+  if (job.environment === AIHUB_ENVIRONMENT.production && job.quotaTracked) {
     let settlementStarted = false;
     const settle = async (): Promise<MeteringStatus | undefined> => {
       settlementStarted = true;

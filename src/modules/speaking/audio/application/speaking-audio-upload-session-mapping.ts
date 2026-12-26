@@ -1,5 +1,9 @@
 import { storageUnavailable } from '@/common/errors/upload-errors';
 import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
+import {
   type SpeakingAudioAsset,
   type SpeakingAudioContentType,
   type SpeakingAudioEnvironment,
@@ -19,6 +23,12 @@ import type {
   SpeakingAudioUploadOwner,
 } from './speaking-audio-upload.port';
 
+/** The environments an asset may be bound to; the storage layer refuses others. */
+const BINDABLE_ENVIRONMENTS: readonly AihubEnvironment[] = [
+  AIHUB_ENVIRONMENT.production,
+  AIHUB_ENVIRONMENT.sandbox,
+];
+
 export type CorePublished = PubBase<
   SpeakingAudioContentType,
   SpeakingAudioEnvironment
@@ -35,10 +45,9 @@ export type CoreLookup = LookupBase<
 export type CoreOwner = OwnerBase<SpeakingAudioEnvironment>;
 
 export function speakingOwner(owner: CoreOwner): SpeakingAudioUploadOwner {
-  const environment: string = owner.environment;
   if (
     owner.organizationId === undefined ||
-    (environment !== 'production' && environment !== 'sandbox')
+    !BINDABLE_ENVIRONMENTS.includes(owner.environment)
   ) {
     throw storageUnavailable(
       'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',

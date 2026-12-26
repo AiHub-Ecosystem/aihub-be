@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   SpeakingAudioErasureCandidate,
   SpeakingAudioErasureRepositoryPort,
@@ -13,7 +14,7 @@ interface ErasureRow {
   readonly assetId: string;
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly objectKey: string;
   readonly status: string;
   readonly expiresAt: Date;

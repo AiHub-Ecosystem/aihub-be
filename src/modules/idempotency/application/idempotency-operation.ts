@@ -27,6 +27,10 @@ export const SPEAKING_GRADING_JOB_CREATE_OPERATION =
 export const PRACTICE_ATTEMPT_CREATE_OPERATION =
   'writing.practiceExercises.attempts.create' as const;
 
+/** Internal iframe session route (#2594): isolated from customer API-key keys. */
+export const EMBED_SESSION_ATTEMPT_CREATE_OPERATION =
+  'writing.embedSessions.attempts.create' as const;
+
 export type IdempotencyOperation =
   | OperationId
   | typeof ORGANIZATION_INVITATION_CREATE_OPERATION
@@ -34,7 +38,8 @@ export type IdempotencyOperation =
   | typeof ORGANIZATION_API_KEY_CREATE_OPERATION
   | typeof ORGANIZATION_API_KEY_ROTATE_OPERATION
   | typeof SPEAKING_GRADING_JOB_CREATE_OPERATION
-  | typeof PRACTICE_ATTEMPT_CREATE_OPERATION;
+  | typeof PRACTICE_ATTEMPT_CREATE_OPERATION
+  | typeof EMBED_SESSION_ATTEMPT_CREATE_OPERATION;
 
 export function idempotencyMode(
   operation: string,
@@ -52,7 +57,10 @@ export function idempotencyMode(
     );
   }
 
-  if (operation === PRACTICE_ATTEMPT_CREATE_OPERATION) {
+  if (
+    operation === PRACTICE_ATTEMPT_CREATE_OPERATION ||
+    operation === EMBED_SESSION_ATTEMPT_CREATE_OPERATION
+  ) {
     return 'required';
   }
   if (

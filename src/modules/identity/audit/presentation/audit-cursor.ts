@@ -1,5 +1,4 @@
 import {
-  computeScopeHash,
   encodeCursor,
   tryDecodeCursor,
 } from '@/common/http/pagination/cursor-codec';
@@ -9,9 +8,6 @@ import type {
   OrganizationAuditEventPosition,
 } from '@/modules/identity/audit/application/organization-audit-event-read.port';
 
-/** The version the audit trail wrote before it moved to the shared codec. */
-const LEGACY_CURSOR_VERSION = 1;
-
 /** The shape migration 0011 constrains `organization_audit_events.id` to. */
 const AUDIT_EVENT_ID = /^oae_[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -20,17 +16,24 @@ interface AuditCursorPosition {
   readonly id: string;
 }
 
-export function auditFilterHash(filter: OrganizationAuditEventFilter): string {
-  return computeScopeHash(auditScope(filter));
-}
-
-function auditScope(filter: OrganizationAuditEventFilter): {
+/**
+ * The scope a cursor is minted against: the filters it was issued under plus
+ * the Organization it belongs to. The Organization bound is what stops a
+ * cursor minted for one Organization being accepted by another's path; without
+ * it a client pages from the wrong position instead of receiving a 400.
+ */
+function auditScope(
+  filter: OrganizationAuditEventFilter,
+  organizationId: string,
+): {
+  readonly organizationId: string;
   readonly actions: readonly string[] | null;
   readonly outcome: string | null;
   readonly from: string | null;
   readonly to: string | null;
 } {
   return {
+    organizationId,
     actions: filter.actions === undefined ? null : [...filter.actions].sort(),
     outcome: filter.outcome ?? null,
     from: filter.from === undefined ? null : filter.from.toISOString(),
@@ -41,24 +44,30 @@ function auditScope(filter: OrganizationAuditEventFilter): {
 export function encodeAuditCursor(
   position: OrganizationAuditEventPosition,
   filter: OrganizationAuditEventFilter,
+  organizationId: string,
 ): string {
   return encodeCursor(
     { occurredAt: position.occurredAt.toISOString(), id: position.id },
-    auditScope(filter),
+    auditScope(filter, organizationId),
   );
 }
 
 /**
  * Returns the position, or `undefined` for every way a cursor can be
  * unusable: malformed, a version this build does not know, or minted against a
- * different filter. All three have the same recovery — drop it and read from
- * the start — so the caller answers them identically.
+ * different filter or Organization. All have the same recovery — drop it and
+ * read from the start — so the caller answers them identically.
  */
 export function decodeAuditCursor(
   raw: string,
   filter: OrganizationAuditEventFilter,
+  organizationId: string,
 ): OrganizationAuditEventPosition | undefined {
-  const current = tryDecodeCursor(raw, auditScope(filter), isAuditPosition);
+  const current = tryDecodeCursor(
+    raw,
+    auditScope(filter, organizationId),
+    isAuditPosition,
+  );
   if (current.kind === 'ok') {
     const moment = new Date(current.position.occurredAt);
     if (Number.isNaN(moment.getTime())) {
@@ -67,9 +76,7 @@ export function decodeAuditCursor(
     return { occurredAt: moment, id: current.position.id };
   }
 
-  // Cursors issued before the shared codec carry the audit filter hash in `f`
-  // and the position at the top level. Keep reading them until they age out.
-  return decodeLegacyAuditCursor(raw, filter);
+  return undefined;
 }
 
 function isAuditPosition(value: unknown): value is AuditCursorPosition {
@@ -85,39 +92,4 @@ function isAuditPosition(value: unknown): value is AuditCursorPosition {
     typeof id === 'string' &&
     AUDIT_EVENT_ID.test(id)
   );
-}
-
-function decodeLegacyAuditCursor(
-  raw: string,
-  filter: OrganizationAuditEventFilter,
-): OrganizationAuditEventPosition | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
-  } catch {
-    return undefined;
-  }
-
-  if (!isRecord(parsed)) {
-    return undefined;
-  }
-
-  const { v, occurredAt, id, f } = parsed;
-  if (
-    v !== LEGACY_CURSOR_VERSION ||
-    typeof occurredAt !== 'string' ||
-    typeof id !== 'string' ||
-    !AUDIT_EVENT_ID.test(id) ||
-    typeof f !== 'string' ||
-    f !== auditFilterHash(filter)
-  ) {
-    return undefined;
-  }
-
-  const moment = new Date(occurredAt);
-  if (Number.isNaN(moment.getTime())) {
-    return undefined;
-  }
-
-  return { occurredAt: moment, id };
 }

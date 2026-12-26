@@ -82,7 +82,7 @@ export function sendHeldRequest(
       deadlineMs,
       signal,
       ...(organizationId === undefined ? {} : { organizationId }),
-      environment: 'production',
+      environment: 'production' as const,
     },
   );
   // Refusals settle before a test awaits them; they are asserted, not lost.

@@ -206,6 +206,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
           'https://backend.example.invalid',
           fetchFn,
           'test-internal-key',
+          () => 0,
         ),
       },
     ],

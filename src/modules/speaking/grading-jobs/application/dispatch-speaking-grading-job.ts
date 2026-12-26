@@ -1,4 +1,5 @@
 import { AppError, internalError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
@@ -119,7 +120,7 @@ export async function failSpeakingJobBeforeDispatch(
     },
     { job, claimedAt },
   );
-  if (failed && job.environment === 'sandbox') {
+  if (failed && job.environment === AIHUB_ENVIRONMENT.sandbox) {
     await dependencies.sandboxBudget
       .release(job.organizationId, job.jobId)
       .catch(() => undefined);

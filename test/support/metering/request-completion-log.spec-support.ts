@@ -155,6 +155,9 @@ const testApiKeyAuthenticator: ApiKeyAuthenticatorPort = {
       allowedEnvironments: ['production'],
     });
   },
+  authenticateByHash: async () => {
+    throw new Error('authenticateByHash is not used in this spec');
+  },
 };
 
 /** A dispatcher whose next answer the test chooses, so one seam covers every outcome. */

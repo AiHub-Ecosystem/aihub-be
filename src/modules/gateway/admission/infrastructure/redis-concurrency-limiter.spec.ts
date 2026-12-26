@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { REDIS_COMMAND_TIMEOUT_MS } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import {
   FailingRedis,
@@ -115,7 +116,7 @@ describe('RedisConcurrencyLimiter', () => {
       organizationId: 'org_customer',
       maxConcurrent: 99,
       requestId: 'req_sandbox',
-      environment: 'sandbox',
+      environment: AIHUB_ENVIRONMENT.sandbox,
     });
 
     expect(decision.allowed).toBe(true);

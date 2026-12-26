@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   type CanActivate,
   type ExecutionContext,
@@ -88,7 +89,7 @@ export class SandboxApiKeyGuard implements CanActivate {
     }
 
     const environment = resolveAihubEnvironment(request, this.configuration);
-    if (environment !== 'sandbox') {
+    if (environment !== AIHUB_ENVIRONMENT.sandbox) {
       throw notFound();
     }
 

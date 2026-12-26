@@ -29,6 +29,7 @@ describe('idempotency cleanup command', () => {
       cutoff: cutoff.toISOString(),
       cutoff_source: 'process',
       deleted: 1_012,
+      writing_embed_sessions_deleted: 0,
     });
   });
 });

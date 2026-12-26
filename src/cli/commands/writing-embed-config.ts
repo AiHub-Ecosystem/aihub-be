@@ -1,6 +1,7 @@
 import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { invalidRequest } from '@/common/errors/invalid-request';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { PostgresOrganizationAuditRecorder } from '@/modules/identity/shared/infrastructure/postgres-organization-audit-recorder';
 import {
   type WritingEmbedConfigRepositoryPort,
@@ -13,7 +14,7 @@ import { PostgresWritingEmbedConfigRepository } from '@/modules/writing/grading/
 export interface WritingEmbedOriginCliInput {
   readonly databaseUrl: string;
   readonly organizationId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly repository?: WritingEmbedConfigRepositoryPort;
   readonly emit?: (line: string) => void;
   readonly now?: () => Date;

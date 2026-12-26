@@ -187,7 +187,7 @@ describe('RedisIdentityStore', () => {
     );
     const credentials = {
       value: generateOrganizationApiKey(new Date()).raw,
-      environment: 'sandbox',
+      environment: 'sandbox' as const,
       clientIp: '203.0.113.10',
     };
 
@@ -212,7 +212,7 @@ describe('RedisIdentityStore', () => {
     const { repository, authenticator } = createAuthHarness(counter);
     const credentials = {
       value: generateOrganizationApiKey(new Date()).raw,
-      environment: 'sandbox',
+      environment: 'sandbox' as const,
       clientIp: '203.0.113.10',
     };
 
@@ -247,7 +247,7 @@ describe('RedisIdentityStore', () => {
     await expect(
       authenticator.authenticate({
         value: raw,
-        environment: 'development',
+        environment: 'development' as const,
         clientIp: '203.0.113.10',
       }),
     ).resolves.toMatchObject({ organizationId: 'org_acme' });
@@ -281,7 +281,7 @@ describe('RedisIdentityStore', () => {
     await expect(
       authenticator.authenticate({
         value: generateOrganizationApiKey(new Date()).raw,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '203.0.113.10',
       }),
     ).rejects.toMatchObject({
@@ -479,7 +479,7 @@ describe('RedisIdentityStore', () => {
     await expect(
       authenticator.authenticate({
         value: generateOrganizationApiKey(new Date()).raw,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       }),
     ).rejects.toMatchObject({
@@ -525,7 +525,7 @@ describe('RedisIdentityStore', () => {
       await expect(
         harness.authenticator.authenticate({
           value: generateOrganizationApiKey(new Date()).raw,
-          environment: 'production',
+          environment: 'production' as const,
           clientIp: '203.0.113.10',
         }),
       ).rejects.toMatchObject({
@@ -619,7 +619,7 @@ describe('RedisIdentityStore', () => {
     await expect(
       authenticator.authenticate({
         value: generateOrganizationApiKey(new Date()).raw,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp,
       }),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
@@ -659,7 +659,7 @@ describe('RedisIdentityStore', () => {
       await expect(
         authenticator.authenticate({
           value: generateOrganizationApiKey(new Date()).raw,
-          environment: 'production',
+          environment: 'production' as const,
           clientIp,
         }),
       ).rejects.toMatchObject({
@@ -673,7 +673,7 @@ describe('RedisIdentityStore', () => {
       await expect(
         authenticator.authenticate({
           value: 'not-a-key',
-          environment: 'production',
+          environment: 'production' as const,
           clientIp,
         }),
       ).rejects.toMatchObject({
@@ -721,7 +721,7 @@ describe('RedisIdentityStore', () => {
       await expect(
         authenticator.authenticate({
           value: generateOrganizationApiKey(new Date()).raw,
-          environment: 'production',
+          environment: 'production' as const,
           clientIp,
         }),
       ).rejects.toMatchObject({ code: expectedCode });
@@ -741,7 +741,7 @@ describe('RedisIdentityStore', () => {
     await expect(
       authenticator.authenticate({
         value: generateOrganizationApiKey(new Date()).raw,
-        environment: 'development',
+        environment: 'development' as const,
         clientIp,
       }),
     ).resolves.toMatchObject({ organizationId: 'org_acme' });

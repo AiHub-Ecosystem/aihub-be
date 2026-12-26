@@ -1,5 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { RateLimitStanding } from '@/modules/gateway/admission/application/rate-limiter.port';
 import type {
   DispatchResult,
@@ -18,7 +19,7 @@ import type {
 export interface AuthenticatedApiKey {
   readonly organizationId: string;
   readonly apiKeyId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly scopes: readonly string[];
   readonly rateLimitRpm: number;
   readonly sandboxRateLimitRpm?: number;

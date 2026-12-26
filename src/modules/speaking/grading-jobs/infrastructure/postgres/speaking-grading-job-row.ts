@@ -1,5 +1,9 @@
 import { AppError, internalError } from '@/common/errors/app-error';
 import { findPostgresErrorLink } from '@/common/postgres/postgres-error-chain';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { SpeakingV2QuestionResultSchema } from '@/contracts/speaking/v2/question-result';
 import type { SpeakingV2TestType } from '@/contracts/speaking/v2/response.shared';
 import {
@@ -35,8 +39,11 @@ export async function selectOldestQueuedCreatedAt(
     WHERE status = 'queued'
     GROUP BY environment`;
   return {
-    production: rows.find((row) => row.environment === 'production')?.createdAt,
-    sandbox: rows.find((row) => row.environment === 'sandbox')?.createdAt,
+    production: rows.find(
+      (row) => row.environment === AIHUB_ENVIRONMENT.production,
+    )?.createdAt,
+    sandbox: rows.find((row) => row.environment === AIHUB_ENVIRONMENT.sandbox)
+      ?.createdAt,
   };
 }
 
@@ -54,7 +61,7 @@ export interface SpeakingGradingJobRow {
   readonly jobId: string;
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly identityMode: string;
   readonly apiKeyId: string;
   readonly maxConcurrent: number;
@@ -426,7 +433,7 @@ export function requiredClassifiedJob(
 
 export function mapIdEnvironment(row: {
   readonly jobId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
 }): { readonly jobId: string; readonly environment: SpeakingAudioEnvironment } {
   return {
     jobId: row.jobId,

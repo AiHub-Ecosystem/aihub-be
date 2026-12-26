@@ -1,7 +1,12 @@
 # ADR-0256: Store a returned result before giving it up
 
-- Status: Accepted
+- Status: Accepted; 4xx completion-write refusal amended by #2594
 - Date: 2026-12-14
+- Amended 2026-12-26 ([#2594](https://github.com/AiHub-Ecosystem/aihub-be/issues/2594)):
+  a deliberate 4xx refusal from a completion write rolls back, releases the
+  pending reservation, answers that 4xx (or releases in the background after the
+  response deadline), and is not counted as an Unstored result. A completion
+  write must therefore not throw a 4xx after paid AI work.
 - Approval: The AIHUB owner confirmed the design-session recommendations
   (Q1-Q13) for #498.
 - Related issue: [#498](https://github.com/AiHub-Ecosystem/aihub-be/issues/498)
@@ -75,6 +80,15 @@ Writing operations in the Operation Catalog.
 
   Each case logs a fixed message with no result body and no idempotency key.
   The duplicate `markFailed` in `releaseAfterFailure` is removed.
+
+- **A 4xx refusal from a completion write releases its reservation.** A
+  deliberate 4xx client error thrown inside a completion write (such as an
+  in-transaction limit or a deleted resource under lock) is not retried,
+  rolls back the transaction, deletes the pending idempotency reservation
+  instead of marking it `failed`, answers that 4xx in the foreground (or
+  releases the reservation if the refusal lands after the response deadline),
+  and is not counted or logged as an Unstored result. A completion write must
+  therefore not throw a 4xx after paid AI work.
 
 ## Consequences
 

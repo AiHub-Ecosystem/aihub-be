@@ -1060,11 +1060,13 @@ model WritingPracticeExercise {
 
   attempts WritingPracticeAttempt[]
   grades   WritingPracticeGrade[]
+  embedSessions WritingEmbedSession[]
 }
 
 /// Immutable Writing practice-session attempt (#2412, ADR-0254 decisions 11
 /// to 13 and 18). Deleted with its exercise by cascade at erasure; value
-/// constraints are owned by migration 0100.
+/// constraints are owned by migration 0100. `from_embed_session` is an
+/// internal marker (#2594, migration 0122) absent from public responses.
 /// @owner writing
 model WritingPracticeAttempt {
   attemptId         String                   @id @map("attempt_id")
@@ -1083,6 +1085,7 @@ model WritingPracticeAttempt {
   completedAt       String?                  @map("completed_at")
   serverReceiptTime DateTime                 @map("server_receipt_time") @db.Timestamptz(6)
   status            String
+  fromEmbedSession  Boolean                  @default(false) @map("from_embed_session")
 
   @@index([organizationId, endUserId, exerciseId, serverReceiptTime], map: "writing_practice_attempts_subject_idx")
   @@index([exerciseId, serverReceiptTime], map: "writing_practice_attempts_exercise_idx")
@@ -1131,6 +1134,27 @@ model WritingEmbedConfig {
   @@map("writing_embed_configs")
 }
 
+/// Short-lived credential binding an iframe to one retained Writing exercise.
+/// Only the token hash is stored; learner exercise deletion cascades and expiry cleanup removes old rows.
+/// @owner writing
+model WritingEmbedSession {
+  tokenHash      String   @id @map("token_hash")
+  apiKeyHash     String   @map("api_key_hash")
+  environment    String
+  organizationId String   @map("organization_id")
+  endUserId      String   @map("end_user_id")
+  exerciseId     String   @map("exercise_id")
+  exercise       WritingPracticeExercise @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction)
+  embedId        String   @map("embed_id")
+  parentOrigin   String   @map("parent_origin")
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "writing_embed_sessions_expiry_idx")
+  @@index([exerciseId], map: "writing_embed_sessions_exercise_idx")
+  @@map("writing_embed_sessions")
+}
+
 /// The durable per-request usage record.
 ///
 /// `CHECK` constraints are owned by migration 0005. The BRIN index
@@ -1144,6 +1168,7 @@ model UsageRecord {
   actorId          String?  @map("actor_id")
   service          String
   operation        String
+  /// The closed set is checked by migration 0119 and validated by 0120 (#242).
   environment      String
   outcome          String
   httpStatus       Int      @map("http_status")

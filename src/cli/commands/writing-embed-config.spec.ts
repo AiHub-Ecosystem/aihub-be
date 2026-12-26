@@ -39,7 +39,7 @@ function fakeRepository(config?: WritingEmbedConfig) {
 const base = {
   databaseUrl: 'postgres://unused',
   organizationId: 'org_acme',
-  environment: 'production',
+  environment: 'production' as const,
   actorUsername: 'operator',
   origin: 'https://school.example.com',
   now: () => new Date('2026-12-15T06:00:00.000Z'),
@@ -88,7 +88,7 @@ describe('writing embed origin commands', () => {
       repository: fakeRepository({
         embedId: 'emb_01J8QK3M7XW2P5NRTVA9BCDEFG',
         organizationId: 'org_acme',
-        environment: 'production',
+        environment: 'production' as const,
         origins: ['https://school.example.com'],
       }),
     });
@@ -106,7 +106,7 @@ describe('writing embed origin commands', () => {
       repository: fakeRepository({
         embedId: 'emb_01J8QK3M7XW2P5NRTVA9BCDEFG',
         organizationId: 'org_acme',
-        environment: 'production',
+        environment: 'production' as const,
         origins: ['https://school.example.com'],
       }),
     });

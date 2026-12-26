@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type {
   WritingChartErasureCandidate,
   WritingChartUploadOwner,
@@ -51,7 +52,8 @@ export function mapAsset(
   if (
     row.status !== 'published' ||
     !isWritingChartContentType(row.contentType) ||
-    (row.environment !== 'production' && row.environment !== 'sandbox') ||
+    (row.environment !== AIHUB_ENVIRONMENT.production &&
+      row.environment !== AIHUB_ENVIRONMENT.sandbox) ||
     row.publishedAt === null ||
     row.retentionExpiresAt === null ||
     row.imageUrl === null

@@ -20,8 +20,10 @@ export type { OrganizationAuditEventRecord } from '@/modules/identity/audit/appl
 
 export const USER_ID = 'usr_01J00000000000000000000000';
 export const ORGANIZATION_ID = 'org_acme';
+export const OTHER_ORGANIZATION_ID = 'org_other';
 export const REQUEST_ID = 'req_01J00000000000000000000000';
 export const AUDIT_URL = `/v1/organizations/${ORGANIZATION_ID}/audit-events`;
+export const OTHER_AUDIT_URL = `/v1/organizations/${OTHER_ORGANIZATION_ID}/audit-events`;
 
 export function auditBody(response: { json(): unknown }) {
   return Value.Parse(

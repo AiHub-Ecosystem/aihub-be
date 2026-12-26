@@ -1,5 +1,10 @@
+import { internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { isRecord } from '@/common/is-record';
+import {
+  AIHUB_ENVIRONMENT,
+  isAihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import type {
   OrganizationAuditRecorderPort,
   OrganizationAuditStampInput,
@@ -26,10 +31,14 @@ type EmbedConfigRow = {
 };
 
 function toConfig(row: EmbedConfigRow): WritingEmbedConfig {
+  if (!isAihubEnvironment(row.environment)) {
+    throw internalError('stored writing embed config environment is invalid');
+  }
   return {
     embedId: row.embedId,
     organizationId: row.organizationId,
-    environment: row.environment === 'sandbox' ? 'sandbox' : 'production',
+    environment:
+      row.environment === AIHUB_ENVIRONMENT.sandbox ? 'sandbox' : 'production',
     origins: row.origins,
   };
 }

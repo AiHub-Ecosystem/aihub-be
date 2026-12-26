@@ -4,8 +4,14 @@ import {
   type SpeakingLibraryResponse,
   SpeakingLibraryResponseSchema,
 } from '@/contracts/speaking/v2/library';
-import { encodeCursor } from '@/modules/content-proxy/application/cursor-pagination';
-import { LegacyContentTransport } from './legacy-content-transport';
+import {
+  type PagedLegacyItems,
+  fetchRandomPagedItem,
+} from '@/modules/content-proxy/application/random-selection';
+import {
+  LegacyContentTransport,
+  isValidTotalPages,
+} from './legacy-content-transport';
 
 interface LegacySpeakingItem {
   readonly id: number;
@@ -24,7 +30,7 @@ interface LegacySpeakingItem {
 }
 
 interface LegacySpeakingResponse {
-  readonly totalPages?: number;
+  readonly totalPages: number;
   readonly items: readonly LegacySpeakingItem[];
 }
 
@@ -33,6 +39,7 @@ function isLegacySpeakingResponse(
 ): value is LegacySpeakingResponse {
   return (
     isRecord(value) &&
+    isValidTotalPages(value['totalPages']) &&
     Array.isArray(value['items']) &&
     value['items'].every(
       (item) =>
@@ -45,14 +52,12 @@ function isLegacySpeakingResponse(
   );
 }
 
-export async function fetchSpeakingLibrary(
+async function fetchSpeakingPage(
   transport: LegacyContentTransport,
-  limit: number,
   page: number,
-  requestId: string,
-): Promise<SpeakingLibraryResponse> {
+): Promise<PagedLegacyItems<LegacySpeakingItem>> {
   const raw = await transport.fetchJson<unknown>(
-    `${transport.baseUrl}/api/Speaking/library?page=${page}&pageSize=${limit}`,
+    `${transport.baseUrl}/api/Speaking/library?page=${page}&pageSize=1`,
     'SpeakingLibrary',
   );
   if (!isLegacySpeakingResponse(raw)) {
@@ -62,7 +67,19 @@ export async function fetchSpeakingLibrary(
       retryable: false,
     });
   }
-  const mapped = raw.items.map((item) => ({
+  return { totalPages: raw.totalPages, items: raw.items };
+}
+
+export async function fetchSpeakingLibrary(
+  transport: LegacyContentTransport,
+  requestId: string,
+  random: () => number,
+): Promise<SpeakingLibraryResponse> {
+  const selected = await fetchRandomPagedItem(
+    async (page) => fetchSpeakingPage(transport, page),
+    random,
+  );
+  const mapped = selected.map((item) => ({
     id: item.id,
     topic: item.topic,
     subtopic: item.subtopic,
@@ -77,11 +94,8 @@ export async function fetchSpeakingLibrary(
     ...(item.topicType !== undefined ? { topic_type: item.topicType } : {}),
     ...(item.cueCard !== undefined ? { cue_card: item.cueCard } : {}),
   }));
-  const totalPages = raw.totalPages ?? 0;
-  const nextCursor =
-    page < totalPages ? encodeCursor({ page: page + 1, limit }) : null;
   const response: SpeakingLibraryResponse = {
-    data: { topics: mapped, next_cursor: nextCursor },
+    data: { topics: mapped, next_cursor: null },
     meta: { request_id: requestId },
   };
   transport.assertValid(

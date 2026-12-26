@@ -1,5 +1,6 @@
 import { lookup as systemDnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { type Dispatcher, Pool } from 'undici/index.js';
@@ -62,7 +63,7 @@ export interface DownstreamHttpRequestOptions {
   readonly signal: AbortSignal;
   /** Whose AI Service Dispatch Fair Share the dispatch draws on; none shares one bucket. */
   readonly organizationId?: string;
-  readonly environment?: string;
+  readonly environment?: AihubEnvironment;
   /**
    * The most response body to read. The dispatcher passes the operation's own
    * limit; a caller that names none gets the default, so no read is unbounded.

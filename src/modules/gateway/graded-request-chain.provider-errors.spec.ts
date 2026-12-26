@@ -3,18 +3,13 @@ import { AppError } from '@/common/errors/app-error';
 import type { ErrorEnvelope } from '@/common/errors/error-envelope';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
-import { SpeakingGradingController } from '@/modules/speaking/grading/presentation/speaking-grading.controller';
-import { SpeakingV2Controller } from '@/modules/speaking/grading/presentation/speaking-v2.controller';
 import type { WritingPracticeExerciseSnapshot } from '@/modules/writing/grading/application/writing-practice-exercise.port';
-import {
-  WritingExerciseController,
-  WritingGradingController,
-  WritingV2GradingController,
-} from '@/modules/writing/public/grading';
+import * as writingGradingControllers from '@/modules/writing/public/grading';
 import {
   GUARDS_METADATA,
   INTERCEPTORS_METADATA,
 } from '@nestjs/common/constants';
+import { registeredControllers } from '../../../test/support/fixtures/route-handler-statuses';
 import {
   GRADED_REQUEST_GUARDS,
   GRADED_REQUEST_INTERCEPTORS,
@@ -1863,13 +1858,26 @@ describe('graded request chain', () => {
   });
 
   it('wires every graded route to the declared chain, not a private copy', () => {
-    for (const controller of [
-      WritingExerciseController,
-      WritingGradingController,
-      WritingV2GradingController,
-      SpeakingGradingController,
-      SpeakingV2Controller,
-    ]) {
+    const registered = registeredControllers();
+    expect(
+      Object.values(writingGradingControllers)
+        .filter(
+          (controller) =>
+            typeof controller === 'function' &&
+            operationsServedBy(controller).length > 0,
+        )
+        .every((controller) => registered.has(controller)),
+    ).toBe(true);
+    for (const controller of registered) {
+      if (
+        !operationsServedBy(controller).some((operation) =>
+          GRADED_REQUEST_OPERATIONS.includes(operation as never),
+        ) ||
+        !GRADED_REQUEST_INTERCEPTORS.every((interceptor) =>
+          metadataList(controller, INTERCEPTORS_METADATA).includes(interceptor),
+        )
+      )
+        continue;
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
         ...GRADED_REQUEST_GUARDS,
       ]);
@@ -1880,16 +1888,25 @@ describe('graded request chain', () => {
   });
 
   it('serves exactly the declared graded operations from routes that use the chain', () => {
-    const served = [
-      ...operationsServedBy(WritingExerciseController),
-      ...operationsServedBy(WritingGradingController),
-      ...operationsServedBy(WritingV2GradingController),
-      ...operationsServedBy(SpeakingGradingController),
-      ...operationsServedBy(SpeakingV2Controller),
-    ].sort();
+    const served = [...registeredControllers()]
+      .filter((controller) =>
+        GRADED_REQUEST_INTERCEPTORS.every((interceptor) =>
+          metadataList(controller, INTERCEPTORS_METADATA).includes(interceptor),
+        ),
+      )
+      .flatMap(operationsServedBy)
+      .filter((operation) =>
+        GRADED_REQUEST_OPERATIONS.includes(operation as never),
+      )
+      .sort();
     // Reads the real @RequireOperation from both controllers rather than
     // restating a literal, so a graded operation added to (or dropped from) a
     // controller without updating GRADED_REQUEST_OPERATIONS fails here.
     expect(served).toEqual([...GRADED_REQUEST_OPERATIONS].sort());
   });
 });
+
+function metadataList(target: object, key: string): unknown[] {
+  const value: unknown = Reflect.getMetadata(key, target);
+  return Array.isArray(value) ? value : [];
+}

@@ -1,8 +1,10 @@
 import { internalError } from '@/common/errors/app-error';
+import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
+  InsertPracticeAttemptInput,
   PracticeAttemptPosition,
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
@@ -30,11 +32,35 @@ const INSERT_ATTEMPT_SQL = `
     duration_ms,
     completed_at,
     server_receipt_time,
-    status
+    status,
+    from_embed_session
   )
-  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, $12, $13, $14::timestamptz, $15)
+  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, $12, $13, $14::timestamptz, $15, $16)
   ON CONFLICT (attempt_id) DO NOTHING
   RETURNING attempt_id
+`;
+
+const LOCK_EXERCISE_FOR_SESSION_ATTEMPT_SQL = `
+  SELECT exercise_id
+  FROM writing_practice_exercises
+  WHERE exercise_id = $1
+    AND environment = $2
+    AND organization_id = $3
+    AND end_user_id = $4
+  FOR NO KEY UPDATE
+`;
+
+const OLDEST_SESSION_ATTEMPT_AT_LIMIT_SQL = `
+  SELECT CASE WHEN COUNT(*) >= $3 THEN MIN(server_receipt_time) END AS oldest_in_window
+  FROM (
+    SELECT server_receipt_time
+    FROM writing_practice_attempts
+    WHERE exercise_id = $1
+      AND from_embed_session = true
+      AND server_receipt_time > $2::timestamptz
+    ORDER BY server_receipt_time DESC
+    LIMIT $3
+  ) AS recent
 `;
 
 const DATABASE_CLOCK_SQL = 'SELECT clock_timestamp() AS now';
@@ -72,9 +98,38 @@ export class PostgresWritingPracticeAttemptRepository
     return row.now;
   }
 
+  async lockExerciseForSessionAttempt(
+    transaction: unknown,
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+  ): Promise<boolean> {
+    const client = transaction as Prisma.TransactionClient;
+    const rows = await client.$queryRawUnsafe<{ exercise_id: string }[]>(
+      LOCK_EXERCISE_FOR_SESSION_ATTEMPT_SQL,
+      exerciseId,
+      owner.environment,
+      owner.organizationId,
+      owner.endUserId,
+    );
+    return rows.length > 0;
+  }
+
+  async oldestSessionAttemptAtLimit(
+    transaction: unknown,
+    exerciseId: string,
+    since: Date,
+    limit: number,
+  ): Promise<Date | null> {
+    const client = transaction as Prisma.TransactionClient;
+    const rows = await client.$queryRawUnsafe<
+      { oldest_in_window: Date | null }[]
+    >(OLDEST_SESSION_ATTEMPT_AT_LIMIT_SQL, exerciseId, since, limit);
+    return rows[0]?.oldest_in_window ?? null;
+  }
+
   async insertAttempt(
     transaction: unknown,
-    attempt: StoredPracticeAttempt,
+    attempt: InsertPracticeAttemptInput,
   ): Promise<void> {
     const client = transaction as Prisma.TransactionClient;
     const inserted = await client.$queryRawUnsafe<{ attempt_id: string }[]>(
@@ -100,6 +155,7 @@ export class PostgresWritingPracticeAttemptRepository
       attempt.completedAt,
       attempt.serverReceiptTime,
       attempt.status,
+      attempt.fromEmbedSession,
     );
     if (inserted.length > 0) return;
     const existing = await client.writingPracticeAttempt.findUnique({
@@ -111,6 +167,7 @@ export class PostgresWritingPracticeAttemptRepository
       existing.environment !== attempt.environment ||
       existing.organizationId !== attempt.organizationId ||
       existing.endUserId !== attempt.endUserId ||
+      existing.fromEmbedSession !== attempt.fromEmbedSession ||
       canonicalJson(existing.answers) !== canonicalJson(attempt.answers) ||
       canonicalJson(existing.verifiedScore) !==
         canonicalJson(
@@ -164,23 +221,28 @@ export class PostgresWritingPracticeAttemptRepository
       orderBy: [{ serverReceiptTime: 'desc' }, { attemptId: 'desc' }],
       take: limit,
     });
-    return rows.map((row) => ({
-      attemptId: row.attemptId,
-      exerciseId: row.exerciseId,
-      environment: row.environment,
-      organizationId: row.organizationId,
-      endUserId: row.endUserId,
-      answersFormat: 'by-question-number',
-      answers: parseAnswers(row.answers),
-      reportedScore: parseScore(row.reportedScore),
-      verifiedScore: parseScore(row.verifiedScore),
-      aggregateTenths: row.aggregateTenths,
-      gradeVerification: parseVerification(row.gradeVerification),
-      durationMs: row.durationMs,
-      completedAt: row.completedAt,
-      serverReceiptTime: row.serverReceiptTime.toISOString(),
-      status: row.status === 'unverified' ? 'unverified' : 'verified',
-    }));
+    return rows.map((row) => {
+      if (!isAihubEnvironment(row.environment)) {
+        throw internalError('stored practice attempt environment is invalid');
+      }
+      return {
+        attemptId: row.attemptId,
+        exerciseId: row.exerciseId,
+        environment: row.environment,
+        organizationId: row.organizationId,
+        endUserId: row.endUserId,
+        answersFormat: 'by-question-number',
+        answers: parseAnswers(row.answers),
+        reportedScore: parseScore(row.reportedScore),
+        verifiedScore: parseScore(row.verifiedScore),
+        aggregateTenths: row.aggregateTenths,
+        gradeVerification: parseVerification(row.gradeVerification),
+        durationMs: row.durationMs,
+        completedAt: row.completedAt,
+        serverReceiptTime: row.serverReceiptTime.toISOString(),
+        status: row.status === 'unverified' ? 'unverified' : 'verified',
+      };
+    });
   }
 
   async eraseByEndUser(

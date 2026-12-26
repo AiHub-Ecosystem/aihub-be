@@ -43,7 +43,7 @@ export function context(
     deadlineMs: options.deadlineMs ?? 5_000,
     organizationId: 'org_test',
     scopes: [],
-    ...(options.sandbox === true ? { environment: 'sandbox' } : {}),
+    ...(options.sandbox === true ? { environment: 'sandbox' as const } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
 }

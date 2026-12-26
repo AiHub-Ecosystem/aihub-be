@@ -31,7 +31,7 @@ describe('createPracticeSessionExerciseAdapter', () => {
         comments: [{ quote: 'However,', explanation: 'Use a conclusion.' }],
       },
     } satisfies CreatePracticeSessionExerciseInput;
-    const owner = { ...context, environment: 'production' };
+    const owner = { ...context, environment: 'production' as const };
     const first = createPracticeSessionExerciseAdapter.buildRequest(
       input,
       owner,
@@ -59,7 +59,7 @@ describe('createPracticeSessionExerciseAdapter', () => {
       owner,
       { ...owner, organizationId: 'org_other' },
       { ...owner, userId: 'learner_43' },
-      { ...owner, environment: 'sandbox' },
+      { ...owner, environment: 'sandbox' as const },
     ];
     const ids = owners.map((identity) => {
       const { body } = createPracticeSessionExerciseAdapter.buildRequest(

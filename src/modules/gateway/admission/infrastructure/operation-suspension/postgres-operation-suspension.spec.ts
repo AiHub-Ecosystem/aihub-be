@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { SetOperationSuspensionInput } from '@/modules/gateway/admission/application/operation-suspension.port';
 import type { PrismaClient } from '@prisma-client/client';
 import { PostgresOperationSuspension } from './postgres-operation-suspension';
@@ -10,7 +11,7 @@ function harness(
 ) {
   const states = new Map<string, { suspended: boolean; revision: bigint }>();
   const audits: Record<string, unknown>[] = [];
-  const key = (operation: string, environment: string) =>
+  const key = (operation: string, environment: AihubEnvironment) =>
     `${operation}:${environment}`;
   const operationSuspension = {
     findUnique: jest.fn(
@@ -18,7 +19,10 @@ function harness(
         where,
       }: {
         where: {
-          operation_environment: { operation: string; environment: string };
+          operation_environment: {
+            operation: string;
+            environment: AihubEnvironment;
+          };
         };
       }) =>
         states.get(
@@ -35,7 +39,10 @@ function harness(
         update,
       }: {
         where: {
-          operation_environment: { operation: string; environment: string };
+          operation_environment: {
+            operation: string;
+            environment: AihubEnvironment;
+          };
         };
         create: { suspended: boolean; revision: bigint };
         update: { suspended: boolean; revision: bigint };

@@ -1,6 +1,6 @@
 # ADR-0273: Sandbox Web Session client secret is tier-specific
 
-- Status: Accepted; amends [ADR-0244](0244-sandbox-is-its-own-deployment-secret-realm.md) decision 6 (#2375)
+- Status: Accepted; amends [ADR-0244](0244-sandbox-is-its-own-deployment-secret-realm.md) decision 6 (#2375); later same-tier rotations amended by [ADR-0282](0282-bound-web-session-client-secret-attempts-and-rotate-within-a-tier.md) (#2580)
 - Date: 2026-12-20
 - Approval: The owner accepted the Q1–Q29 recommendations in issue #2375's design grilling on 2026-12-20.
 - Related issue: [#2375](https://github.com/AiHub-Ecosystem/aihub-be/issues/2375)

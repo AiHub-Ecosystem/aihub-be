@@ -9,6 +9,54 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.38.0] - Unreleased
+
+### Added
+
+- `POST /v2/ielts/writing/embed-sessions` opens an owned retained objective
+  exercise in the Writing iframe. It is Sandbox-only for the initial rollout,
+  disabled by default per tier, and returns a new URL when repeated (#2594,
+  ADR-0283).
+- Learners can submit objective practice attempts from the Writing iframe. The
+  submission response returns the total score only (no submitted answers or
+  per-question results), each exercise accepts at most 20 iframe submissions in
+  any 24 hours (`429 RATE_LIMITED` with `Retry-After`), and submitted attempts
+  appear in the existing practice attempt history (#2594, ADR-0283).
+
+## [2.37.1] - Unreleased
+
+### Changed
+
+- The `cursor` query parameter of the Organization audit event list routes is
+  now documented as bound to the Organization it was issued under as well as to
+  its filters: replaying it under a different Organization, or with different
+  filters, is rejected (#2406). The matching `/v1` change ships as 1.33.1.
+
+## [1.33.1] - Unreleased
+
+### Changed
+
+- The `cursor` query parameter of the Organization audit event list routes is
+  now documented as bound to the Organization it was issued under as well as to
+  its filters: replaying it under a different Organization, or with different
+  filters, is rejected (#2406). The matching `/v2` change ships as 2.37.1.
+
+## [2.37.0] - Unreleased
+
+### Changed
+
+- **Breaking behavior change:** The five `/v2/ielts/...` Practice Content list
+  routes (`writing/task1/templates`, `writing/task2/templates`,
+  `speaking/library`, `listening/tests`, `reading/tests`) now return one
+  uniformly random item per call (or an empty array if the upstream bank is
+  empty) with `next_cursor: null` (#2608, ADR-0284). Calls are independent, so repeats
+  are possible and the full bank cannot be traversed. `limit` and `cursor` are
+  still accepted and validated (malformed `limit`, empty `cursor`, or undeclared
+  parameters still return `400 INVALID_REQUEST`), and their values are ignored;
+  `limit=500` and any non-empty `cursor` are now accepted. Response schemas and
+  the two detail routes do not change. The OpenAPI `limit` parameter removes
+  `maximum: 200` and `default: 20` to match the accepted input range.
+
 ## [2.36.0] - Unreleased
 
 ### Changed
