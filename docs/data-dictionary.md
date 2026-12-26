@@ -22,7 +22,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | OrganizationIdentityConfig          | identity    | 13      |
 | OrganizationInvitation              | identity    | 11      |
 | OrganizationMembership              | identity    | 8       |
-| Organization                        | identity    | 21      |
+| Organization                        | identity    | 22      |
 | PasswordResetToken                  | auth        | 7       |
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
@@ -53,13 +53,14 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingChartUpload                  | writing     | 18      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | WritingPracticeExercise             | writing     | 13      |
-| WritingPracticeAttempt              | writing     | 16      |
+| WritingPracticeAttempt              | writing     | 17      |
 | WritingPracticeGrade                | writing     | 14      |
 | WritingEmbedConfig                  | writing     | 6       |
 | WritingEmbedSession                 | writing     | 11      |
 | UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
-| UserAccount                         | auth        | 27      |
+| UserAccount                         | auth        | 28      |
+| LegalAcceptance                     | auth        | 9       |
 | UserAvatar                          | avatar      | 7       |
 | AvatarPendingPublication            | avatar      | 2       |
 | UserAvatarUploadGrant               | avatar      | 7       |
@@ -381,6 +382,7 @@ Owner: `identity`
 | notificationEvents         | NotificationEvent[]         |                                                                                                                                  |
 | speakingV2ResultOwnerships | SpeakingV2ResultOwnership[] |                                                                                                                                  |
 | createdByUserAccount       | UserAccount?                | @relation("organization_created_by", fields: [createdByUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
+| legalAcceptances           | LegalAcceptance[]           |                                                                                                                                  |
 
 ## PasswordResetToken
 
@@ -880,6 +882,7 @@ Owner: `writing`
 | completedAt       | String?                 | @map("completed_at")                                                                             |
 | serverReceiptTime | DateTime                | @map("server_receipt_time") @db.Timestamptz(6)                                                   |
 | status            | String                  |                                                                                                  |
+| fromEmbedSession  | Boolean                 | @default(false) @map("from_embed_session")                                                       |
 
 ## WritingPracticeGrade
 
@@ -1006,6 +1009,23 @@ Owner: `auth`
 | statusAuditsAsActor              | UserAccountStatusAudit[]      | @relation("actor_status_audits")             |
 | apiKeysCreated                   | ApiKey[]                      | @relation("ApiKeyCreatedBy")                 |
 | apiKeysLastRotated               | ApiKey[]                      | @relation("ApiKeyLastRotatedBy")             |
+| legalAcceptances                 | LegalAcceptance[]             |                                              |
+
+## LegalAcceptance
+
+Owner: `auth`
+
+| Column          | Type          | Attributes                                                                                    |
+| --------------- | ------------- | --------------------------------------------------------------------------------------------- |
+| id              | String        | @id                                                                                           |
+| userAccountId   | String        | @map("user_account_id")                                                                       |
+| organizationId  | String?       | @map("organization_id")                                                                       |
+| scope           | String        |                                                                                               |
+| documentKind    | String        | @map("document_kind")                                                                         |
+| documentVersion | String        | @map("document_version")                                                                      |
+| acceptedAt      | DateTime      | @map("accepted_at") @db.Timestamptz(6)                                                        |
+| userAccount     | UserAccount   | @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)  |
+| organization    | Organization? | @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
 
 ## UserAvatar
 

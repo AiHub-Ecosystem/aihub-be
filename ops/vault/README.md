@@ -196,8 +196,8 @@ field.
 - **Production** (`AIHUB_VAULT_ENVIRONMENT=production`): `database.json` has
   `url` and `email_wal_url`; `redis.json` has `url` and, optionally,
   `identity_cache_hmac_key`. The directory also holds `email-limits.json` with
-  the two Shared connections, which the helper writes to
-  `secret/aihub/shared/email-limits`.
+  the Shared connections (email budget, email rate and optional recovery ramp),
+  which the helper writes to `secret/aihub/shared/email-limits`.
 - **Sandbox** (`AIHUB_VAULT_ENVIRONMENT=sandbox`): `database.json` has
   `sandbox_url`, `sandbox_email_wal_url` and `sandbox_control_plane_read_url`;
   `redis.json` has `sandbox_url` (the `redis-sandbox` instance) and,
@@ -219,10 +219,19 @@ records progress on Sandbox erasure steps, which row policies enforce
 (ADR-0231). It cannot change any other control-plane data.
 
 `email-limits.json` holds `email_send_budget_url`, a dedicated login on the
-Production database with access only to `email_daily_send_budgets`, and
+Production database with access only to `email_daily_send_budgets`,
 `email_send_rate_url`, the `aihub_email_limiter` user on `redis-production`
 (`redis://aihub_email_limiter:<password>@redis-production:6379/2`, ADR-0245),
-for the Resend account-wide email pace. Every deployment using the Resend account shares both.
+for the Resend account-wide email pace, and optionally `breaker_recovery_url`,
+the `aihub_breaker_recovery` user on `redis-production` for the shared AI
+Service recovery ramp (ADR-0201). Every deployment using the Resend account
+shares the email pace. A reader tolerates `breaker_recovery_url` absent
+(ADR-0128). Activate in order: ship the reader release first; then, in a later
+release, render the key in the connection template and provision it in Vault;
+only after every active, candidate and rollback image can read it, set
+`AIHUB_BREAKER_RECOVERY_PHASES`. While phases are blank the gate stays off and
+no Redis connection is opened even when the URL is present. When phases are set
+without a URL, startup fails on `AIHUB_BREAKER_RECOVERY_REDIS_URL`.
 The WAL URLs are direct PostgreSQL connections for dedicated `LOGIN
 REPLICATION` users with `pg_monitor` access, one per environment database.
 They bypass PgBouncer and are not pooler credentials.
@@ -276,6 +285,21 @@ command fails CI until this grant is updated. Redis refuses an ungranted key wit
 apply any change to this line to the config file and, with `ACL SETUSER`, to
 the running Redis. Verify authentication and a read-only script with that user, and use
 `ACL DRYRUN` to verify `SET` access without reserving a real send slot.
+
+The shared AI Service recovery ramp (ADR-0201) uses a second dedicated Redis
+ACL user limited to the `aihub:breaker-recovery:` keyspace (the pool state
+keys, one hash per pool) and the database that holds it. Declare it in the
+`redis-production` config file with exactly this grant, replacing `<password>`
+and `<recovery-db>`:
+
+```text
+user aihub_breaker_recovery on ><password> resetkeys ~aihub:breaker-recovery:* -@all +select|<recovery-db> +client|setinfo +info +eval +time +hmget +hset
+```
+
+`redis-ai-service-recovery-gate.acl.spec.ts` compares this line with the key
+pattern and commands in the source. When the Redis ACL user or keyspace grant is
+missing, Redis refuses the script and the gate fails closed and refuses dispatch
+to the protected pool instead of bypassing the shared limit.
 
 Deliver both the Role ID and the Secret ID to Vault Agent through the
 deployment secret channel; never commit or paste either into an issue. Both are

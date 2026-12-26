@@ -5,6 +5,8 @@ import { createRequestLogging } from '@/common/observability/logging/request-log
 import { generateRequestId } from '@/common/request-context/request-id';
 import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
+import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
+import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   API_KEY_AUTHENTICATOR,
   type AuthenticatedApiKey,
@@ -19,13 +21,19 @@ import { METERING_FINALIZER } from '@/modules/metering/usage-recording/applicati
 import { END_USER_ERASURE_FENCE } from '@/modules/privacy/public/end-user-erasure-fence';
 import type { WritingEmbedSession } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
+import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
 import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
+import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
+import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
+import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
+import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
+import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import type { ExecutionContext } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import {
@@ -253,6 +261,14 @@ describe('Writing embed session route and guard', () => {
         rawToken === token ? session : undefined,
       ),
       learnerView: jest.fn(async () => learnerView),
+      submitAttempt: jest.fn(async () => ({
+        attempt_id: 'attempt-log',
+        exercise_id: session.exerciseId,
+        completed_at: null,
+        server_receipt_time: '2026-12-15T06:00:01.000Z',
+        status: 'verified' as const,
+        score: { correct_count: 1, total: 1 },
+      })),
       unauthorizedSession: () =>
         new AppError({
           code: 'UNAUTHORIZED',
@@ -340,6 +356,17 @@ describe('Writing embed session route and guard', () => {
       });
       expect(read.statusCode).toBe(200);
       expect(read.headers['cache-control']).toBe('no-store');
+      const submitted = await app.inject({
+        method: 'POST',
+        url: '/embed/writing-micro/v1/session/attempts',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'idempotency-key': 'log-attempt-key',
+        },
+        payload: { answers: { '1': 'right' } },
+      });
+      expect(submitted.statusCode).toBe(200);
+      expect(submitted.headers['cache-control']).toBe('no-store');
 
       lookupError = new AppError({
         code: 'RATE_LIMITED',
@@ -385,7 +412,7 @@ describe('Writing embed session route and guard', () => {
         )
         .filter((entry) => entry.event === 'request_completed');
       expect(events.map((entry) => entry.http_status)).toEqual([
-        201, 200, 429, 401,
+        201, 200, 200, 429, 401,
       ]);
       expect(logText).not.toContain(token);
       expect(logText).not.toContain(fragmentUrl);
@@ -742,5 +769,213 @@ describe('Writing embed session route and guard', () => {
     await expect(
       harness.guard.canActivate(contextFor(harness.request)),
     ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE', httpStatus: 503 });
+  });
+
+  it('submits objective attempts through POST /session/attempts with totals only, scoping, replay, and 20/24h limit', async () => {
+    const owner = {
+      environment: 'sandbox' as const,
+      organizationId: session.organizationId,
+      endUserId: session.endUserId,
+    };
+    const otherExerciseId = '22222222-2222-4222-8222-222222222222';
+    const secondToken = 'b'.repeat(43);
+    const secondSession: WritingEmbedSession = {
+      ...session,
+      tokenHash: 'ef'.repeat(32),
+    };
+    const exercises = new InMemoryWritingPracticeExerciseRepository();
+    exercises.insert({
+      ...owner,
+      exerciseId: session.exerciseId,
+      sessionId: '33333333-3333-4333-8333-333333333333',
+      exerciseIndex: 1,
+      meta: { type: 'gap_filling', number_of_questions: 1 },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Complete.',
+          question_image: null,
+          correct: ['right'],
+        },
+      ],
+      plannedTypes: ['gap_filling'],
+    });
+    const attempts = new InMemoryWritingPracticeAttemptRepository();
+    const snapshots = new WritingPracticeExerciseSnapshots(exercises);
+    const idempotency = new InMemoryIdempotencyRepository();
+    const grades = new InMemoryWritingPracticeGradeRepository();
+    const recorder = new WritingPracticeAttemptRecorder(
+      new IdempotencyService(idempotency),
+      snapshots,
+      attempts,
+      grades,
+    );
+    const service = new WritingEmbedSessions(
+      { findConfig: jest.fn(async () => embed) } as never,
+      snapshots,
+      {
+        insert: jest.fn(),
+        find: jest.fn(async (hash: string) =>
+          hash === 'ef'.repeat(32) ? secondSession : session,
+        ),
+        deleteExpired: jest.fn(),
+      },
+      attempts,
+      { enabled: true },
+      recorder,
+    );
+    const moduleRef = await Test.createTestingModule({
+      controllers: [WritingEmbedSessionController],
+      providers: [
+        { provide: WritingEmbedSessions, useValue: service },
+        { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
+        {
+          provide: API_KEY_AUTHENTICATOR,
+          useValue: {
+            authenticate: jest.fn(),
+            authenticateByHash: jest.fn(async () => key),
+          },
+        },
+        {
+          provide: WRITING_EMBED_CONFIG_REPOSITORY,
+          useValue: { findByEmbedId: jest.fn(async () => embed) },
+        },
+        {
+          provide: END_USER_ERASURE_FENCE,
+          useValue: { isFenced: jest.fn(async () => false) },
+        },
+        {
+          provide: RATE_LIMITER,
+          useValue: { consume: jest.fn(async () => ({ allowed: true })) },
+        },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
+        { provide: APP_FILTER, useClass: HttpExceptionFilter },
+      ],
+    }).compile();
+    const app = await bootTestHttpApplication(moduleRef);
+    const sessionsFind = jest
+      .spyOn(service, 'find')
+      .mockImplementation(async (rawToken: string) =>
+        rawToken === token
+          ? session
+          : rawToken === secondToken
+            ? secondSession
+            : undefined,
+      );
+    try {
+      const first = await app.inject({
+        method: 'POST',
+        url: `/embed/writing-micro/v1/session/attempts?exercise_id=${otherExerciseId}`,
+        headers: {
+          authorization: `Bearer ${token}`,
+          'idempotency-key': 'browser-key',
+        },
+        payload: { answers: { '1': 'right' } },
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.headers['cache-control']).toBe('no-store');
+      const firstData = first.json<{ data: Record<string, unknown> }>().data;
+      expect(Object.keys(firstData).sort()).toEqual([
+        'attempt_id',
+        'completed_at',
+        'exercise_id',
+        'score',
+        'server_receipt_time',
+        'status',
+      ]);
+      expect(firstData).toMatchObject({
+        exercise_id: session.exerciseId,
+        status: 'verified',
+        score: { correct_count: 1, total: 1 },
+      });
+      expect(firstData).not.toHaveProperty('answers');
+      expect(firstData).not.toHaveProperty('from_embed_session');
+
+      const replay = await app.inject({
+        method: 'POST',
+        url: '/embed/writing-micro/v1/session/attempts',
+        headers: {
+          authorization: `Bearer ${secondToken}`,
+          'idempotency-key': 'browser-key',
+        },
+        payload: { answers: { '1': 'right' } },
+      });
+      expect(replay.statusCode).toBe(200);
+      expect(replay.json<{ data: Record<string, unknown> }>().data).toEqual(
+        firstData,
+      );
+
+      const forgedBody = await app.inject({
+        method: 'POST',
+        url: '/embed/writing-micro/v1/session/attempts',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'idempotency-key': 'forged-body-key',
+        },
+        payload: { exercise_id: otherExerciseId, answers: { '1': 'right' } },
+      });
+      expect(forgedBody.statusCode).toBe(400);
+
+      const missingKey = await app.inject({
+        method: 'POST',
+        url: '/embed/writing-micro/v1/session/attempts',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { answers: { '1': 'right' } },
+      });
+      expect(missingKey.statusCode).toBe(400);
+
+      const history = await new ListWritingPracticeAttempts(
+        snapshots,
+        attempts,
+      ).execute(owner, session.exerciseId, {});
+      expect(history.attempts).toHaveLength(1);
+      expect(history.attempts[0]).not.toHaveProperty('from_embed_session');
+      expect(history.attempts[0]).not.toHaveProperty('fromEmbedSession');
+      const view = await service.learnerView(session);
+      expect(view.attempts[0]).not.toHaveProperty('from_embed_session');
+      expect(view.attempts[0]).not.toHaveProperty('fromEmbedSession');
+
+      const baseMs = Date.parse('2026-12-15T06:00:01.000Z');
+      for (let index = 1; index < 20; index += 1) {
+        attempts.setNow(new Date(baseMs + index * 1_000));
+        const response = await app.inject({
+          method: 'POST',
+          url: '/embed/writing-micro/v1/session/attempts',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'idempotency-key': `browser-key-${index}`,
+          },
+          payload: { answers: { '1': 'right' } },
+        });
+        expect(response.statusCode).toBe(200);
+      }
+
+      attempts.setNow(new Date(baseMs + 60_000));
+      const limited = await app.inject({
+        method: 'POST',
+        url: '/embed/writing-micro/v1/session/attempts',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'idempotency-key': 'browser-key-20',
+        },
+        payload: { answers: { '1': 'right' } },
+      });
+      expect(limited.statusCode).toBe(429);
+      expect(limited.headers['retry-after']).toBe(
+        String(Math.ceil((24 * 60 * 60 * 1_000 - 60_000) / 1_000)),
+      );
+      expect(limited.json<unknown>()).toMatchObject({
+        error: { code: 'RATE_LIMITED' },
+      });
+      expect(sessionsFind).toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
   });
 });

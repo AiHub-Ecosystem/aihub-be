@@ -112,8 +112,10 @@ export const RECOVERY_MESSAGE =
 export class HasherFake implements PasswordHasherPort {
   result = true;
   verifyByHash = false;
+  readonly hashCalls: string[] = [];
 
   async hash(password: string): Promise<string> {
+    this.hashCalls.push(password);
     return `$argon2id$fake:${password}`;
   }
 
@@ -403,6 +405,7 @@ export interface LocalAuthTestContext {
   passwordResetTokens: InMemoryPasswordResetTokenAdapter;
   refreshSessions: InMemoryRefreshSessionAdapter;
   hasher: HasherFake;
+  registrationAttempts: { count: jest.Mock };
   limiter: LimiterFake;
   /** The clock `limiter` reads; advance it to cross a window boundary. */
   clock: { now: number };
@@ -492,6 +495,7 @@ export async function createLocalAuthTestContext(
   const revocations = new InMemoryUserAccessTokenRevocationAdapter();
   const mfa = new MfaFake();
   const securityEvents = new AuthSecurityEventsFake();
+  const registrationAttempts = { count: jest.fn(async () => undefined) };
   const accessTokenVerifier: UserAccessTokenVerifierPort = {
     verify: async (token) => {
       if (token === 'ey.fake.access' || token === 'valid.user.access') {
@@ -508,7 +512,7 @@ export async function createLocalAuthTestContext(
     imports: [AppModule],
   })
     .overrideProvider(REGISTRATION_ATTEMPT_COUNTER)
-    .useValue({ count: async () => undefined })
+    .useValue(registrationAttempts)
     .overrideProvider(USER_ACCOUNT_REPOSITORY)
     .useValue(userAccounts)
     .overrideProvider(VERIFICATION_TOKEN_REPOSITORY)
@@ -594,6 +598,8 @@ export async function createLocalAuthTestContext(
 
   const reset = (): void => {
     state.reset();
+    registrationAttempts.count.mockClear();
+    hasher.hashCalls.length = 0;
     hasher.result = true;
     hasher.verifyByHash = false;
     limiter.reset();
@@ -619,6 +625,7 @@ export async function createLocalAuthTestContext(
     passwordResetTokens,
     refreshSessions,
     hasher,
+    registrationAttempts,
     limiter,
     clock,
     queueAge,

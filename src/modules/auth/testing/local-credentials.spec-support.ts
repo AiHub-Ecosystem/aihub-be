@@ -298,6 +298,7 @@ export function localAuth(
     clock,
     options.requireVerificationPassword ?? false,
     securityEventRecorder,
+    { termsOfService: '2026-01-01-dev', privacyPolicy: '2026-01-01-dev' },
   );
   const recovery = new PasswordRecoveryService(
     passwordResetTokens,
@@ -315,6 +316,7 @@ export function localAuth(
     clock,
     mfa,
     securityEventRecorder,
+    { termsOfService: '2026-01-01-dev', privacyPolicy: '2026-01-01-dev' },
   );
   return {
     registration,

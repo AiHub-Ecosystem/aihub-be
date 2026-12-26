@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ulid } from 'ulid';
 
 import { AppError } from '@/common/errors/app-error';
+import { insertLegalAcceptance } from '@/modules/auth/public/legal-acceptance';
 import type {
   CreateOrganizationRecordInput,
   CreateOrganizationRecordResult,
@@ -107,6 +108,17 @@ export class PostgresOrganizationCreationRepository
               name: input.name,
             },
           );
+          if (input.termsOfServiceVersion !== undefined) {
+            await insertLegalAcceptance(transaction, {
+              id: `lac_${ulid()}`,
+              userAccountId: input.creatorUserId,
+              organizationId,
+              scope: 'organization',
+              documentKind: 'terms_of_service',
+              documentVersion: input.termsOfServiceVersion,
+              acceptedAt: input.context.receivedAt,
+            });
+          }
 
           return { kind: 'created' as const, organizationId };
         },

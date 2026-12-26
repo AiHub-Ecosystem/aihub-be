@@ -9,6 +9,10 @@ import type {
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
+import {
+  type LegalAcceptanceInsert,
+  insertLegalAcceptance,
+} from '@/modules/auth/public/legal-acceptance';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
 import { isAccountStatus } from '@/modules/auth/shared/infrastructure/auth-row';
 import {
@@ -17,6 +21,7 @@ import {
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
+  type AuthSqlClient,
   authQueryRows,
   authTransaction,
   isUniqueViolation,
@@ -126,6 +131,27 @@ export class PostgresUserAccountRepository
             requiresPassword: input.requiresPassword,
           },
         });
+        if (input.legalAcceptance !== undefined) {
+          for (const [documentKind, documentVersion] of [
+            ['terms_of_service', input.legalAcceptance.termsOfServiceVersion],
+            ['privacy_policy', input.legalAcceptance.privacyPolicyVersion],
+          ] as const) {
+            const acceptance: Extract<
+              LegalAcceptanceInsert,
+              { readonly scope: 'account' }
+            > = {
+              userAccountId: userId,
+              scope: 'account',
+              documentKind,
+              documentVersion,
+              acceptedAt: input.now,
+            };
+            await insertLegalAcceptance(transaction, {
+              id: `lac_${ulid()}`,
+              ...acceptance,
+            });
+          }
+        }
         if (recipientAllowed) {
           await insertEmailDelivery(
             transaction,
@@ -228,5 +254,128 @@ export class PostgresUserAccountRepository
       select: { username: true },
     });
     return account === null ? undefined : account.username;
+  }
+
+  async legalAcceptanceStatus(
+    userId: string,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<{
+    readonly accepted: {
+      readonly termsOfService: string | null;
+      readonly privacyPolicy: string | null;
+    };
+    readonly requiresAcceptance: boolean;
+  }> {
+    return this.readLegalAcceptanceStatus(this.client, userId, current);
+  }
+
+  private async readLegalAcceptanceStatus(
+    client: AuthSqlClient,
+    userId: string,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<
+    Awaited<ReturnType<UserAccountRepositoryPort['legalAcceptanceStatus']>>
+  > {
+    const rows = await authQueryRows<{
+      terms_version: string | null;
+      privacy_version: string | null;
+      current_terms: boolean;
+      current_privacy: boolean;
+    }>(
+      client,
+      `
+      SELECT
+        (SELECT document_version FROM legal_acceptances WHERE user_account_id = $1 AND scope = 'account' AND document_kind = 'terms_of_service' ORDER BY accepted_at DESC, id DESC LIMIT 1) AS terms_version,
+        (SELECT document_version FROM legal_acceptances WHERE user_account_id = $1 AND scope = 'account' AND document_kind = 'privacy_policy' ORDER BY accepted_at DESC, id DESC LIMIT 1) AS privacy_version,
+        EXISTS (SELECT 1 FROM legal_acceptances WHERE user_account_id = $1 AND scope = 'account' AND document_kind = 'terms_of_service' AND document_version = $2) AS current_terms,
+        EXISTS (SELECT 1 FROM legal_acceptances WHERE user_account_id = $1 AND scope = 'account' AND document_kind = 'privacy_policy' AND document_version = $3) AS current_privacy`,
+      [userId, current.termsOfService, current.privacyPolicy],
+    );
+    const row = rows[0];
+    return {
+      accepted: {
+        termsOfService: row?.terms_version ?? null,
+        privacyPolicy: row?.privacy_version ?? null,
+      },
+      requiresAcceptance:
+        row === undefined || !row.current_terms || !row.current_privacy,
+    };
+  }
+
+  async recordLegalAcceptances(
+    userId: string,
+    kinds: readonly {
+      readonly documentKind: 'terms_of_service' | 'privacy_policy';
+      readonly documentVersion: string;
+    }[],
+    now: Date,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<
+    | { readonly kind: 'account_inactive' }
+    | {
+        readonly kind: 'recorded';
+        readonly status: Awaited<
+          ReturnType<UserAccountRepositoryPort['legalAcceptanceStatus']>
+        >;
+      }
+  > {
+    return authTransaction(
+      this.client,
+      async (
+        transaction,
+      ): Promise<
+        | { readonly kind: 'account_inactive' }
+        | {
+            readonly kind: 'recorded';
+            readonly status: Awaited<
+              ReturnType<UserAccountRepositoryPort['legalAcceptanceStatus']>
+            >;
+          }
+      > => {
+        const account = (
+          await authQueryRows(
+            transaction,
+            `SELECT status FROM user_accounts WHERE id = $1 FOR UPDATE`,
+            [userId],
+          )
+        )[0];
+        if (account?.['status'] !== 'active')
+          return { kind: 'account_inactive' };
+        for (const item of kinds) {
+          const existing = await transaction.legalAcceptance.findFirst({
+            where: {
+              userAccountId: userId,
+              scope: 'account',
+              documentKind: item.documentKind,
+              documentVersion: item.documentVersion,
+            },
+            select: { id: true },
+          });
+          if (existing === null)
+            await insertLegalAcceptance(transaction, {
+              id: `lac_${ulid()}`,
+              userAccountId: userId,
+              scope: 'account',
+              ...item,
+              acceptedAt: now,
+            });
+        }
+        const status = await this.readLegalAcceptanceStatus(
+          transaction,
+          userId,
+          current,
+        );
+        return { kind: 'recorded', status };
+      },
+    );
   }
 }

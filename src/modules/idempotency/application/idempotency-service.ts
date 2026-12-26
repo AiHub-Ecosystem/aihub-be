@@ -3,7 +3,6 @@ import {
   internalError,
   timeoutError,
 } from '@/common/errors/app-error';
-import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
 import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
@@ -14,6 +13,7 @@ import {
 import {
   CompletionStorage,
   CompletionStorageError,
+  isClientError,
   storageError,
 } from './idempotency-completion-storage';
 import {
@@ -99,22 +99,6 @@ function malformedReplayError(cause: unknown): AppError {
     retryable: false,
     cause,
   });
-}
-
-function isClientError(error: unknown): boolean {
-  if (!(error instanceof AppError)) return false;
-  const downstreamStatus = error.downstreamStatus;
-  if (
-    downstreamStatus !== undefined &&
-    isDownstreamFault(downstreamStatus, error.code)
-  )
-    return false;
-  return (
-    (error.httpStatus >= 400 && error.httpStatus < 500) ||
-    (downstreamStatus !== undefined &&
-      downstreamStatus >= 400 &&
-      downstreamStatus < 500)
-  );
 }
 
 const NOOP_STORAGE_LOGGER: IdempotencyStorageLoggerPort = {
@@ -359,6 +343,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         input.backgroundLifecycle?.started();
         void this.background.finishStorage(
           input,
+          requestId,
           stored,
           controller,
           hardTimer,

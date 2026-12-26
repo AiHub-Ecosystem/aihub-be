@@ -52,6 +52,7 @@ import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/applicati
 import { WEB_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/web-session-repository.port';
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { registerTestHttpApplication } from '../../../support/http/register-test-http-application';
 import {
   createTestPool,
@@ -167,7 +168,10 @@ beforeAll(async () => {
   registerTestHttpApplication(app);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
-  status = new PostgresUserAccountStatusRepository(client);
+  status = new PostgresUserAccountStatusRepository(
+    client,
+    invalidateAllInvitations,
+  );
 });
 
 afterAll(async () => {
@@ -388,6 +392,7 @@ describe.each([
         const disable = (connection: PostgresAuthClient) =>
           new PostgresUserAccountStatusRepository(
             connection,
+            invalidateAllInvitations,
           ).disableUserAccount({
             user: username,
             actorUsername: ACTOR,

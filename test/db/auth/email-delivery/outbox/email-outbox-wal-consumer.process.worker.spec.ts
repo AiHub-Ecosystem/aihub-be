@@ -12,6 +12,7 @@ import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastruc
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository';
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { testDatabaseUrl } from '../../../shared/database';
 import { createPostgresAuthClient } from '../../postgres-auth.client';
 import {
@@ -41,7 +42,7 @@ describe('email outbox WAL consumer process', () => {
     };
     const poller = new EmailDeliveryPoller(
       store,
-      new PostgresEmailCredentialRepository(client),
+      new PostgresEmailCredentialRepository(client, findInvitationCredential),
       cipher,
       sender,
       allowSendRateReservation,

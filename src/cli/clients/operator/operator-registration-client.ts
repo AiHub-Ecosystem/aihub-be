@@ -8,9 +8,13 @@ export async function createOperatorRegistrationClient(
   const [
     { createOperatorPrismaClient },
     { createOperatorPendingRegistrationRecords },
+    { membershipRetentionPredicate },
   ] = await Promise.all([
     import('@/modules/persistence/infrastructure/prisma-client'),
     import('@/modules/auth/public/pending-registration-expiry'),
+    import(
+      '@/modules/identity/membership/infrastructure/membership-retention-predicate'
+    ),
   ]);
   const holder = createOperatorPrismaClient(
     'control-plane',
@@ -18,7 +22,10 @@ export async function createOperatorRegistrationClient(
     operatorPostgresApplicationName('control-plane'),
   );
   return Object.assign(
-    createOperatorPendingRegistrationRecords(holder.prisma),
+    createOperatorPendingRegistrationRecords(
+      holder.prisma,
+      membershipRetentionPredicate,
+    ),
     { close: async () => holder.close() },
   );
 }

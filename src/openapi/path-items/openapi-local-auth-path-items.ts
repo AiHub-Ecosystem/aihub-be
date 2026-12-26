@@ -79,6 +79,7 @@ export function localAuthPathItems(): Record<string, Record<string, unknown>> {
     refreshResponses,
     logoutResponses,
     currentUserResponses,
+    legalAcceptanceResponses,
   } = localAuthResponses();
   return {
     [routePathOf('auth.register')]: operation(
@@ -174,5 +175,11 @@ export function localAuthPathItems(): Record<string, Record<string, unknown>> {
         responses: currentUserResponses,
       },
     },
+    [routePathOf('me.legal-acceptances.create')]: operation(
+      'me.legal-acceptances.create',
+      'Record current legal document acceptances',
+      routeSchemaOf('me.legal-acceptances.create', 'request'),
+      legalAcceptanceResponses,
+    ),
   };
 }

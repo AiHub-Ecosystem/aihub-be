@@ -1,4 +1,5 @@
 import type { PendingRegistrationRecordPort } from '@/modules/auth/accounts/application/expire-pending-registrations';
+import type { MembershipRetentionPredicate } from '@/modules/auth/accounts/application/pending-registration-membership.port';
 import {
   type AuthRepositoryClient,
   authQueryRows,
@@ -24,21 +25,22 @@ import {
 // shortcut: the membership exclusion is written for the single-column
 // `user_account_id` membership reference; if a migration adds another
 // RESTRICT reference a pending account can hold, extend the predicate.
-const PENDING_EXPIRED_PREDICATE = (retained: boolean) => `
-    account.status = 'pending_verification' AND account.updated_at <= $1
-      AND NOT EXISTS (
-        SELECT 1 FROM user_account_status_audits audit
-        WHERE audit.user_account_id = account.id
-      )
-      AND ${retained ? '' : 'NOT '}EXISTS (
-        SELECT 1 FROM organization_members member
-        WHERE member.user_account_id = account.id
-      )`;
+export class PostgresPendingRegistrationRecords
+  implements PendingRegistrationRecordPort
+{
+  constructor(
+    private readonly client: AuthRepositoryClient,
+    private readonly membershipRetention: MembershipRetentionPredicate,
+  ) {}
 
-const DELETE_EXPIRED_PENDING_SQL = `
+  async deleteExpiredPending(input: {
+    readonly expiredAtOrBefore: Date;
+    readonly limit: number;
+  }): Promise<number> {
+    const sql = `
   WITH expired AS (
     SELECT account.id FROM user_accounts account
-    WHERE${PENDING_EXPIRED_PREDICATE(false)}
+    WHERE${this.predicate(false)}
     ORDER BY account.updated_at, account.id
     LIMIT $2
     FOR UPDATE OF account SKIP LOCKED
@@ -53,39 +55,36 @@ const DELETE_EXPIRED_PENDING_SQL = `
   WHERE id IN (SELECT id FROM expired)
   RETURNING id
 `;
-
-// The count of expired pending accounts a Membership retains, for the run's
-// bounded, non-PII signal. The delete above excludes them, so this is the
-// only place their retention is reported (#1041).
-const COUNT_RETAINED_PENDING_SQL = `
-  SELECT count(*)::int AS retained FROM user_accounts account
-  WHERE${PENDING_EXPIRED_PREDICATE(true)}
-`;
-
-export class PostgresPendingRegistrationRecords
-  implements PendingRegistrationRecordPort
-{
-  constructor(private readonly client: AuthRepositoryClient) {}
-
-  async deleteExpiredPending(input: {
-    readonly expiredAtOrBefore: Date;
-    readonly limit: number;
-  }): Promise<number> {
-    const rows = await authQueryRows(this.client, DELETE_EXPIRED_PENDING_SQL, [
+    const rows = await authQueryRows(this.client, sql, [
       input.expiredAtOrBefore,
       input.limit,
     ]);
     return rows.length;
   }
 
+  // The count of expired pending accounts a Membership retains, for the run's
+  // bounded, non-PII signal. The delete above excludes them, so this is the
+  // only place their retention is reported (#1041).
   async countRetainedPending(input: {
     readonly expiredAtOrBefore: Date;
   }): Promise<number> {
-    const rows = await authQueryRows<{ retained: number }>(
-      this.client,
-      COUNT_RETAINED_PENDING_SQL,
-      [input.expiredAtOrBefore],
-    );
+    const sql = `
+  SELECT count(*)::int AS retained FROM user_accounts account
+  WHERE${this.predicate(true)}
+`;
+    const rows = await authQueryRows<{ retained: number }>(this.client, sql, [
+      input.expiredAtOrBefore,
+    ]);
     return rows[0]?.retained ?? 0;
+  }
+
+  private predicate(retained: boolean): string {
+    return `
+    account.status = 'pending_verification' AND account.updated_at <= $1
+      AND NOT EXISTS (
+        SELECT 1 FROM user_account_status_audits audit
+        WHERE audit.user_account_id = account.id
+      )
+      AND ${retained ? '' : 'NOT '}${this.membershipRetention('account')}`;
   }
 }

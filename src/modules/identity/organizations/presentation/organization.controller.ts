@@ -17,6 +17,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
+import { recordLegalAcceptanceOmitted } from '@/common/observability/metrics/legal-acceptance-omitted-metric';
 import {
   type CreateOrganizationRequest,
   CreateOrganizationRequestSchema,
@@ -89,6 +90,8 @@ export class OrganizationController {
       request,
     );
     const name = requested.name.trim();
+    if (requested.terms_of_service_version === undefined)
+      recordLegalAcceptanceOmitted('organizations_create');
 
     const idempotencyKey = resolveIdempotencyKey(
       ORGANIZATION_CREATE_OPERATION,
@@ -102,7 +105,12 @@ export class OrganizationController {
         scope: 'management',
         actorId: userId,
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-        requestBody: { name },
+        requestBody: {
+          name,
+          ...(requested.terms_of_service_version === undefined
+            ? {}
+            : { terms_of_service_version: requested.terms_of_service_version }),
+        },
         requestId,
         timeoutMs: 5_000,
         responseStatus: 201,
@@ -118,6 +126,9 @@ export class OrganizationController {
           },
           userId,
           name,
+          ...(requested.terms_of_service_version === undefined
+            ? {}
+            : { termsOfServiceVersion: requested.terms_of_service_version }),
         }),
       decodeOrganizationReplay,
     );

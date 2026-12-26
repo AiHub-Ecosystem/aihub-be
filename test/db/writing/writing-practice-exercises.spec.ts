@@ -1159,6 +1159,19 @@ describe('writing practice exercises (real Postgres)', () => {
       eraseByEndUser: (subject, limit) =>
         realAttempts.eraseByEndUser(subject, limit),
       countByEndUser: (subject) => realAttempts.countByEndUser(subject),
+      lockExerciseForSessionAttempt: (transaction, owner, exercise) =>
+        realAttempts.lockExerciseForSessionAttempt(
+          transaction,
+          owner,
+          exercise,
+        ),
+      oldestSessionAttemptAtLimit: (transaction, exercise, since, limit) =>
+        realAttempts.oldestSessionAttemptAtLimit(
+          transaction,
+          exercise,
+          since,
+          limit,
+        ),
       now: async (transaction) => {
         const value = await realAttempts.now(transaction);
         boundaryRead = true;

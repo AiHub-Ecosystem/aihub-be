@@ -12,15 +12,15 @@ export function createFixturePrismaClient(
   databaseUrl: string,
   unavailableMessage = 'DATABASE_URL is missing',
   applicationName?: string,
+  max?: number,
 ): PrismaClient & { close(): Promise<void> } {
   if (databaseUrl.trim().length === 0) {
     throw internalError(unavailableMessage);
   }
 
-  const holder = createPrismaClient(
-    'integration-test',
-    databaseUrl,
-    applicationName === undefined ? {} : { applicationName },
-  );
+  const holder = createPrismaClient('integration-test', databaseUrl, {
+    ...(applicationName === undefined ? {} : { applicationName }),
+    ...(max === undefined ? {} : { max }),
+  });
   return Object.assign(holder.prisma, { close: async () => holder.close() });
 }

@@ -1,4 +1,5 @@
 import { ResponseMetaSchema } from '@/contracts/response-meta';
+import { LEGAL_DOCUMENT_VERSION_PATTERN } from '@/modules/auth/public/legal-acceptance';
 import { type Static, Type } from '@sinclair/typebox';
 
 /**
@@ -13,6 +14,13 @@ export const CreateOrganizationRequestSchema = Type.Object(
       minLength: 1,
       description: 'Trimmed, then 1–100 characters; not unique.',
     }),
+    terms_of_service_version: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+      }),
+    ),
   },
   { additionalProperties: false },
 );
