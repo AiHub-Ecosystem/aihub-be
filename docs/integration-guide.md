@@ -1490,7 +1490,8 @@ For a Part or Test, grade questions first, aggregate the question results into
 a Part, then aggregate Part results into a Test. The question response returns
 `response_id` and `part_result_id`; the Part request uses `part_result_id` and
 can select questions with `response_ids`. A Test request uses `test_id` and
-selects its results with `part_result_ids`, `response_ids`, or both. Use the
+selects its results with `part_result_ids`, `response_ids`, or both. Each list
+accepts at most 512 identifiers; a longer one returns `400 INVALID_REQUEST`. Use the
 three GET routes to read the stored question, Part, or Test result back.
 
 The v2 `test_type` values are the lowercase `practice` and `full_test`.

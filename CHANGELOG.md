@@ -9,6 +9,14 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.36.0] - Unreleased
+
+### Changed
+
+- Speaking v2 Part and Test grading accept at most 512 identifiers in
+  `response_ids` and 512 in `part_result_ids`. A longer list returns
+  `400 INVALID_REQUEST`. A full Speaking Test needs far fewer (#2420, ADR-0255).
+
 ## [2.35.0] - Unreleased
 
 ### Added
