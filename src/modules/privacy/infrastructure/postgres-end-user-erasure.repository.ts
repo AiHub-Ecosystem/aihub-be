@@ -1,10 +1,6 @@
-import type { PrismaClient } from '@prisma-client/client';
-import { ulid } from 'ulid';
-
 import { internalError } from '@/common/errors/app-error';
 import {
   type OrganizationTransactionClient,
-  isRowlessWrite,
   postgresError,
   recordSecurityJournalEntry,
   runGuardedTransaction,
@@ -18,7 +14,6 @@ import type {
   StepOutcome,
 } from '@/modules/privacy/application/end-user-erasure.port';
 import {
-  END_USER_ERASURE_STEPS,
   type ErasureEnvironment,
   type ErasureStepStatus,
   HELD_BY,
@@ -28,6 +23,7 @@ import {
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
+import type { PrismaClient } from '@prisma-client/client';
 import { outcomeMapping } from './end-user-erasure-evidence';
 import { markHeldSteps } from './end-user-erasure-held-steps';
 import type {
@@ -35,28 +31,14 @@ import type {
   StatusStepRow,
   StatusWorkflowRow,
 } from './end-user-erasure-rows';
+import {
+  type ErasureSqlClient,
+  FENCED_STATUSES,
+  queryRows,
+} from './end-user-erasure-sql';
+import { startEndUserErasureInTransaction } from './end-user-erasure-start';
 
 const LEASE_SECONDS = 60;
-
-type ErasureSqlClient = PrismaClient | OrganizationTransactionClient;
-
-async function queryRows<T extends object = Record<string, unknown>>(
-  client: ErasureSqlClient,
-  text: string,
-  values: readonly unknown[],
-): Promise<readonly T[]> {
-  try {
-    if (!isRowlessWrite(text)) {
-      return await client // arch-check: shared wrapper binds values separately
-        .$queryRawUnsafe<readonly T[]>(text, ...values);
-    }
-    await client // arch-check: shared wrapper binds values separately
-      .$executeRawUnsafe(text, ...values);
-    return [];
-  } catch (error) {
-    throw postgresError(error);
-  }
-}
 
 async function erasureTransaction<T>(
   client: PrismaClient,
@@ -82,8 +64,6 @@ async function erasureTransaction<T>(
  * (#2259 D2). `action_required` keeps the fence: the subject is still
  * mid-erasure.
  */
-const FENCED_STATUSES = "('in_progress', 'action_required')";
-
 export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   constructor(private readonly client: PrismaClient) {}
 
@@ -91,55 +71,17 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     input: Parameters<EndUserErasureStore['start']>[0],
   ): Promise<{ readonly operationId: string; readonly created: boolean }> {
     return erasureTransaction(this.client, async (transaction) => {
-      const subject = {
-        organizationId: input.organizationId,
-        endUserId: input.endUserId,
-      };
-      const active = await this.activeOperation(transaction, subject);
-      if (active !== undefined) return { operationId: active, created: false };
-
-      const operationId = `eue_${ulid()}`;
-      await queryRows(
-        transaction,
-        `INSERT INTO end_user_erasure_workflows
-           (operation_id, organization_id, end_user_id, status, reason, requested_by)
-         VALUES ($1, $2, $3, 'in_progress', $4, $5)
-         ON CONFLICT (organization_id, end_user_id)
-           WHERE status IN ${FENCED_STATUSES} DO NOTHING`,
-        [
-          operationId,
-          input.organizationId,
-          input.endUserId,
-          input.reason,
-          input.requestedBy,
-        ],
-      );
-      const inserted = await this.activeOperation(transaction, subject);
-      if (inserted === undefined) {
-        throw internalError('End-user erasure workflow is unavailable');
-      }
-      if (inserted !== operationId) {
-        return { operationId: inserted, created: false };
-      }
-
-      await queryRows(
-        transaction,
-        `INSERT INTO end_user_erasure_steps (operation_id, environment, step_name)
-         SELECT $1, environment, step_name
-         FROM unnest($2::text[], $3::text[]) AS step(environment, step_name)
-         ON CONFLICT (operation_id, environment, step_name) DO NOTHING`,
-        [
-          operationId,
-          END_USER_ERASURE_STEPS.map((step) => step.environment),
-          END_USER_ERASURE_STEPS.map((step) => step.name),
-        ],
-      );
-      await recordSecurityJournalEntry(transaction, {
-        act: 'customer_end_user.erasure_started',
-        organizationId: input.organizationId,
-        state: { endUserId: input.endUserId, operationId },
-      });
-      return { operationId, created: true };
+      const result = await startEndUserErasureInTransaction(transaction, input);
+      if (result.created)
+        await recordSecurityJournalEntry(transaction, {
+          act: 'customer_end_user.erasure_started',
+          organizationId: input.organizationId,
+          state: {
+            endUserId: input.endUserId,
+            operationId: result.operationId,
+          },
+        });
+      return result;
     });
   }
 
@@ -437,21 +379,6 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       // for the operator who later restarts the subject (#2259, ADR-0231).
       return abandoned !== undefined;
     });
-  }
-
-  private async activeOperation(
-    client: ErasureSqlClient,
-    subject: ErasureSubject,
-  ): Promise<string | undefined> {
-    const rows = await queryRows<{ operation_id: string }>(
-      client,
-      `SELECT operation_id FROM end_user_erasure_workflows
-       WHERE organization_id = $1 AND end_user_id = $2
-         AND status IN ${FENCED_STATUSES}
-       LIMIT 1`,
-      [subject.organizationId, subject.endUserId],
-    );
-    return rows[0]?.operation_id;
   }
 
   private async candidates(

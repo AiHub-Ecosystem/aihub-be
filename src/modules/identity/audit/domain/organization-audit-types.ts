@@ -89,6 +89,10 @@ export interface OrganizationAuditStamp {
   readonly actorSource: OrganizationAuditWriteActorSource;
   readonly requestId: string;
   readonly occurredAt: Date;
+  readonly securityJournal?: {
+    readonly entryId: string;
+    readonly recordedAt: string;
+  };
 }
 
 export interface OrganizationAuditEvent {

@@ -105,4 +105,8 @@ export {
   type OrganizationTransactionClient,
   organizationTransaction,
 } from './infrastructure/organization-transaction';
-export { recordSecurityJournalEntry } from './infrastructure/security-journal';
+export {
+  markSecurityJournalEntry,
+  recordSecurityJournalEntry,
+  type SecurityJournalEntry,
+} from './infrastructure/security-journal';

@@ -6,6 +6,7 @@ import type {
   RevokeOperatorApiKeyInput,
   RevokeOperatorApiKeyResult,
 } from '@/modules/identity/api-keys/application/operator-api-key.port';
+import type { Prisma } from '@prisma-client/client';
 
 import { isRecord } from '@/common/is-record';
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
@@ -50,6 +51,82 @@ const LOCK_API_KEY_SQL = `
   WHERE id = $1
   FOR UPDATE
 `;
+
+export type OperatorApiKeyRevocationOutcome =
+  | { readonly kind: 'key_not_found' }
+  | { readonly kind: 'subject_mismatch' }
+  | { readonly kind: 'unchanged'; readonly keyHash: string }
+  | { readonly kind: 'revoked'; readonly keyHash: string };
+
+export async function revokeOperatorApiKeyInTransaction(
+  transaction: Prisma.TransactionClient,
+  input: {
+    readonly apiKeyId: string;
+    readonly expectedOrganizationId?: string;
+    readonly actorUserAccountId: string;
+    readonly requestId: string;
+    readonly occurredAt: Date;
+    readonly journalStamp?: {
+      readonly entryId: string;
+      readonly recordedAt: string;
+    };
+  },
+): Promise<OperatorApiKeyRevocationOutcome> {
+  // Locked on the key alone: an operator revokes by key id, including after Organization suspension.
+  const keyRows = await identityRows(transaction, LOCK_API_KEY_SQL, [
+    input.apiKeyId,
+  ]);
+  const row = keyRows[0];
+  if (!isRecord(row)) return { kind: 'key_not_found' };
+  const organizationId = stringValue(row, 'organization_id');
+  const keyHash = stringValue(row, 'hash_hex');
+  const name = stringValue(row, 'name');
+  const keyPrefix = stringValue(row, 'key_prefix');
+  if (
+    organizationId === undefined ||
+    keyHash === undefined ||
+    name === undefined ||
+    keyPrefix === undefined
+  ) {
+    throw invalidIdentityData();
+  }
+  if (
+    input.expectedOrganizationId !== undefined &&
+    organizationId !== input.expectedOrganizationId
+  ) {
+    return { kind: 'subject_mismatch' };
+  }
+  // A repeat is a delivery, not an act: it records nothing.
+  if (row['status'] !== 'active') return { kind: 'unchanged', keyHash };
+
+  // Only an active key changes, so a repeat keeps the moment the credential actually stopped working.
+  await transaction.apiKey.updateMany({
+    where: { id: input.apiKeyId, status: 'active' },
+    data: { status: 'revoked', revokedAt: input.occurredAt },
+  });
+  await recordOrganizationAuditEvent(
+    transaction,
+    auditStamp(
+      { context: { requestId: input.requestId }, organizationId },
+      input.actorUserAccountId,
+      input.occurredAt,
+      'self_declared_operator',
+      input.journalStamp,
+    ),
+    {
+      action: 'api_key.revoked',
+      apiKeyId: input.apiKeyId,
+      name,
+      keyPrefix,
+    },
+  );
+  await recordSecurityJournalEntry(transaction, {
+    act: 'api_key.revoked',
+    organizationId,
+    state: { apiKeyId: input.apiKeyId },
+  });
+  return { kind: 'revoked', keyHash };
+}
 
 /**
  * The operator's side of key issuance and revocation. Each act and its audit
@@ -142,59 +219,14 @@ export class PostgresOperatorApiKeyRepository implements OperatorApiKeyPort {
           return { kind: 'actor_invalid' as const };
         }
 
-        const keyRows = await identityRows(transaction, LOCK_API_KEY_SQL, [
-          input.apiKeyId,
-        ]);
-        const row = keyRows[0];
-        if (!isRecord(row)) {
-          return { kind: 'key_not_found' as const };
-        }
-        const organizationId = stringValue(row, 'organization_id');
-        const keyHash = stringValue(row, 'hash_hex');
-        const name = stringValue(row, 'name');
-        const keyPrefix = stringValue(row, 'key_prefix');
-        if (
-          organizationId === undefined ||
-          keyHash === undefined ||
-          name === undefined ||
-          keyPrefix === undefined
-        ) {
-          throw invalidIdentityData();
-        }
-
-        // A repeat is a delivery, not an act: it records nothing.
-        if (row['status'] !== 'active') {
-          return { kind: 'unchanged' as const, keyHash };
-        }
-
-        // Only an active key changes, so a repeat keeps the moment the
-        // credential actually stopped working.
-        await transaction.apiKey.updateMany({
-          where: { id: input.apiKeyId, status: 'active' },
-          data: { status: 'revoked', revokedAt: input.occurredAt },
+        const result = await revokeOperatorApiKeyInTransaction(transaction, {
+          apiKeyId: input.apiKeyId,
+          actorUserAccountId: actorId,
+          requestId: input.requestId,
+          occurredAt: input.occurredAt,
         });
-        await recordOrganizationAuditEvent(
-          transaction,
-          auditStamp(
-            { context: { requestId: input.requestId }, organizationId },
-            actorId,
-            input.occurredAt,
-            'self_declared_operator',
-          ),
-          {
-            action: 'api_key.revoked',
-            apiKeyId: input.apiKeyId,
-            name,
-            keyPrefix,
-          },
-        );
-        await recordSecurityJournalEntry(transaction, {
-          act: 'api_key.revoked',
-          organizationId,
-          state: { apiKeyId: input.apiKeyId },
-        });
-
-        return { kind: 'revoked' as const, keyHash };
+        if (result.kind === 'subject_mismatch') throw invalidIdentityData();
+        return result;
       });
     } catch (error) {
       throw this.storeError(error);

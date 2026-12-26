@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import { replaySecurityJournalAct } from '@/cli/commands/restore/security-journal-reapply-acts';
+import type { SecurityJournalPayloadRecord } from '@/cli/commands/restore/security-journal-reapply-types';
 import { PostgresOrganizationAuditRecorder } from '@/modules/identity/shared/infrastructure/postgres-organization-audit-recorder';
 import { PostgresWritingEmbedConfigRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-config.repository';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
@@ -66,7 +68,261 @@ function mutation(origin: string) {
   };
 }
 
+function removalRecord(embedId: string): SecurityJournalPayloadRecord {
+  return {
+    database: 'aihub',
+    id: `sj_${ulid()}`,
+    recordedAt: '2026-12-20T09:00:00.123456Z',
+    entry: {
+      act: 'writing_embed_origin.removed',
+      organizationId: ORGANIZATION_ID,
+      state: { embedId, environment: 'production', origin: ORIGIN },
+    },
+  };
+}
+
+async function replayRemovedOrigin(
+  record: SecurityJournalPayloadRecord,
+  actorUserAccountId = ACTOR_ID,
+  apply = true,
+) {
+  return await replaySecurityJournalAct(
+    client,
+    { record, outcome: 'apply', reason: 'test' },
+    actorUserAccountId,
+    apply,
+  );
+}
+
 describe('writing embed configurations (real Postgres)', () => {
+  it('preview reports would_apply without changing the configuration, audit or journal', async () => {
+    const added = await repository.addOrigin(mutation(ORIGIN));
+    if (added.kind !== 'added') throw new Error('expected added');
+    const record = removalRecord(added.config.embedId);
+    const beforeConfig = await repository.findConfig(
+      ORGANIZATION_ID,
+      'production',
+    );
+    const beforeAudits = await pool.query(
+      'SELECT action, detail FROM organization_audit_events WHERE organization_id = $1 ORDER BY id',
+      [ORGANIZATION_ID],
+    );
+    const beforeJournal = await pool.query(
+      `SELECT id, act, organization_id, user_account_id, recorded_at, state, shipped_at
+       FROM security_journal WHERE organization_id = $1 ORDER BY id`,
+      [ORGANIZATION_ID],
+    );
+
+    await expect(replayRemovedOrigin(record, ACTOR_ID, false)).resolves.toEqual(
+      {
+        outcome: 'would_apply',
+      },
+    );
+    expect(await repository.findConfig(ORGANIZATION_ID, 'production')).toEqual(
+      beforeConfig,
+    );
+    expect(
+      await pool.query(
+        'SELECT action, detail FROM organization_audit_events WHERE organization_id = $1 ORDER BY id',
+        [ORGANIZATION_ID],
+      ),
+    ).toEqual(beforeAudits);
+    expect(
+      await pool.query(
+        `SELECT id, act, organization_id, user_account_id, recorded_at, state, shipped_at
+         FROM security_journal WHERE organization_id = $1 ORDER BY id`,
+        [ORGANIZATION_ID],
+      ),
+    ).toEqual(beforeJournal);
+  });
+
+  it('replays origin removal with one stamped audit event and marker, then holds the second run', async () => {
+    const added = await repository.addOrigin(mutation(ORIGIN));
+    if (added.kind !== 'added') throw new Error('expected added');
+    const entryId = `sj_${ulid()}`;
+    const recordedAt = '2026-12-20T09:00:00.123456Z';
+    const record: SecurityJournalPayloadRecord = {
+      database: 'aihub',
+      id: entryId,
+      recordedAt,
+      entry: {
+        act: 'writing_embed_origin.removed',
+        organizationId: ORGANIZATION_ID,
+        state: {
+          embedId: added.config.embedId,
+          environment: 'production',
+          origin: ORIGIN,
+        },
+      },
+    };
+
+    await expect(replayRemovedOrigin(record)).resolves.toEqual({
+      outcome: 'applied',
+    });
+    await expect(
+      repository.findConfig(ORGANIZATION_ID, 'production'),
+    ).resolves.toMatchObject({
+      embedId: added.config.embedId,
+      origins: [],
+    });
+    const audits = await pool.query<{
+      action: string;
+      detail: Record<string, unknown>;
+    }>(
+      `SELECT action, detail FROM organization_audit_events
+       WHERE organization_id = $1 AND action = 'organization.writing_embed_origin_removed'`,
+      [ORGANIZATION_ID],
+    );
+    expect(audits.rows).toHaveLength(1);
+    expect(audits.rows[0]?.detail).toMatchObject({
+      securityJournalEntryId: entryId,
+      securityJournalRecordedAt: recordedAt,
+    });
+    expect(
+      (
+        await pool.query('SELECT id FROM security_journal WHERE id = $1', [
+          entryId,
+        ])
+      ).rowCount,
+    ).toBe(1);
+
+    await expect(replayRemovedOrigin(record)).resolves.toEqual({
+      outcome: 'held',
+    });
+    expect(
+      (
+        await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM organization_audit_events
+       WHERE organization_id = $1 AND action = 'organization.writing_embed_origin_removed'`,
+          [ORGANIZATION_ID],
+        )
+      ).rows[0]?.n,
+    ).toBe(1);
+  });
+
+  it('reports a missing configuration as absent and records its marker', async () => {
+    const record: SecurityJournalPayloadRecord = {
+      database: 'aihub',
+      id: `sj_${ulid()}`,
+      recordedAt: '2026-12-20T09:00:00.123456Z',
+      entry: {
+        act: 'writing_embed_origin.removed',
+        organizationId: ORGANIZATION_ID,
+        state: {
+          embedId: 'emb_01J00000000000000000000000',
+          environment: 'production',
+          origin: ORIGIN,
+        },
+      },
+    };
+    await expect(replayRemovedOrigin(record)).resolves.toEqual({
+      outcome: 'absent',
+    });
+    expect(
+      (
+        await pool.query('SELECT id FROM security_journal WHERE id = $1', [
+          record.id,
+        ])
+      ).rowCount,
+    ).toBe(1);
+  });
+
+  it('settles an already absent origin without a second audit event', async () => {
+    const added = await repository.addOrigin(mutation(ORIGIN));
+    if (added.kind !== 'added') throw new Error('expected added');
+    await repository.removeOrigin(mutation(ORIGIN));
+    const record = removalRecord(added.config.embedId);
+
+    await expect(replayRemovedOrigin(record)).resolves.toEqual({
+      outcome: 'already_satisfied',
+    });
+    expect(
+      (
+        await pool.query('SELECT id FROM security_journal WHERE id = $1', [
+          record.id,
+        ])
+      ).rowCount,
+    ).toBe(1);
+    const audits = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM organization_audit_events
+       WHERE organization_id = $1 AND action = 'organization.writing_embed_origin_removed'`,
+      [ORGANIZATION_ID],
+    );
+    expect(audits.rows[0]?.n).toBe(1);
+  });
+
+  it('reports a different embed id as subject_mismatch without keeping a marker', async () => {
+    const added = await repository.addOrigin(mutation(ORIGIN));
+    if (added.kind !== 'added') throw new Error('expected added');
+    const record: SecurityJournalPayloadRecord = {
+      database: 'aihub',
+      id: `sj_${ulid()}`,
+      recordedAt: '2026-12-20T09:00:00.123456Z',
+      entry: {
+        act: 'writing_embed_origin.removed',
+        organizationId: ORGANIZATION_ID,
+        state: {
+          embedId: 'emb_01J00000000000000000000001',
+          environment: 'production',
+          origin: ORIGIN,
+        },
+      },
+    };
+    await expect(replayRemovedOrigin(record)).resolves.toEqual({
+      outcome: 'unresolved',
+      reason: 'subject_mismatch',
+      organizationId: ORGANIZATION_ID,
+    });
+    expect(
+      (
+        await pool.query('SELECT id FROM security_journal WHERE id = $1', [
+          record.id,
+        ])
+      ).rowCount,
+    ).toBe(0);
+    await expect(
+      repository.findConfig(ORGANIZATION_ID, 'production'),
+    ).resolves.toMatchObject({
+      embedId: added.config.embedId,
+      origins: [ORIGIN],
+    });
+  });
+
+  it('rolls back the marker and origin removal when the audit insert fails', async () => {
+    const added = await repository.addOrigin(mutation(ORIGIN));
+    if (added.kind !== 'added') throw new Error('expected added');
+    const record: SecurityJournalPayloadRecord = {
+      database: 'aihub',
+      id: `sj_${ulid()}`,
+      recordedAt: '2026-12-20T09:00:00.123456Z',
+      entry: {
+        act: 'writing_embed_origin.removed',
+        organizationId: ORGANIZATION_ID,
+        state: {
+          embedId: added.config.embedId,
+          environment: 'production',
+          origin: ORIGIN,
+        },
+      },
+    };
+    await expect(
+      replayRemovedOrigin(record, `usr_${ulid()}`),
+    ).rejects.toBeDefined();
+    expect(
+      (
+        await pool.query('SELECT id FROM security_journal WHERE id = $1', [
+          record.id,
+        ])
+      ).rowCount,
+    ).toBe(0);
+    await expect(
+      repository.findConfig(ORGANIZATION_ID, 'production'),
+    ).resolves.toMatchObject({
+      embedId: added.config.embedId,
+      origins: [ORIGIN],
+    });
+  });
+
   it('adds an origin, mints the embed_id, and audits the change', async () => {
     const added = await repository.addOrigin(mutation(ORIGIN));
 

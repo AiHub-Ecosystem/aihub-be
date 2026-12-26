@@ -170,7 +170,7 @@ export function parsePublicJsonWebKeySet(
   return { keys };
 }
 
-const PUBLIC_JWK_PROJECTION_MEMBERS = [
+export const PUBLIC_JWK_PROJECTION_MEMBERS = [
   'kty',
   'n',
   'e',

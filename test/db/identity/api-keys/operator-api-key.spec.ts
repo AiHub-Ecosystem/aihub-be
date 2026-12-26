@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import { replaySecurityJournalAct } from '@/cli/commands/restore/security-journal-reapply-acts';
+import type { SecurityJournalPayloadRecord } from '@/cli/commands/restore/security-journal-reapply-types';
 import type {
   CreateOperatorApiKeyInput,
   RevokeOperatorApiKeyInput,
@@ -206,6 +208,72 @@ describe('operator API key revocation against PostgreSQL', () => {
     return { id: input.apiKeyId, hash: input.keyHash, prefix: input.keyPrefix };
   }
 
+  async function replay(
+    record: SecurityJournalPayloadRecord,
+    actorUserAccountId = operatorId,
+    apply = true,
+  ) {
+    return await replaySecurityJournalAct(
+      client,
+      { record, outcome: 'apply', reason: 'test' },
+      actorUserAccountId,
+      apply,
+    );
+  }
+
+  async function markerExists(id: string): Promise<boolean> {
+    const result = await pool.query(
+      'SELECT 1 FROM security_journal WHERE id = $1',
+      [id],
+    );
+    return result.rowCount === 1;
+  }
+
+  async function journalRows(
+    orgId = organizationId,
+  ): Promise<Record<string, unknown>[]> {
+    const result = await pool.query<Record<string, unknown>>(
+      `SELECT id, act, organization_id, user_account_id, recorded_at, state, shipped_at
+       FROM security_journal WHERE organization_id = $1 ORDER BY id`,
+      [orgId],
+    );
+    return result.rows;
+  }
+
+  function revokeRecord(
+    id: string,
+    apiKeyId: string,
+    orgId = organizationId,
+  ): SecurityJournalPayloadRecord {
+    return {
+      database: 'aihub',
+      id,
+      recordedAt: '2026-12-20T09:00:00.123456Z',
+      entry: {
+        act: 'api_key.revoked',
+        organizationId: orgId,
+        state: { apiKeyId },
+      },
+    };
+  }
+
+  function rotateRecord(
+    id: string,
+    apiKeyId: string,
+    replacementId: string,
+  ): SecurityJournalPayloadRecord {
+    return {
+      database: 'aihub',
+      id,
+      recordedAt: '2026-12-20T09:00:00.123456Z',
+      entry: {
+        act: 'api_key.rotated',
+        organizationId,
+        state: { apiKeyId, replacementId },
+      },
+    };
+  }
+
   it('revokes, records api_key.revoked, and returns the key hash for the purge', async () => {
     const key = await issue();
     const input = revokeInput(key.id);
@@ -281,6 +349,142 @@ describe('operator API key revocation against PostgreSQL', () => {
       repository.revokeApiKey(revokeInput(`ak_${ulid()}`)),
     ).resolves.toEqual({ kind: 'key_not_found' });
 
+    expect(await events('api_key.revoked')).toEqual([]);
+  });
+
+  it('replays a revocation with one stamped audit event and a marker, then holds the second run', async () => {
+    const key = await issue();
+    const markerId = `sj_${ulid()}`;
+    const record = revokeRecord(markerId, key.id);
+
+    await expect(replay(record)).resolves.toEqual({ outcome: 'applied' });
+    const firstEvents = await events('api_key.revoked');
+    expect(firstEvents).toHaveLength(1);
+    expect(firstEvents[0]?.['detail']).toMatchObject({
+      securityJournalEntryId: markerId,
+      securityJournalRecordedAt: record.recordedAt,
+    });
+    expect(await markerExists(markerId)).toBe(true);
+    const revokedBefore = (await keys())[0]?.['revoked_at'];
+
+    await expect(replay(record)).resolves.toEqual({ outcome: 'held' });
+    expect(await events('api_key.revoked')).toEqual(firstEvents);
+    expect((await keys())[0]?.['revoked_at']).toEqual(revokedBefore);
+  });
+
+  it('replays a rotation as an old-key revocation and contacts the Organization for the missing replacement', async () => {
+    const key = await issue();
+    const markerId = `sj_${ulid()}`;
+    const record = rotateRecord(markerId, key.id, `ak_${ulid()}`);
+
+    await expect(replay(record)).resolves.toEqual({
+      outcome: 'applied',
+      contactOrganizationIds: [organizationId],
+    });
+    expect((await keys())[0]).toMatchObject({ id: key.id, status: 'revoked' });
+    const replayEvent = await pool.query<{
+      action: string;
+      detail: Record<string, unknown>;
+    }>(
+      `SELECT action, detail FROM organization_audit_events
+       WHERE organization_id = $1 AND action = 'api_key.revoked'`,
+      [organizationId],
+    );
+    expect(replayEvent.rows).toHaveLength(1);
+    expect(replayEvent.rows[0]?.detail).toMatchObject({
+      securityJournalEntryId: markerId,
+      securityJournalRecordedAt: record.recordedAt,
+    });
+  });
+
+  it('previews api_key.revoked without changing the key, audit or journal', async () => {
+    const key = await issue();
+    const record = revokeRecord(`sj_${ulid()}`, key.id);
+    const beforeKeys = await keys();
+    const beforeEvents = await events();
+    const beforeJournal = await journalRows();
+
+    await expect(replay(record, operatorId, false)).resolves.toEqual({
+      outcome: 'would_apply',
+    });
+    expect(await keys()).toEqual(beforeKeys);
+    expect(await events()).toEqual(beforeEvents);
+    expect(await journalRows()).toEqual(beforeJournal);
+  });
+
+  it('previews api_key.rotated without changing the key, audit or journal', async () => {
+    const key = await issue();
+    const record = rotateRecord(`sj_${ulid()}`, key.id, `ak_${ulid()}`);
+    const beforeKeys = await keys();
+    const beforeEvents = await events();
+    const beforeJournal = await journalRows();
+
+    await expect(replay(record, operatorId, false)).resolves.toEqual({
+      outcome: 'would_apply',
+      contactOrganizationIds: [organizationId],
+    });
+    expect(await keys()).toEqual(beforeKeys);
+    expect(await events()).toEqual(beforeEvents);
+    expect(await journalRows()).toEqual(beforeJournal);
+  });
+
+  it('marks an absent key as settled without writing an audit event', async () => {
+    const markerId = `sj_${ulid()}`;
+    await expect(
+      replay(revokeRecord(markerId, `ak_${ulid()}`)),
+    ).resolves.toEqual({
+      outcome: 'absent',
+    });
+    expect(await markerExists(markerId)).toBe(true);
+    expect(await events('api_key.revoked')).toEqual([]);
+  });
+
+  it('settles an already revoked key without changing revoked_at or adding audit', async () => {
+    const key = await issue();
+    const original = revokeInput(key.id);
+    await repository.revokeApiKey(original);
+    const markerId = `sj_${ulid()}`;
+
+    await expect(replay(revokeRecord(markerId, key.id))).resolves.toEqual({
+      outcome: 'already_satisfied',
+    });
+    expect((await keys())[0]?.['revoked_at']).toEqual(original.occurredAt);
+    expect(await events('api_key.revoked')).toHaveLength(1);
+  });
+
+  it('refuses a key owned by another Organization and rolls back its marker', async () => {
+    const otherOrganizationId = await seedOrganization();
+    const otherKey = createInput({ organizationId: otherOrganizationId });
+    await repository.createApiKey(otherKey);
+    const markerId = `sj_${ulid()}`;
+
+    await expect(
+      replay(revokeRecord(markerId, otherKey.apiKeyId)),
+    ).resolves.toEqual({
+      outcome: 'unresolved',
+      reason: 'subject_mismatch',
+      organizationId,
+    });
+    expect(await markerExists(markerId)).toBe(false);
+    expect(
+      (await keys()).find((key) => key['id'] === otherKey.apiKeyId)?.['status'],
+    ).toBe('active');
+    expect(await events('api_key.revoked')).toEqual([]);
+  });
+
+  it('rolls back the marker and revocation when the audit insert fails', async () => {
+    const key = await issue();
+    const markerId = `sj_${ulid()}`;
+
+    await expect(
+      replay(revokeRecord(markerId, key.id), `usr_${ulid()}`),
+    ).rejects.toBeDefined();
+    expect(await markerExists(markerId)).toBe(false);
+    expect((await keys())[0]).toMatchObject({
+      id: key.id,
+      status: 'active',
+      revoked_at: null,
+    });
     expect(await events('api_key.revoked')).toEqual([]);
   });
 });

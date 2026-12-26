@@ -32,6 +32,7 @@ export function auditStamp(
   actorUserAccountId: string,
   occurredAt: Date,
   actorSource: OrganizationAuditWriteActorSource = 'authenticated_user',
+  securityJournal?: OrganizationAuditStamp['securityJournal'],
 ): Omit<OrganizationAuditStamp, 'id'> {
   return {
     organizationId: organizationIdOf(input.organizationId),
@@ -39,6 +40,7 @@ export function auditStamp(
     actorSource,
     requestId: input.context.requestId,
     occurredAt,
+    ...(securityJournal === undefined ? {} : { securityJournal }),
   };
 }
 

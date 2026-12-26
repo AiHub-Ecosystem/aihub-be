@@ -21,6 +21,7 @@ export interface OrganizationAuditRecorderPort {
     actorUserAccountId: string,
     occurredAt: Date,
     actorSource?: OrganizationAuditWriteActorSource,
+    securityJournal?: OrganizationAuditStamp['securityJournal'],
   ): OrganizationAuditStampInput;
   record(
     transaction: unknown,

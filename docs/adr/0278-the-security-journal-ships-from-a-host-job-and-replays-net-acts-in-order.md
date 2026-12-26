@@ -64,13 +64,19 @@ code before building it showed where that record does not fit:
    ids, the database time taken under the subject's lock, and the resulting
    non-secret state. A recovery-code entry holds only the User Account id.
 5. **`restore:reapply` replays net acts in recorded order.** It reads decrypted
-   entries on stdin, from one hour before `--since`, drops every entry whose id
-   the restored database already holds, drops restrictions a later Lift entry
-   cancelled, and applies the rest in order, one transaction each. The restored
-   table is used only to exclude entries, never as their source. The command
+   entries on stdin, from one hour before `--since`, nets every entry before
+   excluding acts whose ids the restored database already holds, drops
+   restrictions a later Lift entry cancelled, and applies the rest in order,
+   one transaction each. The restored table is used only to exclude entries,
+   never as their source. The command
    previews by default and is idempotent. For a Lift entry, netting uses the
    resulting state: owner to member followed by member to admin ends as admin
-   and never restores owner.
+   and never restores owner. Ownership entries that attach a new owner run
+   first so the last-owner check can safely apply the remaining membership
+   changes in one pass.
+   Each original row is inserted as a shipped marker with `ON CONFLICT DO
+NOTHING`; this distinguishes entries held by the restored database using
+   INSERT privilege alone, without granting journal reads.
 6. **Credential outcomes.**
    - Password reset or change: the restored password hash is replaced by the
      hash of a discarded random value; the user recovers by forgot-password.
@@ -88,7 +94,10 @@ code before building it showed where that record does not fit:
    with a reason.
 9. **Identity configuration versions move forward.** A replayed configuration
    gets a revision and a JWKS cache version above both the restored and the
-   journaled values, so a surviving cache entry cannot match it.
+   journaled values, plus a margin of 1,000,000. The margin accounts for
+   identical saves that advance the cache version without writing a journal
+   entry, so a surviving cache entry cannot match it. The row is replaced
+   because the update trigger would overwrite the explicit replay revision.
 10. **A Customer End-User erasure is re-created, not completed, before traffic
     reopens.** The re-created workflow fences the subject at once and the sweep
     finishes it later. User Account closure and erasure must complete first.
