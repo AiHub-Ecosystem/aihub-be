@@ -208,13 +208,14 @@ describe('MFA session persistence on PostgreSQL', () => {
     ).resolves.toBe(true);
     await expect(createWebSession(userId)).resolves.toBe(true);
     const factorId = await seedPendingFactor(userId);
+    const enrollmentStep = Math.floor(Date.now() / 30_000);
     const confirmationNotice = delivery('mfa_enabled_notification');
     await expect(
       mfa.confirmFactor({
         factorId,
         userId,
         email: EMAIL,
-        totpStep: 100,
+        totpStep: enrollmentStep,
         recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
         emailDelivery: confirmationNotice,
         now: NOW,
@@ -274,7 +275,7 @@ describe('MFA session persistence on PostgreSQL', () => {
     const reusedStep = {
       kind: 'totp',
       factorId,
-      step: 100,
+      step: enrollmentStep,
     } satisfies MfaSessionProof;
     await expect(createWebSession(userId, reusedStep)).resolves.toBe(false);
     await expect(
@@ -302,7 +303,7 @@ describe('MFA session persistence on PostgreSQL', () => {
         email: EMAIL,
         expectedPasswordHash: PASSWORD_HASH,
         version: recoveryStatus.version,
-        totpStep: 100,
+        totpStep: enrollmentStep,
         recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
         emailDelivery: delivery('mfa_recovery_codes_regenerated_notification'),
         now: NOW,
@@ -314,7 +315,7 @@ describe('MFA session persistence on PostgreSQL', () => {
         userId,
         email: EMAIL,
         expectedPasswordHash: PASSWORD_HASH,
-        totpStep: 100,
+        totpStep: enrollmentStep,
         emailDelivery: delivery('mfa_removed_notification'),
         now: NOW,
       }),
@@ -323,7 +324,7 @@ describe('MFA session persistence on PostgreSQL', () => {
       recoveryStatus,
     );
     await expect(
-      createWebSession(userId, { ...reusedStep, step: 101 }),
+      createWebSession(userId, { ...reusedStep, step: enrollmentStep + 1 }),
     ).resolves.toBe(true);
   });
 
