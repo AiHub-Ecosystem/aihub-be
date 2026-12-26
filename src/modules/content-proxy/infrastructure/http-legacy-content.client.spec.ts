@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 import { Response, type fetch as undiciFetch } from 'undici/index.js';
 
-import { encodeCursor } from '@/modules/content-proxy/application/cursor-pagination';
 import {
   BASE_URL,
   REQ_ID,
@@ -13,118 +12,257 @@ import {
 import { HttpLegacyContentClient } from './http-legacy-content.client';
 import { MAX_LEGACY_CONTENT_RESPONSE_BYTES } from './legacy-content-transport';
 
+interface FixturePage {
+  readonly items: Record<string, unknown>[];
+  [key: string]: unknown;
+}
+
+function requestUrl(input: Parameters<typeof undiciFetch>[0]): string {
+  return typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.href
+      : input.url;
+}
+
+function pagedFixtureItems(filename: string): Record<string, unknown>[] {
+  const parsed = JSON.parse(fixture(filename)) as FixturePage;
+  return parsed.items.slice(0, 3);
+}
+
+function sequenceRandom(values: readonly number[]): () => number {
+  let index = 0;
+  return () => {
+    const value = values[index] ?? 0;
+    index += 1;
+    return value;
+  };
+}
+
+function pagedFetch(
+  pages: ReadonlyMap<number, { body: string; status?: number }>,
+): { fetchFn: typeof undiciFetch; urls: string[] } {
+  const urls: string[] = [];
+  const fetchFn: typeof undiciFetch = async (input) => {
+    const url = requestUrl(input);
+    urls.push(url);
+    const page = Number(new URL(url).searchParams.get('page'));
+    const entry = pages.get(page);
+    if (entry === undefined) {
+      throw new Error(`Unexpected page ${page} for ${url}`);
+    }
+    return new Response(entry.body, { status: entry.status ?? 200 });
+  };
+  return { fetchFn, urls };
+}
+
+function pagePayload(
+  totalKey: 'totalPages' | 'total_pages',
+  total: number,
+  items: readonly Record<string, unknown>[],
+): string {
+  return JSON.stringify({ [totalKey]: total, items });
+}
+
+interface PagedSourceCase {
+  readonly name: string;
+  readonly file: string;
+  readonly totalKey: 'totalPages' | 'total_pages';
+  readonly path: string;
+  readonly extraQuery: string;
+  readonly collectionKey: 'topics' | 'tests';
+  readonly call: (
+    client: HttpLegacyContentClient,
+    requestId?: string,
+  ) => Promise<{
+    data: Record<string, unknown>;
+    meta: { request_id: string };
+  }>;
+}
+
+const PAGED_SOURCES: readonly PagedSourceCase[] = [
+  {
+    name: 'Speaking',
+    file: 'speaking-library.200.json',
+    totalKey: 'totalPages',
+    path: '/api/Speaking/library',
+    extraQuery: '',
+    collectionKey: 'topics',
+    call: (client, requestId = REQ_ID) =>
+      client.fetchSpeakingLibrary(requestId),
+  },
+  {
+    name: 'Listening',
+    file: 'listening-tests.200.json',
+    totalKey: 'total_pages',
+    path: '/v1/listening/tests',
+    extraQuery: '&unitMode=full',
+    collectionKey: 'tests',
+    call: (client, requestId = REQ_ID) => client.fetchListeningTests(requestId),
+  },
+  {
+    name: 'Reading',
+    file: 'reading-tests.200.json',
+    totalKey: 'total_pages',
+    path: '/v1/reading/tests',
+    extraQuery: '&unitMode=full',
+    collectionKey: 'tests',
+    call: (client, requestId = REQ_ID) => client.fetchReadingTests(requestId),
+  },
+];
+
+function extractItems(
+  result: { data: Record<string, unknown> },
+  key: 'topics' | 'tests',
+): { id: number }[] {
+  return result.data[key] as { id: number }[];
+}
+
+function createClient(
+  fetchFn: typeof undiciFetch,
+  random: () => number = () => 0,
+): HttpLegacyContentClient {
+  return new HttpLegacyContentClient(BASE_URL, fetchFn, undefined, random);
+}
+
+const WRITING_SOURCES = [
+  {
+    name: 'Task 1',
+    file: 'writing-template-task1.200.json',
+    taskHeader: 'task 1',
+    hasImageUrl: true,
+    call: (client: HttpLegacyContentClient) =>
+      client.fetchWritingTask1Templates(REQ_ID),
+  },
+  {
+    name: 'Task 2',
+    file: 'writing-template-task2.200.json',
+    taskHeader: 'task 2',
+    hasImageUrl: false,
+    call: (client: HttpLegacyContentClient) =>
+      client.fetchWritingTask2Templates(REQ_ID),
+  },
+] as const;
+
 describe('HttpLegacyContentClient /v2', () => {
-  it('fetches Task 1 templates, applies cursor pagination and snake_case mapping', async () => {
-    const { fetchFn, calls } = stubFetch(
-      fixture('writing-template-task1.200.json'),
-    );
+  describe.each(WRITING_SOURCES)(
+    'Writing $name random selection',
+    ({ name, file, taskHeader, hasImageUrl, call }) => {
+      it.each([
+        ['first', 0],
+        ['middle', 0.5],
+        ['last', 0.999],
+      ])(
+        'picks the %s template for fixed random %s with next_cursor null',
+        async (_label, sample) => {
+          const body = fixture(file);
+          const raw = JSON.parse(body) as { id: number }[];
+          const expected = raw[Math.floor(sample * raw.length)];
+          const { fetchFn, calls } = stubFetch(body);
 
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    const result = await client.fetchWritingTask1Templates(5, 1, REQ_ID);
+          const result = await call(createClient(fetchFn, () => sample));
 
-    expect(calls).toEqual([
-      { url: `${BASE_URL}/api/WritingTemplate`, taskType: 'task 1' },
-    ]);
-    expect(result.data.templates).toHaveLength(5);
-    expect(result.data.next_cursor).toBe(encodeCursor({ page: 2, limit: 5 }));
-    expect(result.meta.request_id).toBe(REQ_ID);
+          expect(calls).toEqual([
+            { url: `${BASE_URL}/api/WritingTemplate`, taskType: taskHeader },
+          ]);
+          expect(result.data.templates).toHaveLength(1);
+          expect(result.data.templates[0]?.id).toBe(expected?.id);
+          expect(result.data.templates[0]?.task_type).toBe(name);
+          expect(result.data.next_cursor).toBeNull();
+          expect(result.meta.request_id).toBe(REQ_ID);
+          const [item] = result.data.templates;
+          expect(item !== undefined && 'image_url' in item).toBe(hasImageUrl);
+          expect(JSON.stringify(result)).not.toMatch(
+            /"(type_id|source_id|book_id|test_id)"/,
+          );
+          expect(JSON.stringify(result)).not.toMatch(/"user(Id|Name)"/);
+        },
+      );
+    },
+  );
 
-    const first = result.data.templates[0];
-    expect(first?.task_type).toBe('Task 1');
-    expect(first?.image_url).toBeDefined();
-    expect(JSON.stringify(result)).not.toMatch(
-      /"(type_id|source_id|book_id|test_id)"/,
-    );
-    expect(JSON.stringify(result)).not.toMatch(/"user(Id|Name)"/);
+  it('returns an empty Writing list when the upstream bank is empty', async () => {
+    const { fetchFn, calls } = stubFetch('[]');
+    const client = createClient(fetchFn, () => 0.5);
+
+    const task1 = await client.fetchWritingTask1Templates(REQ_ID);
+    const task2 = await client.fetchWritingTask2Templates(REQ_ID);
+
+    expect(calls).toHaveLength(2);
+    expect(task1.data).toEqual({ templates: [], next_cursor: null });
+    expect(task2.data).toEqual({ templates: [], next_cursor: null });
   });
 
-  it('shares one upstream call between concurrent identical requests (#2144)', async () => {
+  it('shares one upstream call between concurrent Writing requests while picking independently (#2144)', async () => {
+    const raw = JSON.parse(fixture('writing-template-task1.200.json')) as {
+      id: number;
+    }[];
     const urls: string[] = [];
     const fetchFn: typeof undiciFetch = async (input) => {
-      urls.push(
-        typeof input === 'string'
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input.url,
-      );
+      urls.push(requestUrl(input));
       // real-timer-ok: the delay holds the first request in flight while the second arrives
       await new Promise((resolve) => setTimeout(resolve, 25));
       return new Response(fixture('writing-template-task1.200.json'), {
         status: 200,
       });
     };
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+    const client = createClient(fetchFn, sequenceRandom([0, 0.999]));
 
     const [first, second] = await Promise.all([
-      client.fetchWritingTask1Templates(5, 1, 'req_01J00000000000000000000001'),
-      client.fetchWritingTask1Templates(5, 1, 'req_01J00000000000000000000002'),
+      client.fetchWritingTask1Templates('req_01J00000000000000000000001'),
+      client.fetchWritingTask1Templates('req_01J00000000000000000000002'),
     ]);
 
     expect(urls).toEqual([`${BASE_URL}/api/WritingTemplate`]);
-    expect(first.data.templates).toHaveLength(5);
-    expect(second.data.templates).toHaveLength(5);
+    expect(first.data.templates).toHaveLength(1);
+    expect(second.data.templates).toHaveLength(1);
+    expect(first.data.templates[0]?.id).toBe(raw[0]?.id);
+    expect(second.data.templates[0]?.id).toBe(raw[raw.length - 1]?.id);
+    expect(first.data.next_cursor).toBeNull();
+    expect(second.data.next_cursor).toBeNull();
     expect(first.meta.request_id).toBe('req_01J00000000000000000000001');
     expect(second.meta.request_id).toBe('req_01J00000000000000000000002');
 
-    await client.fetchWritingTask1Templates(
-      5,
-      1,
-      'req_01J00000000000000000000003',
-    );
+    await client.fetchWritingTask1Templates('req_01J00000000000000000000003');
     expect(urls).toHaveLength(2);
   });
 
-  it('fetches Task 2 templates without image_url', async () => {
-    const { fetchFn, calls } = stubFetch(
-      fixture('writing-template-task2.200.json'),
-    );
+  it('still validates every item in an unpicked Writing bank', async () => {
+    const raw = JSON.parse(
+      fixture('writing-template-task1.200.json'),
+    ) as Record<string, unknown>[];
+    const last = raw[raw.length - 1];
+    if (last === undefined) throw new Error('Expected Writing fixture items');
+    delete last['question'];
+    const { fetchFn } = stubFetch(JSON.stringify(raw));
 
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    const result = await client.fetchWritingTask2Templates(50, 1, REQ_ID);
-
-    expect(calls).toEqual([
-      { url: `${BASE_URL}/api/WritingTemplate`, taskType: 'task 2' },
-    ]);
-    expect(result.data.templates.length).toBeGreaterThan(0);
-    expect(result.data.next_cursor).toBeNull();
-
-    const first = result.data.templates[0];
-    expect(first?.task_type).toBe('Task 2');
-    expect(
-      (first as unknown as Record<string, unknown>)['image_url'],
-    ).toBeUndefined();
-  });
-
-  it('forwards Speaking library paging and maps to topics', async () => {
-    const { fetchFn, calls } = stubFetch(fixture('speaking-library.200.json'));
-
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    const result = await client.fetchSpeakingLibrary(10, 1, REQ_ID);
-
-    expect(calls[0]?.url).toBe(
-      `${BASE_URL}/api/Speaking/library?page=1&pageSize=10`,
-    );
-    expect(result.data.topics.length).toBeGreaterThan(0);
-    expect(result.data.next_cursor).toBe(encodeCursor({ page: 2, limit: 10 }));
-
-    const first = result.data.topics[0];
-    expect(first).not.toHaveProperty('original_id');
-    expect(first?.created_at).toBeDefined();
-    expect(first?.permanent_topic).toBeDefined();
+    await expect(
+      createClient(fetchFn).fetchWritingTask1Templates(REQ_ID),
+    ).rejects.toMatchObject({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      retryable: false,
+    });
   });
 
   it.each(['task1', 'task2'] as const)(
     'preserves book and test names in Writing %s templates',
     async (task) => {
-      const { fetchFn } = stubFetch(
-        fixture(`writing-template-${task}.200.json`),
+      const body = fixture(`writing-template-${task}.200.json`);
+      const arr = JSON.parse(body) as {
+        bookName?: string;
+        testName?: string;
+      }[];
+      const index = arr.findIndex(
+        (item) =>
+          item.bookName === 'Cambridge IELTS 18' && item.testName === 'Test 1',
       );
-      const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const { fetchFn } = stubFetch(body);
+      const client = createClient(fetchFn, () => (index + 0.1) / arr.length);
       const result =
         task === 'task1'
-          ? await client.fetchWritingTask1Templates(50, 1, REQ_ID)
-          : await client.fetchWritingTask2Templates(50, 1, REQ_ID);
+          ? await client.fetchWritingTask1Templates(REQ_ID)
+          : await client.fetchWritingTask2Templates(REQ_ID);
 
       expect(JSON.stringify(result)).toContain(
         '"book_name":"Cambridge IELTS 18"',
@@ -133,37 +271,259 @@ describe('HttpLegacyContentClient /v2', () => {
     },
   );
 
-  it('fetches Listening tests with cursor pagination', async () => {
-    const { fetchFn, calls } = stubFetch(fixture('listening-tests.200.json'));
+  describe.each(PAGED_SOURCES)(
+    '$name paged random selection',
+    ({ file, totalKey, path, extraQuery, collectionKey, call }) => {
+      it.each([
+        ['first', 0, 1, 0],
+        ['middle', 0.5, 2, 1],
+        ['last', 0.99, 3, 2],
+      ])(
+        'picks the %s page for fixed random %s with exact upstream URLs',
+        async (_label, sample, expectedPage, expectedItemIndex) => {
+          const items = pagedFixtureItems(file);
+          const pages = new Map([
+            [1, { body: pagePayload(totalKey, 3, [items[0]!]) }],
+            [2, { body: pagePayload(totalKey, 3, [items[1]!]) }],
+            [3, { body: pagePayload(totalKey, 3, [items[2]!]) }],
+          ]);
+          const { fetchFn, urls } = pagedFetch(pages);
+          const result = await call(createClient(fetchFn, () => sample));
+          const returned = extractItems(result, collectionKey);
 
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    const result = await client.fetchListeningTests(5, 1, REQ_ID);
+          const expectedUrls = [
+            `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+            ...(expectedPage === 1
+              ? []
+              : [
+                  `${BASE_URL}${path}?page=${expectedPage}&pageSize=1${extraQuery}`,
+                ]),
+          ];
+          expect(urls).toEqual(expectedUrls);
+          expect(returned).toHaveLength(1);
+          expect(returned[0]?.id).toBe(items[expectedItemIndex]?.['id']);
+          expect(result.data['next_cursor']).toBeNull();
+          expect(result.meta.request_id).toBe(REQ_ID);
+          expect(JSON.stringify(result)).not.toMatch(
+            /"(original_id|card_id|test_id|test_ref|section_number|passage_id)"/,
+          );
+        },
+      );
 
-    expect(calls[0]?.url).toBe(
-      `${BASE_URL}/v1/listening/tests?page=1&pageSize=5&unitMode=full`,
-    );
-    expect(result.data.tests.length).toBeGreaterThan(0);
-    expect(result.data.next_cursor).toBeNull();
-    expect(JSON.stringify(result)).not.toMatch(
-      /"(card_id|test_id|test_ref|section_number)"/,
-    );
-  });
+      it('returns an empty list and makes one call for an empty bank', async () => {
+        const { fetchFn, urls } = pagedFetch(
+          new Map([[1, { body: pagePayload(totalKey, 0, []) }]]),
+        );
+        const result = await call(createClient(fetchFn, () => 0.5));
 
-  it('fetches Reading tests with cursor pagination', async () => {
-    const { fetchFn, calls } = stubFetch(fixture('reading-tests.200.json'));
+        expect(urls).toEqual([
+          `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+        ]);
+        expect(extractItems(result, collectionKey)).toEqual([]);
+        expect(result.data['next_cursor']).toBeNull();
+      });
 
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    const result = await client.fetchReadingTests(5, 1, REQ_ID);
+      it('falls back to page 1 when the chosen second page is empty', async () => {
+        const items = pagedFixtureItems(file);
+        const { fetchFn, urls } = pagedFetch(
+          new Map([
+            [1, { body: pagePayload(totalKey, 3, [items[0]!]) }],
+            [2, { body: pagePayload(totalKey, 3, []) }],
+          ]),
+        );
+        const result = await call(createClient(fetchFn, () => 0.5));
 
-    expect(calls[0]?.url).toBe(
-      `${BASE_URL}/v1/reading/tests?page=1&pageSize=5&unitMode=full`,
-    );
-    expect(result.data.tests.length).toBeGreaterThan(0);
-    expect(result.data.next_cursor).toBeNull();
-    expect(JSON.stringify(result)).not.toMatch(
-      /"(card_id|test_id|passage_id)"/,
-    );
-  });
+        expect(urls).toEqual([
+          `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+          `${BASE_URL}${path}?page=2&pageSize=1${extraQuery}`,
+        ]);
+        expect(
+          extractItems(result, collectionKey).map((item) => item.id),
+        ).toEqual([items[0]?.['id']]);
+        expect(result.data['next_cursor']).toBeNull();
+      });
+
+      it.each([
+        ['missing', undefined],
+        ['null', null],
+        ['string', '3'],
+        ['decimal', 1.5],
+        ['negative', -1],
+      ])(
+        'rejects a %s total page count as AI_SERVICE_CONTRACT_VIOLATION',
+        async (_label, total) => {
+          const payload: Record<string, unknown> = {
+            items: pagedFixtureItems(file).slice(0, 1),
+          };
+          if (total !== undefined) {
+            payload[totalKey] = total;
+          }
+          const { fetchFn } = stubFetch(JSON.stringify(payload));
+
+          await expect(call(createClient(fetchFn))).rejects.toMatchObject({
+            code: 'AI_SERVICE_CONTRACT_VIOLATION',
+            retryable: false,
+          });
+        },
+      );
+
+      it.each([
+        [
+          'invalid JSON',
+          '<html>bad gateway</html>',
+          200,
+          'AI_SERVICE_CONTRACT_VIOLATION',
+        ],
+        [
+          'missing total',
+          JSON.stringify({ items: [] }),
+          200,
+          'AI_SERVICE_CONTRACT_VIOLATION',
+        ],
+        ['upstream 502', '{}', 502, 'AI_SERVICE_UNAVAILABLE'],
+      ])(
+        'propagates %s from the second page',
+        async (_label, secondBody, status, code) => {
+          const items = pagedFixtureItems(file);
+          const { fetchFn } = pagedFetch(
+            new Map([
+              [1, { body: pagePayload(totalKey, 3, [items[0]!]) }],
+              [2, { body: secondBody, status }],
+            ]),
+          );
+
+          await expect(
+            call(createClient(fetchFn, () => 0.5)),
+          ).rejects.toMatchObject({ code });
+        },
+      );
+
+      it('returns one item even when upstream ignores pageSize on page 1', async () => {
+        const items = pagedFixtureItems(file);
+        const { fetchFn, urls } = pagedFetch(
+          new Map([[1, { body: pagePayload(totalKey, 1, items) }]]),
+        );
+
+        const result = await call(createClient(fetchFn, () => 0.99));
+
+        expect(urls).toEqual([
+          `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+        ]);
+        expect(
+          extractItems(result, collectionKey).map((item) => item.id),
+        ).toEqual([items[2]?.['id']]);
+        expect(result.data['next_cursor']).toBeNull();
+      });
+
+      it.each([
+        [2, 0.5],
+        [3, 0.99],
+      ])(
+        'returns one item when upstream ignores pageSize on page %i',
+        async (targetPage, pageSample) => {
+          const items = pagedFixtureItems(file);
+          const { fetchFn, urls } = pagedFetch(
+            new Map([
+              [1, { body: pagePayload(totalKey, 3, [items[0]!]) }],
+              [targetPage, { body: pagePayload(totalKey, 3, items) }],
+            ]),
+          );
+
+          const result = await call(
+            createClient(fetchFn, sequenceRandom([pageSample, 0.5])),
+          );
+
+          expect(urls).toEqual([
+            `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+            `${BASE_URL}${path}?page=${targetPage}&pageSize=1${extraQuery}`,
+          ]);
+          expect(
+            extractItems(result, collectionKey).map((item) => item.id),
+          ).toEqual([items[1]?.['id']]);
+          expect(result.data['next_cursor']).toBeNull();
+        },
+      );
+
+      it('returns one item from page 1 when the chosen page is empty and page 1 ignores pageSize', async () => {
+        const items = pagedFixtureItems(file);
+        const { fetchFn, urls } = pagedFetch(
+          new Map([
+            [1, { body: pagePayload(totalKey, 3, items) }],
+            [2, { body: pagePayload(totalKey, 3, []) }],
+          ]),
+        );
+
+        const result = await call(
+          createClient(fetchFn, sequenceRandom([0.5, 0.99])),
+        );
+
+        expect(urls).toEqual([
+          `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+          `${BASE_URL}${path}?page=2&pageSize=1${extraQuery}`,
+        ]);
+        expect(
+          extractItems(result, collectionKey).map((item) => item.id),
+        ).toEqual([items[2]?.['id']]);
+        expect(result.data['next_cursor']).toBeNull();
+      });
+
+      it('shares the page-1 probe across concurrent callers while picking independently (#2144)', async () => {
+        const items = pagedFixtureItems(file);
+        const urls: string[] = [];
+        let releasePage1!: () => void;
+        const page1Gate = new Promise<void>((resolve) => {
+          releasePage1 = resolve;
+        });
+        let page1Arrived!: () => void;
+        const page1Started = new Promise<void>((resolve) => {
+          page1Arrived = resolve;
+        });
+
+        const fetchFn: typeof undiciFetch = async (input) => {
+          const url = requestUrl(input);
+          urls.push(url);
+          const page = Number(new URL(url).searchParams.get('page'));
+          if (page === 1) {
+            page1Arrived();
+            await page1Gate;
+            return new Response(pagePayload(totalKey, 3, [items[0]!]), {
+              status: 200,
+            });
+          }
+          if (page === 3) {
+            return new Response(pagePayload(totalKey, 3, [items[2]!]), {
+              status: 200,
+            });
+          }
+          throw new Error(`Unexpected page ${page}`);
+        };
+
+        const client = createClient(fetchFn, sequenceRandom([0, 0, 0.99, 0]));
+
+        const firstPromise = call(client, 'req_01J00000000000000000000001');
+        const secondPromise = call(client, 'req_01J00000000000000000000002');
+        await page1Started;
+        releasePage1();
+        const [first, second] = await Promise.all([
+          firstPromise,
+          secondPromise,
+        ]);
+
+        expect(urls).toEqual([
+          `${BASE_URL}${path}?page=1&pageSize=1${extraQuery}`,
+          `${BASE_URL}${path}?page=3&pageSize=1${extraQuery}`,
+        ]);
+        expect(
+          extractItems(first, collectionKey).map((item) => item.id),
+        ).toEqual([items[0]?.['id']]);
+        expect(
+          extractItems(second, collectionKey).map((item) => item.id),
+        ).toEqual([items[2]?.['id']]);
+        expect(first.meta.request_id).toBe('req_01J00000000000000000000001');
+        expect(second.meta.request_id).toBe('req_01J00000000000000000000002');
+      });
+    },
+  );
 
   it.each([
     [
@@ -186,11 +546,11 @@ describe('HttpLegacyContentClient /v2', () => {
       }
     }
     const { fetchFn } = stubFetch(JSON.stringify(payload));
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+    const client = createClient(fetchFn);
     await expect(
       filename.startsWith('writing')
-        ? client.fetchWritingTask1Templates(5, 1, REQ_ID)
-        : client.fetchSpeakingLibrary(5, 1, REQ_ID),
+        ? client.fetchWritingTask1Templates(REQ_ID)
+        : client.fetchSpeakingLibrary(REQ_ID),
     ).resolves.toBeDefined();
   });
 
@@ -198,14 +558,12 @@ describe('HttpLegacyContentClient /v2', () => {
     [
       'Listening',
       'listening-tests.200.json',
-      (client: HttpLegacyContentClient) =>
-        client.fetchListeningTests(10, 1, REQ_ID),
+      (client: HttpLegacyContentClient) => client.fetchListeningTests(REQ_ID),
     ],
     [
       'Reading',
       'reading-tests.200.json',
-      (client: HttpLegacyContentClient) =>
-        client.fetchReadingTests(10, 1, REQ_ID),
+      (client: HttpLegacyContentClient) => client.fetchReadingTests(REQ_ID),
     ],
   ])(
     'still requires upstream test_id for %s full-test validation',
@@ -219,9 +577,7 @@ describe('HttpLegacyContentClient /v2', () => {
       delete first['test_id'];
       const { fetchFn } = stubFetch(JSON.stringify(payload));
 
-      await expect(
-        fetchTests(new HttpLegacyContentClient(BASE_URL, fetchFn)),
-      ).rejects.toMatchObject({
+      await expect(fetchTests(createClient(fetchFn))).rejects.toMatchObject({
         code: 'AI_SERVICE_CONTRACT_VIOLATION',
         retryable: false,
       });
@@ -232,9 +588,7 @@ describe('HttpLegacyContentClient /v2', () => {
     const { fetchFn } = stubFetch(JSON.stringify({ unexpected: true }));
 
     const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    await expect(
-      client.fetchSpeakingLibrary(10, 1, REQ_ID),
-    ).rejects.toMatchObject({
+    await expect(client.fetchSpeakingLibrary(REQ_ID)).rejects.toMatchObject({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
       retryable: false,
     });
@@ -243,18 +597,17 @@ describe('HttpLegacyContentClient /v2', () => {
   it.each([
     [
       'Listening',
-      (client: HttpLegacyContentClient) =>
-        client.fetchListeningTests(10, 1, REQ_ID),
+      (client: HttpLegacyContentClient) => client.fetchListeningTests(REQ_ID),
     ],
     [
       'Reading',
-      (client: HttpLegacyContentClient) =>
-        client.fetchReadingTests(10, 1, REQ_ID),
+      (client: HttpLegacyContentClient) => client.fetchReadingTests(REQ_ID),
     ],
   ])(
     'refuses a partial %s item as AI_SERVICE_CONTRACT_VIOLATION',
     async (_name, fetchTests) => {
       const body = JSON.stringify({
+        total_pages: 1,
         items: [
           {
             id: 1001,
@@ -269,9 +622,7 @@ describe('HttpLegacyContentClient /v2', () => {
       });
       const { fetchFn } = stubFetch(body);
 
-      await expect(
-        fetchTests(new HttpLegacyContentClient(BASE_URL, fetchFn)),
-      ).rejects.toMatchObject({
+      await expect(fetchTests(createClient(fetchFn))).rejects.toMatchObject({
         code: 'AI_SERVICE_CONTRACT_VIOLATION',
         retryable: false,
       });
@@ -283,7 +634,7 @@ describe('HttpLegacyContentClient /v2', () => {
 
     const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
     await expect(
-      client.fetchWritingTask1Templates(10, 1, REQ_ID),
+      client.fetchWritingTask1Templates(REQ_ID),
     ).rejects.toMatchObject({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
       retryable: false,
@@ -294,9 +645,7 @@ describe('HttpLegacyContentClient /v2', () => {
     const { fetchFn } = stubFetch('<html>bad gateway</html>');
 
     const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    await expect(
-      client.fetchSpeakingLibrary(10, 1, REQ_ID),
-    ).rejects.toMatchObject({
+    await expect(client.fetchSpeakingLibrary(REQ_ID)).rejects.toMatchObject({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
       retryable: false,
     });
@@ -314,9 +663,7 @@ describe('HttpLegacyContentClient /v2', () => {
       );
 
     const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    await expect(
-      client.fetchListeningTests(10, 1, REQ_ID),
-    ).rejects.toMatchObject({
+    await expect(client.fetchListeningTests(REQ_ID)).rejects.toMatchObject({
       code: 'AI_SERVICE_TIMEOUT',
       retryable: true,
     });
@@ -335,12 +682,10 @@ describe('HttpLegacyContentClient /v2', () => {
       );
 
     const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
-    await expect(client.fetchReadingTests(10, 1, REQ_ID)).rejects.toMatchObject(
-      {
-        code: 'AI_SERVICE_UNAVAILABLE',
-        downstreamStatus: 502,
-      },
-    );
+    await expect(client.fetchReadingTests(REQ_ID)).rejects.toMatchObject({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      downstreamStatus: 502,
+    });
     expect(cancelled).toBe(true);
   });
 
@@ -373,7 +718,7 @@ describe('HttpLegacyContentClient /v2', () => {
       expect(Buffer.byteLength(body)).toBe(size);
       const client = new HttpLegacyContentClient(BASE_URL, fetchBody(body));
       await expect(
-        client.fetchWritingTask1Templates(1, 1, REQ_ID),
+        client.fetchWritingTask1Templates(REQ_ID),
       ).resolves.toBeDefined();
     });
 
@@ -397,7 +742,7 @@ describe('HttpLegacyContentClient /v2', () => {
         new HttpLegacyContentClient(
           BASE_URL,
           fetchFn,
-        ).fetchWritingTask1Templates(1, 1, REQ_ID),
+        ).fetchWritingTask1Templates(REQ_ID),
       ).rejects.toMatchObject({
         code: 'AI_SERVICE_CONTRACT_VIOLATION',
         retryable: false,
@@ -419,8 +764,6 @@ describe('HttpLegacyContentClient /v2', () => {
 
       await expect(
         new HttpLegacyContentClient(BASE_URL, fetchFn).fetchSpeakingLibrary(
-          10,
-          1,
           REQ_ID,
         ),
       ).rejects.toMatchObject({
@@ -450,8 +793,6 @@ describe('HttpLegacyContentClient /v2', () => {
 
       await expect(
         new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(
-          10,
-          1,
           REQ_ID,
         ),
       ).rejects.toMatchObject({
@@ -477,8 +818,6 @@ describe('HttpLegacyContentClient /v2', () => {
 
       await expect(
         new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(
-          10,
-          1,
           REQ_ID,
         ),
       ).rejects.toMatchObject({
@@ -509,11 +848,7 @@ describe('HttpLegacyContentClient /v2', () => {
     const fetchFn: typeof undiciFetch = async () =>
       new Response('error', { status });
     await expect(
-      new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(
-        10,
-        1,
-        REQ_ID,
-      ),
+      new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(REQ_ID),
     ).rejects.toMatchObject({ code });
   });
 });

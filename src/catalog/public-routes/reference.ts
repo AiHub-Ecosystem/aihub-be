@@ -17,20 +17,22 @@ import {
   WritingTask2TemplatesResponseSchema,
 } from '@/contracts/writing/v2/templates';
 
-/** Paging query parameters for /v2 practice content collections (ADR-0130). */
+/** Accepted-and-ignored query parameters for /v2 Practice Content list routes (ADR-0284). */
 const PRACTICE_CONTENT_QUERY_PARAMETERS: readonly OpenApiParameterMetadata[] = [
   {
     name: 'limit',
     in: 'query',
     required: false,
-    description: 'Number of items to return (1..200, default 20).',
-    schema: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+    description:
+      'Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.',
+    schema: { type: 'integer', minimum: 1 },
   },
   {
     name: 'cursor',
     in: 'query',
     required: false,
-    description: 'Opaque pagination cursor from a previous page.',
+    description:
+      'Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.',
     schema: { type: 'string', minLength: 1 },
   },
 ];
@@ -83,11 +85,11 @@ export const REFERENCE_PUBLIC_ROUTES = {
       description: 'This response must not be cached.',
     },
     openApi: {
-      summary: 'List Writing Task 1 templates',
+      summary: 'Get a random Writing Task 1 template',
       includeCorrelationId: false,
       parameters: PRACTICE_CONTENT_QUERY_PARAMETERS,
       successDescription:
-        'List of Writing Task 1 templates with cursor pagination',
+        'One uniformly random Writing Task 1 template, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.',
     },
     method: 'GET',
     path: '/v2/ielts/writing/task1/templates',
@@ -108,11 +110,11 @@ export const REFERENCE_PUBLIC_ROUTES = {
       description: 'This response must not be cached.',
     },
     openApi: {
-      summary: 'List Writing Task 2 templates',
+      summary: 'Get a random Writing Task 2 template',
       includeCorrelationId: false,
       parameters: PRACTICE_CONTENT_QUERY_PARAMETERS,
       successDescription:
-        'List of Writing Task 2 templates with cursor pagination',
+        'One uniformly random Writing Task 2 template, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.',
     },
     method: 'GET',
     path: '/v2/ielts/writing/task2/templates',
@@ -133,11 +135,11 @@ export const REFERENCE_PUBLIC_ROUTES = {
       description: 'This response must not be cached.',
     },
     openApi: {
-      summary: 'List Speaking library topics',
+      summary: 'Get a random Speaking library topic',
       includeCorrelationId: false,
       parameters: PRACTICE_CONTENT_QUERY_PARAMETERS,
       successDescription:
-        'List of Speaking library topics with cursor pagination',
+        'One uniformly random Speaking library topic, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.',
     },
     method: 'GET',
     path: '/v2/ielts/speaking/library',
@@ -158,10 +160,11 @@ export const REFERENCE_PUBLIC_ROUTES = {
       description: 'This response must not be cached.',
     },
     openApi: {
-      summary: 'List Listening tests',
+      summary: 'Get a random Listening test',
       includeCorrelationId: false,
       parameters: PRACTICE_CONTENT_QUERY_PARAMETERS,
-      successDescription: 'List of Listening tests with cursor pagination',
+      successDescription:
+        'One uniformly random full Listening test, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.',
     },
     method: 'GET',
     path: '/v2/ielts/listening/tests',
@@ -182,10 +185,11 @@ export const REFERENCE_PUBLIC_ROUTES = {
       description: 'This response must not be cached.',
     },
     openApi: {
-      summary: 'List Reading tests',
+      summary: 'Get a random Reading test',
       includeCorrelationId: false,
       parameters: PRACTICE_CONTENT_QUERY_PARAMETERS,
-      successDescription: 'List of Reading tests with cursor pagination',
+      successDescription:
+        'One uniformly random full Reading test, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.',
     },
     method: 'GET',
     path: '/v2/ielts/reading/tests',

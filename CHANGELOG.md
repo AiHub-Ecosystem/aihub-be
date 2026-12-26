@@ -9,6 +9,22 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.37.0] - Unreleased
+
+### Changed
+
+- **Breaking behavior change:** The five `/v2/ielts/...` Practice Content list
+  routes (`writing/task1/templates`, `writing/task2/templates`,
+  `speaking/library`, `listening/tests`, `reading/tests`) now return one
+  uniformly random item per call (or an empty array if the upstream bank is
+  empty) with `next_cursor: null` (#2608, ADR-0284). Calls are independent, so repeats
+  are possible and the full bank cannot be traversed. `limit` and `cursor` are
+  still accepted and validated (malformed `limit`, empty `cursor`, or undeclared
+  parameters still return `400 INVALID_REQUEST`), and their values are ignored;
+  `limit=500` and any non-empty `cursor` are now accepted. Response schemas and
+  the two detail routes do not change. The OpenAPI `limit` parameter removes
+  `maximum: 200` and `default: 20` to match the accepted input range.
+
 ## [2.36.0] - Unreleased
 
 ### Changed

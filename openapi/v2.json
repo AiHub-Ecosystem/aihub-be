@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.36.0"
+    "version": "2.37.0"
   },
   "servers": [
     {
@@ -12160,7 +12160,7 @@
     "/v2/ielts/writing/task1/templates": {
       "get": {
         "operationId": "writing.v2.task1.templates",
-        "summary": "List Writing Task 1 templates",
+        "summary": "Get a random Writing Task 1 template",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12179,19 +12179,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12200,7 +12198,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Writing Task 1 templates with cursor pagination",
+            "description": "One uniformly random Writing Task 1 template, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -12365,19 +12363,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12429,7 +12425,7 @@
     "/v2/ielts/writing/task2/templates": {
       "get": {
         "operationId": "writing.v2.task2.templates",
-        "summary": "List Writing Task 2 templates",
+        "summary": "Get a random Writing Task 2 template",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12448,19 +12444,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12469,7 +12463,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Writing Task 2 templates with cursor pagination",
+            "description": "One uniformly random Writing Task 2 template, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -12630,19 +12624,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12694,7 +12686,7 @@
     "/v2/ielts/speaking/library": {
       "get": {
         "operationId": "speaking.v2.library",
-        "summary": "List Speaking library topics",
+        "summary": "Get a random Speaking library topic",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12713,19 +12705,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12734,7 +12724,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Speaking library topics with cursor pagination",
+            "description": "One uniformly random Speaking library topic, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -12897,19 +12887,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12961,7 +12949,7 @@
     "/v2/ielts/listening/tests": {
       "get": {
         "operationId": "listening.v2.tests",
-        "summary": "List Listening tests",
+        "summary": "Get a random Listening test",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12980,19 +12968,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -13001,7 +12987,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Listening tests with cursor pagination",
+            "description": "One uniformly random full Listening test, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -13164,19 +13150,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -13228,7 +13212,7 @@
     "/v2/ielts/reading/tests": {
       "get": {
         "operationId": "reading.v2.tests",
-        "summary": "List Reading tests",
+        "summary": "Get a random Reading test",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -13247,19 +13231,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -13268,7 +13250,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Reading tests with cursor pagination",
+            "description": "One uniformly random full Reading test, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -13425,19 +13407,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
