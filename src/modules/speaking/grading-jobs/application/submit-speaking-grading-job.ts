@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Value } from '@sinclair/typebox/value';
 import { ulid } from 'ulid';
 
@@ -281,7 +282,7 @@ export class SubmitSpeakingGradingJob {
           this.backlogBounds,
           this.now(),
         ),
-      monthlyQuota: environment === 'sandbox' ? null : quota,
+      monthlyQuota: environment === AIHUB_ENVIRONMENT.sandbox ? null : quota,
       hasQuotaRoom: (inFlight, monthlyUsage) =>
         hasSpeakingQuotaRoom(inFlight, quota ?? 0, monthlyUsage),
       admit: async (monthlyRequestQuota, repeatOnly) => {
@@ -299,7 +300,7 @@ export class SubmitSpeakingGradingJob {
         }
         quotaUnverified = admissionDecision.quotaUnverified === true;
 
-        if (repeatOnly === true || environment !== 'sandbox')
+        if (repeatOnly === true || environment !== AIHUB_ENVIRONMENT.sandbox)
           return { admitted: true };
         let reserved: boolean;
         try {

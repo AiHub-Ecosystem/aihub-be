@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { IdempotencyOperation } from './idempotency-operation';
@@ -28,7 +29,8 @@ export function createIdempotencyFingerprint(
       canonicalJson({
         organization_id: input.organizationId,
         operation: input.operation,
-        ...(input.environment === null || input.environment === 'production'
+        ...(input.environment === null ||
+        input.environment === AIHUB_ENVIRONMENT.production
           ? {}
           : { environment: input.environment }),
         actor_id: input.actorId,

@@ -1144,6 +1144,7 @@ model UsageRecord {
   actorId          String?  @map("actor_id")
   service          String
   operation        String
+  /// The closed set is checked by migration 0119 and validated by 0120 (#242).
   environment      String
   outcome          String
   httpStatus       Int      @map("http_status")

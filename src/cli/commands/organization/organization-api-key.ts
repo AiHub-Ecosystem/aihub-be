@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { ulid } from 'ulid';
 
 import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
@@ -20,9 +21,12 @@ export interface CreateOperatorApiKeyCliInput {
   readonly databaseUrl: string;
   readonly organizationId: string;
   readonly actorUsername: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   /** Injected by specs so the minted credential is deterministic. */
-  readonly generate?: (id: string, environment?: string) => GeneratedApiKey;
+  readonly generate?: (
+    id: string,
+    environment?: AihubEnvironment,
+  ) => GeneratedApiKey;
   readonly name: string;
   readonly scopes: readonly string[];
   readonly internal?: boolean;

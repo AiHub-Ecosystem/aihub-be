@@ -2,6 +2,7 @@ import type {
   OperationContractMap,
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { UserIdentityMode } from '@/common/request-context/request-context';
 import {
   type DispatchResult,
@@ -30,7 +31,7 @@ export interface GradingRequestMetadata {
   readonly onBeforeDownstreamSend?: () => Promise<void>;
   readonly organizationId: string;
   readonly apiKeyId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly userId: string;
   readonly identityMode?: UserIdentityMode;
   readonly scopes: readonly string[];

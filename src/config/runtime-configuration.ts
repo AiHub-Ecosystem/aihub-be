@@ -6,6 +6,10 @@ import { type TSchema, Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { internalError } from '@/common/errors/app-error';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { parseCustomerWebBaseUrl } from '@/config/customer-web-base-url';
 
 type RuntimeMode = 'development' | 'test' | 'staging' | 'production';
@@ -46,7 +50,11 @@ export const PUBLIC_API_SERVERS = [
     hostname: 'sandbox.aihubproduction.com',
     description: 'Sandbox only, for existing integrations',
   },
-] as const;
+] as const satisfies readonly {
+  readonly environment: AihubEnvironment;
+  readonly hostname: string;
+  readonly description: string;
+}[];
 
 const fields = {
   NODE_ENV: { kind: 'enum', values: MODES, defaultValue: 'production' },
@@ -1325,8 +1333,9 @@ function validateHostBindings(
         normalized === server.hostname.toLowerCase() &&
         !(
           (name === 'AIHUB_PRODUCTION_HOST' &&
-            server.environment === 'production') ||
-          (name === 'AIHUB_SANDBOX_HOST' && server.environment === 'sandbox')
+            server.environment === AIHUB_ENVIRONMENT.production) ||
+          (name === 'AIHUB_SANDBOX_HOST' &&
+            server.environment === AIHUB_ENVIRONMENT.sandbox)
         )
       ) {
         problems.push(name);

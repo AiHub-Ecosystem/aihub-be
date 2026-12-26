@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Logger } from '@nestjs/common';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
@@ -117,7 +118,7 @@ export class HttpOperationTransport<
         : builtRequest;
     const sandboxPractice =
       operation === 'writing.v2.practice-sessions.micro-exercises.create' &&
-      context.environment === 'sandbox';
+      context.environment === AIHUB_ENVIRONMENT.sandbox;
     const standardAuthorization =
       adapter.downstream === 'ai-writing' && !sandboxPractice
         ? `Bearer ${await this.tokenIssuer.mint(context, operationId)}`

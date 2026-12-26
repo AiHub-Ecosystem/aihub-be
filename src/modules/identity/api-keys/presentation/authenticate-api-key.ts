@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
@@ -105,7 +106,7 @@ function authorizeSandboxTrial(
     return;
   }
   if (
-    authorization.environment !== 'sandbox' ||
+    authorization.environment !== AIHUB_ENVIRONMENT.sandbox ||
     (operation !== 'writing.v2.task2.grade' &&
       operation !== PRACTICE_CONTENT_TRIAL_OPERATION)
   ) {

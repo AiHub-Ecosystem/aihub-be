@@ -3,6 +3,7 @@ import { AppError } from '@/common/errors/app-error';
 import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
   SANDBOX_TRIAL_SCOPE,
@@ -123,7 +124,8 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
     const hashHex = hashApiKey(credentials.value);
     // Sandbox defaults to fresh reads; Practice Content opts into its positive cache.
     const forceFresh =
-      credentials.forceFresh ?? credentials.environment === 'sandbox';
+      credentials.forceFresh ??
+      credentials.environment === AIHUB_ENVIRONMENT.sandbox;
     let record = forceFresh ? undefined : await this.getCachedRecord(hashHex);
 
     if (record === undefined) {
@@ -141,7 +143,10 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       // so Postgres confirmation decides below and the deployment-wide
       // lookup budget bounds the guesses. Sandbox additionally spends its
       // per-key budget so unrelated NAT failures do not block valid keys.
-      if (!forceFresh && credentials.environment !== 'sandbox') {
+      if (
+        !forceFresh &&
+        credentials.environment !== AIHUB_ENVIRONMENT.sandbox
+      ) {
         const currentFailures = await this.getFailureCount(
           credentials.clientIp,
         );
@@ -152,7 +157,7 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       }
 
       if (
-        credentials.environment === 'sandbox' &&
+        credentials.environment === AIHUB_ENVIRONMENT.sandbox &&
         !(await this.failureCounter
           .consumeSandboxKeyLookup(hashHex)
           .catch(() => false))
@@ -210,7 +215,7 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       environment: credentials.environment,
       scopes: effectiveScopes(record),
       rateLimitRpm: record.rateLimitRpm,
-      ...(credentials.environment === 'sandbox'
+      ...(credentials.environment === AIHUB_ENVIRONMENT.sandbox
         ? {
             sandboxRateLimitRpm: Math.min(
               record.rateLimitRpm,

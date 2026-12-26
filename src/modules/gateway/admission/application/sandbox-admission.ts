@@ -4,6 +4,7 @@ import {
   databaseUnavailableError,
   isPostgresUnavailable,
 } from '@/common/postgres/postgres-unavailable-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { requireTimeLeft } from '@/modules/gateway/dispatch/application/policy/dispatch-deadline';
 import { quotaExceededError } from '@/modules/metering/public/quota-counter';
@@ -52,7 +53,7 @@ export class SandboxAdmission {
   ) {}
 
   async admit(context: RequestContext): Promise<SandboxReservation> {
-    if (context.environment !== 'sandbox') {
+    if (context.environment !== AIHUB_ENVIRONMENT.sandbox) {
       return NO_RESERVATION;
     }
     requireTimeLeft(context);

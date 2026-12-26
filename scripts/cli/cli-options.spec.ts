@@ -4,6 +4,7 @@ import {
   CliUsageError,
   booleanOption,
   environmentOption,
+  environmentValue,
   organizationTermsOptions,
   quotaOption,
 } from './cli-options.cjs';
@@ -486,6 +487,16 @@ describe('environmentOption', () => {
   ])('rejects %s', (value) => {
     expect(() => environmentOption(options({ envs: value }), 'envs')).toThrow(
       CliUsageError,
+    );
+  });
+});
+
+describe('environmentValue', () => {
+  it('uses the source name when rejecting an invalid runtime value', () => {
+    expect(() =>
+      environmentValue('invalid', 'AIHUB_RUNTIME_DATABASE_SCOPE'),
+    ).toThrow(
+      'AIHUB_RUNTIME_DATABASE_SCOPE must be one of: development, staging, production, sandbox',
     );
   });
 });

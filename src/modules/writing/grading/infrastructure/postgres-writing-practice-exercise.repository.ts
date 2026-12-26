@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import { practiceExerciseContentEqual } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
@@ -25,6 +26,7 @@ function toSnapshot(
   row: WritingPracticeExerciseRow,
 ): WritingPracticeExerciseSnapshot {
   if (
+    !isAihubEnvironment(row.environment) ||
     !isRecord(row.meta) ||
     !Array.isArray(row.exercise) ||
     !Array.isArray(row.plannedTypes)

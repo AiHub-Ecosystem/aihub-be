@@ -45,7 +45,7 @@ const ACTOR_SCOPE = 'sandbox:learner-42';
 const FINGERPRINT = 'ab'.repeat(32);
 
 const owner = {
-  environment: 'sandbox',
+  environment: 'sandbox' as const,
   organizationId: ORGANIZATION_ID,
   endUserId: END_USER_ID,
 };
@@ -363,7 +363,7 @@ describe('writing practice exercises (real Postgres)', () => {
               {
                 organizationId: ORGANIZATION_ID,
                 operation: 'writing.practiceExercises.grades.create',
-                environment: 'sandbox',
+                environment: 'sandbox' as const,
                 idempotencyKey: `standalone-grade-${questionNo}`,
                 actorId: END_USER_ID,
                 requestBody: {
@@ -523,7 +523,7 @@ describe('writing practice exercises (real Postgres)', () => {
     ).resolves.toBeUndefined();
     await expect(
       exercises.findByIdForOwner(
-        { ...owner, environment: 'production' },
+        { ...owner, environment: 'production' as const },
         prepared.exerciseId,
       ),
     ).resolves.toBeUndefined();
@@ -848,7 +848,7 @@ describe('writing practice exercises (real Postgres)', () => {
       for (const foreign of [
         { ...owner, organizationId: OTHER_ORGANIZATION_ID },
         { ...owner, endUserId: OTHER_END_USER_ID },
-        { ...owner, environment: 'production' },
+        { ...owner, environment: 'production' as const },
       ]) {
         await expect(
           submitAttempt.execute({
@@ -972,7 +972,7 @@ describe('writing practice exercises (real Postgres)', () => {
       {
         organizationId: ORGANIZATION_ID,
         operation: 'writing.practiceExercises.grades.create',
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         idempotencyKey: 'grade-replay-subject',
         actorId: END_USER_ID,
         requestBody: { exercise_id: 'exercise-1' },
@@ -1228,7 +1228,7 @@ describe('writing practice exercises (real Postgres)', () => {
             {
               organizationId: ORGANIZATION_ID,
               operation: 'writing.practiceExercises.grades.create',
-              environment: 'sandbox',
+              environment: 'sandbox' as const,
               idempotencyKey: key,
               actorId: END_USER_ID,
               requestBody,
@@ -1299,7 +1299,7 @@ describe('writing practice exercises (real Postgres)', () => {
             {
               organizationId: ORGANIZATION_ID,
               operation: 'writing.practiceExercises.grades.create',
-              environment: 'sandbox',
+              environment: 'sandbox' as const,
               idempotencyKey: key,
               actorId: END_USER_ID,
               requestBody: { exercise_id: exerciseId, question_no: 1 },

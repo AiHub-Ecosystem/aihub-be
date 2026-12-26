@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { SpeakingAudioCleanupCandidate } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
   type SpeakingAudioEnvironment,
@@ -17,7 +18,7 @@ interface CleanupRow {
   readonly assetId: string;
   readonly organizationId: string;
   readonly endUserId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly objectKey: string;
   readonly contentType: string | null;
   readonly byteSize: number | null;
@@ -43,7 +44,7 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
         readonly {
           assetId: string;
           organizationId: string;
-          environment: string;
+          environment: AihubEnvironment;
         }[]
       >(
         `SELECT id AS "assetId", organization_id AS "organizationId", environment

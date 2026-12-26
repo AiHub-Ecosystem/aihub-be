@@ -4,6 +4,7 @@ import type { MockAgent } from 'undici/index.js';
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type {
   GradeResponse,
@@ -132,7 +133,7 @@ export function sandboxContext(signal?: AbortSignal) {
   return {
     ...context(5_000, signal),
     organizationId: 'org_sandbox',
-    environment: 'sandbox',
+    environment: AIHUB_ENVIRONMENT.sandbox,
   };
 }
 

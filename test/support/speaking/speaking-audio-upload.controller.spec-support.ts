@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -218,7 +219,7 @@ export class FakeAudioUploadRepository
 export class FakeAudioAssetStorage implements SpeakingAudioAssetStoragePort {
   clock: () => Date = () => new Date();
   readonly signed: Array<{
-    readonly environment: string;
+    readonly environment: AihubEnvironment;
     readonly objectKey: string;
     readonly contentType: string;
     readonly byteSize: number;

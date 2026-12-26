@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   BillingBasis,
   MeteringModel,
@@ -13,7 +14,7 @@ export interface UsageRecord {
   readonly actorId?: string;
   readonly service: string;
   readonly operation: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: MeteringOutcome;
   readonly httpStatus: number;
   readonly errorCode?: string;

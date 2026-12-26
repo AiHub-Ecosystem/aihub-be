@@ -138,7 +138,7 @@ function usageRecord() {
     apiKeyId: fixture.organizationA.apiKey.id,
     service: 'writing',
     operation: 'writing.task2.grade',
-    environment: 'production',
+    environment: 'production' as const,
     outcome: 'success' as const,
     httpStatus: 200,
     billableRequests: 1,
@@ -163,7 +163,7 @@ describe.each<[FaultMode, number]>([
     const usage = new PostgresUsageRepository(holder.prisma);
     const credential = {
       value: fixture.organizationA.apiKey.raw,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '198.51.100.8',
     };
 
@@ -223,7 +223,7 @@ async function callsOverSlowLink(slowMs: number) {
     const lookup = await timed(() =>
       authenticator.authenticate({
         value: fixture.organizationA.apiKey.raw,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '198.51.100.9',
       }),
     );

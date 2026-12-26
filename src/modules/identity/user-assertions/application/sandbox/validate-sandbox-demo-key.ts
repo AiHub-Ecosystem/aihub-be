@@ -1,5 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type {
   SandboxDemoEnvironment,
   SandboxDemoScope,
@@ -103,7 +104,7 @@ export class ValidateSandboxDemoKey {
       userIdentityMode:
         configured === null ? 'declared_id' : 'signed_assertion',
       allowance:
-        input.environment === 'sandbox'
+        input.environment === AIHUB_ENVIRONMENT.sandbox
           ? await this.budget.allowanceFor(input.organizationId)
           : null,
     };

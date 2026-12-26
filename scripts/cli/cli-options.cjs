@@ -153,16 +153,13 @@ function organizationTermsOptions(options) {
   return terms;
 }
 
-const ALLOWED_ENVIRONMENTS = new Set([
-  'development',
-  'staging',
-  'production',
-  'sandbox',
-]);
+const {
+  AIHUB_ENVIRONMENTS,
+} = require('../../src/common/request-context/aihub-environment.ts');
 
 /** @param {string} name @returns {string} */
 function environmentRequiredMessage(name) {
-  const valid = [...ALLOWED_ENVIRONMENTS].join(', ');
+  const valid = AIHUB_ENVIRONMENTS.join(', ');
   return `--${name} is required and must be one of: ${valid}`;
 }
 
@@ -171,19 +168,35 @@ function environmentRequiredMessage(name) {
  * every newly issued key has exactly one environment, so there is no shared
  * multi-environment prefix to issue it under.
  */
-/** @param {ReadonlyMap<string, string>} options @param {string} name @returns {string} */
+/**
+ * @param {string} value
+ * @param {string} source
+ * @returns {import('../../src/common/request-context/aihub-environment').AihubEnvironment}
+ */
+function environmentValue(value, source) {
+  const normalized = value.trim();
+  const valid = AIHUB_ENVIRONMENTS.join(', ');
+  const environment = AIHUB_ENVIRONMENTS.find(
+    (candidate) => candidate === normalized,
+  );
+  if (environment === undefined) {
+    throw new CliUsageError(`${source} must be one of: ${valid}`);
+  }
+  return environment;
+}
+
+/**
+ * @param {ReadonlyMap<string, string>} options
+ * @param {string} name
+ * @returns {import('../../src/common/request-context/aihub-environment').AihubEnvironment}
+ */
 function environmentOption(options, name) {
-  const valid = [...ALLOWED_ENVIRONMENTS].join(', ');
   const value = options.get(name)?.trim();
   // No default: a forgotten --envs must never issue a Production key (#435).
   if (value === undefined || value.length === 0) {
     throw new CliUsageError(environmentRequiredMessage(name));
   }
-  if (!ALLOWED_ENVIRONMENTS.has(value)) {
-    throw new CliUsageError(`--${name} must be one of: ${valid}`);
-  }
-
-  return value;
+  return environmentValue(value, `--${name}`);
 }
 
 module.exports = {
@@ -194,6 +207,7 @@ module.exports = {
   listOption,
   positiveIntegerOption,
   organizationTermsOptions,
+  environmentValue,
   environmentOption,
   environmentRequiredMessage,
 };

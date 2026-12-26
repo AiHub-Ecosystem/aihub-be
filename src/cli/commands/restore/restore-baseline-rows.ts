@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENTS } from '@/common/request-context/aihub-environment';
 import {
   RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,
@@ -264,7 +265,11 @@ export function requestRow(value: unknown): RestoreRequestInventoryRow {
     requestId: text(entry['requestId'], 'requests.requestId'),
     organizationId: text(entry['organizationId'], 'requests.organizationId'),
     operation: text(entry['operation'], 'requests.operation'),
-    environment: text(entry['environment'], 'requests.environment'),
+    environment: oneOf(
+      entry['environment'],
+      AIHUB_ENVIRONMENTS,
+      'requests.environment',
+    ),
     outcome: text(entry['outcome'], 'requests.outcome'),
     billableRequests: count(
       entry['billableRequests'],
@@ -284,7 +289,11 @@ export function dispatchRow(value: unknown): RestoreDispatchInventoryRow {
       'dispatchAttempts.organizationId',
     ),
     operation: text(entry['operation'], 'dispatchAttempts.operation'),
-    environment: text(entry['environment'], 'dispatchAttempts.environment'),
+    environment: oneOf(
+      entry['environment'],
+      AIHUB_ENVIRONMENTS,
+      'dispatchAttempts.environment',
+    ),
     outcome:
       entry['outcome'] === null
         ? null

@@ -5,6 +5,7 @@ import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   RequestContext,
   UserIdentityMode,
@@ -58,7 +59,7 @@ interface ContextParts {
   readonly organizationId?: string;
   readonly userId?: string;
   readonly identityMode?: UserIdentityMode;
-  readonly environment?: string;
+  readonly environment?: AihubEnvironment;
 }
 
 /** A part left out is a part the context lacks; `'  '` is present but blank. */
@@ -66,7 +67,7 @@ function requestContext({
   organizationId,
   userId,
   identityMode,
-  environment = 'test',
+  environment = 'development' as const,
 }: ContextParts): RequestContext {
   return createRequestContext({
     requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
@@ -318,7 +319,7 @@ describe('Speaking tenant identity through the HTTP dispatcher', () => {
         organizationId: 'org_test',
         userId: 'same_end_user',
         identityMode: 'declared_id',
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
       }),
     );
 
@@ -383,7 +384,7 @@ describe('Speaking tenant identity through the HTTP dispatcher', () => {
           dispatchSpeaking(
             dispatcher,
             operation,
-            requestContext({ ...parts, environment: 'sandbox' }),
+            requestContext({ ...parts, environment: 'sandbox' as const }),
           ),
         ).rejects.toMatchObject({ code });
 

@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
@@ -46,7 +47,7 @@ const SELECT_GRADE_SQL = `
 interface GradeRow {
   readonly grade_id: string;
   readonly exercise_id: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly organization_id: string;
   readonly end_user_id: string;
   readonly question_no: number;

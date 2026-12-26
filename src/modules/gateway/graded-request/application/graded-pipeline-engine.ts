@@ -7,6 +7,7 @@ import {
   backgroundWorkStarted,
 } from '@/common/http/runtime/background-work-tracker';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   invalidDeclaredUserId,
   isEndUserId,
@@ -161,7 +162,9 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         throw invalidDeclaredUserId();
       }
       const requestEnvironment: OperationEnvironment =
-        authenticated.environment === 'sandbox' ? 'sandbox' : 'production';
+        authenticated.environment === AIHUB_ENVIRONMENT.sandbox
+          ? 'sandbox'
+          : 'production';
 
       const admissionIdempotencyKey = idempotencyKeyForAdmission(
         operation,

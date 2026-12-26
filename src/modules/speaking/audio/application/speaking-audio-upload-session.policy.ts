@@ -5,6 +5,7 @@ import {
   storageUnavailable,
   uploadNotFound,
 } from '@/common/errors/upload-errors';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   SPEAKING_AUDIO_MAX_BYTES,
   SPEAKING_AUDIO_MIN_BYTES,
@@ -44,7 +45,10 @@ function notFound(): AppError {
 function isSpeakingEnvironment(
   value: string | undefined,
 ): value is SpeakingAudioEnvironment {
-  return value === 'production' || value === 'sandbox';
+  return (
+    value === AIHUB_ENVIRONMENT.production ||
+    value === AIHUB_ENVIRONMENT.sandbox
+  );
 }
 
 export function organizationOf(owner: {

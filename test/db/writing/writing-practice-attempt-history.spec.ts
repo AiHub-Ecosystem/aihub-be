@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { Pool } from 'pg';
 
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
@@ -18,7 +19,7 @@ const OTHER_ORG_EXERCISE_ID = 'exercise-history-other-org';
 const PRODUCTION_EXERCISE_ID = 'exercise-history-production';
 
 const owner = {
-  environment: 'sandbox',
+  environment: 'sandbox' as const,
   organizationId: ORGANIZATION_ID,
   endUserId: END_USER_ID,
 } as const;
@@ -50,7 +51,7 @@ beforeEach(async () => {
 async function insertExercise(
   exerciseId: string,
   exerciseOwner: {
-    environment: string;
+    environment: AihubEnvironment;
     organizationId: string;
     endUserId: string;
   },
@@ -76,7 +77,7 @@ async function insertAttempt(input: {
   attemptId: string;
   exerciseId: string;
   exerciseOwner: {
-    environment: string;
+    environment: AihubEnvironment;
     organizationId: string;
     endUserId: string;
   };
@@ -113,7 +114,7 @@ async function insertGrade(input: {
   gradeId: string;
   exerciseId: string;
   exerciseOwner: {
-    environment: string;
+    environment: AihubEnvironment;
     organizationId: string;
     endUserId: string;
   };
@@ -194,7 +195,7 @@ describe('writing practice attempt history (real Postgres)', () => {
     });
     await insertExercise(PRODUCTION_EXERCISE_ID, {
       ...owner,
-      environment: 'production',
+      environment: 'production' as const,
     });
     for (const exerciseId of [
       EXERCISE_ID,
@@ -208,7 +209,7 @@ describe('writing practice attempt history (real Postgres)', () => {
           exerciseId === OTHER_ORG_EXERCISE_ID
             ? { ...owner, organizationId: OTHER_ORGANIZATION_ID }
             : exerciseId === PRODUCTION_EXERCISE_ID
-              ? { ...owner, environment: 'production' }
+              ? { ...owner, environment: 'production' as const }
               : owner,
         serverReceiptTime: '2026-01-01T00:00:00.000Z',
       });
@@ -243,7 +244,7 @@ describe('writing practice attempt history (real Postgres)', () => {
     ).resolves.toEqual([]);
     await expect(
       attempts.listForExercise(
-        { ...owner, environment: 'production' },
+        { ...owner, environment: 'production' as const },
         EXERCISE_ID,
         undefined,
         10,
@@ -256,7 +257,7 @@ describe('writing practice attempt history (real Postgres)', () => {
       ...owner,
       organizationId: OTHER_ORGANIZATION_ID,
     };
-    const productionOwner = { ...owner, environment: 'production' };
+    const productionOwner = { ...owner, environment: 'production' as const };
     await insertExercise(EXERCISE_ID, owner);
     await insertExercise(OTHER_ORG_EXERCISE_ID, otherSubject);
     await insertExercise(PRODUCTION_EXERCISE_ID, productionOwner);

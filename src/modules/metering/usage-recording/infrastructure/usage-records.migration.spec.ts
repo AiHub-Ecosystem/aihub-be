@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { AIHUB_ENVIRONMENTS } from '@/common/request-context/aihub-environment';
+
 describe('usage records migration', () => {
   it('creates durable one-row-per-request evidence and billing indexes', async () => {
     const migration = await readFile(
@@ -38,5 +40,35 @@ describe('usage records migration', () => {
     expect(migration).toContain(
       'ALTER TABLE usage_records\n  ADD COLUMN recovered_at timestamptz',
     );
+  });
+
+  it('checks usage_records.environment against the declared set without a deploy-time scan (#242)', async () => {
+    const addCheck = await readFile(
+      join(
+        __dirname,
+        '../../../../../prisma/migrations/0119_usage_records_environment_check/migration.sql',
+      ),
+      'utf8',
+    );
+    const validateCheck = await readFile(
+      join(
+        __dirname,
+        '../../../../../prisma/migrations/0120_validate_usage_records_environment_check/migration.sql',
+      ),
+      'utf8',
+    );
+
+    const declared = addCheck.match(
+      /CHECK \(environment IN \(([^)]+)\)\) NOT VALID/,
+    );
+    expect(declared).not.toBeNull();
+    const constraintValues = [
+      ...(declared?.[1] ?? '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(constraintValues).toEqual([...AIHUB_ENVIRONMENTS]);
+    expect(validateCheck).toContain(
+      'VALIDATE CONSTRAINT usage_records_environment_check',
+    );
+    expect(addCheck).not.toContain('VALIDATE CONSTRAINT');
   });
 });

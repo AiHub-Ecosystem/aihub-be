@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 
 import { Pool } from 'pg';
 
@@ -74,7 +75,7 @@ afterAll(async () => {
   ]);
 });
 
-async function stepStatus(environment: string, step: string) {
+async function stepStatus(environment: AihubEnvironment, step: string) {
   const { rows } = await pool.query<{ status: string }>(
     `SELECT status FROM end_user_erasure_steps
      WHERE operation_id = $1 AND environment = $2 AND step_name = $3`,

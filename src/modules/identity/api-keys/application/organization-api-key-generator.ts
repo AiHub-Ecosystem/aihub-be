@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   type GeneratedApiKey,
   apiKeyDisplayPrefix,
@@ -21,7 +22,10 @@ export function hashApiKey(value: string): string {
  * secret, the environment prefix, the hash and the display prefix. Both key
  * families call it, so a change to entropy or format reaches both.
  */
-function mintApiKey(id: string, environment?: string): GeneratedApiKey {
+function mintApiKey(
+  id: string,
+  environment?: AihubEnvironment,
+): GeneratedApiKey {
   let value = BigInt(`0x${randomBytes(32).toString('hex')}`);
   let secret = '';
   while (value > 0n) {
@@ -47,7 +51,7 @@ function mintApiKey(id: string, environment?: string): GeneratedApiKey {
 
 export function generateApiKey(
   id: string,
-  environment?: string,
+  environment?: AihubEnvironment,
 ): GeneratedApiKey {
   return mintApiKey(id, environment);
 }
@@ -55,7 +59,7 @@ export function generateApiKey(
 /** Same-millisecond `ak_` order follows mint order within this process only. */
 export function generateOrganizationApiKey(
   now: Date = new Date(),
-  environment?: string,
+  environment?: AihubEnvironment,
 ): GeneratedApiKey {
   return mintApiKey(nextOrganizationApiKeyId(now), environment);
 }

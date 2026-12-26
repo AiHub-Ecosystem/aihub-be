@@ -1,5 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   MeteringFinalizeInput,
   MeteringModel,
@@ -38,7 +39,7 @@ export interface MeteringEvidence {
   readonly operation: OperationId;
   readonly organizationId: string;
   readonly apiKeyId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   actorId?: string;
   downstreamMs?: number;
   aiProcessingMs?: number;
@@ -139,7 +140,7 @@ export function openMeteringEvidence(
     readonly operation: OperationId;
     readonly organizationId: string;
     readonly apiKeyId: string;
-    readonly environment: string;
+    readonly environment: AihubEnvironment;
   },
 ): void {
   request.aihubMetering ??= { ...identity, settled: false };

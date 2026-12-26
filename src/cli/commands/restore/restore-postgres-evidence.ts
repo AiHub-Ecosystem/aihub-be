@@ -1,6 +1,7 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
+import { AIHUB_ENVIRONMENTS } from '@/common/request-context/aihub-environment';
 import {
   RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,
@@ -13,7 +14,7 @@ import {
   type RestoreSandboxReservation,
   type RestoreUsageCount,
 } from './restore-baseline';
-import { billingAdjustmentTarget } from './restore-baseline-fields';
+import { billingAdjustmentTarget, oneOf } from './restore-baseline-fields';
 import { sandboxInventory } from './restore-evidence-report';
 
 /**
@@ -295,7 +296,11 @@ export async function readRestoreUsageEvidence(
         requestId: text(entry['request_id'], 'request_id'),
         organizationId: text(entry['organization_id'], 'organization_id'),
         operation: text(entry['operation'], 'operation'),
-        environment: text(entry['environment'], 'environment'),
+        environment: oneOf(
+          entry['environment'],
+          AIHUB_ENVIRONMENTS,
+          'environment',
+        ),
         outcome: text(entry['outcome'], 'outcome'),
         billableRequests: count(
           entry['billable_requests'],
@@ -331,7 +336,11 @@ export async function readRestoreUsageEvidence(
         requestId: text(entry['request_id'], 'request_id'),
         organizationId: text(entry['organization_id'], 'organization_id'),
         operation: text(entry['operation'], 'operation'),
-        environment: text(entry['environment'], 'environment'),
+        environment: oneOf(
+          entry['environment'],
+          AIHUB_ENVIRONMENTS,
+          'environment',
+        ),
         outcome:
           entry['outcome'] === null ? null : text(entry['outcome'], 'outcome'),
         createdAt: iso(entry['created_at'], 'created_at'),

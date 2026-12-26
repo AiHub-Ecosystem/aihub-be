@@ -75,7 +75,7 @@ async function finalizeSuccess(): Promise<string> {
     organizationId: ORGANIZATION_A,
     apiKeyId: fixture.organizationA.apiKey.id,
     operation: 'writing.task2.grade',
-    environment: 'production',
+    environment: 'production' as const,
     outcome: 'success',
     httpStatus: 200,
     totalMs: 5,
@@ -167,7 +167,7 @@ describe('Speaking result-ownership write while PostgreSQL fails', () => {
   function owner() {
     return {
       organizationId: ORGANIZATION_A,
-      environment: 'production',
+      environment: 'production' as const,
       endUserId: `user_${randomUUID()}`,
     };
   }

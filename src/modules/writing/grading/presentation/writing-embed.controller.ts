@@ -1,3 +1,4 @@
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Controller, Get, Inject, Query, Req, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 
@@ -189,7 +190,8 @@ export class WritingEmbedController {
   ): 'production' | 'sandbox' | undefined {
     try {
       const environment = resolveAihubEnvironment(request, this.config);
-      return environment === 'production' || environment === 'sandbox'
+      return environment === AIHUB_ENVIRONMENT.production ||
+        environment === AIHUB_ENVIRONMENT.sandbox
         ? environment
         : undefined;
     } catch {

@@ -106,7 +106,7 @@ function controllerWithDispatch(providerFailure?: {
 }
 
 const owner = {
-  environment: 'sandbox',
+  environment: 'sandbox' as const,
   organizationId: 'org_acme',
   endUserId: 'learner_42',
 };
@@ -141,7 +141,7 @@ function seedShortWritingExercise(
 
 const request = {
   aihubAuth: {
-    environment: 'sandbox',
+    environment: 'sandbox' as const,
     organizationId: 'org_acme',
     apiKeyId: 'key_1',
     scopes: ['writing.exercise'],
@@ -257,7 +257,7 @@ describe('WritingExerciseController', () => {
   it('maps a stored short-writing question without accepting client content', async () => {
     const { controller, calls, exercises, grades } = controllerWithDispatch();
     const owner = {
-      environment: 'sandbox',
+      environment: 'sandbox' as const,
       organizationId: 'org_acme',
       endUserId: 'learner_42',
     };

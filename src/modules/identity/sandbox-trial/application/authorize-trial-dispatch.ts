@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { TrialDispatchAuthorization } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import {
@@ -29,7 +30,7 @@ export function authorizeTrialDispatch(
   return (context): Promise<void> | undefined => {
     if (
       organizationId === undefined ||
-      context.environment !== 'sandbox' ||
+      context.environment !== AIHUB_ENVIRONMENT.sandbox ||
       context.organizationId !== organizationId
     )
       return undefined;

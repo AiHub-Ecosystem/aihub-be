@@ -58,7 +58,7 @@ it.each([0, 1] as const)(
       jobId: `sgj_${ulid()}`,
       organizationId: `org_${ulid()}`,
       endUserId: 'learner',
-      environment: 'production',
+      environment: 'production' as const,
       identityMode: 'signed_assertion',
       apiKeyId: 'ak_worker',
       maxConcurrent: 2,
@@ -165,7 +165,7 @@ it.each([0, 1] as const)(
       );
       expect(await repository.releaseExpiredLeases(now)).toContainEqual({
         jobId: job.jobId,
-        environment: 'production',
+        environment: 'production' as const,
       });
       const secondRun = worker(1);
       runs.push(secondRun);
@@ -278,7 +278,7 @@ it('refuses a second acquire for one live permit identity and keeps the first le
   await other.lease.release();
 });
 
-it.each(['production', 'sandbox'])(
+it.each(['production', 'sandbox'] as const)(
   'keeps the previous %s hold when a refresh is refused at capacity',
   async (environment) => {
     const request = {
@@ -302,7 +302,7 @@ it.each(['production', 'sandbox'])(
   },
 );
 
-it.each(['production', 'sandbox'])(
+it.each(['production', 'sandbox'] as const)(
   'reclaims an abandoned %s hold at the stale boundary without granting its old owner release rights',
   async (environment) => {
     let time = 2_000_000_000_000;
@@ -352,13 +352,13 @@ it('shares the Sandbox ceiling across Organizations even when they use the same 
     organizationId: `org_${randomUUID()}`,
     requestId: 'req_shared',
     maxConcurrent: 99,
-    environment: 'sandbox',
+    environment: 'sandbox' as const,
   }));
   const extra = {
     organizationId: `org_${randomUUID()}`,
     requestId: 'req_shared',
     maxConcurrent: 99,
-    environment: 'sandbox',
+    environment: 'sandbox' as const,
   };
   const holds = [];
   try {

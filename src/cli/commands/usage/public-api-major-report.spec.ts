@@ -21,7 +21,7 @@ class FakeRepository implements PublicApiMajorUsageRepositoryPort {
       coverageStartDay: '2026-10-05',
       totals: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           requestCount: 10,
           failureCount: 2,
@@ -31,7 +31,7 @@ class FakeRepository implements PublicApiMajorUsageRepositoryPort {
       ],
       organizations: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           organizationId: 'org_a',
           requestCount: 7,
@@ -40,7 +40,7 @@ class FakeRepository implements PublicApiMajorUsageRepositoryPort {
       ],
       unattributed: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           major: 1,
           callerKind: 'bearer',
           requestCount: 3,
@@ -49,13 +49,13 @@ class FakeRepository implements PublicApiMajorUsageRepositoryPort {
       ],
       collectors: [
         {
-          environment: 'production',
+          environment: 'production' as const,
           startedAt: new Date('2026-10-20T08:00:00.000Z'),
           coveredThrough: new Date('2026-10-28T12:58:40.000Z'),
           stoppedCleanlyAt: null,
         },
         {
-          environment: 'sandbox',
+          environment: 'sandbox' as const,
           startedAt: new Date('2026-09-30T08:00:00.000Z'),
           coveredThrough: new Date('2026-10-28T12:58:40.000Z'),
           stoppedCleanlyAt: null,
@@ -77,7 +77,7 @@ describe('public API major report CLI boundary', () => {
 
     await runPublicApiMajorReportCommand({
       databaseUrl: 'postgres://test',
-      environment: 'production',
+      environment: 'production' as const,
       from: '2026-10-01',
       to: '2026-10-29',
       now,
@@ -94,7 +94,7 @@ describe('public API major report CLI boundary', () => {
         event: 'public_api_major_total',
         window_from: '2026-10-01',
         window_to: '2026-10-29',
-        environment: 'production',
+        environment: 'production' as const,
         major: 1,
         request_count: 10,
         failure_count: 2,
@@ -105,7 +105,7 @@ describe('public API major report CLI boundary', () => {
         event: 'public_api_major_unattributed',
         window_from: '2026-10-01',
         window_to: '2026-10-29',
-        environment: 'production',
+        environment: 'production' as const,
         major: 1,
         caller_kind: 'bearer',
         request_count: 3,
@@ -115,7 +115,7 @@ describe('public API major report CLI boundary', () => {
         event: 'public_api_major_organization',
         window_from: '2026-10-01',
         window_to: '2026-10-29',
-        environment: 'production',
+        environment: 'production' as const,
         major: 1,
         organization_id: 'org_a',
         request_count: 7,
@@ -125,7 +125,7 @@ describe('public API major report CLI boundary', () => {
         event: 'public_api_major_coverage',
         window_from: '2026-10-01',
         window_to: '2026-10-29',
-        environment: 'production',
+        environment: 'production' as const,
         verdict: 'inconclusive',
         inconclusive_days: [
           '2026-10-01',
@@ -155,7 +155,7 @@ describe('public API major report CLI boundary', () => {
         event: 'public_api_major_coverage',
         window_from: '2026-10-01',
         window_to: '2026-10-29',
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         verdict: 'complete',
         inconclusive_days: [],
         unclean_exits: [],
@@ -177,7 +177,7 @@ describe('public API major report CLI boundary', () => {
     await expect(
       runPublicApiMajorReportCommand({
         databaseUrl: 'postgres://test',
-        environment: 'production',
+        environment: 'production' as const,
         from: '2026-10-29',
         to: '2026-10-01',
         now,
@@ -202,7 +202,7 @@ describe('public API major report CLI boundary', () => {
     await expect(
       runPublicApiMajorReportCommand({
         databaseUrl: 'postgres://test',
-        environment: 'production',
+        environment: 'production' as const,
         from: '2026-10-01',
         to: '2026-10-29',
         now,

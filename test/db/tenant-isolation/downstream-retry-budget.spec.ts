@@ -412,8 +412,12 @@ describe('RedisDownstreamRetryBudget service bucket Lua', () => {
       } as const;
       let admittedRetries = 0;
       const tiers = [
-        { environment: 'production', client: gateway, raw: redis },
-        { environment: 'sandbox', client: sandbox.gateway, raw: sandbox.raw },
+        { environment: 'production' as const, client: gateway, raw: redis },
+        {
+          environment: 'sandbox' as const,
+          client: sandbox.gateway,
+          raw: sandbox.raw,
+        },
       ].map((tier) => {
         const httpClient = new DownstreamHttpClient(
           `http://127.0.0.1:${address.port}`,

@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   Counter,
   Gauge,
@@ -144,7 +145,7 @@ export function setFairQueueDepthSource(
 
 export function recordFairQueueWait(
   origin: string,
-  environment: string,
+  environment: AihubEnvironment | 'unknown',
   seconds: number,
 ): void {
   fairQueueWait.observe({ origin, environment }, seconds);

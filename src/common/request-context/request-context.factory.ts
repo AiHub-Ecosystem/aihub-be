@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { RequestContext, UserIdentityMode } from './request-context';
 
 // At least the largest operation timeout (Speaking /v2 question grading, 300 s);
@@ -11,7 +12,7 @@ export interface RequestContextInput {
   readonly deadlineMs: number;
   readonly organizationId?: string;
   readonly apiKeyId?: string;
-  readonly environment?: string;
+  readonly environment?: AihubEnvironment;
   readonly userId?: string;
   readonly identityMode?: UserIdentityMode;
   readonly idempotencyKey?: string;

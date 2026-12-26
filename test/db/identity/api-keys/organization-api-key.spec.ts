@@ -796,7 +796,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
     );
     const credentials = {
       value: key.raw,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '198.51.100.9',
       forceFresh: true,
     };
@@ -986,7 +986,7 @@ describe('organization API key rotation against PostgreSQL', () => {
     await expect(
       authenticator.authenticate({
         value: retired.raw,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '198.51.100.7',
       }),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -1047,14 +1047,14 @@ describe('organization API key rotation against PostgreSQL', () => {
     await expect(
       authenticator.authenticate({
         value: replacement.raw,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '198.51.100.7',
       }),
     ).resolves.toMatchObject({ allowedEnvironments: ['sandbox'] });
     await expect(
       authenticator.authenticate({
         value: replacement.raw,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '198.51.100.7',
       }),
     ).rejects.toMatchObject({ code: 'ENVIRONMENT_NOT_ALLOWED' });
@@ -1329,7 +1329,7 @@ describe('organization API key revocation against PostgreSQL', () => {
     await expect(
       authenticator.authenticate({
         value: key.raw,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '198.51.100.9',
       }),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });

@@ -15,7 +15,7 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
   const otherOrganizationId = `org_${ulid()}`;
   const base: SpeakingV2ResultOwner = {
     organizationId: `org_${ulid()}`,
-    environment: 'production',
+    environment: 'production' as const,
     endUserId: 'Learner-A',
   };
 
@@ -40,7 +40,7 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
     ];
     const kinds: readonly SpeakingV2ResultKind[] = ['response', 'part', 'test'];
     for (const owner of [target, ...others]) {
-      for (const environment of ['production', 'sandbox']) {
+      for (const environment of ['production', 'sandbox'] as const) {
         for (const kind of kinds) {
           await repository.record({ ...owner, environment }, kind, id);
         }
@@ -51,7 +51,7 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
     await expect(repository.eraseByEndUser(target, 4)).resolves.toBe(2);
     await expect(repository.eraseByEndUser(target, 4)).resolves.toBe(0);
     for (const owner of [target, ...others]) {
-      for (const environment of ['production', 'sandbox']) {
+      for (const environment of ['production', 'sandbox'] as const) {
         for (const kind of kinds) {
           await expect(
             repository.findOwnedIds({ ...owner, environment }, kind, [id]),
@@ -94,9 +94,11 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
       ]),
     ).resolves.toEqual([]);
     await expect(
-      repository.findOwnedIds({ ...base, environment: 'sandbox' }, 'response', [
-        id,
-      ]),
+      repository.findOwnedIds(
+        { ...base, environment: 'sandbox' as const },
+        'response',
+        [id],
+      ),
     ).resolves.toEqual([]);
 
     await repository.record(
@@ -110,7 +112,7 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
       id,
     );
     await repository.record(
-      { ...base, environment: 'sandbox' },
+      { ...base, environment: 'sandbox' as const },
       'response',
       id,
     );
@@ -120,9 +122,11 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
       ]),
     ).resolves.toEqual([id]);
     await expect(
-      repository.findOwnedIds({ ...base, environment: 'sandbox' }, 'response', [
-        id,
-      ]),
+      repository.findOwnedIds(
+        { ...base, environment: 'sandbox' as const },
+        'response',
+        [id],
+      ),
     ).resolves.toEqual([id]);
     const rows = await client.$queryRawUnsafe<readonly { count: bigint }[]>(
       `SELECT count(*) AS count FROM speaking_v2_result_ownership
