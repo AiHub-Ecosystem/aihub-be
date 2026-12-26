@@ -225,7 +225,7 @@ describe('Speaking v2 HTTP flow', () => {
       });
 
       it('refuses a result for another resource and records no ownership', async () => {
-        harness.aggregationIdOverride = 'other-organization-result';
+        harness.resultIdOverride = 'other-organization-result';
         const record = jest.spyOn(harness.ownership, 'record');
 
         const response = await send(payload);

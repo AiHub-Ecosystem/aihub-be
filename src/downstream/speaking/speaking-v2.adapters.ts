@@ -130,7 +130,11 @@ export const speakingV2ResponseGetAdapter: DownstreamAdapterFor<'speaking.v2.res
         ),
         context,
       ),
-    parseResponse: (response) => parseSpeakingV2QuestionResult(response.body),
+    parseResponse({ body }, input) {
+      const result = parseSpeakingV2QuestionResult(body);
+      requireRequestedResult(body, 'response_id', input?.response_id);
+      return result;
+    },
     parseError,
   };
 
@@ -146,7 +150,11 @@ export const speakingV2PartGetAdapter: DownstreamAdapterFor<'speaking.v2.part-ge
         ),
         context,
       ),
-    parseResponse: (response) => parseSpeakingV2PartResult(response.body),
+    parseResponse({ body }, input) {
+      const result = parseSpeakingV2PartResult(body);
+      requireRequestedResult(body, 'part_result_id', input?.part_result_id);
+      return result;
+    },
     parseError,
   };
 
@@ -162,6 +170,10 @@ export const speakingV2TestGetAdapter: DownstreamAdapterFor<'speaking.v2.test-ge
         ),
         context,
       ),
-    parseResponse: (response) => parseSpeakingV2TestResult(response.body),
+    parseResponse({ body }, input) {
+      const result = parseSpeakingV2TestResult(body);
+      requireRequestedResult(body, 'test_id', input?.test_id);
+      return result;
+    },
     parseError,
   };

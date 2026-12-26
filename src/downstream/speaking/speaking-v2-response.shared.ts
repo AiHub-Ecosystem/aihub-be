@@ -198,19 +198,20 @@ export function validateSpeakingV2Result(
 }
 
 /**
- * Refuses an aggregation that identifies another Part or Test than the one
- * requested (#2301): it may belong to another Organization. The provider's own
- * value is compared, not the parsed one, because parsing drops invisible
- * characters and would make two different IDs equal.
+ * Refuses a result that identifies another response, Part or Test than the one
+ * requested (#2301 for aggregation, #2173 for stored-result reads): it may
+ * belong to another Organization. The provider's own value is compared, not
+ * the parsed one, because parsing drops invisible characters and would make
+ * two different IDs equal.
  */
 export function requireRequestedResult(
   rawBody: unknown,
-  idField: 'part_result_id' | 'test_id',
+  idField: 'response_id' | 'part_result_id' | 'test_id',
   requestedId: string | undefined,
 ): void {
   if (requestedId === undefined) {
     throw internalError(
-      `Speaking v2 aggregation adapter requires the requested ${idField} to parse a response`,
+      `Speaking v2 adapter requires the requested ${idField} to parse a response`,
     );
   }
   const data = isRecord(rawBody) ? rawBody['data'] : undefined;

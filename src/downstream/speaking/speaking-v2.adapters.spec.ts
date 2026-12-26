@@ -2,10 +2,13 @@ import { Blob } from 'node:buffer';
 
 import { AppError } from '@/common/errors/app-error';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import { aggregationResultFor } from '../../../test/support/speaking/speaking-v2-fixtures';
+import { resultWithId } from '../../../test/support/speaking/speaking-v2-fixtures';
 import {
+  speakingV2PartGetAdapter,
   speakingV2PartGradingAdapter,
   speakingV2QuestionGradingAdapter,
+  speakingV2ResponseGetAdapter,
+  speakingV2TestGetAdapter,
   speakingV2TestGradingAdapter,
 } from './speaking-v2.adapters';
 
@@ -93,13 +96,13 @@ describe('Speaking /v2 request test_type spelling', () => {
   });
 });
 
-describe('Speaking /v2 aggregation result identity', () => {
+describe('Speaking /v2 result identity', () => {
   const parsePart = (requested: string, returned: unknown) =>
     speakingV2PartGradingAdapter.parseResponse(
       {
         status: 200,
         headers: {},
-        body: aggregationResultFor(
+        body: resultWithId(
           'grading-v2-part-post.200.json',
           'part_result_id',
           returned,
@@ -112,7 +115,7 @@ describe('Speaking /v2 aggregation result identity', () => {
       {
         status: 200,
         headers: {},
-        body: aggregationResultFor(
+        body: resultWithId(
           'grading-v2-test-post.200.json',
           'test_id',
           returned,
@@ -120,11 +123,47 @@ describe('Speaking /v2 aggregation result identity', () => {
       },
       { test_id: requested, part_result_ids: ['part-1'] },
     ).meta.test_id;
+  const ok = (body: Record<string, unknown>) => ({
+    status: 200,
+    headers: {},
+    body,
+  });
+  const getResponse = (requested: string, returned: unknown) =>
+    speakingV2ResponseGetAdapter.parseResponse(
+      ok(
+        resultWithId(
+          'grading-v2-question-get.200.json',
+          'response_id',
+          returned,
+        ),
+      ),
+      { response_id: requested },
+    ).meta.response_id;
+  const getPart = (requested: string, returned: unknown) =>
+    speakingV2PartGetAdapter.parseResponse(
+      ok(
+        resultWithId(
+          'grading-v2-part-get.200.json',
+          'part_result_id',
+          returned,
+        ),
+      ),
+      { part_result_id: requested },
+    ).meta.part_result_id;
+  const getTest = (requested: string, returned: unknown) =>
+    speakingV2TestGetAdapter.parseResponse(
+      ok(resultWithId('grading-v2-test-get.200.json', 'test_id', returned)),
+      { test_id: requested },
+    ).meta.test_id;
 
   describe.each([
-    ['part_result_id', parsePart],
-    ['test_id', parseTest],
-  ])('%s', (idField, parse) => {
+    ['Part grading', 'part_result_id', parsePart],
+    ['Test grading', 'test_id', parseTest],
+    // #2173: a stored-result read is bound to its path ID the same way.
+    ['response GET', 'response_id', getResponse],
+    ['Part GET', 'part_result_id', getPart],
+    ['Test GET', 'test_id', getTest],
+  ])('%s %s', (_operation, idField, parse) => {
     it('accepts the requested ID', () => {
       expect(parse('mine', 'mine')).toBe('mine');
     });
@@ -159,4 +198,45 @@ describe('Speaking /v2 aggregation result identity', () => {
   it('refuses a Test result that names no Test', () => {
     expect(() => parseTest('mine', null)).toThrow(AppError);
   });
+
+  it.each([
+    ['response GET', getResponse],
+    ['Part GET', getPart],
+    ['Test GET', getTest],
+  ])('refuses a %s result that names no resource', (_operation, parse) => {
+    expect(() => parse('mine', null)).toThrow(AppError);
+  });
+
+  it.each([
+    [
+      'response GET',
+      speakingV2ResponseGetAdapter,
+      'grading-v2-question-get.200.json',
+      'response_id',
+    ],
+    [
+      'Part GET',
+      speakingV2PartGetAdapter,
+      'grading-v2-part-get.200.json',
+      'part_result_id',
+    ],
+    [
+      'Test GET',
+      speakingV2TestGetAdapter,
+      'grading-v2-test-get.200.json',
+      'test_id',
+    ],
+  ] as const)(
+    'fails closed when the %s parser is not given the requested ID',
+    (_operation, adapter, fixture, idField) => {
+      let thrown: unknown;
+      try {
+        adapter.parseResponse(ok(resultWithId(fixture, idField, 'mine')));
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toMatchObject({ code: 'INTERNAL_ERROR' });
+    },
+  );
 });

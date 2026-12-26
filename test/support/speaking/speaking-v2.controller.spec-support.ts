@@ -37,7 +37,7 @@ import { aiSpeakingFixture } from '../fixtures/json-fixtures';
 import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import {
-  aggregationResultFor,
+  resultWithId,
   currentSpeakingV2Fixture,
 } from './speaking-v2-fixtures';
 
@@ -157,8 +157,8 @@ export class SpeakingV2Harness {
   outboundJson: Record<string, unknown> | undefined;
   outboundHeaders: unknown;
   providerCalls = 0;
-  /** Makes the provider answer an aggregation with another resource's ID. */
-  aggregationIdOverride: string | undefined;
+  /** Makes the provider answer a result with another resource's ID. */
+  resultIdOverride: string | undefined;
   ownership!: FakeResultOwnership;
   monthlyRequestQuota: number | null = null;
   rateLimitRpm = 60;
@@ -200,11 +200,23 @@ export class SpeakingV2Harness {
     idField: 'part_result_id' | 'test_id',
   ): void {
     this.provider('POST', path, 200, () =>
-      aggregationResultFor(
+      resultWithId(
         fixture,
         idField,
-        this.aggregationIdOverride ?? this.outboundJson?.[idField],
+        this.resultIdOverride ?? this.outboundJson?.[idField],
       ),
+    );
+  }
+
+  /** Answers a stored-result read with the ID in its path. */
+  private storedResultProvider(
+    collection: 'responses' | 'parts' | 'tests',
+    id: string,
+    fixture: string,
+    idField: 'response_id' | 'part_result_id' | 'test_id',
+  ): void {
+    this.provider('GET', `/api/v2/speaking/${collection}/${id}`, 200, () =>
+      resultWithId(fixture, idField, this.resultIdOverride ?? id),
     );
   }
 
@@ -262,23 +274,23 @@ export class SpeakingV2Harness {
       'grading-v2-test-post.200.json',
       'test_id',
     );
-    this.provider(
-      'GET',
-      '/api/v2/speaking/responses/resp-1',
-      200,
-      currentSpeakingV2Fixture('grading-v2-question-get.200.json'),
+    this.storedResultProvider(
+      'responses',
+      'resp-1',
+      'grading-v2-question-get.200.json',
+      'response_id',
     );
-    this.provider(
-      'GET',
-      '/api/v2/speaking/parts/part-1',
-      200,
-      currentSpeakingV2Fixture('grading-v2-part-get.200.json'),
+    this.storedResultProvider(
+      'parts',
+      'part-1',
+      'grading-v2-part-get.200.json',
+      'part_result_id',
     );
-    this.provider(
-      'GET',
-      '/api/v2/speaking/tests/test-1',
-      200,
-      currentSpeakingV2Fixture('grading-v2-test-get.200.json'),
+    this.storedResultProvider(
+      'tests',
+      'test-1',
+      'grading-v2-test-get.200.json',
+      'test_id',
     );
     this.provider(
       'GET',
@@ -428,7 +440,7 @@ export class SpeakingV2Harness {
     this.outboundJson = undefined;
     this.outboundHeaders = undefined;
     this.providerCalls = 0;
-    this.aggregationIdOverride = undefined;
+    this.resultIdOverride = undefined;
     this.monthlyRequestQuota = null;
     this.rateLimitRpm = 60;
     this.maxConcurrent = 2;
