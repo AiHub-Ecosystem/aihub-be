@@ -14,6 +14,10 @@ export interface RegistrationInput {
   readonly email: string;
   readonly username: string;
   readonly password: string;
+  readonly legalAcceptance?: {
+    readonly termsOfServiceVersion: string;
+    readonly privacyPolicyVersion: string;
+  };
 }
 
 export interface NormalizedRegistration {

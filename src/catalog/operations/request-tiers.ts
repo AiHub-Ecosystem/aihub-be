@@ -77,6 +77,7 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'auth.logout': 'critical',
   'auth.user_access_tokens.revoke': 'critical',
   'me.profile.read': 'critical',
+  'me.legal-acceptances.create': 'critical',
   'auth.web_sessions.create': 'critical',
   'auth.web_sessions.verification': 'critical',
   'auth.web_sessions.exchange': 'critical',

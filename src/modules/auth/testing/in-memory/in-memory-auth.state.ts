@@ -63,6 +63,14 @@ export interface InMemoryMfaFactor {
 export interface InMemoryAuthState {
   /** User id -> account. */
   readonly accounts: Map<string, InMemoryAccount>;
+  readonly legalAcceptances: {
+    readonly id: string;
+    readonly userAccountId: string;
+    readonly scope: 'account' | 'organization';
+    readonly documentKind: 'terms_of_service' | 'privacy_policy';
+    readonly documentVersion: string;
+    readonly acceptedAt: Date;
+  }[];
   /** Token hash -> verification token. */
   readonly verificationTokens: Map<string, InMemoryVerificationToken>;
   /** Token hash -> password reset token. */
@@ -82,6 +90,7 @@ export interface InMemoryAuthState {
 export function createInMemoryAuthState(): InMemoryAuthState {
   return {
     accounts: new Map(),
+    legalAcceptances: [],
     verificationTokens: new Map(),
     passwordResetTokens: new Map(),
     refreshTokens: new Map(),
@@ -91,6 +100,7 @@ export function createInMemoryAuthState(): InMemoryAuthState {
     emailDeliveryRequests: [],
     reset() {
       this.accounts.clear();
+      this.legalAcceptances.length = 0;
       this.verificationTokens.clear();
       this.passwordResetTokens.clear();
       this.refreshTokens.clear();
