@@ -263,6 +263,7 @@ export const GATEWAY_PROVIDERS: Provider[] = [
           holdMs: configuration.AIHUB_PROCESS_PRESSURE_HOLD_MS,
         },
         configuration.AIHUB_PROCESS_PRESSURE_SAMPLE_MS,
+        configuration.AIHUB_PROCESS_PRESSURE_COUNT_ONLY,
       ),
     inject: [appConfig.KEY],
   },
