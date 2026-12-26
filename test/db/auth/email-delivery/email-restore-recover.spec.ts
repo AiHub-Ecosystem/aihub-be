@@ -18,6 +18,7 @@ import { readEmailOutboxCancellationTimestamps } from '@/modules/auth/email-deli
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository';
 import { createOperatorEmailRestoreRecovery } from '@/modules/auth/public/email-outbox';
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { sample } from '../../../support/metrics/metric-sample';
 
@@ -126,7 +127,7 @@ class SimulatedResend implements EmailSenderPort {
 function poller(owner: string, sender: EmailSenderPort): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
     store,
-    new PostgresEmailCredentialRepository(client),
+    new PostgresEmailCredentialRepository(client, findInvitationCredential),
     cipher,
     sender,
     allowSendRateReservation,

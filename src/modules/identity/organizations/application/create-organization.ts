@@ -1,6 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import type { RequestContext } from '@/common/request-context/request-context';
+import {
+  type LegalDocumentVersions,
+  legalAcceptanceRequiredError,
+} from '@/modules/auth/public/legal-acceptance';
 import { organizationName } from '@/modules/identity/organizations/domain/organization-name';
 
 import type {
@@ -12,6 +16,7 @@ export interface CreateOrganizationInput {
   readonly context: RequestContext;
   readonly userId: string;
   readonly name: string;
+  readonly termsOfServiceVersion?: string;
 }
 
 export interface CreatedOrganization {
@@ -50,12 +55,19 @@ export class CreateOrganization {
   constructor(
     private readonly organizations: OrganizationCreationRecordPort,
     private readonly terms: SelfServeOrganizationTerms,
+    private readonly legalDocumentVersions: LegalDocumentVersions,
   ) {}
 
   async create(input: CreateOrganizationInput): Promise<CreatedOrganization> {
     const name = organizationName(input.name);
     if (name === undefined) {
       throw invalidRequest();
+    }
+    if (
+      input.termsOfServiceVersion !== undefined &&
+      input.termsOfServiceVersion !== this.legalDocumentVersions.termsOfService
+    ) {
+      throw legalAcceptanceRequiredError();
     }
 
     const result = await this.organizations.createOrganization({
@@ -64,6 +76,9 @@ export class CreateOrganization {
       name,
       terms: this.terms,
       creationLimit: ORGANIZATION_CREATION_LIMIT,
+      ...(input.termsOfServiceVersion === undefined
+        ? {}
+        : { termsOfServiceVersion: input.termsOfServiceVersion }),
     });
 
     if (result.kind === 'limit_reached') {

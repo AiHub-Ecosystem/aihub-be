@@ -20,6 +20,7 @@ import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import {
   createTestPool,
   resetIdentityTables,
@@ -69,7 +70,10 @@ let tokenRevocations: PostgresUserAccessTokenRevocationRepository;
 beforeAll(async () => {
   pool = createTestPool();
   client = createPostgresAuthClient(testDatabaseUrl());
-  statusRepository = new PostgresUserAccountStatusRepository(client);
+  statusRepository = new PostgresUserAccountStatusRepository(
+    client,
+    invalidateAllInvitations,
+  );
   userAccountRepository = new PostgresUserAccountRepository(
     client,
     stubEmailOutbox(),
@@ -644,7 +648,10 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
       },
       withdraw: async () => undefined,
     };
-    const recoveryRepository = new PostgresUserAccountStatusRepository(client);
+    const recoveryRepository = new PostgresUserAccountStatusRepository(
+      client,
+      invalidateAllInvitations,
+    );
 
     const token = {
       id: `evt_${ulid()}`,

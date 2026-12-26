@@ -22,6 +22,7 @@ import type {
   UserAccountStatusLookupFailure,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 
 interface OperatorStatusCommandInput {
   readonly databaseUrl: string;
@@ -103,6 +104,7 @@ async function prepareStatusCommand(
       input.repository ??
       createOperatorUserAccountStatusRepository(
         await createOperatorAuthClient(input.databaseUrl),
+        invalidateAllInvitations,
       ),
   };
 }
@@ -262,7 +264,10 @@ async function prepareRecoveryCommand(
   return {
     emit,
     emailOutbox,
-    repository: createOperatorUserAccountStatusRepository(prisma),
+    repository: createOperatorUserAccountStatusRepository(
+      prisma,
+      invalidateAllInvitations,
+    ),
   };
 }
 

@@ -385,6 +385,20 @@ invalid session alone does not establish closure.
 
 ## AIHUB account registration and email verification
 
+Registration may include `legal_acceptance` with the current
+`terms_of_service_version` and `privacy_policy_version`. A Self-serve
+Organization request may include `terms_of_service_version`. These fields are
+optional during the initial rollout; a supplied stale version returns `409
+LEGAL_ACCEPTANCE_REQUIRED`. `GET /v1/me` and `/v2/me` expose current versions,
+the latest account-scoped accepted version for each document, and
+`requires_acceptance`. Signed-in users can accept one or both current versions
+with `POST /v1/me/legal-acceptances` or `/v2/me/legal-acceptances`.
+An empty request body is refused with `400 INVALID_REQUEST`. Repeating an
+acceptance for the same document version is idempotent and preserves the
+original `accepted_at`. If configuration rolls back to a previously accepted
+version, `requires_acceptance` remains `false` because acceptance history is
+append-only and status checks for the current version's existence.
+
 `POST /v1/auth/register` creates an AIHUB User Account that stays pending until
 its email is verified, and sends a verification link to that address.
 

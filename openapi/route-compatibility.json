@@ -1762,6 +1762,40 @@
   },
   {
     "major": 1,
+    "routeId": "me.legal-acceptances.create",
+    "method": "POST",
+    "path": "/v1/me/legal-acceptances",
+    "successor": {
+      "id": "me.legal-acceptances.create",
+      "method": "POST",
+      "path": "/v2/me/legal-acceptances",
+      "major": 2,
+      "docs": "/docs?version=v2#me.legal-acceptances.create"
+    },
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v1.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/me/legal-acceptances",
+    "flowDependencies": []
+  },
+  {
+    "major": 2,
+    "routeId": "me.legal-acceptances.create",
+    "method": "POST",
+    "path": "/v2/me/legal-acceptances",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/me/legal-acceptances",
+    "flowDependencies": []
+  },
+  {
+    "major": 1,
     "routeId": "auth.web_sessions.create",
     "method": "POST",
     "path": "/v1/auth/web-sessions",
