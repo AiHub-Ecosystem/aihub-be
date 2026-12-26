@@ -165,8 +165,8 @@ export async function runIsolationProfile(stack) {
       judged
         .filter(
           ({ victimVerdicts, counters }) =>
-            // Load shedding breaks the victim whatever the process pressure is.
-            counters.aihub_shed_requests_total === 0 &&
+            // A full AI Service breaks the victim whatever the process pressure is.
+            counters.aihub_downstream_limit_dropped_total === 0 &&
             victimVerdicts.every(
               ({ verdict }) => verdict === 'isolated' || verdict === 'breached',
             ),
@@ -358,7 +358,7 @@ function phaseOutcomes(metrics, arm, phases) {
 }
 
 /**
- * Refusals as each caller saw them. A request shed before authentication is
+ * Refusals as each caller saw them. A request refused before authentication is
  * logged without its API key, so only the caller can attribute it.
  *
  * @param {MetricSet} metrics
@@ -393,7 +393,6 @@ function gaugeOutcomes(metrics) {
     'postgresPoolWaiting',
     'downstreamPoolQueued',
     'fairQueueDepth',
-    'shedLevel',
     'asyncOldestQueuedSeconds',
   ]) {
     result[name] = Object.fromEntries(

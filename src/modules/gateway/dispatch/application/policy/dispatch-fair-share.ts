@@ -105,8 +105,6 @@ interface OriginShare {
   slots: DispatchSlots;
   /** Coalesced evidence that a queued waiter exhausted its permitted wait. */
   expiredDemand: boolean;
-  /** Waits that expired while their Organization was below its ceiling. */
-  starvedWaits: number;
 }
 
 const UNATTRIBUTED = '';
@@ -170,9 +168,7 @@ export class DispatchFairShare {
         if (!settled && share.held.size > 0) {
           share.expiredDemand = true;
         }
-        const outcome = this.unadmitted(share, owner);
-        if (!settled && outcome === 'saturated') share.starvedWaits += 1;
-        leave(outcome);
+        leave(this.unadmitted(share, owner));
       };
       const timer = setTimeout(onTimeout, Math.max(0, request.maxWaitMs));
       timer.unref();
@@ -207,38 +203,6 @@ export class DispatchFairShare {
     const hadExpired = share.expiredDemand;
     share.expiredDemand = false;
     return share.queues.size > 0 || hadExpired;
-  }
-
-  /**
-   * Waits at `origin` that expired although their Organization was below its
-   * ceiling, since this process started. A rise is what starts shedding; a
-   * caller that hung up is not counted.
-   */
-  starvedWaits(origin: string): number {
-    return this.origins.get(origin)?.starvedWaits ?? 0;
-  }
-
-  /**
-   * Effective shedding denominator for `origin` given the adaptive `target`.
-   *
-   * When one Organization alone is draining holds above a lowered target's
-   * share and no competing Organization is waiting in the fair-share queue,
-   * scaling the denominator measures its drain against what it still
-   * holds, so shedding recovery is judged on that, while leaving `target` intact as soon as another
-   * Organization holds a slot or waits in the queue.
-   */
-  sheddingDenominator(origin: string, target: number): number {
-    if (target <= 0) return target;
-    const share = this.origins.get(origin);
-    if (share?.held.size !== 1) return target;
-    const first = share.held.entries().next();
-    if (first.done === true) return target;
-    const [onlyOwner, onlyHeld] = first.value;
-    if (this.hasCompetingWaiter(share, onlyOwner)) return target;
-    return Math.max(
-      target,
-      Math.floor(onlyHeld / DISPATCH_FAIR_SHARE_POLICY.soloShare) + 1,
-    );
   }
 
   /** Queued dispatches per origin and Environment, for the depth gauge. */
@@ -316,13 +280,6 @@ export class DispatchFairShare {
     return organizationSlotCeiling(share.slots.limit(), competing.size);
   }
 
-  private hasCompetingWaiter(share: OriginShare, onlyOwner: string): boolean {
-    for (const owner of share.queues.keys()) {
-      if (owner !== onlyOwner) return true;
-    }
-    return false;
-  }
-
   private clearExpiredDemandWhenIdle(share: OriginShare): void {
     if (share.held.size === 0 && share.queues.size === 0) {
       share.expiredDemand = false;
@@ -341,7 +298,6 @@ export class DispatchFairShare {
         queues: new Map(),
         slots,
         expiredDemand: false,
-        starvedWaits: 0,
       };
       this.origins.set(origin, share);
     }

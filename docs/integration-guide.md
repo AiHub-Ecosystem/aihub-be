@@ -2279,7 +2279,7 @@ come back at the same instant:
 | `AI_SERVICE_ERROR` (when the AI service answered `503` with its own `Retry-After`)       | That wait, read from the AI service's `Retry-After`; absent for any other status                                                                               |
 | `AI_SERVICE_THROTTLED` (when the AI service answered `429` with its own `Retry-After`)   | That wait, read from the AI service's `Retry-After`; absent when the AI service sent none                                                                      |
 | `AUDIO_UNREADABLE` (when the AI service answered `503` with its own `Retry-After`)       | The same wait. The refusal stays `retryable: false`: send a new recording, not the same file again                                                             |
-| `SERVICE_OVERLOADED`                                                                     | 1000–1999 ms; the AI Services were saturated and AIHUB refused the request before reading its body                                                             |
+| `SERVICE_OVERLOADED`                                                                     | 1000–1999 ms; the AIHUB itself was overloaded and refused the request before reading its body                                                                  |
 
 Every row with a hint also sends `Retry-After`. The header and the field never
 disagree: the header is the field rounded up to whole seconds.
@@ -2338,7 +2338,7 @@ separate table below.
 |  503 | `DATABASE_UNAVAILABLE`             | AIHUB's database could not be reached, did not answer in time, or timed out a statement                                                                                                                      | Retry with backoff; observe `retry_after_ms` and `Retry-After` when present                                        |
 |  503 | `IDENTITY_PROVIDER_UNAVAILABLE`    | AIHUB could not read identity configuration, load public keys, or confirm the single-use assertion marker in Redis                                                                                           | Follow the identity mode; signed mode needs a fresh assertion. Check JWKS reachability. The API key is fine        |
 |  503 | `REDIS_UNAVAILABLE`                | AIHUB could not safely enforce a rate limit, check graded admission, or acquire/release its concurrency permit                                                                                               | Retry after `retry_after_ms`; AIHUB does not admit using local rate-limit counters                                 |
-|  503 | `SERVICE_OVERLOADED`               | The AI Services were saturated, so AIHUB refused a low-priority request before reading its body                                                                                                              | Retry after `Retry-After`; a `critical` route such as sign-in still answers                                        |
+|  503 | `SERVICE_OVERLOADED`               | AIHUB itself was overloaded, so it refused a low-priority request before reading its body                                                                                                                    | Retry after `Retry-After`; a `critical` route such as sign-in still answers                                        |
 |  503 | `RETRY_BUDGET_UNAVAILABLE`         | Reserved: AIHUB no longer returns this code; a Redis failure while checking graded admission is `REDIS_UNAVAILABLE`                                                                                          | If you handle it, treat it as `REDIS_UNAVAILABLE`: retry after `retry_after_ms`                                    |
 |  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                  | Writing: same `Idempotency-Key`; Speaking: see [Retrying Speaking safely](#retrying-speaking-safely)               |
 |  500 | `INTERNAL_ERROR`                   | Fault on our side; always `retryable: false`                                                                                                                                                                 | Do not retry automatically. Report it with the `request_id`                                                        |
@@ -2478,35 +2478,37 @@ equally between them. A request over your share waits up to 2 seconds for a slot
 and is then refused. Another Organization's burst therefore cannot use up your
 share.
 
-### Prioritized load shedding
+### When capacity runs out
 
-When an AI Service cannot serve even an Organization that is within its share,
-AIHUB refuses new grading requests immediately instead of queueing them all and
-grading none. The refusal is `503
-SERVICE_OVERLOADED`, `retryable: true`, with `Retry-After` and
-`retry_after_ms`. It is decided from the route alone, before AIHUB reads the
-request body, so it arrives in milliseconds and you can retry it safely: a
-refused request created nothing and used no quota.
+AIHUB refuses only the work that does not fit. Three codes tell you what ran
+out:
 
-Routes fall into three tiers, and AIHUB sheds only the lowest one:
+| Code                         | What ran out                                            | What to do                           |
+| ---------------------------- | ------------------------------------------------------- | ------------------------------------ |
+| `429 CONCURRENCY_LIMIT`      | Your concurrency limit, or your share of the AI Service | Send fewer requests at the same time |
+| `503 AI_SERVICE_UNAVAILABLE` | The AI Service had no free slot, or it is down          | Retry with backoff                   |
+| `503 SERVICE_OVERLOADED`     | AIHUB itself                                            | Retry after `Retry-After`            |
 
-| Tier          | Routes                                                                                                                                                 | When it is refused                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                              |
-| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Never                              |
-| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | When the AI Services are saturated |
+All three have `retryable: true`. A request that AIHUB refused for capacity was
+never sent to an AI Service, so it is not billed. One AI Service being full does
+not affect the other: Speaking keeps working while Writing is full.
 
-`critical` covers the calls you need in order to keep operating, so a
-saturation never stops you from authenticating, rotating a key, or reading your
-own profile. `best-effort` is where a refusal costs you least: a shed request
-is refused before it reaches an AI Service, so it is not billed and you can
-send it again later.
+`SERVICE_OVERLOADED` is decided from the route alone, before AIHUB reads the
+request body, so it arrives quickly. Routes fall into three tiers, and AIHUB
+refuses only the lowest one:
 
-Tier is a gateway decision only. AIHUB does not forward it to the AI Services;
-the documented AI Service contract is unchanged (ADR-0173). Recovery is
-hysteretic: AIHUB restores a shed tier only after saturation stays below its
-threshold for a sustained window, so a single quiet second does not cause the
-next one to flood.
+| Tier          | Routes                                                                                                                                                 | When it is refused              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| `critical`    | Account sign-in and sessions, MFA, password recovery, email verification, Organization and API-key management, Sandbox assertion minting, `GET /v1/me` | Never                           |
+| `standard`    | Every remaining route: Speaking questions, practice-content reads, chart and audio uploads, avatar, and the async Speaking job routes                  | Never                           |
+| `best-effort` | Every operation that dispatches to an AI Service during the request: Writing and Speaking grading, and v2 practice creation and grading                | When AIHUB itself is overloaded |
+
+AIHUB never refuses sign-in, key rotation, or your own profile this way.
+AIHUB accepts `best-effort` work again only after it has been healthy for a
+sustained period, so wait for `Retry-After` instead of retrying at once. While
+AIHUB is overloaded, an async Speaking job stays queued and runs later.
+
+The tier is a gateway decision. AIHUB does not forward it to the AI Services.
 
 ---
 

@@ -6,11 +6,6 @@ import {
 
 import { AppModule } from '@/app.module';
 import { generateRequestId } from '@/common/request-context/request-id';
-import {
-  SHEDDING_LEVEL,
-  type SheddingLevelPort,
-} from '@/modules/gateway/admission/application/shedding/shedding-level.port';
-import { recordTierOutcome } from '@/modules/gateway/admission/presentation/shedding-metrics';
 import { registerTestHttpApplication } from '../../support/http/register-test-http-application';
 
 describe('AIHUB crash worker', () => {
@@ -20,12 +15,7 @@ describe('AIHUB crash worker', () => {
       new FastifyAdapter({ genReqId: () => generateRequestId() }),
     );
     app.enableShutdownHooks();
-    registerTestHttpApplication(app, {
-      shedding: {
-        level: app.get<SheddingLevelPort>(SHEDDING_LEVEL, { strict: false }),
-        record: recordTierOutcome,
-      },
-    });
+    registerTestHttpApplication(app);
     const fastify = app.getHttpAdapter().getInstance();
     await app.init();
     await fastify.ready();

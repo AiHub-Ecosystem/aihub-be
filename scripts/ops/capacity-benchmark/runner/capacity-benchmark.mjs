@@ -1006,9 +1006,9 @@ async function waitForHealthyApp() {
 }
 
 /**
- * Waits until the app sheds nothing and queues nothing. Shedding outlasts the
- * load that started it by at least 20 s, so the next stage would otherwise be
- * refused for the previous stage's load.
+ * Waits until the app is under no process pressure and queues nothing. Process
+ * pressure outlasts the load that started it by at least 20 s, so the next
+ * stage would otherwise be refused for the previous stage's load.
  * @param {string} containerId
  */
 async function waitForQuietApp(containerId) {
@@ -1020,11 +1020,11 @@ async function waitForQuietApp(containerId) {
       const deadline = Date.now() + 120000;
       for (;;) {
         const text = await (await fetch('http://127.0.0.1:3000/metrics')).text();
-        const shed = values(text, 'aihub_shed_level');
+        const pressure = values(text, 'aihub_process_pressure_active');
         const queued = values(text, 'aihub_downstream_pool_queued');
-        if (shed.length > 0 && [...shed, ...queued].every((value) => value === 0)) return;
+        if (pressure.length > 0 && [...pressure, ...queued].every((value) => value === 0)) return;
         if (Date.now() > deadline) {
-          throw new Error('AIHUB did not go quiet: shed ' + shed + ', queued ' + queued);
+          throw new Error('AIHUB did not go quiet: pressure ' + pressure + ', queued ' + queued);
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }

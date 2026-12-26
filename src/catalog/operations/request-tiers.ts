@@ -1,12 +1,12 @@
 import type { PublicRouteId } from '@/catalog/public-routes';
 
 /**
- * How the gateway ranks a request when it must shed load (#1591).
+ * How the gateway ranks a request when AIHUB itself is overloaded (#1591, ADR-0280).
  *
  * - `critical`: refusing it cannot save the capacity that is short. Only routes
  *   that merely authenticate, bill, or mint credentials live here.
  * - `standard`: authenticated control-plane work.
- * - `best-effort`: the dispatch that leaves the process. Shed first.
+ * - `best-effort`: the dispatch that leaves the process. The only tier refused.
  */
 export type RequestTier = 'critical' | 'standard' | 'best-effort';
 

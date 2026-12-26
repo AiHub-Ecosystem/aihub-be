@@ -6,7 +6,6 @@ import { ulid } from 'ulid';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { METRICS_ROUTE_PATH } from '@/common/observability/metrics/metrics';
-import { SHEDDING_POLICY } from '@/modules/gateway/admission/application/shedding/shedding-policy';
 import { GRADIENT2_DEFAULT_CONFIG } from '@/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter';
 
 import {
@@ -39,12 +38,9 @@ const ANSWER_BOUND_MS = GRADING_TIMEOUT_MS + 5_000;
 // ponytail: provisional heap ceiling for this load; #398 owns capacity sizing
 // and replaces it with a measured per-process budget.
 const HEAP_GROWTH_BOUND_BYTES = 200 * 1024 * 1024;
-// If the AI origin sheds, every grading (best-effort) is refused until the
-// origin has stayed below the recovery share for `recoverAfterMs`, and a
-// published level outlives that by up to 15 s in Redis
-// (SHARED_LEVEL_TTL_SECONDS). The rest is room for the circuit breaker's probe.
-const RECOVERY_BOUND_MS = 2 * SHEDDING_POLICY.recoverAfterMs + 15_000 + 10_000;
-const RECOVERY_REFUSALS = ['SERVICE_OVERLOADED', 'AI_SERVICE_UNAVAILABLE'];
+// An open circuit breaker lets a probe through 30 s after it opened
+// (RESET_TIMEOUT_MS). The rest is room for that probe.
+const RECOVERY_BOUND_MS = 30_000 + 10_000;
 const SLOW_POSTGRES_MS = 50;
 const GRADE_RESPONSE = readFileSync(
   join(process.cwd(), 'test/fixtures/ai-writing/grade-task1.response.json'),
@@ -257,7 +253,7 @@ describe('compound dependency fault under load in one app process', () => {
       async () => providerInFlight === 0,
       GRADING_TIMEOUT_MS + 10_000,
     );
-    // Until shedding steps down and the breaker lets a probe through,
+    // Until the breaker lets a probe through,
     // gradings are refused at once and retryably; then the same process
     // grades again.
     const refusedWhileRecovering: Answer[] = [];
@@ -268,7 +264,7 @@ describe('compound dependency fault under load in one app process', () => {
       performance.now() - recoveryStartedAt < RECOVERY_BOUND_MS
     ) {
       refusedWhileRecovering.push(recovered);
-      // real-timer-ok: the fault-injection lane waits for shedding to step down
+      // real-timer-ok: the fault-injection lane waits for the breaker's probe
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       recovered = await grade(app, tenant);
     }
@@ -281,7 +277,7 @@ describe('compound dependency fault under load in one app process', () => {
       refusedWhileRecovering.filter(
         ({ status, code, retryable }) =>
           status !== 503 ||
-          !RECOVERY_REFUSALS.includes(code ?? '') ||
+          code !== 'AI_SERVICE_UNAVAILABLE' ||
           retryable !== true,
       ),
     ).toEqual([]);

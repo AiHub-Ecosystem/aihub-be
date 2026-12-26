@@ -5,15 +5,15 @@ policy listed in [#2153](https://github.com/AiHub-Ecosystem/aihub-be/issues/2153
 `stryker.config.cjs` owns the target paths. Its five independent nightly shards
 each enforce the same 95% mutation-score floor.
 
-| Shard        | Targets | Covered decisions                                                              |
-| ------------ | ------: | ------------------------------------------------------------------------------ |
-| `core`       |       7 | API keys, fingerprints, canonical JSON, errors, opaque tokens, envelopes       |
-| `admission`  |       6 | Graded admission, shedding, rate windows, Sandbox budgets, quotas, retry hints |
-| `dispatch`   |       1 | Gradient2 adaptive origin concurrency                                          |
-| `auth`       |       4 | Refresh rotation, MFA, caller groups, daily email budgets                      |
-| `boundaries` |       4 | Membership admission, provider text, cursors, End-User IDs                     |
+| Shard        | Targets | Covered decisions                                                        |
+| ------------ | ------: | ------------------------------------------------------------------------ |
+| `core`       |       7 | API keys, fingerprints, canonical JSON, errors, opaque tokens, envelopes |
+| `admission`  |       5 | Graded admission, rate windows, Sandbox budgets, quotas, retry hints     |
+| `dispatch`   |       1 | Gradient2 adaptive origin concurrency                                    |
+| `auth`       |       4 | Refresh rotation, MFA, caller groups, daily email budgets                |
+| `boundaries` |       4 | Membership admission, provider text, cursors, End-User IDs               |
 
-All 15 issue-listed policies extend the original seven targets. Their paths follow the current
+The 14 remaining issue-listed policies extend the original seven targets. Their paths follow the current
 feature-first layout. `error-code.ts` contains only constants and types and
 generates no mutants.
 
