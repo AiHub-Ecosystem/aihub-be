@@ -23,9 +23,10 @@ module.exports = {
     // Crash workers run only as children of the spec that kills them.
     '\\.worker\\.spec\\.ts$',
   ],
-  // Same reason as the unit lane: NestJS 12 is ESM only (ADR-0047).
+  // Same reason as the unit lane: NestJS 12 is ESM only (ADR-0047), and
+  // @fastify/middie 9.4 requires the ESM-only path-to-regexp 9.
   transformIgnorePatterns: [
-    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|@nestjs/|@fastify/|jose/|kysely/|.pnpm/cookie|cookie/)',
+    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|.pnpm/cookie|cookie/)',
   ],
   testTimeout: 30_000,
   clearMocks: true,
