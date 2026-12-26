@@ -1919,6 +1919,14 @@ for that configuration, and any other case returns `404`. In the relay mode,
 the browser never calls AIHUB directly: messages relay through your backend,
 which holds the API key and calls the routes above.
 
+In Sandbox, creating an iframe session with your API key remains limited to 5
+requests per minute per key. The iframe's exercise-read and attempt-submit
+calls use the session token and share a separate limit of 120 requests per
+minute per creating API key across all its sessions; each session is also
+limited to 30 requests per minute. Both kinds of calls still use the
+Organization's `rate_limit_rpm`. A refused request returns `429 RATE_LIMITED`
+with `Retry-After`. Production limits are unchanged.
+
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that
 upstream returns `409 WRITING_SESSION_RESTART_REQUIRED` with

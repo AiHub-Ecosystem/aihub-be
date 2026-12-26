@@ -57,14 +57,19 @@ export class RedisRateLimiter implements RateLimiterPort {
     try {
       const reply = await client.evalNumbers(
         REDIS_RATE_LIMIT_SCRIPT,
-        2,
+        3,
         organizationRateLimitKey(request.organizationId),
         sandboxApiKeyRateLimitKey(request.apiKeyId),
+        sandboxEmbedRateLimitKey(request.apiKeyId),
         String(stableOffsetMs(request.organizationId, RATE_WINDOW_MS)),
         String(request.rateLimitRpm),
         request.sandboxRateLimitRpm === undefined
           ? ''
           : String(request.sandboxRateLimitRpm),
+        String(stableOffsetMs(request.apiKeyId, RATE_WINDOW_MS)),
+        request.sandboxEmbedRateLimitRpm === undefined
+          ? ''
+          : String(request.sandboxEmbedRateLimitRpm),
         String(stableOffsetMs(request.apiKeyId, RATE_WINDOW_MS)),
       );
       const verified = verifiedStandaloneRateReply(reply, request);
@@ -136,6 +141,7 @@ local function consume_rate(key, offset)
 end
 `;
 
+/** One EVAL spends every window the request declares, in one Redis round trip. */
 export const REDIS_RATE_LIMIT_SCRIPT = `${REDIS_RATE_WINDOW}
 local organization_count, organization_reset = consume_rate(KEYS[1], tonumber(ARGV[1]))
 local sandbox_count = 0
@@ -144,6 +150,12 @@ local sandbox_limit = tonumber(ARGV[3])
 if sandbox_limit then
   sandbox_count, sandbox_reset = consume_rate(KEYS[2], tonumber(ARGV[4]))
 end
+local embed_count = 0
+local embed_reset = 0
+local embed_limit = tonumber(ARGV[5])
+if embed_limit then
+  embed_count, embed_reset = consume_rate(KEYS[3], tonumber(ARGV[6]))
+end
 local retry_reset = 0
 if organization_count > tonumber(ARGV[2]) then
   retry_reset = organization_reset
@@ -151,7 +163,18 @@ end
 if sandbox_limit and sandbox_count > sandbox_limit and sandbox_reset > retry_reset then
   retry_reset = sandbox_reset
 end
-return {organization_count, organization_reset, sandbox_count, sandbox_reset, retry_reset}
+if embed_limit and embed_count > embed_limit and embed_reset > retry_reset then
+  retry_reset = embed_reset
+end
+return {
+  organization_count,
+  organization_reset,
+  sandbox_count,
+  sandbox_reset,
+  embed_count,
+  embed_reset,
+  retry_reset,
+}
 `;
 
 export function organizationRateLimitKey(organizationId: string): string {
@@ -161,6 +184,15 @@ export function organizationRateLimitKey(organizationId: string): string {
 /** Reuses the existing per-key bucket for the separate Sandbox ceiling. */
 export function sandboxApiKeyRateLimitKey(apiKeyId: string): string {
   return `aihub:v2:rl:${apiKeyId}`;
+}
+
+/**
+ * The Sandbox embed bound is one bucket per creating API key, so a caller
+ * cannot raise it by opening more sessions. Its own namespace keeps the bucket
+ * apart from the per-key cap bucket.
+ */
+export function sandboxEmbedRateLimitKey(apiKeyId: string): string {
+  return `aihub:v2:rl:embed:${apiKeyId}`;
 }
 
 function verifiedStandaloneRateReply(
@@ -176,14 +208,18 @@ function verifiedStandaloneRateReply(
     organizationReset,
     sandboxCount,
     sandboxReset,
+    embedCount,
+    embedReset,
     retryReset,
   ] = reply;
   if (
-    reply.length !== 5 ||
+    reply.length !== 7 ||
     organizationCount === undefined ||
     organizationReset === undefined ||
     sandboxCount === undefined ||
     sandboxReset === undefined ||
+    embedCount === undefined ||
+    embedReset === undefined ||
     retryReset === undefined
   ) {
     throw internalError('Redis rate-window result is invalid');
@@ -200,11 +236,23 @@ function verifiedStandaloneRateReply(
   } else {
     sandbox = verifiedRateReply([sandboxCount, sandboxReset]);
   }
+  let embed = { count: 0, resetInMs: 0 };
+  if (request.sandboxEmbedRateLimitRpm === undefined) {
+    if (embedCount !== 0 || embedReset !== 0) {
+      throw internalError('Unexpected Sandbox embed rate-window result');
+    }
+  } else {
+    embed = verifiedRateReply([embedCount, embedReset]);
+  }
   const expectedRetryReset = Math.max(
     organization.count > request.rateLimitRpm ? organization.resetInMs : 0,
     request.sandboxRateLimitRpm !== undefined &&
       sandbox.count > request.sandboxRateLimitRpm
       ? sandbox.resetInMs
+      : 0,
+    request.sandboxEmbedRateLimitRpm !== undefined &&
+      embed.count > request.sandboxEmbedRateLimitRpm
+      ? embed.resetInMs
       : 0,
   );
   if (retryReset !== expectedRetryReset) {

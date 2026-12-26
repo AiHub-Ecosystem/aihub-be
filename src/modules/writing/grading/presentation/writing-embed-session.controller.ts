@@ -8,7 +8,10 @@ import type {
   WritingEmbedAttemptResponseEnvelope,
   WritingEmbedLearnerViewEnvelope,
 } from '@/contracts/writing/v2/writing-embed-session';
-import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
+import {
+  RateLimitGuard,
+  SANDBOX_EMBED_RATE_LIMIT,
+} from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
@@ -20,9 +23,16 @@ import {
   Inject,
   Post,
   Req,
+  SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 
+/**
+ * Every session route reaches no AI provider today, so the class-level bound is
+ * the default. A provider-reaching route must opt out per handler, so forgetting
+ * to choose the cap is safe (ADR-0283 decision 12).
+ */
+@SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
 @Controller()
 @UseGuards(WritingEmbedSessionGuard, RateLimitGuard)
 export class WritingEmbedSessionController {

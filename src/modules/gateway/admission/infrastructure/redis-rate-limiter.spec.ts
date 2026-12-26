@@ -9,11 +9,19 @@ const productionRequest = {
   rateLimitRpm: 2,
 } as const;
 
+const sandboxEmbedRequest = {
+  ...productionRequest,
+  environment: 'sandbox',
+  sandboxEmbedRateLimitRpm: 120,
+} as const;
+
 function redisReply(
   organizationCount: number,
   organizationReset = 12_001,
   sandboxCount = 0,
   sandboxReset = 0,
+  embedCount = 0,
+  embedReset = 0,
   retryReset = 0,
 ): readonly number[] {
   return [
@@ -21,6 +29,8 @@ function redisReply(
     organizationReset,
     sandboxCount,
     sandboxReset,
+    embedCount,
+    embedReset,
     retryReset,
   ];
 }
@@ -37,7 +47,7 @@ describe('RedisRateLimiter result boundary', () => {
         '',
         {
           evalNumbers: async () =>
-            redisReply(count, 12_001, 0, 0, allowed ? 0 : 12_001),
+            redisReply(count, 12_001, 0, 0, 0, 0, allowed ? 0 : 12_001),
         },
         undefined,
         () => 0.999,
@@ -54,16 +64,18 @@ describe('RedisRateLimiter result boundary', () => {
     const invalidReplies: readonly (readonly number[])[] = [
       [],
       [1],
-      [1, 0, 0, 0, 0],
-      [1, 60_001, 0, 0, 0],
-      [-1, 12, 0, 0, 0],
-      [0, 12, 0, 0, 0],
-      [1.5, 12, 0, 0, 0],
-      [1, Number.NaN, 0, 0, 0],
-      [1, 12, 1.5, 12, 0],
-      [1, 12, 0, 12, 0],
-      [1, 12, 0, 0, 1],
-      [1, 12, 0, 0, 0, 1],
+      [1, 0, 0, 0, 0, 0, 0],
+      [1, 60_001, 0, 0, 0, 0, 0],
+      [-1, 12, 0, 0, 0, 0, 0],
+      [0, 12, 0, 0, 0, 0, 0],
+      [1.5, 12, 0, 0, 0, 0, 0],
+      [1, Number.NaN, 0, 0, 0, 0, 0],
+      [1, 12, 1.5, 12, 0, 0, 0],
+      [1, 12, 0, 12, 0, 0, 0],
+      [1, 12, 0, 0, 1.5, 12, 0],
+      [1, 12, 0, 0, 0, 12, 0],
+      [1, 12, 0, 0, 0, 0, 1],
+      [1, 12, 0, 0, 0, 0, 0, 1],
     ];
     for (const [index, reply] of invalidReplies.entries()) {
       let error: unknown;
@@ -143,7 +155,7 @@ describe('RedisRateLimiter result boundary', () => {
 
   it('can refuse on the Sandbox key cap while reporting the Organization standing', async () => {
     const client: RedisRateLimitClient = {
-      evalNumbers: async () => redisReply(2, 12_001, 6, 20_001, 20_001),
+      evalNumbers: async () => redisReply(2, 12_001, 6, 20_001, 0, 0, 20_001),
     };
     const limiter = new RedisRateLimiter('', client, undefined, () => 0.5);
 
@@ -158,5 +170,76 @@ describe('RedisRateLimiter result boundary', () => {
       retryAfterMs: 20_501,
       standing: { limit: 60, remaining: 58, resetInMs: 12_001 },
     });
+  });
+
+  it('can refuse on the Sandbox embed bound without spending the per-key cap', async () => {
+    const client: RedisRateLimitClient = {
+      evalNumbers: async () => redisReply(1, 12_001, 0, 0, 121, 30_001, 30_001),
+    };
+    const limiter = new RedisRateLimiter('', client, undefined, () => 0.5);
+
+    await expect(limiter.consume(sandboxEmbedRequest)).resolves.toEqual({
+      allowed: false,
+      retryAfterMs: 30_501,
+      standing: { limit: 2, remaining: 1, resetInMs: 12_001 },
+    });
+  });
+
+  it('admits a call at the Sandbox embed bound and spends no per-key cap', async () => {
+    const client: RedisRateLimitClient = {
+      evalNumbers: async () => redisReply(1, 12_001, 0, 0, 120, 30_001, 0),
+    };
+    const limiter = new RedisRateLimiter('', client, undefined, () => 0.5);
+
+    await expect(limiter.consume(sandboxEmbedRequest)).resolves.toEqual({
+      allowed: true,
+      standing: { limit: 2, remaining: 1, resetInMs: 12_001 },
+    });
+  });
+
+  it('spends every session call of one key against the same embed bucket', async () => {
+    const embedKeys = new Set<string>();
+    const limits: string[][] = [];
+    let call = 0;
+    const client: RedisRateLimitClient = {
+      evalNumbers: async (_script, keyCount, ...args) => {
+        call += 1;
+        embedKeys.add(String(args[keyCount - 1]));
+        limits.push([
+          String(args[keyCount + 1]),
+          String(args[keyCount + 2]),
+          String(args[keyCount + 4]),
+        ]);
+        const embedCount = 118 + call;
+        return redisReply(
+          1,
+          12_001,
+          0,
+          0,
+          embedCount,
+          30_001,
+          embedCount > 120 ? 30_001 : 0,
+        );
+      },
+    };
+    const limiter = new RedisRateLimiter('', client, undefined, () => 0.5);
+
+    await expect(limiter.consume(sandboxEmbedRequest)).resolves.toMatchObject({
+      allowed: true,
+    });
+    await expect(limiter.consume(sandboxEmbedRequest)).resolves.toMatchObject({
+      allowed: true,
+    });
+    await expect(limiter.consume(sandboxEmbedRequest)).resolves.toMatchObject({
+      allowed: false,
+      retryAfterMs: 30_501,
+    });
+
+    expect(embedKeys).toEqual(new Set(['aihub:v2:rl:embed:ak_backend']));
+    expect(limits).toEqual([
+      ['2', '', '120'],
+      ['2', '', '120'],
+      ['2', '', '120'],
+    ]);
   });
 });
