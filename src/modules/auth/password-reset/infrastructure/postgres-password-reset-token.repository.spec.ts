@@ -264,6 +264,24 @@ describe('PostgresPasswordResetTokenRepository', () => {
     );
   });
 
+  it('rejects a token expired at the post-lock database time', async () => {
+    const script = new ScriptedPrisma();
+    script.inside = accountLocked([
+      resetToken({ expiresAt: new Date('2026-09-18T23:59:59.999Z') }),
+    ]);
+
+    await expect(
+      repositoryOver(script).consumePasswordReset({
+        tokenHash: input.tokenHash,
+        passwordHash: input.passwordHash,
+        now: input.now,
+      }),
+    ).resolves.toEqual({ kind: 'invalid', reason: 'expired' });
+    expect(script.statements.map(({ name }) => name)).not.toContain(
+      'authIdentity.updateMany',
+    );
+  });
+
   it('returns one invalid result for missing, expired, consumed, and inactive reset state', async () => {
     const cases = [
       { rows: [], reason: 'missing' as const },

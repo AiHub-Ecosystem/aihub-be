@@ -40,3 +40,8 @@ repository port is extended for session operations while a separate token
 issuer port owns CSPRNG material and hashing. Migration `0007` runs before
 code deployment and does not backfill existing accounts; OpenAPI/Postman and
 the HTTP acceptance matrix are part of the slice.
+
+Refresh-token expiry is decided using PostgreSQL `clock_timestamp()` after
+the account and presented-token locks are held. A request-entry timestamp may
+be retained for tracing, but cannot authorize rotation after a lock wait has
+crossed the token expiry.

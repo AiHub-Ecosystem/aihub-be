@@ -13,6 +13,7 @@ import { racePausedFirst } from '../pause-before-commit';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 import {
@@ -22,7 +23,7 @@ import {
   waitForBlockedBy,
 } from '../../shared/database';
 
-const NOW = new Date('2026-10-01T00:00:00.000Z');
+const NOW = new Date();
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -108,6 +109,15 @@ async function storedExpiry(hash: string): Promise<Date | undefined> {
     [hash],
   );
   return rows[0]?.expires_at;
+}
+
+function renewalInput(tokenHash: string, now = NOW) {
+  return {
+    tokenHash,
+    now,
+    ttlMs: 30 * DAY,
+    renewalIntervalMs: HOUR,
+  };
 }
 
 async function beginLockHolderTransaction(): Promise<{
@@ -359,65 +369,48 @@ describe('binding one proof key to a Web Session on PostgreSQL', () => {
 describe('renewing one Web Session concurrently on PostgreSQL', () => {
   const RENEWED_AT = new Date(NOW.getTime() + MINUTE);
 
-  it('settles a burst on the latest expiry and refuses every earlier one after it', async () => {
+  it('renews once in a burst and starts the lifetime at the durable write', async () => {
     const userId = await seedAccount();
     const hash = await createWebSession(userId, {
+      createdAt: new Date(NOW.getTime() - 2 * HOUR),
       expiresAt: new Date(NOW.getTime() + HOUR),
     });
     const before = await storedExpiry(hash);
 
-    // One request per BFF instance, each deriving its own 30-day expiry, all
-    // inside the throttle window so every one of them wants to write.
-    const targets = Array.from(
-      { length: 8 },
-      (_unused, index) => new Date(NOW.getTime() + (index + 2) * DAY),
+    const targets = Array.from({ length: 8 }, () =>
+      renewalInput(hash, RENEWED_AT),
     );
     const renewed = await Promise.all(
-      targets.map((expiresAt) =>
-        webSessions.renewWebSession({
-          tokenHash: hash,
-          expiresAt,
-          renewedAt: RENEWED_AT,
-          renewedAtBefore: RENEWED_AT,
-        }),
-      ),
+      targets.map((input) => webSessions.renewWebSession(input)),
     );
-
-    const written = targets.filter((_unused, index) => renewed[index] === true);
-    expect(written.length).toBeGreaterThan(0);
-    // Every value a concurrent renewal managed to write sits after the expiry the
-    // burst started from: none of them moved the session's lifetime backwards.
-    expect(written.every((expiresAt) => expiresAt > (before ?? NOW))).toBe(
-      true,
+    expect(renewed.filter(Boolean)).toHaveLength(1);
+    const { rows } = await pool.query<{
+      expires_at: Date;
+      last_renewed_at: Date;
+    }>(
+      'SELECT expires_at, last_renewed_at FROM web_sessions WHERE token_hash = $1',
+      [hash],
     );
-    // Row locks serialize the writes and the forward-only guard discards the
-    // losers, so the burst settles on the latest expiry rather than on whichever
-    // update happened to land last.
-    expect(await storedExpiry(hash)).toEqual(targets[targets.length - 1]);
+    const written = rows[0];
+    expect(written).toBeDefined();
+    expect(written!.expires_at.getTime()).toBeGreaterThan(before!.getTime());
+    expect(
+      written!.expires_at.getTime() - written!.last_renewed_at.getTime(),
+    ).toBe(30 * DAY);
 
-    // Replaying every value the burst offered now moves nothing: the stored
-    // expiry never gives ground, even one value at a time.
     const replays = await Promise.all(
-      targets.map((expiresAt) =>
-        webSessions.renewWebSession({
-          tokenHash: hash,
-          expiresAt,
-          renewedAt: RENEWED_AT,
-          renewedAtBefore: RENEWED_AT,
-        }),
-      ),
+      targets.map((input) => webSessions.renewWebSession(input)),
     );
     expect(replays).toEqual(targets.map(() => false));
-    expect(await storedExpiry(hash)).toEqual(targets[targets.length - 1]);
+    expect(await storedExpiry(hash)).toEqual(written?.expires_at);
   });
 
-  it('keeps the row locked for one renewal and settles on the later expiry for both', async () => {
+  it('serializes two renewals and writes only once', async () => {
     const userId = await seedAccount();
     const hash = await createWebSession(userId, {
+      createdAt: new Date(NOW.getTime() - 2 * HOUR),
       expiresAt: new Date(NOW.getTime() + HOUR),
     });
-    const later = new Date(NOW.getTime() + 40 * DAY);
-    const earlier = new Date(NOW.getTime() + 20 * DAY);
 
     const { connection: holder, pid: holderPid } =
       await beginLockHolderTransaction();
@@ -428,33 +421,68 @@ describe('renewing one Web Session concurrently on PostgreSQL', () => {
         [hash],
       );
 
-      const firstRenewal = webSessions.renewWebSession({
-        tokenHash: hash,
-        expiresAt: later,
-        renewedAt: RENEWED_AT,
-        renewedAtBefore: RENEWED_AT,
-      });
+      const firstRenewal = webSessions.renewWebSession(
+        renewalInput(hash, RENEWED_AT),
+      );
       const firstPid = await waitForBlockedBy(pool, holderPid);
-      secondRenewal = webSessions.renewWebSession({
-        tokenHash: hash,
-        expiresAt: earlier,
-        renewedAt: RENEWED_AT,
-        renewedAtBefore: RENEWED_AT,
-      });
+      secondRenewal = webSessions.renewWebSession(
+        renewalInput(hash, RENEWED_AT),
+      );
       await waitForBlockedBy(pool, firstPid);
 
       await holder.query('COMMIT');
-      // Both were in flight against the same row, so whichever order the engine
-      // grants them in, the account keeps the later expiry.
-      await expect(
-        Promise.all([firstRenewal, secondRenewal]),
-      ).resolves.toHaveLength(2);
-      expect(await storedExpiry(hash)).toEqual(later);
+      const results = await Promise.all([firstRenewal, secondRenewal]);
+      expect(results.filter(Boolean)).toHaveLength(1);
     } finally {
       holder.release(true);
       if (secondRenewal !== undefined) {
         await secondRenewal.catch(() => undefined);
       }
+    }
+  });
+
+  it('refuses renewal when the locked session has expired before the row lock is released', async () => {
+    const userId = await seedAccount();
+    const expiresAt = new Date(Date.now() + 500);
+    const hash = await createWebSession(userId, {
+      createdAt: new Date(Date.now() - 2 * HOUR),
+      expiresAt,
+    });
+    const { connection: holder, pid: holderPid } =
+      await beginLockHolderTransaction();
+
+    try {
+      await holder.query(
+        'SELECT id FROM web_sessions WHERE token_hash = $1 FOR UPDATE',
+        [hash],
+      );
+
+      const renewal = webSessions.renewWebSession(
+        renewalInput(hash, new Date()),
+      );
+      await waitForBlockedBy(pool, holderPid);
+      let expired = false;
+      for (let attempt = 0; attempt < 100 && !expired; attempt += 1) {
+        const result = await pool.query<{ expired: boolean }>(
+          'SELECT expires_at <= clock_timestamp() AS expired FROM web_sessions WHERE token_hash = $1',
+          [hash],
+        );
+        expired = result.rows[0]?.expired === true;
+        if (!expired) {
+          // real-timer-ok: wait for PostgreSQL's credential expiry while renewal is observed blocked.
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      }
+      expect(expired).toBe(true);
+      await holder.query('COMMIT');
+
+      await expect(renewal).resolves.toBe(false);
+      const stored = await storedExpiry(hash);
+      expect(stored).toBeDefined();
+      expect(stored?.getTime()).toBeLessThan(Date.now());
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
     }
   });
 });
@@ -482,7 +510,9 @@ describe('password reset and Web Session revocation on PostgreSQL', () => {
   }
 
   /** An account with a Refresh Session and two Web Sessions to end. */
-  async function seedResetTarget(): Promise<{
+  async function seedResetTarget(
+    tokenExpiresAt = new Date(NOW.getTime() + DAY),
+  ): Promise<{
     readonly userId: string;
     readonly resetHash: string;
     readonly sessionHashes: readonly string[];
@@ -514,7 +544,7 @@ describe('password reset and Web Session revocation on PostgreSQL', () => {
       email: EMAIL,
       tokenId: `prt_${ulid()}`,
       tokenHash: resetHash,
-      tokenExpiresAt: new Date(NOW.getTime() + DAY),
+      tokenExpiresAt,
       now: NOW,
     });
     return { userId, resetHash, sessionHashes };
@@ -644,10 +674,61 @@ describe('password reset and Web Session revocation on PostgreSQL', () => {
       'SELECT revoked_at FROM web_sessions WHERE user_account_id = $1',
       [userId],
     );
+    const revokedAt = revoked.rows[0]?.revoked_at;
+    expect(revokedAt).toBeInstanceOf(Date);
     expect(revoked.rows.map((row) => row.revoked_at)).toEqual([
-      RESET_AT,
-      RESET_AT,
+      revokedAt,
+      revokedAt,
     ]);
+  });
+
+  it('rejects a password reset at expiry after the account lock wait', async () => {
+    const expiresAt = new Date(NOW.getTime() + 1_000);
+    const { userId, resetHash } = await seedResetTarget(expiresAt);
+    let databaseNow = new Date(NOW);
+    const delayedRepository = new PostgresPasswordResetTokenRepository(
+      withAuthDatabaseClock(client, () => databaseNow),
+      UNUSED_EMAIL_OUTBOX,
+    );
+    const holder = await pool.connect();
+    let reset: Promise<unknown> | undefined;
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        'SELECT id FROM user_accounts WHERE id = $1 FOR UPDATE',
+        [userId],
+      );
+      const { rows } = await holder.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      const holderPid = rows[0]?.pid;
+      if (holderPid === undefined) throw new Error('lock holder pid missing');
+
+      reset = delayedRepository.consumePasswordReset({
+        tokenHash: resetHash,
+        passwordHash: resetPasswordHash,
+        now: NOW,
+      });
+      await waitForBlockedBy(pool, holderPid);
+      databaseNow = expiresAt;
+      await holder.query('COMMIT');
+
+      await expect(reset).resolves.toEqual({
+        kind: 'invalid',
+        reason: 'expired',
+      });
+      expect(await durableState(userId)).toEqual({
+        revokedSessions: 0,
+        openSessions: 2,
+        revokedRefreshTokens: 0,
+        consumedResetTokens: 0,
+        passwordHash: STORED_PASSWORD_HASH,
+      });
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      if (reset !== undefined) await reset.catch(() => undefined);
+    }
   });
 
   it('leaves nothing revoked when the transaction fails part-way', async () => {

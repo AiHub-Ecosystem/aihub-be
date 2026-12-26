@@ -1,7 +1,9 @@
 import { internalError } from '@/common/errors/app-error';
 import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import { isTotpStepWithinTolerance } from '@/modules/auth/mfa/public/mfa-policy';
 import {
   type AuthSqlClient,
+  authDatabaseNow,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
@@ -117,6 +119,17 @@ export async function claimTotpStep(
   factorId: string,
   step: number,
 ): Promise<boolean> {
+  const factors = await authQueryRows<{ factor_id: string }>(
+    transaction,
+    `SELECT factor_id FROM user_mfa_factors
+     WHERE factor_id = $1 AND user_account_id = $2 AND status = 'enabled'
+     FOR UPDATE`,
+    [factorId, userId],
+  );
+  if (factors.length === 0) return false;
+  if (!isTotpStepWithinTolerance(step, await authDatabaseNow(transaction))) {
+    return false;
+  }
   const counter = BigInt(step);
   const claimed = await transaction.userMfaFactor.updateMany({
     where: {

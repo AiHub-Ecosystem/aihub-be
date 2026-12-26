@@ -10,6 +10,7 @@ import {
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
+  authDatabaseNow,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
@@ -119,6 +120,8 @@ export class PostgresRefreshSessionRepository
         return { kind: 'invalid', reason: 'missing' };
       }
 
+      const admittedAt = await authDatabaseNow(transaction);
+
       const record = this.refreshTokenRecord(row);
       if (record === undefined) {
         return { kind: 'invalid', reason: 'missing' };
@@ -126,25 +129,25 @@ export class PostgresRefreshSessionRepository
       const decision = decideRefreshTokenRotation({
         record,
         accountStatus: row.status,
-        now: input.now,
+        now: admittedAt,
       });
       if (decision.kind === 'invalid') {
         if (decision.revokeFamily) {
-          await this.revokeFamily(transaction, record.familyId, input.now);
+          await this.revokeFamily(transaction, record.familyId, admittedAt);
         }
         return { kind: 'invalid', reason: decision.reason };
       }
 
       await transaction.refreshToken.updateMany({
         where: { id: input.tokenId, usedAt: null, revokedAt: null },
-        data: { usedAt: input.now },
+        data: { usedAt: admittedAt },
       });
       await insertRefreshSession(
         transaction,
         {
           userId: record.userId,
           token: input.successor,
-          issuedAt: input.now,
+          issuedAt: admittedAt,
         },
         admitSessionContinuation(record.userId),
       );

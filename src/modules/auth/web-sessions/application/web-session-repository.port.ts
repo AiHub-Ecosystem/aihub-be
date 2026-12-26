@@ -30,19 +30,10 @@ export interface BindWebSessionProofKeyInput {
 
 export interface RenewWebSessionInput {
   readonly tokenHash: string;
-  /**
-   * The new expiry, derived from the caller: 30 days from now. Never the row's
-   * current expiry plus an increment, so no read is needed and two exchanges
-   * cannot push it backwards.
-   */
-  readonly expiresAt: Date;
-  readonly renewedAt: Date;
-  /**
-   * The throttle: renew only when the stored `last_renewed_at` is at or before
-   * this instant, so a burst of exchanges writes one row update, not one per
-   * request.
-   */
-  readonly renewedAtBefore: Date;
+  /** Request-time sample for in-memory adapters; durable adapters sample after locking. */
+  readonly now: Date;
+  readonly ttlMs: number;
+  readonly renewalIntervalMs: number;
 }
 
 export interface RevokeWebSessionInput {
@@ -56,12 +47,10 @@ export interface RevokeWebSessionInput {
  * `findExchangeableWebSession` answers only for a row that is neither revoked
  * nor expired, so an exchange never decides expiry for itself.
  *
- * `renewWebSession` is the forward-only sliding expiry, and it is one
- * conditional statement: the guards live in the `WHERE` clause, the caller
- * supplies the new expiry, and a row that is revoked, expired, already renewed
- * inside the throttle, or already expires later than that value is left alone
- * and reported as nothing renewed. There is no read-modify-write and no lock,
- * so concurrent BFF instances can exchange the same session freely.
+ * `renewWebSession` locks the session before sampling database time, then
+ * applies the forward-only sliding expiry and hourly throttle. A row that is
+ * revoked, expired, renewed inside the throttle, or already expires later is
+ * reported as not renewed.
  *
  * Per-session revocation is idempotent. Account-wide revocation belongs to
  * the password-reset transaction, not to this port.

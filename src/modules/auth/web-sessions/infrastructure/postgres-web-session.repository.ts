@@ -1,6 +1,8 @@
 import { authorizeMfaSession } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
   type AuthRepositoryClient,
+  authDatabaseNow,
+  authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { insertWebSession } from '@/modules/auth/shared/infrastructure/web-session-statements';
@@ -47,15 +49,19 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
   async findExchangeableWebSession(
     input: FindExchangeableWebSessionInput,
   ): Promise<ExchangeableWebSession | undefined> {
-    const session = await this.client.webSession.findFirst({
-      where: {
-        tokenHash: input.tokenHash,
-        revokedAt: null,
-        expiresAt: { gt: input.now },
-      },
-      select: { id: true, userAccountId: true, proofKeyJkt: true },
-    });
-    return session === null
+    const rows = await authQueryRows<{
+      id: string;
+      userAccountId: string;
+      proofKeyJkt: string | null;
+    }>(
+      this.client,
+      `SELECT id, user_account_id AS "userAccountId", proof_key_jkt AS "proofKeyJkt"
+       FROM web_sessions
+       WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > clock_timestamp()`,
+      [input.tokenHash],
+    );
+    const session = rows[0];
+    return session === undefined
       ? undefined
       : {
           sessionId: session.id,
@@ -69,45 +75,58 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
   async bindWebSessionProofKey(
     input: Parameters<WebSessionRepositoryPort['bindWebSessionProofKey']>[0],
   ): Promise<boolean> {
-    const bound = await this.client.webSession.updateMany({
-      where: {
-        tokenHash: input.tokenHash,
-        revokedAt: null,
-        expiresAt: { gt: input.now },
-        proofKeyJkt: null,
-      },
-      data: { proofKeyJkt: input.proofKeyJkt },
+    return authTransaction(this.client, async (transaction) => {
+      const rows = await authQueryRows<{ id: string }>(
+        transaction,
+        'SELECT id FROM web_sessions WHERE token_hash = $1 FOR UPDATE',
+        [input.tokenHash],
+      );
+      const sessionId = rows[0]?.id;
+      if (sessionId === undefined) return false;
+
+      const admittedAt = await authDatabaseNow(transaction);
+      const bound = await transaction.webSession.updateMany({
+        where: {
+          id: sessionId,
+          revokedAt: null,
+          expiresAt: { gt: admittedAt },
+          proofKeyJkt: null,
+        },
+        data: { proofKeyJkt: input.proofKeyJkt },
+      });
+      return bound.count > 0;
     });
-    return bound.count > 0;
   }
 
   /**
-   * The forward-only sliding expiry, as one conditional statement.
-   *
-   * Every rule is a guard in the `WHERE` clause, so the engine decides and this
-   * method never reads the row first: `revoked_at IS NULL` and
-   * `expires_at > renewed_at` keep the renewal off a session that cannot be
-   * exchanged, `last_renewed_at <= renewed_at_before` is the one-write-per-hour
-   * throttle, and `expires_at < expiresAt` is the forward-only rule enforced
-   * by the store rather than trusted from the caller. `expires_at` is a value
-   * the caller derived, never the row's own value plus an increment, so two
-   * concurrent exchanges can only ever settle on the later of the two.
-   *
-   * The updated count is how the caller learns whether a row was written; a
-   * throttled or refused renewal updates none, which is a normal outcome and
-   * not an error.
+   * Samples the database clock after locking the row, then applies the
+   * forward-only sliding expiry and hourly write throttle in the transaction.
    */
   async renewWebSession(input: RenewWebSessionInput): Promise<boolean> {
-    const renewed = await this.client.webSession.updateMany({
-      where: {
-        tokenHash: input.tokenHash,
-        revokedAt: null,
-        expiresAt: { gt: input.renewedAt, lt: input.expiresAt },
-        lastRenewedAt: { lte: input.renewedAtBefore },
-      },
-      data: { expiresAt: input.expiresAt, lastRenewedAt: input.renewedAt },
+    return authTransaction(this.client, async (transaction) => {
+      const rows = await authQueryRows<{ id: string }>(
+        transaction,
+        'SELECT id FROM web_sessions WHERE token_hash = $1 FOR UPDATE',
+        [input.tokenHash],
+      );
+      const sessionId = rows[0]?.id;
+      if (sessionId === undefined) return false;
+
+      const renewedAt = await authDatabaseNow(transaction);
+      const expiresAt = new Date(renewedAt.getTime() + input.ttlMs);
+      const renewed = await transaction.webSession.updateMany({
+        where: {
+          id: sessionId,
+          revokedAt: null,
+          expiresAt: { gt: renewedAt, lt: expiresAt },
+          lastRenewedAt: {
+            lte: new Date(renewedAt.getTime() - input.renewalIntervalMs),
+          },
+        },
+        data: { expiresAt, lastRenewedAt: renewedAt },
+      });
+      return renewed.count > 0;
     });
-    return renewed.count > 0;
   }
 
   /**

@@ -9,4 +9,5 @@ export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 export const WEB_SESSION_POLICY = {
   prefix: 'wbs_',
   ttlMs: SESSION_LIFETIME_MS,
+  renewalIntervalMs: 60 * 60 * 1000,
 } as const;

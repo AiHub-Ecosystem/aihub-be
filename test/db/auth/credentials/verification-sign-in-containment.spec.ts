@@ -62,6 +62,7 @@ import { racePausedFirst } from '../pause-before-commit';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 import { issueRefreshToken } from '../refresh-token-fixture';
 
@@ -115,7 +116,10 @@ let status: PostgresUserAccountStatusRepository;
 beforeAll(async () => {
   process.env['DATABASE_URL'] = testDatabaseUrl();
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => NOW,
+  );
   const secrets = createCliRuntimeSecretProvider().getSnapshot().emailOutbox;
   const requests = new PostgresEmailDeliveryRequestRepository(secrets);
   const cipher = createEmailPayloadCipher(secrets);

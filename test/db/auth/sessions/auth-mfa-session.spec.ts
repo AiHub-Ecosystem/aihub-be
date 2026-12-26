@@ -16,15 +16,17 @@ import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
+  waitForBlockedBy,
 } from '../../shared/database';
 
-const NOW = new Date('2026-10-01T00:00:00.000Z');
+const NOW = new Date();
 const EMAIL = 'mfa@example.com';
 const PASSWORD_HASH = ARGON2ID_DUMMY_HASH;
 
@@ -128,9 +130,10 @@ async function createWebSession(
   userId: string,
   mfaProof?: MfaSessionProof,
   expectedPasswordHash = PASSWORD_HASH,
+  repository = webSessions,
 ): Promise<boolean> {
   const now = new Date(NOW);
-  return webSessions.createWebSession({
+  return repository.createWebSession({
     sessionId: `wbs_${ulid()}`,
     userId,
     expectedPasswordHash,
@@ -392,6 +395,7 @@ describe('MFA session persistence on PostgreSQL', () => {
     if (initial === undefined) throw new Error('expected an enabled factor');
     expect(initial.remaining).toBe(1);
 
+    const totpStep = Math.floor(Date.now() / 30_000);
     const notice = delivery('mfa_recovery_codes_regenerated_notification');
     const input = {
       userId,
@@ -399,7 +403,7 @@ describe('MFA session persistence on PostgreSQL', () => {
       email: EMAIL,
       expectedPasswordHash: PASSWORD_HASH,
       version: initial.version,
-      totpStep: 100,
+      totpStep,
       recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
       emailDelivery: notice,
       now: NOW,
@@ -462,10 +466,11 @@ describe('MFA session persistence on PostgreSQL', () => {
   it('accepts a TOTP step once across concurrent sessions and subsequent factor removal', async () => {
     const userId = await seedAccount();
     const factorId = await seedEnabledFactor(userId, 'a'.repeat(64));
+    const totpStep = Math.floor(Date.now() / 30_000);
     const proof = {
       kind: 'totp',
       factorId,
-      step: 100,
+      step: totpStep,
     } satisfies MfaSessionProof;
 
     await expect(
@@ -483,12 +488,61 @@ describe('MFA session persistence on PostgreSQL', () => {
       emailDelivery: delivery('mfa_removed_notification'),
       now: NOW,
     };
-    await expect(mfa.removeFactor({ ...removal, totpStep: 100 })).resolves.toBe(
+    await expect(mfa.removeFactor({ ...removal, totpStep })).resolves.toBe(
       false,
     );
-    await expect(mfa.removeFactor({ ...removal, totpStep: 101 })).resolves.toBe(
-      true,
+    await expect(
+      mfa.removeFactor({ ...removal, totpStep: totpStep + 1 }),
+    ).resolves.toBe(true);
+  });
+
+  it('rejects a TOTP proof that leaves tolerance while waiting for the factor lock', async () => {
+    const userId = await seedAccount();
+    const factorId = await seedEnabledFactor(userId, 'b'.repeat(64));
+    let databaseNow = new Date(101 * 30_000);
+    const delayedSessions = new PostgresWebSessionRepository(
+      withAuthDatabaseClock(client, () => databaseNow),
     );
+    const holder = await pool.connect();
+    let admission: Promise<boolean> | undefined;
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        'SELECT factor_id FROM user_mfa_factors WHERE factor_id = $1 FOR UPDATE',
+        [factorId],
+      );
+      const { rows } = await holder.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      const holderPid = rows[0]?.pid;
+      if (holderPid === undefined) throw new Error('lock holder pid missing');
+
+      admission = createWebSession(
+        userId,
+        { kind: 'totp', factorId, step: 100 },
+        PASSWORD_HASH,
+        delayedSessions,
+      );
+      await waitForBlockedBy(pool, holderPid);
+      databaseNow = new Date(102 * 30_000);
+      await holder.query('COMMIT');
+
+      await expect(admission).resolves.toBe(false);
+      const factor = await pool.query<{ last_totp_step: string | null }>(
+        'SELECT last_totp_step::text FROM user_mfa_factors WHERE factor_id = $1',
+        [factorId],
+      );
+      expect(factor.rows[0]?.last_totp_step).toBeNull();
+      const sessions = await pool.query(
+        'SELECT id FROM web_sessions WHERE user_account_id = $1',
+        [userId],
+      );
+      expect(sessions.rows).toEqual([]);
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      if (admission !== undefined) await admission.catch(() => undefined);
+    }
   });
 
   it('allows only one concurrent Web Session to consume a Recovery Code', async () => {

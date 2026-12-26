@@ -37,6 +37,7 @@ export interface LockedVerificationToken {
 export interface LockedVerificationState {
   readonly account: LockedVerificationAccount;
   readonly token: LockedVerificationToken;
+  readonly admittedAt: Date;
 }
 
 export function readVerificationAccount(

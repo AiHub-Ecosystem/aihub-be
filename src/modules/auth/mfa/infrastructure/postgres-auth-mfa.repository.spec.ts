@@ -12,7 +12,8 @@ const USER_ID = 'usr_01J00000000000000000000000';
 const FACTOR_ID = 'mfa_01J00000000000000000000000';
 const EMAIL = 'person@example.com';
 const PASSWORD_HASH = 'a'.repeat(64);
-const NOW = new Date('2026-09-21T00:00:00.000Z');
+const NOW = new Date('2026-09-19T00:00:00.000Z');
+const TOTP_STEP = Math.floor(NOW.getTime() / 30_000);
 
 const emailOutbox: EmailOutboxPort = {
   ...UNUSED_EMAIL_OUTBOX,
@@ -97,6 +98,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
       [{ status: 'active' }],
       [{ canonical_email: EMAIL, password_hash: PASSWORD_HASH }],
       { factorId: FACTOR_ID, status: 'enabled', recoveryCodesRevision: 1n },
+      [{ factor_id: FACTOR_ID }],
       { count: 1 },
     ];
 
@@ -107,7 +109,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
         email: EMAIL,
         expectedPasswordHash: PASSWORD_HASH,
         version: recoveryCodesVersion(FACTOR_ID, 1n),
-        totpStep: 10,
+        totpStep: TOTP_STEP,
         recoveryCodeHashes: ['b'.repeat(64)],
         emailDelivery: notification(),
         now: NOW,
@@ -138,7 +140,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
         email: EMAIL,
         expectedPasswordHash: PASSWORD_HASH,
         version: recoveryCodesVersion(FACTOR_ID, 1n),
-        totpStep: 10,
+        totpStep: TOTP_STEP,
         recoveryCodeHashes: ['b'.repeat(64)],
         emailDelivery: notification(),
         now: NOW,
@@ -193,6 +195,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
       [{ status: 'active' }],
       [{ canonical_email: EMAIL, password_hash: PASSWORD_HASH }],
       { factorId: FACTOR_ID, status: 'enabled', recoveryCodesRevision: 1n },
+      [{ factor_id: FACTOR_ID }],
       { count: 1 },
     ];
 
@@ -203,7 +206,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
         email: EMAIL,
         expectedPasswordHash: PASSWORD_HASH,
         version: recoveryCodesVersion(FACTOR_ID, 1n),
-        totpStep: 10,
+        totpStep: TOTP_STEP,
         recoveryCodeHashes: ['b'.repeat(64)],
         emailDelivery: notification(),
         now: NOW,

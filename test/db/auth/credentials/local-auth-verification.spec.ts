@@ -10,7 +10,10 @@ import { PostgresPasswordResetTokenRepository } from '@/modules/auth/password-re
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
 import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+import {
+  createPostgresAuthClient,
+  withAuthDatabaseClock,
+} from '../postgres-auth.client';
 
 import {
   createTestPool,
@@ -19,8 +22,9 @@ import {
   waitForBlockedBy,
 } from '../../shared/database';
 
-const NOW = new Date('2026-09-23T00:00:00.000Z');
-const EXPIRES_AT = new Date('2026-09-24T00:00:00.000Z');
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date();
+const EXPIRES_AT = new Date(NOW.getTime() + DAY);
 const EMAIL = 'verify@example.com';
 
 let pool: Pool;
@@ -84,7 +88,11 @@ async function insertToken(options: {
 }
 
 async function verify(hash: string, now = NOW): Promise<boolean> {
-  const outcome = await verificationTokens.consumeVerificationToken({
+  const repository = new PostgresVerificationTokenRepository(
+    withAuthDatabaseClock(client, () => now),
+    UNUSED_EMAIL_OUTBOX,
+  );
+  const outcome = await repository.consumeVerificationToken({
     tokenHash: hash,
     signInSession: signInSession(tokenHash()),
     now,
@@ -241,6 +249,72 @@ describe('local email verification against PostgreSQL', () => {
     );
     expect(pendingAccount.rows[0]?.status).toBe('pending_verification');
     expect(disabledAccount.rows[0]?.status).toBe('disabled');
+  });
+
+  it('rejects a verification token at expiry after the account lock wait', async () => {
+    const userId = await seedAccount();
+    const expiresAt = new Date(NOW.getTime() + 1_000);
+    const hash = tokenHash();
+    const binding = tokenHash();
+    await insertToken({ userId, hash, expiresAt, bindingHash: binding });
+
+    let databaseNow = new Date(NOW);
+    const delayedRepository = new PostgresVerificationTokenRepository(
+      withAuthDatabaseClock(client, () => databaseNow),
+      UNUSED_EMAIL_OUTBOX,
+    );
+    const holder = await pool.connect();
+    let verification: Promise<unknown> | undefined;
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        'SELECT id FROM user_accounts WHERE id = $1 FOR UPDATE',
+        [userId],
+      );
+      const { rows } = await holder.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      const holderPid = rows[0]?.pid;
+      if (holderPid === undefined) throw new Error('lock holder pid missing');
+
+      verification = delayedRepository.consumeVerificationToken({
+        tokenHash: hash,
+        browserBindingHash: binding,
+        signInSession: signInSession(tokenHash()),
+        now: NOW,
+      });
+      await waitForBlockedBy(pool, holderPid);
+      databaseNow = expiresAt;
+      await holder.query('COMMIT');
+
+      await expect(verification).resolves.toEqual({ kind: 'invalid' });
+      const durable = await pool.query<{
+        status: string;
+        consumed_at: Date | null;
+        signed_in_at: Date | null;
+      }>(
+        `SELECT account.status, token.consumed_at, token.signed_in_at
+         FROM user_accounts account
+         JOIN email_verification_tokens token
+           ON token.user_account_id = account.id
+         WHERE token.token_hash = $1`,
+        [hash],
+      );
+      expect(durable.rows[0]).toEqual({
+        status: 'pending_verification',
+        consumed_at: null,
+        signed_in_at: null,
+      });
+      await expect(
+        pool.query('SELECT 1 FROM refresh_tokens WHERE user_account_id = $1', [
+          userId,
+        ]),
+      ).resolves.toMatchObject({ rows: [] });
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      if (verification !== undefined) await verification.catch(() => undefined);
+    }
   });
 
   it('requires a reason for every consumed token', async () => {

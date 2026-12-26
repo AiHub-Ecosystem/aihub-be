@@ -5,11 +5,29 @@ import {
   generateMfaRecoveryCodes,
   generateTotpSecret,
   hashMfaRecoveryCode,
+  isTotpStepWithinTolerance,
   recoveryCodesVersion,
   verifyTotp,
 } from './mfa-policy';
 
 describe('MFA policy', () => {
+  it.each([
+    [99, 100, true],
+    [100, 100, true],
+    [101, 100, true],
+    [102, 100, false],
+    [100, 101, true],
+    [100, 99, true],
+    [100, 98, false],
+  ] as const)(
+    'checks TOTP step %i against current step %i as %s',
+    (currentStep, proofStep, expected) => {
+      expect(
+        isTotpStepWithinTolerance(proofStep, new Date(currentStep * 30_000)),
+      ).toBe(expected);
+    },
+  );
+
   it('accepts TOTP when it matches exactly one step within the tolerance window', () => {
     const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
     const now = new Date(59_000);

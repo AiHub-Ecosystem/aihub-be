@@ -41,6 +41,19 @@ export function authQueryRows<T extends object = Record<string, unknown>>(
   return translated;
 }
 
+export async function authDatabaseNow(client: AuthSqlClient): Promise<Date> {
+  const rows = await authQueryRows<{ now: Date }>(
+    client,
+    'SELECT clock_timestamp() AS now',
+    [],
+  );
+  const now = rows[0]?.now;
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+    throw internalError('Auth database clock is unavailable');
+  }
+  return now;
+}
+
 /**
  * A duplicate key from either path: the SQLSTATE a raw statement reports, or
  * the code Prisma gives a model operation for the same violation.
