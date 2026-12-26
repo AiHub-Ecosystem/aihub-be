@@ -276,7 +276,7 @@ describe('Self-closure transaction', () => {
         mfaProof:
           kind === 'recovery'
             ? { kind, codeHash }
-            : { kind, factorId, step: 42 },
+            : { kind, factorId, step: Math.floor(now.getTime() / 30_000) },
       } as const;
 
       await expect(closure.closeOwnAccount(withProof, outbox)).resolves.toEqual(

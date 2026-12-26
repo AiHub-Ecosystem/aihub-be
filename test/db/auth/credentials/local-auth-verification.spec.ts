@@ -708,8 +708,12 @@ describe('local email verification against PostgreSQL', () => {
         hash: expiredHash,
         bindingHash: binding,
       });
+      const expiredVerificationTokens = new PostgresVerificationTokenRepository(
+        withAuthDatabaseClock(client, () => EXPIRES_AT),
+        UNUSED_EMAIL_OUTBOX,
+      );
       await expect(
-        verificationTokens.consumeVerificationToken({
+        expiredVerificationTokens.consumeVerificationToken({
           tokenHash: expiredHash,
           browserBindingHash: binding,
           signInSession: signInSession(tokenHash()),
