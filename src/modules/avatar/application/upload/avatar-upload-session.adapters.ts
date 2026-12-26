@@ -26,6 +26,7 @@ import { storageUnavailable } from './avatar-upload-session.policy';
 import type { AvatarCoreStorageAdapter } from './avatar-upload-session.storage-adapter';
 import {
   AVATAR_OPEN_UPLOAD_MAX,
+  AVATAR_PUBLICATION_HOLD_TIMEOUT_MS,
   AVATAR_UPLOAD_ISSUANCE_MAX,
   AVATAR_UPLOAD_ISSUANCE_WINDOW_MS,
 } from './avatar-upload.policy';
@@ -77,13 +78,18 @@ type GateResult =
   | { readonly avatar: Avatar; readonly created: boolean }
   | undefined;
 
+interface OpenGate {
+  readonly startedAt: number;
+  decide(result: Gate): void;
+  readonly result: Promise<GateResult>;
+  /** Frees the publication when its caller never comes back (#2585). */
+  expiry?: ReturnType<typeof setTimeout>;
+}
+
 export class AvatarCoreRepositoryAdapter
   implements UploadSessionRepositoryPort<AvatarContentType, 'production'>
 {
-  private readonly gates = new Map<
-    string,
-    { decide(result: Gate): void; result: Promise<GateResult> }
-  >();
+  private readonly gates = new Map<string, OpenGate>();
 
   constructor(
     private readonly repository: AvatarRepositoryPort,
@@ -236,7 +242,12 @@ export class AvatarCoreRepositoryAdapter
     });
     // #2117: observe now; the transaction may reject while storage publication is still pending, before any later `await gate.result`.
     result.catch(() => undefined);
-    this.gates.set(key, { decide: gate.resolve, result });
+    const open: OpenGate = {
+      startedAt: input.now.getTime(),
+      decide: gate.resolve,
+      result,
+    };
+    this.gates.set(key, open);
     let outcome: 'started' | 'published' | 'missing' | undefined;
     try {
       outcome = await Promise.race([
@@ -245,6 +256,14 @@ export class AvatarCoreRepositoryAdapter
           settled === undefined ? ('missing' as const) : ('published' as const),
         ),
       ]);
+      if (outcome === 'started') {
+        open.expiry = setTimeout(() => {
+          // A failed settle leaves the reservation for the operator, as an
+          // interrupted write does (docs/operations/deploy-vps.md).
+          this.abandonPublication(key, open).catch(() => undefined);
+        }, AVATAR_PUBLICATION_HOLD_TIMEOUT_MS);
+        open.expiry.unref();
+      }
       return outcome;
     } finally {
       if (outcome !== 'started') {
@@ -267,7 +286,7 @@ export class AvatarCoreRepositoryAdapter
       input.owner.endUserId,
       input.owner.assetId,
     );
-    const gate = this.gates.get(objectKey);
+    const gate = this.claimGate(objectKey, input.publicationStartedAt);
     if (gate === undefined) return undefined;
     const landed = this.storage?.publishedDescriptor(objectKey);
     // The core always supplies a content type; the placeholder matches the
@@ -299,13 +318,47 @@ export class AvatarCoreRepositoryAdapter
 
   async releasePublication(
     owner: CoreOwner,
-    _publicationStartedAt: Date,
+    publicationStartedAt: Date,
     _reservationId?: string,
     beforeStorageWrite = false,
   ): Promise<void> {
     const key = avatarObjectKey(owner.endUserId, owner.assetId);
+    const gate = this.claimGate(key, publicationStartedAt);
+    if (gate === undefined) {
+      // This publication expired. A reservation left on the key may belong to
+      // another process by now, so only this process's write record is dropped.
+      if (!this.gates.has(key)) this.storage?.takeSettledWrite(key);
+      return;
+    }
+    await this.refusePublication(key, gate, beforeStorageWrite);
+  }
+
+  /** The caller's own open gate, no longer due to expire. */
+  private claimGate(
+    key: string,
+    publicationStartedAt: Date,
+  ): OpenGate | undefined {
     const gate = this.gates.get(key);
-    if (gate === undefined) return;
+    if (gate?.startedAt !== publicationStartedAt.getTime()) return undefined;
+    clearTimeout(gate.expiry);
+    return gate;
+  }
+
+  private async abandonPublication(key: string, gate: OpenGate): Promise<void> {
+    // An origin write without a proven outcome keeps its reservation, so
+    // account erasure still waits for it (#652).
+    await this.refusePublication(
+      key,
+      gate,
+      this.storage?.hasUnresolvedWrite(key) === false,
+    );
+  }
+
+  private async refusePublication(
+    key: string,
+    gate: OpenGate,
+    beforeStorageWrite: boolean,
+  ): Promise<void> {
     gate.decide({ kind: 'refused' });
     try {
       await gate.result;
