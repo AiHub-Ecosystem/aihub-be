@@ -13,6 +13,7 @@ import {
   publicRouteEntries,
 } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
+import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
 import {
   compatibleRoutePaths,
   earlierSunset,
@@ -34,6 +35,7 @@ type DeprecatedRoute = Pick<PublicRouteDef, 'method' | 'path' | 'sunset'>;
 const NO_STORE_ROUTES = new Set(
   [
     ...Object.values(OPENAPI_DOCUMENT_ROUTES),
+    ...Object.values(WRITING_EMBED_SESSION_ROUTES),
     ...publicRouteEntries().flatMap(([routeId, route]) =>
       compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
     ),

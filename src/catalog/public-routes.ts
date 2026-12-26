@@ -29,6 +29,7 @@ import {
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
 } from './public-routes/speaking';
 import {
+  WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   WRITING_PRACTICE_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
 } from './public-routes/writing';
@@ -170,6 +171,7 @@ const NON_DISPATCH_ROUTE_FAMILIES = {
   'speaking.audioUploads': SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   'writing.chartUploads': WRITING_PUBLIC_ROUTES,
   'writing.practiceExercises': WRITING_PRACTICE_PUBLIC_ROUTES,
+  'writing.embedSessions': WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   'me.avatar': AVATAR_PUBLIC_ROUTES,
   'organizations.members': ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
   'organizations.control': ORGANIZATION_CONTROL_PUBLIC_ROUTES,
@@ -206,6 +208,7 @@ export const PUBLIC_ROUTES = {
   ...NON_DISPATCH_ROUTE_FAMILIES['speaking.audioUploads'],
   ...NON_DISPATCH_ROUTE_FAMILIES['writing.chartUploads'],
   ...NON_DISPATCH_ROUTE_FAMILIES['writing.practiceExercises'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['writing.embedSessions'],
   ...NON_DISPATCH_ROUTE_FAMILIES['me.avatar'],
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.members'],
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.control'],

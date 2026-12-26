@@ -32,6 +32,7 @@ import {
   type ApiKeyAuthenticatorPort,
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { isAiServiceScope } from '@/modules/identity/api-keys/domain/api-key';
 import {
   authenticateApiKey,
@@ -177,6 +178,8 @@ export class ApiKeyGuard implements CanActivate {
         },
       );
       request.aihubAuth = authenticated;
+      if (typeof header === 'string')
+        request.aihubApiKeyHash = hashApiKey(header);
       stage = 'metering_evidence';
       openMeteringEvidence(request, {
         operation: operationId,

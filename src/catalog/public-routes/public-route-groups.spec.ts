@@ -35,6 +35,7 @@ import {
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
 } from './speaking';
 import {
+  WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   WRITING_PRACTICE_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
 } from './writing';
@@ -45,6 +46,7 @@ const GROUP_ROUTES = [
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
   WRITING_PRACTICE_PUBLIC_ROUTES,
+  WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   AVATAR_PUBLIC_ROUTES,
   ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
   ORGANIZATION_CONTROL_PUBLIC_ROUTES,
@@ -75,6 +77,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'writing.practiceExercises.get',
   'writing.practiceExercises.attempts.create',
   'writing.practiceExercises.attempts.list',
+  'writing.embedSessions.create',
   'me.avatar.uploads.create',
   'me.avatar.uploads.complete',
   'me.avatar.read',

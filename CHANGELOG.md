@@ -9,6 +9,15 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.38.0] - Unreleased
+
+### Added
+
+- `POST /v2/ielts/writing/embed-sessions` opens an owned retained objective
+  exercise in the Writing iframe. It is Sandbox-only for the initial rollout,
+  disabled by default per tier, and returns a new URL when repeated (#2594,
+  ADR-0283).
+
 ## [2.37.1] - Unreleased
 
 ### Changed

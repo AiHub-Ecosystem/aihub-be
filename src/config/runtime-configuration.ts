@@ -461,6 +461,10 @@ const fields = {
   SEAWEEDFS_CHART_PUBLIC_BUCKET: { kind: 'string', allowEmpty: true },
   SEAWEEDFS_WRITING_EMBED_BUCKET: { kind: 'string', allowEmpty: true },
   AIHUB_WRITING_EMBED_BUNDLE_VERSION: { kind: 'string', allowEmpty: true },
+  AIHUB_WRITING_EMBED_SESSIONS_ENABLED: {
+    kind: 'boolean',
+    defaultValue: false,
+  },
   AIHUB_CHART_PUBLIC_BASE_URL: {
     kind: 'string',
     allowEmpty: true,
@@ -539,6 +543,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_AUTH_MFA_SECRETS_FILE',
     'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE',
     'AIHUB_RUNTIME_DATABASE_SCOPE',
+    'AIHUB_WRITING_EMBED_SESSIONS_ENABLED',
     'AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',

@@ -54,6 +54,10 @@ class RecordingAuthenticator implements ApiKeyAuthenticatorPort {
     this.credentials.push(input);
     return AUTHENTICATED;
   }
+
+  async authenticateByHash(): Promise<typeof AUTHENTICATED> {
+    throw new Error('authenticateByHash is not used in this spec');
+  }
 }
 
 function request(headers: Record<string, string>): TestRequest {

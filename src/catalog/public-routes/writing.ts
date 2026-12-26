@@ -9,6 +9,37 @@ import {
   SubmitPracticeAttemptRequestSchema,
 } from '@/contracts/writing/v2/exercises';
 import { PracticeAttemptListResponseEnvelopeSchema } from '@/contracts/writing/v2/practice-attempt-history';
+import {
+  CreateWritingEmbedSessionRequestSchema,
+  WritingEmbedSessionResponseEnvelopeSchema,
+} from '@/contracts/writing/v2/writing-embed-session';
+
+export const WRITING_EMBED_SESSION_PUBLIC_ROUTES = {
+  'writing.embedSessions.create': {
+    cacheControl: {
+      value: 'no-store',
+      description: 'The response contains a short-lived bearer token.',
+    },
+    openApi: {
+      summary: 'Open a retained Writing exercise in an embed session',
+      description:
+        'Sandbox-only for the initial rollout. Requires an API key with `writing.exercise` and a registered parent origin. Embed sessions are disabled by default per tier; a disabled tier returns `403 FORBIDDEN`. Repeating this call for the same retained exercise is safe and returns that exercise ID with a new iframe URL and token.',
+      successDescription:
+        'A short-lived iframe URL, retained exercise ID, and fixed expiration time.',
+    },
+    method: 'POST',
+    path: '/v2/ielts/writing/embed-sessions',
+    callerAuth: 'api-key',
+    requiredScope: 'writing.exercise',
+    organizationResolution: 'caller',
+    successStatus: 201,
+    publishedIdentityScope: 'user',
+    idempotency: 'none',
+    requestSchema: CreateWritingEmbedSessionRequestSchema,
+    responseSchema: WritingEmbedSessionResponseEnvelopeSchema,
+    errorStatuses: [400, 401, 403, 404, 429, 500, 503],
+  },
+} as const;
 
 export const WRITING_PUBLIC_ROUTES = {
   'writing.chartUploads.create': {

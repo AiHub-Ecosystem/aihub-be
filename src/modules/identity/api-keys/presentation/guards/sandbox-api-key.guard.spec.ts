@@ -49,12 +49,18 @@ function policy(
 function guard(
   options: {
     readonly policy?: SandboxAssertionPolicyPort;
-    readonly authenticator?: ApiKeyAuthenticatorPort;
+    readonly authenticator?: Pick<ApiKeyAuthenticatorPort, 'authenticate'>;
     readonly productionHost?: string;
   } = {},
 ) {
   return new SandboxApiKeyGuard(
-    options.authenticator ?? { authenticate: async () => authenticated },
+    {
+      authenticate:
+        options.authenticator?.authenticate ?? (async () => authenticated),
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
+    },
     options.policy ?? policy(),
     {
       NODE_ENV: 'test',

@@ -379,6 +379,9 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
         hardStopOnQuota: false,
         allowedEnvironments: [environment],
       }),
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
     };
     const identities: UserIdentityResolverPort = {
       resolve: async ({ organizationId, value, generate }) => ({
