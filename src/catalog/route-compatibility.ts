@@ -127,6 +127,10 @@ const ROUTE_SUCCESSORS: Readonly<
     successorPath: '/v2/me/avatar/uploads',
   },
   'me.profile.read': { kind: 'path', successorPath: '/v2/me' },
+  'me.legal-acceptances.create': {
+    kind: 'path',
+    successorPath: '/v2/me/legal-acceptances',
+  },
   'organizations.apiKeys.create': {
     kind: 'path',
     successorPath: '/v2/organizations/:organizationId/api-keys',

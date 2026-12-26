@@ -1,4 +1,8 @@
-import { ReadCurrentUserResponseSchema } from '@/contracts/auth/local-auth';
+import {
+  LegalAcceptanceRequestSchema,
+  LegalAcceptanceResponseSchema,
+  ReadCurrentUserResponseSchema,
+} from '@/contracts/auth/local-auth';
 import {
   AvatarResponseSchema,
   AvatarUploadResponseSchema,
@@ -133,6 +137,19 @@ export const ME_PUBLIC_ROUTES = {
     requestSchema: null,
     responseSchema: ReadCurrentUserResponseSchema,
     errorStatuses: [401, 429, 500, 503],
+  },
+  'me.legal-acceptances.create': {
+    cacheControl: { value: 'no-store' },
+    method: 'POST',
+    path: '/v1/me/legal-acceptances',
+    callerAuth: 'bearer',
+    organizationResolution: 'none',
+    successStatus: 200,
+    publishedIdentityScope: 'none',
+    idempotency: 'none',
+    requestSchema: LegalAcceptanceRequestSchema,
+    responseSchema: LegalAcceptanceResponseSchema,
+    errorStatuses: [400, 401, 409, 429, 500, 503],
   },
 } as const;
 

@@ -69,6 +69,7 @@ export function localAuthResponses(): {
   refreshResponses: Record<string, unknown>;
   logoutResponses: Record<string, unknown>;
   currentUserResponses: Record<string, unknown>;
+  legalAcceptanceResponses: Record<string, unknown>;
 } {
   const registerResponses = {
     '201': {
@@ -184,6 +185,18 @@ export function localAuthResponses(): {
     },
     ...routeErrorResponsesOf('me.profile.read'),
   };
+  const legalAcceptanceResponses = {
+    '200': {
+      description: 'Current legal acceptance status',
+      headers: { ...routeCacheControlHeadersOf('me.legal-acceptances.create') },
+      content: {
+        'application/json': {
+          schema: routeSchemaOf('me.legal-acceptances.create', 'response'),
+        },
+      },
+    },
+    ...routeErrorResponsesOf('me.legal-acceptances.create'),
+  };
 
   return {
     registerResponses,
@@ -195,5 +208,6 @@ export function localAuthResponses(): {
     refreshResponses,
     logoutResponses,
     currentUserResponses,
+    legalAcceptanceResponses,
   };
 }
