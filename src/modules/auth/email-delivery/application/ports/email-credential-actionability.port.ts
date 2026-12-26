@@ -12,6 +12,17 @@ export type EmailCredentialState =
   | 'closed'
   | 'missing';
 
+export const FIND_INVITATION_CREDENTIAL = Symbol('FIND_INVITATION_CREDENTIAL');
+
+export type FindInvitationCredential<Client> = (
+  client: Client,
+  tokenHash: string,
+) => Promise<{
+  readonly expiresAt: Date;
+  readonly consumedAt: Date | null;
+  readonly organization: { readonly status: string };
+} | null>;
+
 export interface EmailCredentialActionabilityPort {
   check(input: {
     readonly kind: EmailDeliveryKind;

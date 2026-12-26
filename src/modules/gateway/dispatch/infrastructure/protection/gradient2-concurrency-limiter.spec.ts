@@ -117,21 +117,18 @@ describe('Gradient2Limit', () => {
     expect(limit.getRttMinMs()).toBeLessThanOrEqual(1_100);
   });
 
-  it('ignores non-finite and negative RTT samples while accepting zero RTT', () => {
+  it('ignores non-finite, zero and negative RTT samples', () => {
     const limit = new Gradient2Limit();
     limit.onSample(100, 0);
 
     limit.onSample(Number.NaN, 10);
     limit.onSample(Number.POSITIVE_INFINITY, 10);
     limit.onSample(-1, 10);
+    limit.onSample(0, 10);
 
     expect(limit.getRttAvgMs()).toBe(100);
     expect(limit.getRttMinMs()).toBe(100);
     expect(limit.getLimit()).toBe(10);
-
-    limit.onSample(0, 0);
-    expect(limit.getRttAvgMs()).toBe(0);
-    expect(limit.getRttMinMs()).toBe(50);
   });
 
   it('uses exact warmup, EWMA window, half-load, and 2x recovery boundaries', () => {

@@ -380,4 +380,14 @@ describe('createPracticeSessionExerciseAdapter', () => {
       retryable: false,
     });
   });
+
+  it('does not translate a provider 403 forbidden to NOT_FOUND', () => {
+    expect(
+      createPracticeSessionExerciseAdapter.parseError?.(403, {
+        success: false,
+        error_code: 'forbidden',
+        message: 'AIHUB is not allowed from this source.',
+      }),
+    ).toBeUndefined();
+  });
 });

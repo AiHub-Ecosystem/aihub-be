@@ -199,25 +199,27 @@ async function createHarness(options: HarnessOptions = {}) {
               ? {}
               : {
                   storeMeteringEvidence: (
-                    result: {
+                    result: unknown,
+                    completion: 'foreground' | 'background_completion',
+                    completedAt: Date,
+                  ) => {
+                    const candidate = result as {
                       readonly downstreamMs: number;
                       readonly usage?: {
                         readonly inputTokens?: number;
                         readonly outputTokens?: number;
                         readonly totalTokens?: number;
                       };
-                    },
-                    completion: 'foreground' | 'background_completion',
-                    completedAt: Date,
-                  ) =>
-                    command.storeMeteringEvidence?.({
-                      downstreamMs: result.downstreamMs,
-                      ...(result.usage === undefined
+                    };
+                    return command.storeMeteringEvidence?.({
+                      downstreamMs: candidate.downstreamMs,
+                      ...(candidate.usage === undefined
                         ? {}
-                        : { usage: result.usage }),
+                        : { usage: candidate.usage }),
                       completion,
                       completedAt,
-                    }),
+                    });
+                  },
                 }),
           },
           async () => {

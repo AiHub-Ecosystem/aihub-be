@@ -8,6 +8,7 @@ import { EmailDeliveryModule } from '@/modules/auth/email-delivery/email-deliver
 import { AUTH_MFA_SERVICE } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { PASSWORD_RESET_TOKEN_REPOSITORY } from '@/modules/auth/password-reset/application/password-reset-token-repository.port';
 import { PASSWORD_RESET_TOKEN } from '@/modules/auth/password-reset/application/password-reset-token.port';
+import type { LegalDocumentVersions } from '@/modules/auth/public/legal-acceptance';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { AUTH_CLOCK } from '@/modules/auth/shared/application/auth-clock';
 import { AUTH_SECURITY_EVENT_RECORDER } from '@/modules/auth/shared/application/auth-security-event.port';
@@ -116,8 +117,34 @@ const SESSION_TOKEN_ISSUERS = Symbol('SESSION_TOKEN_ISSUERS');
     {
       provide: LOCAL_REGISTRATION,
       useFactory: (
-        ...ports: ConstructorParameters<typeof LocalRegistrationService>
-      ) => new LocalRegistrationService(...ports),
+        credentials: CredentialCheckPorts,
+        attempts: RegistrationAttemptCounterPort,
+        tokens: ConstructorParameters<typeof LocalRegistrationService>[2],
+        issuer: ConstructorParameters<typeof LocalRegistrationService>[3],
+        outbox: ConstructorParameters<typeof LocalRegistrationService>[4],
+        issuers: SessionTokenIssuers,
+        clock: ConstructorParameters<typeof LocalRegistrationService>[6],
+        requirePassword: boolean,
+        securityEvents: ConstructorParameters<
+          typeof LocalRegistrationService
+        >[8],
+        configuration: ConfigType<typeof appConfig>,
+      ) =>
+        new LocalRegistrationService(
+          credentials,
+          attempts,
+          tokens,
+          issuer,
+          outbox,
+          issuers,
+          clock,
+          requirePassword,
+          securityEvents,
+          {
+            termsOfService: configuration.AIHUB_TERMS_VERSION,
+            privacyPolicy: configuration.AIHUB_PRIVACY_POLICY_VERSION,
+          } satisfies LegalDocumentVersions,
+        ),
       inject: [
         CREDENTIAL_CHECK_PORTS,
         REGISTRATION_ATTEMPT_COUNTER,
@@ -128,6 +155,7 @@ const SESSION_TOKEN_ISSUERS = Symbol('SESSION_TOKEN_ISSUERS');
         AUTH_CLOCK,
         EMAIL_VERIFICATION_REQUIRES_PASSWORD,
         AUTH_SECURITY_EVENT_RECORDER,
+        appConfig.KEY,
       ],
     },
     {
@@ -161,8 +189,26 @@ const SESSION_TOKEN_ISSUERS = Symbol('SESSION_TOKEN_ISSUERS');
     {
       provide: LOCAL_SESSION,
       useFactory: (
-        ...ports: ConstructorParameters<typeof LocalSessionService>
-      ) => new LocalSessionService(...ports),
+        credentials: CredentialCheckPorts,
+        refreshSessions: ConstructorParameters<typeof LocalSessionService>[1],
+        issuers: SessionTokenIssuers,
+        clock: ConstructorParameters<typeof LocalSessionService>[3],
+        mfa: ConstructorParameters<typeof LocalSessionService>[4],
+        securityEvents: ConstructorParameters<typeof LocalSessionService>[5],
+        configuration: ConfigType<typeof appConfig>,
+      ) =>
+        new LocalSessionService(
+          credentials,
+          refreshSessions,
+          issuers,
+          clock,
+          mfa,
+          securityEvents,
+          {
+            termsOfService: configuration.AIHUB_TERMS_VERSION,
+            privacyPolicy: configuration.AIHUB_PRIVACY_POLICY_VERSION,
+          },
+        ),
       inject: [
         CREDENTIAL_CHECK_PORTS,
         REFRESH_SESSION_REPOSITORY,
@@ -170,6 +216,7 @@ const SESSION_TOKEN_ISSUERS = Symbol('SESSION_TOKEN_ISSUERS');
         AUTH_CLOCK,
         AUTH_MFA_SERVICE,
         AUTH_SECURITY_EVENT_RECORDER,
+        appConfig.KEY,
       ],
     },
   ],

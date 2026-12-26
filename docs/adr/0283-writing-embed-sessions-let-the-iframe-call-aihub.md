@@ -57,9 +57,9 @@ token. The second remains true, so this record limits what the credential can do
    lets a retry reach the same exercise with no extra reservation storage,
    including after a crash before completion. A customer who wants a planned
    series keeps using the practice-session route and opens each result by
-   `exercise_id`. In `/v2` 2.39.0 the request body widened from one object to
+   `exercise_id`. In `/v2` 2.40.0 the request body widened from one object to
    `anyOf` so both forms are mutually exclusive; every request valid under
-   2.38.0 still validates against the first subschema, which is why the
+   2.39.0 still validates against the first subschema, which is why the
    accepted-breaking-changes entry for the `oasdiff` report on `exercise_id` and
    `parent_origin` is safe.
 3. **`parent_origin`.** The body names the registered origin of the page that will

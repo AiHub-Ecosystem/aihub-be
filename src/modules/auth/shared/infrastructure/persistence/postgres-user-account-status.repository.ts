@@ -8,6 +8,7 @@ import {
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
+  InvalidateAllInvitations,
   InvalidateAllOneTimeTokensInput,
   InvalidateAllOneTimeTokensResult,
   ReopenVerificationInput,
@@ -22,6 +23,7 @@ import type {
 import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
+  type AuthTransactionClient,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
@@ -50,6 +52,7 @@ export class PostgresUserAccountStatusRepository
     private readonly client: AuthRepositoryClient & {
       close?(): Promise<void>;
     },
+    private readonly invalidateInvitations: InvalidateAllInvitations<AuthTransactionClient>,
   ) {}
 
   async disableUserAccount(
@@ -385,9 +388,7 @@ export class PostgresUserAccountStatusRepository
   /**
    * ADR-0263 decision 5 blanket reset: every token still open in the restored
    * database may have been consumed in the lost window, so consume them all.
-   * Invitations live in the Identity-owned table; this operator act is the
-   * one cross-module write, mirroring the single-invitation revoke's
-   * `consumedAt` close.
+   * Identity closes invitations in the same transaction as the audit entry.
    */
   async invalidateAllOneTimeTokens(
     input: InvalidateAllOneTimeTokensInput,
@@ -415,11 +416,10 @@ export class PostgresUserAccountStatusRepository
               consumedReason: 'superseded',
             },
           });
-        const invitationResult =
-          await transaction.organizationInvitation.updateMany({
-            where: { consumedAt: null },
-            data: { consumedAt: input.occurredAt },
-          });
+        const invitations = await this.invalidateInvitations(
+          transaction,
+          input.occurredAt,
+        );
 
         await recordStatusAudit(transaction, {
           userAccountId: null,
@@ -433,7 +433,7 @@ export class PostgresUserAccountStatusRepository
           kind: 'invalidated',
           passwordResetTokens: passwordResetResult.count,
           verificationTokens: verificationResult.count,
-          invitations: invitationResult.count,
+          invitations,
         };
       });
     } catch (error) {

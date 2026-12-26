@@ -205,6 +205,9 @@ export class HttpOperationTransport<
                   ...(responseLimit === undefined
                     ? {}
                     : { maxResponseBytes: responseLimit }),
+                  ...(adapter.parseError === undefined
+                    ? {}
+                    : { parseError: adapter.parseError.bind(adapter) }),
                   signal: call.signal,
                   ...(beforeSend === undefined
                     ? {}

@@ -1260,7 +1260,7 @@ describe('graded request chain', () => {
   });
 
   it.each([
-    [403, 'forbidden', 404, 'NOT_FOUND'],
+    [403, 'forbidden', 503, 'AI_SERVICE_UNAVAILABLE'],
     [409, 'conflict', 409, 'WRITING_SESSION_CONFLICT'],
     [502, 'bad_gateway', 502, 'AI_SERVICE_ERROR'],
     [504, 'gateway_timeout', 504, 'AI_SERVICE_TIMEOUT'],

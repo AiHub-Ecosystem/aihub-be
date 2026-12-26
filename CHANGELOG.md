@@ -9,7 +9,7 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
-## [2.39.0] - Unreleased
+## [2.40.0] - Unreleased
 
 ### Changed
 
@@ -25,6 +25,12 @@ out.
   `short_writing` or `long_writing` exercise is retained and metered
   (`billableRequests: 0`, outcome `client_error`) but refused with
   `400 INVALID_REQUEST` and `details.exercise_id` (#2595, ADR-0283).
+
+## [2.39.0] - Unreleased
+
+### Added
+
+- Optional `legal_acceptance` with `terms_of_service_version` and `privacy_policy_version` on registration, and `terms_of_service_version` on Self-serve Organization creation. Current-user responses expose `requires_acceptance`; `POST /me/legal-acceptances` records current versions. Mismatched versions return `409` (`LEGAL_ACCEPTANCE_REQUIRED`) (#737, ADR-0285).
 
 ## [2.38.0] - Unreleased
 
@@ -57,6 +63,12 @@ out.
   now documented as bound to the Organization it was issued under as well as to
   its filters: replaying it under a different Organization, or with different
   filters, is rejected (#2406). The matching `/v2` change ships as 2.37.1.
+
+## [1.34.0] - Unreleased
+
+### Added
+
+- Optional `legal_acceptance` with `terms_of_service_version` and `privacy_policy_version` on registration, and `terms_of_service_version` on Self-serve Organization creation. Current-user responses expose `requires_acceptance`; `POST /me/legal-acceptances` records current versions. Mismatched versions return `409` (`LEGAL_ACCEPTANCE_REQUIRED`) (#737, ADR-0285).
 
 ## [2.37.0] - Unreleased
 

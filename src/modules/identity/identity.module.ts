@@ -119,6 +119,7 @@ import { PostgresOrganizationInvitationAcceptRepository } from './invitations/in
 import { PostgresOrganizationInvitationCreateRepository } from './invitations/infrastructure/postgres-organization-invitation-create.repository';
 import { PostgresOrganizationInvitationReadRepository } from './invitations/infrastructure/postgres-organization-invitation-read.repository';
 import { PostgresOrganizationInvitationRevokeRepository } from './invitations/infrastructure/postgres-organization-invitation-revoke.repository';
+import { InvitationCredentialsModule } from './invitations/invitation-credentials.module';
 import { OrganizationInvitationController } from './invitations/presentation/organization-invitation.controller';
 import { ListOrganizationMemberships } from './membership/application/list-organization-memberships';
 import { ManageOrganizationMembership } from './membership/application/manage-organization-membership';
@@ -235,6 +236,7 @@ type IdentityTransactionClient = ReturnType<
     SecretsModule,
     AuthModule,
     GatewayModule,
+    InvitationCredentialsModule,
     SandboxTrialDispatchModule,
     IdempotencyModule,
     PrivacyModule,
@@ -377,9 +379,15 @@ type IdentityTransactionClient = ReturnType<
     },
     {
       provide: CREATE_ORGANIZATION,
-      inject: [ORGANIZATION_CREATION_RECORD],
-      useFactory: (organizations: OrganizationCreationRecordPort) =>
-        new CreateOrganization(organizations, selfServeOrganizationTerms()),
+      inject: [ORGANIZATION_CREATION_RECORD, appConfig.KEY],
+      useFactory: (
+        organizations: OrganizationCreationRecordPort,
+        configuration: ConfigType<typeof appConfig>,
+      ) =>
+        new CreateOrganization(organizations, selfServeOrganizationTerms(), {
+          termsOfService: configuration.AIHUB_TERMS_VERSION,
+          privacyPolicy: configuration.AIHUB_PRIVACY_POLICY_VERSION,
+        }),
     },
     {
       provide: ORGANIZATION_RENAME_RECORD,
