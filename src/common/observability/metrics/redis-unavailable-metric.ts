@@ -19,7 +19,8 @@ export type RedisProtectionSeam =
   | 'content_rate_limit'
   | 'shedding_level'
   | 'token_revocation'
-  | 'dpop_replay';
+  | 'dpop_replay'
+  | 'breaker_recovery';
 
 export type ApiKeyCacheInvalidationSeam =
   | 'api_key_cache_invalidation_revoke'
@@ -45,6 +46,7 @@ const REDIS_PROTECTION_SEAMS = [
   'shedding_level',
   'token_revocation',
   'dpop_replay',
+  'breaker_recovery',
 ] as const satisfies readonly RedisProtectionSeam[];
 
 const redisUnavailableTotal = new Counter({

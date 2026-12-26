@@ -86,6 +86,9 @@ x-app-environment: &app-environment
   AIHUB_EMAIL_SEND_RATE_LIMIT: ${AIHUB_EMAIL_SEND_RATE_LIMIT:?AIHUB_EMAIL_SEND_RATE_LIMIT is required}
   AIHUB_EMAIL_SEND_RATE_DURATION_MS: ${AIHUB_EMAIL_SEND_RATE_DURATION_MS:?AIHUB_EMAIL_SEND_RATE_DURATION_MS is required}
   AIHUB_EMAIL_DAILY_SEND_BUDGET: ${AIHUB_EMAIL_DAILY_SEND_BUDGET:?AIHUB_EMAIL_DAILY_SEND_BUDGET is required}
+  # Shared AI Service recovery ramp (ADR-0201); blank leaves the gate off.
+  # The Redis URL comes from the Vault connection bundle, not the environment.
+  AIHUB_BREAKER_RECOVERY_PHASES: ${AIHUB_BREAKER_RECOVERY_PHASES:-}
   AIHUB_TRUSTED_PROXY_IP: ${AIHUB_TRUSTED_PROXY_IP:?AIHUB_TRUSTED_PROXY_IP is required}
   AIHUB_USER_ACCESS_ISSUER: ${AIHUB_USER_ACCESS_ISSUER:?AIHUB_USER_ACCESS_ISSUER is required}
   # Applies to both tiers and every blue-green application slot.

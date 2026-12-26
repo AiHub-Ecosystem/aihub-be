@@ -1188,6 +1188,94 @@ tests:
         alertname: AIHUBDownstreamCircuitBreakerOpen
         exp_alerts: []
 
+  # #631/ADR-0201: a phase's allowance over five minutes is burst + rate * 300.
+  # A normal burst stays silent; admissions above that allowance fire, using
+  # the shared coordinator gauges so overlapping slots are counted once.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_breaker_recovery_coordinator_admitted_total{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "0 1 2 3 4 5"
+      - series: 'aihub_breaker_recovery_coordinator_admitted_total{job="aihub-sandbox-app",instance="b",downstream="ai-writing"}'
+        values: "0 1 2 3 4 5"
+      - series: 'aihub_breaker_recovery_active{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "1 1 1 1 1 1"
+      - series: 'aihub_breaker_recovery_phase_rate_per_second{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "0.01 0.01 0.01 0.01 0.01 0.01"
+      - series: 'aihub_breaker_recovery_phase_burst{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "2 2 2 2 2 2"
+      - series: 'aihub_breaker_recovery_coordinator_admitted_total{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "0 2 4 6 8 10"
+      - series: 'aihub_breaker_recovery_active{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "1 1 1 1 1 1"
+      - series: 'aihub_breaker_recovery_phase_rate_per_second{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "0.01 0.01 0.01 0.01 0.01 0.01"
+      - series: 'aihub_breaker_recovery_phase_burst{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "2 2 2 2 2 2"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBBreakerRecoveryAbovePhaseAllowance
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              downstream: ai-speaking
+            exp_annotations:
+              summary: "AIHUB admitted more AI Service starts than the active recovery phase allows"
+              description: "ai-speaking admitted 10 starts during recovery in the last five minutes while its shared recovery ramp was active, above the phase allowance over the window. Check the coordinator's shared admission count and phase gauges against the configured schedule and confirm every active, candidate and rollback slot uses the gate."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#ai-service-recovery-ramp
+
+  # #631: steady traffic before a ramp is not counted by the recovery counter,
+  # so opening the breaker does not compare earlier normal traffic with phase 0.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_breaker_recovery_coordinator_admitted_total{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "5 5 5 5 5 6 7"
+      - series: 'aihub_breaker_recovery_active{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "0 0 0 0 0 1 1"
+      - series: 'aihub_breaker_recovery_phase_rate_per_second{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "0 0 0 0 0 0.01 0.01"
+      - series: 'aihub_breaker_recovery_phase_burst{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "0 0 0 0 0 2 2"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBBreakerRecoveryAbovePhaseAllowance
+        exp_alerts: []
+
+  # #631: a failed snapshot exposes no coordinator samples for that scrape, so a
+  # gap in the series must not look like a counter reset and a huge increase.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_breaker_recovery_coordinator_admitted_total{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "10 11 _ _ 13"
+      - series: 'aihub_breaker_recovery_active{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "1 1 1 1 1"
+      - series: 'aihub_breaker_recovery_phase_rate_per_second{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "0.01 0.01 0.01 0.01 0.01"
+      - series: 'aihub_breaker_recovery_phase_burst{job="aihub-production-app",instance="a",downstream="ai-writing"}'
+        values: "2 2 2 2 2"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBBreakerRecoveryAbovePhaseAllowance
+        exp_alerts: []
+
+  # #631: a drop to a lower phase compares the window with the highest
+  # allowance active during it, so a previous higher phase stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_breaker_recovery_coordinator_admitted_total{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "0 3 6 9 12 12"
+      - series: 'aihub_breaker_recovery_active{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "1 1 1 1 1 1"
+      - series: 'aihub_breaker_recovery_phase_rate_per_second{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "0.05 0.05 0.05 0.01 0.01 0.01"
+      - series: 'aihub_breaker_recovery_phase_burst{job="aihub-production-app",instance="a",downstream="ai-speaking"}'
+        values: "10 10 10 2 2 2"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBBreakerRecoveryAbovePhaseAllowance
+        exp_alerts: []
+
   # #1401: a steady stream of downstream 401/403 answers fires for that operation
   # and AI Service; one stray rejection stays below the threshold.
   - interval: 1m
