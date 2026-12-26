@@ -146,6 +146,46 @@ export function writingV2Folder(): Record<string, unknown> {
     description:
       'Writing grading uses the v3 pipeline; exercises use the AI Writing exercise endpoints. Set `apiKey` with `writing.grade` for grading or `writing.exercise` for exercise routes, and set `baseUrl`. Grading calls can take up to 120 seconds: raise the request timeout in Postman to at least 160 seconds (Settings, General, Request timeout). An essay of more than 1,000 words is refused with `400 INVALID_REQUEST`. Task 1 takes its `image_url` from the compatible `/v2/ielts/writing/task1/chart-uploads` routes.',
     item: [
+      {
+        name: 'Open a retained Writing exercise in an embed session',
+        request: {
+          method: 'POST',
+          header: [
+            { key: 'Content-Type', value: 'application/json' },
+            { key: 'X-API-Key', value: '{{apiKey}}' },
+            { key: 'X-User-Identity', value: '{{declaredUserId}}' },
+          ],
+          body: {
+            mode: 'raw',
+            raw: JSON.stringify(
+              { exercise_id: 'REPLACE_WITH_RETAINED_EXERCISE_ID' },
+              null,
+              2,
+            ),
+            options: { raw: { language: 'json' } },
+          },
+          url: '{{baseUrl}}/v2/ielts/writing/embed-sessions',
+          description:
+            'Sandbox-only initial rollout. Open an objective retained Writing exercise owned by this End-User. Embed sessions are disabled by default per tier; an off tier returns 403. Repeating the call returns the same exercise ID with a fresh iframe URL. Do not save the URL or token in collection variables.',
+        },
+        event: [
+          {
+            listen: 'test',
+            script: {
+              type: 'text/javascript',
+              exec: [
+                assertStatus(201),
+                "pm.test('response contains a short-lived iframe URL', function () {",
+                '  const data = pm.response.json().data;',
+                "  pm.expect(data.iframe_url).to.include('/embed/writing-micro/v1/');",
+                "  pm.expect(data.exercise_id).to.be.a('string');",
+                "  pm.expect(data.expires_at).to.be.a('string');",
+                '});',
+              ],
+            },
+          },
+        ],
+      },
       gradeRequest(
         '1. Grade a Task 1 essay',
         'Grades a Task 1 essay against a chart. `chart_type` is case-sensitive; `image_url` is an HTTPS link to the chart image. Uses a declared user id from `declaredUserId`, which works for an Organization without an active identity configuration.',

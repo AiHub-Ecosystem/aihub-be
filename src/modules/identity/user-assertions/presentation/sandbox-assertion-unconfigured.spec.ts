@@ -52,6 +52,9 @@ async function bootApp(
   });
   const authenticator: ApiKeyAuthenticatorPort = {
     authenticate: async () => authenticatedApiKey,
+    authenticateByHash: async () => {
+      throw new Error('authenticateByHash is not used in this spec');
+    },
   };
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })

@@ -37,6 +37,7 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'writing.practiceExercises.get': 'standard',
   'writing.practiceExercises.attempts.create': 'standard',
   'writing.practiceExercises.attempts.list': 'standard',
+  'writing.embedSessions.create': 'standard',
   'me.avatar.uploads.create': 'standard',
   'me.avatar.uploads.complete': 'standard',
   'me.avatar.read': 'standard',

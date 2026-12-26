@@ -4,6 +4,7 @@ import type { ResolvedUserIdentity } from '@/modules/identity/user-assertions/ap
 declare module 'fastify' {
   interface FastifyRequest {
     aihubAuth?: AuthenticatedApiKey;
+    aihubApiKeyHash?: string;
     aihubIdentity?: ResolvedUserIdentity;
   }
 }

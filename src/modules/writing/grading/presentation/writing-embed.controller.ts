@@ -1,5 +1,6 @@
 import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Controller, Get, Inject, Query, Req, Res } from '@nestjs/common';
+import type { Static } from '@sinclair/typebox';
 import type { FastifyReply } from 'fastify';
 
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
@@ -11,6 +12,7 @@ import {
   type RequestEnvironmentConfig,
 } from '@/modules/identity/shared/application/request-environment-config.port';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import {
   WRITING_EMBED_BUNDLE_STORAGE,
   type WritingEmbedBundleStoragePort,
@@ -19,6 +21,8 @@ import {
   WRITING_EMBED_CONFIG_REPOSITORY,
   type WritingEmbedConfigRepositoryPort,
 } from '@/modules/writing/grading/application/writing-embed-config.port';
+
+type WritingEmbedEntryQuery = Static<typeof WritingEmbedEntryQuerySchema>;
 
 const EMBED_DENY_CSP = "frame-ancestors 'none'";
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
@@ -89,6 +93,8 @@ export class WritingEmbedController {
     private readonly bundle: WritingEmbedBundleStoragePort,
     @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly config: RequestEnvironmentConfig,
+    @Inject(WritingEmbedSessions)
+    private readonly sessions: WritingEmbedSessions,
   ) {}
 
   @Get('embed/writing-micro/v1')
@@ -97,7 +103,7 @@ export class WritingEmbedController {
     @Res() reply: FastifyReply,
     @Query() query: unknown,
   ): Promise<void> {
-    let parsed: { e?: string; parent?: string };
+    let parsed: WritingEmbedEntryQuery;
     try {
       parsed = parseRequestQuery(WritingEmbedEntryQuerySchema, query);
     } catch {
@@ -110,7 +116,7 @@ export class WritingEmbedController {
   private async serveEntry(
     request: AuthenticatedRequest,
     reply: FastifyReply,
-    parsed: { e?: string; parent?: string },
+    parsed: WritingEmbedEntryQuery,
   ): Promise<void> {
     const embedId = parsed.e;
     const parent = parsed.parent;
@@ -138,14 +144,18 @@ export class WritingEmbedController {
       this.deny(reply);
       return;
     }
+    const sessionMode = parsed.mode === 'session' && this.sessions.isEnabled();
     reply
       .status(200)
       .header('Content-Type', 'text/html; charset=utf-8')
       .header(
         'Content-Security-Policy',
-        `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors ${parent}; base-uri 'none'; form-action 'none'`,
+        `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ${sessionMode ? "'self'" : "'none'"}; frame-ancestors ${parent}; base-uri 'none'; form-action 'none'`,
       )
-      .header('Cache-Control', 'no-store')
+      .header(
+        'Cache-Control',
+        sessionMode ? 'no-store, no-transform' : 'no-store',
+      )
       .send(object.body);
   }
 
@@ -159,7 +169,7 @@ export class WritingEmbedController {
     if (key === undefined) {
       // The documented entry URL ends in a slash; that path lands here with
       // an empty key, so serve the entry instead of denying it.
-      let parsed: { e?: string; parent?: string };
+      let parsed: WritingEmbedEntryQuery;
       try {
         parsed = parseRequestQuery(WritingEmbedEntryQuerySchema, request.query);
       } catch {

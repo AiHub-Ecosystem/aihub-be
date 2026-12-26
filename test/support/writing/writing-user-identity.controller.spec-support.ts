@@ -155,6 +155,9 @@ export class WritingUserIdentityHarness {
       monthlyRequestQuota: this.monthlyRequestQuota,
       hardStopOnQuota: this.hardStopOnQuota,
     }),
+    authenticateByHash: async () => {
+      throw new Error('authenticateByHash is not used in this spec');
+    },
   };
   readonly dispatcher: OperationDispatcherPort = {
     dispatch: async (

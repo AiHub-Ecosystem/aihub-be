@@ -1,0 +1,261 @@
+import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operations/operation-catalog';
+import { AppError, internalError } from '@/common/errors/app-error';
+import { invalidRequest } from '@/common/errors/invalid-request';
+import { isRecord } from '@/common/is-record';
+import { opaqueTokenIssuer } from '@/common/security/opaque-token-issuer';
+import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
+import type { RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
+import type { WritingEmbedLearnerViewEnvelope } from '@/contracts/writing/v2/writing-embed-session';
+import type {
+  WritingEmbedSession,
+  WritingEmbedSessionRepositoryPort,
+} from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
+import { type WritingEmbedConfigRepositoryPort } from '@/modules/writing/grading/application/writing-embed-config.port';
+import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import { isWritingEmbedEnvironment } from '@/modules/writing/grading/domain/writing-embed-config';
+import { isObjectiveExerciseType } from '@/modules/writing/grading/domain/writing-practice-attempt';
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+
+const FOUR_HOURS = 4 * 60 * 60 * 1000;
+const issuer = opaqueTokenIssuer('wes_', FOUR_HOURS);
+
+export interface WritingEmbedSessionRuntime {
+  readonly enabled: boolean;
+}
+
+export class WritingEmbedSessions {
+  constructor(
+    private readonly configs: WritingEmbedConfigRepositoryPort,
+    private readonly snapshots: WritingPracticeExerciseSnapshots,
+    private readonly sessions: WritingEmbedSessionRepositoryPort,
+    private readonly attempts: WritingPracticeAttemptRepositoryPort,
+    private readonly runtime: WritingEmbedSessionRuntime,
+  ) {}
+
+  async create(input: {
+    readonly owner: WritingPracticeExerciseOwner;
+    readonly apiKeyHash: string;
+    readonly exerciseId: string;
+    readonly parentOrigin?: string;
+  }): Promise<{ iframe_url: string; exercise_id: string; expires_at: string }> {
+    this.requireEnabled();
+    const exercise = await this.snapshots.get(input.owner, input.exerciseId);
+    if (!isObjectiveExerciseType(exercise.meta.type)) {
+      throw new AppError({
+        code: 'INVALID_REQUEST',
+        message:
+          'Writing embed sessions currently support objective exercises only',
+        retryable: false,
+      });
+    }
+    const environment = input.owner.environment;
+    const config = isWritingEmbedEnvironment(environment)
+      ? await this.configs.findConfig(input.owner.organizationId, environment)
+      : undefined;
+    const parent =
+      input.parentOrigin ??
+      (config?.origins.length === 1 ? config.origins[0] : undefined);
+    if (
+      config === undefined ||
+      parent === undefined ||
+      !config.origins.includes(parent)
+    ) {
+      throw invalidRequest(
+        undefined,
+        { parent_origin: 'must name a registered Writing embed origin' },
+        'writing-embed-parent-origin',
+      );
+    }
+    const issued = issuer.issue(new Date());
+    await this.sessions.insert({
+      ...input.owner,
+      tokenHash: issued.hash,
+      apiKeyHash: input.apiKeyHash,
+      exerciseId: input.exerciseId,
+      embedId: config.embedId,
+      parentOrigin: parent,
+      expiresAt: issued.expiresAt,
+    });
+    const host = PUBLIC_API_SERVERS.find(
+      (server) => server.environment === input.owner.environment,
+    )?.hostname;
+    if (host === undefined)
+      throw internalError(
+        'Writing embed session environment has no public host',
+      );
+    const url = new URL(`https://${host}/embed/writing-micro/v1/`);
+    url.searchParams.set('e', config.embedId);
+    url.searchParams.set('parent', parent);
+    url.searchParams.set('mode', 'session');
+    url.hash = `token=${issued.raw}`;
+    return {
+      iframe_url: url.toString(),
+      exercise_id: input.exerciseId,
+      expires_at: issued.expiresAt.toISOString(),
+    };
+  }
+
+  async find(rawToken: string): Promise<WritingEmbedSession | undefined> {
+    return await this.sessions.find(issuer.hash(rawToken));
+  }
+
+  isEnabled(): boolean {
+    return this.runtime.enabled;
+  }
+
+  requireEnabled(): void {
+    if (!this.runtime.enabled) {
+      throw new AppError({
+        code: 'FORBIDDEN',
+        message: 'Writing embed sessions are disabled for this tier',
+        retryable: false,
+      });
+    }
+  }
+
+  async learnerView(
+    session: WritingEmbedSession,
+  ): Promise<WritingEmbedLearnerViewEnvelope['data']> {
+    const owner = {
+      environment: session.environment,
+      organizationId: session.organizationId,
+      endUserId: session.endUserId,
+    };
+    let stored: RetainedWritingExerciseResponse;
+    try {
+      stored = await this.snapshots.get(owner, session.exerciseId);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') {
+        throw this.unauthorizedSession();
+      }
+      throw error;
+    }
+    if (!isObjectiveExerciseType(stored.meta.type))
+      throw this.unauthorizedSession();
+    if (typeof stored.meta['type'] !== 'string')
+      throw internalError('stored Writing exercise type is malformed');
+    const meta = {
+      type: stored.meta['type'],
+      exercise_id: session.exerciseId,
+      ...(typeof stored.meta['id'] === 'string'
+        ? { id: stored.meta['id'] }
+        : {}),
+      ...(typeof stored.meta['topic'] === 'string'
+        ? { topic: stored.meta['topic'] }
+        : {}),
+      ...(typeof stored.meta['instruction'] === 'string'
+        ? { instruction: stored.meta['instruction'] }
+        : {}),
+      ...(typeof stored.meta['difficulty'] === 'string'
+        ? { difficulty: stored.meta['difficulty'] }
+        : {}),
+      ...(Number.isInteger(stored.meta['number_of_questions'])
+        ? { number_of_questions: stored.meta['number_of_questions'] }
+        : {}),
+    };
+    const exercise = stored.exercise.map((value: unknown) => {
+      if (!isRecord(value))
+        throw internalError('stored Writing question is malformed');
+      if (
+        typeof value['questions_no'] !== 'number' ||
+        !Number.isInteger(value['questions_no']) ||
+        typeof value['question_text'] !== 'string'
+      ) {
+        throw internalError('stored Writing question is malformed');
+      }
+      const image = value['question_image'];
+      const options = learnerOptions(value['options']);
+      const annotation = learnerAnnotation(value['text_for_annotation']);
+      const hint = learnerHints(value['hint']);
+      return {
+        questions_no: value['questions_no'],
+        question_text: value['question_text'],
+        ...(image === null ||
+        (typeof image === 'string' && safeChartImage(image))
+          ? { question_image: image }
+          : {}),
+        ...(options === undefined ? {} : { options }),
+        ...(annotation === undefined
+          ? {}
+          : { text_for_annotation: annotation }),
+        ...(hint === undefined ? {} : { hint }),
+      };
+    });
+    const attempts = (
+      await this.attempts.listForExercise(
+        owner,
+        session.exerciseId,
+        undefined,
+        20,
+      )
+    ).slice(0, 20);
+    return {
+      exercise: { meta, exercise },
+      attempts: attempts.map((attempt) => {
+        if (attempt.verifiedScore === null)
+          throw internalError(
+            'objective Writing attempt has no verified total',
+          );
+        return {
+          attempt_id: attempt.attemptId,
+          completed_at: attempt.completedAt,
+          server_receipt_time: attempt.serverReceiptTime,
+          status: attempt.status,
+          score: {
+            correct_count: attempt.verifiedScore.correctCount,
+            total: attempt.verifiedScore.total,
+          },
+        };
+      }),
+    };
+  }
+
+  unauthorizedSession(): AppError {
+    return new AppError({
+      code: 'UNAUTHORIZED',
+      message: 'Writing embed session is unavailable',
+      retryable: false,
+    });
+  }
+}
+
+function safeChartImage(value: string): boolean {
+  return value === TASK1_SAMPLE_IMAGE_URL;
+}
+
+function learnerOptions(value: unknown):
+  | {
+      readonly A: string;
+      readonly B: string;
+      readonly C: string;
+      readonly D: string;
+    }
+  | string[]
+  | undefined {
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    return value;
+  }
+  if (
+    isRecord(value) &&
+    typeof value['A'] === 'string' &&
+    typeof value['B'] === 'string' &&
+    typeof value['C'] === 'string' &&
+    typeof value['D'] === 'string'
+  ) {
+    return { A: value['A'], B: value['B'], C: value['C'], D: value['D'] };
+  }
+  return undefined;
+}
+
+function learnerAnnotation(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function learnerHints(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const strings = value.filter(
+    (item: unknown): item is string => typeof item === 'string',
+  );
+  return strings.length === value.length ? strings : undefined;
+}

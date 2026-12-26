@@ -3,7 +3,10 @@ import { AppError } from '@/common/errors/app-error';
 import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
-import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
   SANDBOX_TRIAL_SCOPE,
@@ -171,51 +174,89 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
         });
       }
 
-      if (forceFresh) {
-        await this.requireLookupBudget();
-        record = await this.repository.findByHash(hashHex);
-      } else {
-        record = await this.findAndCache(hashHex);
-      }
+      record = await this.lookupAfterCacheMiss(hashHex, forceFresh);
     }
 
+    return await this.authenticatedRecord(
+      record,
+      credentials.environment,
+      credentials.clientIp,
+    );
+  }
+
+  async authenticateByHash(input: {
+    readonly hash: string;
+    readonly environment: AihubEnvironment;
+  }): Promise<AuthenticatedApiKey> {
+    const forceFresh = input.environment === AIHUB_ENVIRONMENT.sandbox;
+    let record = forceFresh
+      ? undefined
+      : await this.getCachedRecord(input.hash);
+    if (record === undefined)
+      record = await this.lookupAfterCacheMiss(input.hash, forceFresh);
+    return await this.authenticatedRecord(record, input.environment);
+  }
+
+  private async lookupAfterCacheMiss(
+    hashHex: string,
+    forceFresh: boolean,
+  ): Promise<ApiKeyRecord | null> {
+    if (!forceFresh) return await this.findAndCache(hashHex);
+    return await this.lookupFreshRecord(hashHex);
+  }
+
+  private async lookupFreshRecord(
+    hashHex: string,
+  ): Promise<ApiKeyRecord | null> {
+    await this.requireLookupBudget();
+    return await this.repository.findByHash(hashHex);
+  }
+
+  private async authenticatedRecord(
+    record: ApiKeyRecord | null | undefined,
+    environment: AihubEnvironment,
+    clientIp?: string,
+  ): Promise<AuthenticatedApiKey> {
     if (record?.status !== 'active') {
-      throw await this.invalidCredential(credentials.clientIp);
+      if (clientIp === undefined) {
+        recordRejected('auth');
+        throw unauthorized();
+      }
+      throw await this.invalidCredential(clientIp);
     }
-
     const now = this.now();
     if (
       record.expiresAt !== null &&
       record.expiresAt.getTime() <= now.getTime()
     ) {
-      throw await this.invalidCredential(credentials.clientIp);
+      if (clientIp === undefined) {
+        recordRejected('auth');
+        throw unauthorized();
+      }
+      throw await this.invalidCredential(clientIp);
     }
-
     if (record.organizationStatus !== 'active') {
       recordRejected('auth');
       throw organizationSuspended();
     }
-
-    if (!record.allowedEnvironments.includes(credentials.environment)) {
-      await this.failureCounter
-        .recordFailure(credentials.clientIp)
-        .catch(() => 0);
+    if (!record.allowedEnvironments.includes(environment)) {
+      if (clientIp !== undefined)
+        await this.failureCounter.recordFailure(clientIp).catch(() => 0);
       recordRejected('auth');
       this.logEnvironmentRefusal(record.apiKeyId);
       throw environmentNotAllowed();
     }
     this.touchLastUsedIfDue(record, now);
-
     return {
       organizationId: record.organizationId,
       apiKeyId: record.apiKeyId,
       ...(record.trialUserId === undefined
         ? {}
         : { trialUserId: record.trialUserId }),
-      environment: credentials.environment,
+      environment,
       scopes: effectiveScopes(record),
       rateLimitRpm: record.rateLimitRpm,
-      ...(credentials.environment === AIHUB_ENVIRONMENT.sandbox
+      ...(environment === AIHUB_ENVIRONMENT.sandbox
         ? {
             sandboxRateLimitRpm: Math.min(
               record.rateLimitRpm,
