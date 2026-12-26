@@ -196,21 +196,24 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       ? undefined
       : await this.getCachedRecord(input.hash);
     if (record === undefined) {
-      if (
-        forceFresh &&
-        !(await this.failureCounter
-          .consumeSandboxKeyLookup(input.hash)
-          .catch(() => false))
-      ) {
-        throw new AppError({
-          code: 'RATE_LIMITED',
-          message: 'Too many Sandbox API-key requests',
-          retryable: true,
-          retryAfterMs: 60_000,
-        });
+      if (!forceFresh) {
+        record = await this.findAndCache(input.hash);
+      } else {
+        if (
+          !(await this.failureCounter
+            .consumeSandboxKeyLookup(input.hash)
+            .catch(() => false))
+        ) {
+          throw new AppError({
+            code: 'RATE_LIMITED',
+            message: 'Too many Sandbox API-key requests',
+            retryable: true,
+            retryAfterMs: 60_000,
+          });
+        }
+        await this.requireLookupBudget();
+        record = await this.repository.findByHash(input.hash);
       }
-      await this.requireLookupBudget();
-      record = await this.repository.findByHash(input.hash);
     }
     return await this.authenticatedRecord(
       record,

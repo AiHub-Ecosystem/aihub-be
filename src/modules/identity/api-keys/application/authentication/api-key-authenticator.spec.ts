@@ -53,14 +53,10 @@ describe('ApiKeyAuthenticator', () => {
       environment: 'production',
       clientIp: '203.0.113.10',
     };
-    await production.authenticator.authenticate({
-      value: VALID_KEY,
-      environment: 'production',
-      clientIp: credential.clientIp,
-    });
     await production.authenticator.authenticateByHash(credential);
     await production.authenticator.authenticateByHash(credential);
     expect(production.repository.calls).toBe(1);
+    expect(production.cache.setCalls).toBe(1);
 
     const sandbox = createAuthenticator({
       ...activeRecord,
