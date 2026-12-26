@@ -211,6 +211,7 @@ export class WritingEmbedSessions {
           score: attempt.verifiedScore,
         }),
       ),
+      expires_at: session.expiresAt.toISOString(),
     };
   }
 

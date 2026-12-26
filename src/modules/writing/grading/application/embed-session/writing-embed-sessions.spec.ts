@@ -267,6 +267,7 @@ describe('Writing embed session creation and learner view', () => {
       { enabled: true },
       { execute: jest.fn() } as never,
     );
+    const expiresAt = new Date(Date.now() + 60_000);
     const view = await serviceWithAttempts.learnerView({
       ...owner,
       tokenHash: 'cd'.repeat(32),
@@ -274,10 +275,11 @@ describe('Writing embed session creation and learner view', () => {
       exerciseId,
       embedId: embed.embedId,
       parentOrigin: embed.origins[0]!,
-      expiresAt: new Date(Date.now() + 60_000),
+      expiresAt,
     });
 
     expect(view.exercise.meta.type).toBe(type);
+    expect(view.expires_at).toBe(expiresAt.toISOString());
     expect(view.attempts).toHaveLength(20);
     expect(view.attempts.map((attempt) => attempt.attempt_id)).toEqual(
       attemptRows.slice(0, 20).map((attempt) => attempt.attemptId),

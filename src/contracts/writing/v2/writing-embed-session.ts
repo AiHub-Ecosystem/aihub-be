@@ -124,6 +124,7 @@ export const WritingEmbedLearnerViewSchema = Type.Object(
       { additionalProperties: false },
     ),
     attempts: Type.Array(WritingEmbedAttemptSummarySchema, { maxItems: 20 }),
+    expires_at: Type.String(),
   },
   { additionalProperties: false },
 );
