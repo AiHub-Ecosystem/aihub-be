@@ -339,6 +339,7 @@ describe('Writing embed session route and guard', () => {
         headers: { authorization: `Bearer ${token}` },
       });
       expect(read.statusCode).toBe(200);
+      expect(read.headers['cache-control']).toBe('no-store');
 
       lookupError = new AppError({
         code: 'RATE_LIMITED',
@@ -368,6 +369,7 @@ describe('Writing embed session route and guard', () => {
         headers: { authorization: `Bearer ${token}` },
       });
       expect(unauthorized.statusCode).toBe(401);
+      expect(unauthorized.headers['cache-control']).toBe('no-store');
       expect(unauthorized.json<unknown>()).toMatchObject({
         error: {
           code: 'UNAUTHORIZED',

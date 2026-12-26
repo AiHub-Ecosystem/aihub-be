@@ -3,11 +3,13 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTES, publicRouteEntries } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
+import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { registerSecurityHeaders } from './security-headers.hook';
 
 const CATALOG_ROUTES = [
   ...Object.values(OPENAPI_DOCUMENT_ROUTES),
+  ...Object.values(WRITING_EMBED_SESSION_ROUTES),
   ...publicRouteEntries().flatMap(([routeId, route]) =>
     compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
   ),
