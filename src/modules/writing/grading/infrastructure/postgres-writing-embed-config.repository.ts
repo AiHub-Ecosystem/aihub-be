@@ -43,6 +43,98 @@ function toConfig(row: EmbedConfigRow): WritingEmbedConfig {
   };
 }
 
+export async function removeWritingEmbedOriginInTransaction(
+  transaction: OrganizationTransactionClient,
+  auditRecorder: OrganizationAuditRecorderPort,
+  stamp: OrganizationAuditStampInput,
+  input: Pick<
+    WritingEmbedOriginMutationInput,
+    'organizationId' | 'environment' | 'origin'
+  >,
+  config: WritingEmbedConfig | undefined,
+): Promise<
+  Awaited<ReturnType<WritingEmbedConfigRepositoryPort['removeOrigin']>>
+> {
+  if (config === undefined) return { kind: 'config_not_found' };
+  if (!config.origins.includes(input.origin))
+    return { kind: 'not_present', config };
+  const origins = config.origins.filter((origin) => origin !== input.origin);
+  await transaction.$executeRawUnsafe(
+    'UPDATE writing_embed_configs SET origins = $4::text[], updated_at = now() WHERE embed_id = $1 AND environment = $2 AND organization_id = $3',
+    config.embedId,
+    input.environment,
+    input.organizationId,
+    origins,
+  );
+  const saved = { ...config, origins };
+  await auditRecorder.record(transaction, stamp, {
+    action: 'organization.writing_embed_origin_removed',
+    organizationId: input.organizationId,
+    embedId: saved.embedId,
+    environment: input.environment,
+    origin: input.origin,
+  });
+  await recordSecurityJournalEntry(transaction, {
+    act: 'writing_embed_origin.removed',
+    organizationId: input.organizationId,
+    state: {
+      embedId: saved.embedId,
+      environment: input.environment,
+      origin: input.origin,
+    },
+  });
+  return { kind: 'removed', config: saved };
+}
+
+export async function replayWritingEmbedOriginRemovalInTransaction(
+  transaction: OrganizationTransactionClient,
+  auditRecorder: OrganizationAuditRecorderPort,
+  input: {
+    readonly organizationId: string;
+    readonly embedId: string;
+    readonly environment: WritingEmbedConfig['environment'];
+    readonly origin: string;
+    readonly actorUserAccountId: string;
+    readonly entryId: string;
+    readonly recordedAt: string;
+  },
+): Promise<'absent' | 'subject_mismatch' | 'already_satisfied' | 'applied'> {
+  const organization = await transaction.$queryRawUnsafe<
+    Record<string, unknown>[]
+  >(
+    'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
+    input.organizationId,
+  );
+  if (!isRecord(organization[0])) return 'absent';
+  const row = await transaction.writingEmbedConfig.findFirst({
+    where: {
+      organizationId: input.organizationId,
+      environment: input.environment,
+    },
+  });
+  if (row === null) return 'absent';
+  const config = toConfig(row);
+  if (config.embedId !== input.embedId) return 'subject_mismatch';
+  const stamp = auditRecorder.stamp(
+    {
+      context: { requestId: `restore_${input.entryId}` },
+      organizationId: input.organizationId,
+    },
+    input.actorUserAccountId,
+    new Date(),
+    'self_declared_operator',
+    { entryId: input.entryId, recordedAt: input.recordedAt },
+  );
+  const result = await removeWritingEmbedOriginInTransaction(
+    transaction,
+    auditRecorder,
+    stamp,
+    input,
+    config,
+  );
+  return result.kind === 'removed' ? 'applied' : 'already_satisfied';
+}
+
 const nextEmbedId = prefixedIdGenerator('emb_');
 
 type ClosableClient = PrismaClient & {
@@ -129,39 +221,17 @@ export class PostgresWritingEmbedConfigRepository
   ): Promise<
     Awaited<ReturnType<WritingEmbedConfigRepositoryPort['removeOrigin']>>
   > {
-    return this.write(input, async (transaction, stamp, config) => {
-      if (config === undefined) return { kind: 'config_not_found' as const };
-      if (!config.origins.includes(input.origin)) {
-        return { kind: 'not_present' as const, config };
-      }
-      const origins = config.origins.filter(
-        (origin) => origin !== input.origin,
-      );
-      await transaction.$executeRawUnsafe(
-        'UPDATE writing_embed_configs SET origins = $3::text[], updated_at = now() WHERE embed_id = $1 AND environment = $2',
-        config.embedId,
-        input.environment,
-        origins,
-      );
-      const saved = { ...config, origins };
-      await this.auditRecorder.record(transaction, stamp, {
-        action: 'organization.writing_embed_origin_removed',
-        organizationId: input.organizationId,
-        embedId: saved.embedId,
-        environment: input.environment,
-        origin: input.origin,
-      });
-      await recordSecurityJournalEntry(transaction, {
-        act: 'writing_embed_origin.removed',
-        organizationId: input.organizationId,
-        state: {
-          embedId: saved.embedId,
-          environment: input.environment,
-          origin: input.origin,
-        },
-      });
-      return { kind: 'removed' as const, config: saved };
-    });
+    return this.write(
+      input,
+      async (transaction, stamp, config) =>
+        await removeWritingEmbedOriginInTransaction(
+          transaction,
+          this.auditRecorder,
+          stamp,
+          input,
+          config,
+        ),
+    );
   }
 
   async findConfig(

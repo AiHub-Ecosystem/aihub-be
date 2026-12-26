@@ -8,3 +8,4 @@ export {
   lockUserAccountStatus,
   tryLockNonClosedUserAccount,
 } from '@/modules/auth/shared/user-account-status-operator.module';
+export { createSecurityJournalAccountReplay } from '@/modules/auth/user-account-status-replay.module';

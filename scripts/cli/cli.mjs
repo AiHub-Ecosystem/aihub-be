@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import process, { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -211,6 +211,12 @@ const emailRestoreRecoverDescriptor = cliRunnerDescriptor(
   'commands/restore/email-restore-recover',
   'runEmailRestoreRecoverCommand',
   'email restore recovery command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/security-journal-reapply').runSecurityJournalReapplyCommand>} */
+const securityJournalReapplyDescriptor = cliRunnerDescriptor(
+  'commands/restore/security-journal-reapply',
+  'runSecurityJournalReapplyCommand',
+  'Security journal reapply command is unavailable',
 );
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/restore/restore-fence').readSafeSecretFile>} */
 const readSafeSecretFileDescriptor = cliRunnerDescriptor(
@@ -2021,6 +2027,39 @@ async function emailRestoreRecoverCommand(options) {
   });
 }
 
+/** @param {CliOptions} options */
+async function securityJournalReapplyCommand(options) {
+  const requestedTarget = requiredOption(options, 'target');
+  const apply = booleanOption(options, 'apply');
+  const actor = requiredOption(options, 'actor');
+  const since = requiredOption(options, 'since');
+  if (options.has('dry-run')) usageError();
+  if (apply) {
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('restore:reapply', options),
+    );
+    if (safety.previewed) return;
+  }
+  const target = await inspectOperatorDatabase(
+    process.env.DATABASE_URL ?? '',
+    'runtime',
+  );
+  requireTargetConfirmation(target.deployment, requestedTarget, true);
+  if (target.database !== 'aihub' && target.database !== 'aihub_sandbox') {
+    usageError();
+  }
+  const payload = readFileSync(0, 'utf8');
+  await runCliCommand(securityJournalReapplyDescriptor, {
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    database: target.database,
+    actor,
+    since,
+    apply,
+    allowEmpty: booleanOption(options, 'allow-empty'),
+    payload,
+  });
+}
+
 // Deletes Avatar objects that no record names once they are old enough
 // (ADR-0068). `--dry-run true` reports without deleting. The summary is one
 // JSON line, and any failed public or staging delete makes the exit status
@@ -2543,6 +2582,7 @@ async function main() {
   if (
     !isMutatingCommand(command, options) &&
     command !== 'email:restore-recover' &&
+    command !== 'restore:reapply' &&
     command !== 'email:undeliverable:list' &&
     command !== 'writing:embed-origin-list' &&
     command !== 'user:erasure-status' &&
@@ -2704,6 +2744,10 @@ async function main() {
   }
   if (command === 'email:restore-recover') {
     await emailRestoreRecoverCommand(options);
+    return;
+  }
+  if (command === 'restore:reapply') {
+    await securityJournalReapplyCommand(options);
     return;
   }
   if (command === 'avatar:sweep') {

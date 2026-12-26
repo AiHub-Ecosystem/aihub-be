@@ -124,6 +124,7 @@ describe('COMMAND_OPTIONS', () => {
       'identity:cache-purge',
       'restore:evidence',
       'email:restore-recover',
+      'restore:reapply',
     ];
     for (const command of routed) {
       expect(COMMAND_OPTIONS[command]).toBeDefined();
@@ -844,6 +845,7 @@ describe('operator CLI safety', () => {
         'quota:reconcile',
         'registrations:sweep',
         'restore:evidence',
+        'restore:reapply',
         'session:revoke-all-refresh',
         'speaking:audio-upload-sweep',
         'token:invalidate-all',
@@ -881,6 +883,11 @@ describe('operator CLI safety', () => {
     expect(
       isMutatingCommand('email:restore-recover', new Map([['apply', 'TRUE']])),
     ).toBe(true);
+    expect(isMutatingCommand('restore:reapply', new Map())).toBe(false);
+    expect(
+      isMutatingCommand('restore:reapply', new Map([['apply', 'true']])),
+    ).toBe(true);
+    expect([...CONTROL_PLANE_COMMANDS]).not.toContain('restore:reapply');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');
     // Only the Production tier starts an erasure; each tier sweeps its own

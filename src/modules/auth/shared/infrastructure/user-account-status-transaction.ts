@@ -5,7 +5,11 @@ import {
 } from '@/common/postgres/postgres-unavailable-error';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import type { UserAccountClosureReason } from '@/modules/auth/shared/application/user-account-closure.port';
-import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
+import { disableDecision } from '@/modules/auth/shared/application/user-account-status.policy';
+import type {
+  DisableUserAccountResult,
+  RevokedSessionsCount,
+} from '@/modules/auth/shared/application/user-account-status.port';
 import {
   authStoreError,
   isAccountStatus,
@@ -17,6 +21,7 @@ import {
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 import { ulid } from 'ulid';
 
 /*
@@ -248,5 +253,56 @@ export async function revokeAccountSessions(
     verificationTokens: verificationResult.count,
     passwordResetTokens: passwordResetResult.count,
     verificationSignIns,
+  };
+}
+
+export async function disableUserAccountInTransaction(
+  transaction: AuthTransactionClient,
+  input: {
+    readonly userId: string;
+    readonly username: string;
+    readonly status: LocalAccountStatus;
+    readonly actorId: string;
+    readonly requestId: string;
+    readonly occurredAt: Date;
+  },
+): Promise<DisableUserAccountResult> {
+  const decision = disableDecision(input.status);
+  if (decision !== 'apply') {
+    return {
+      kind: decision === 'refuse' ? 'account_closed' : 'unchanged',
+      userId: input.userId,
+      username: input.username,
+    };
+  }
+
+  await transaction.userAccount.update({
+    where: { id: input.userId },
+    data: { status: 'disabled', updatedAt: input.occurredAt },
+  });
+  const revokedSessions = await revokeAccountSessions(
+    transaction,
+    input.userId,
+    input.occurredAt,
+  );
+  await recordStatusAudit(transaction, {
+    userAccountId: input.userId,
+    actorUserAccountId: input.actorId,
+    action: 'user_account.disabled',
+    fromStatus: input.status,
+    toStatus: 'disabled',
+    requestId: input.requestId,
+    occurredAt: input.occurredAt,
+  });
+  await recordSecurityJournalEntry(transaction, {
+    act: 'user.disabled',
+    userAccountId: input.userId,
+    state: {},
+  });
+  return {
+    kind: 'disabled',
+    userId: input.userId,
+    username: input.username,
+    revokedSessions,
   };
 }

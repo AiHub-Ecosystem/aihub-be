@@ -49,9 +49,13 @@ export type CloseUserAccountCliOutcome =
   | CloseUserAccountResult['kind']
   | 'erasure_incomplete';
 
-interface EraseUserAccountCliInput {
+export interface ErasureCreationInput {
   readonly databaseUrl: string;
   readonly runtimeScope?: string;
+  readonly client?: Awaited<ReturnType<typeof createOperatorAuthClient>>;
+}
+
+export interface EraseUserAccountCliInput extends ErasureCreationInput {
   readonly userAccountId: string;
   readonly erasureRepository?: EraseUserAccountPort;
   readonly emit?: (line: string) => void;
@@ -81,8 +85,9 @@ export function userAccountErasureScope(runtimeScope: string): {
   return { runtime_scope: runtimeScope, bucket };
 }
 
-async function createErasure(input: EraseUserAccountCliInput): Promise<{
+export async function createErasure(input: ErasureCreationInput): Promise<{
   repository: EraseUserAccountPort;
+  statusReader: UserAccountErasureStatusReader;
   storage: ReturnType<typeof createCliAvatarStorage>;
 }> {
   userAccountErasureScope(input.runtimeScope ?? '');
@@ -92,7 +97,9 @@ async function createErasure(input: EraseUserAccountCliInput): Promise<{
   }
   const storage = createCliAvatarStorage();
   try {
-    const client = await createOperatorAuthClient(input.databaseUrl, 'runtime');
+    const client =
+      input.client ??
+      (await createOperatorAuthClient(input.databaseUrl, 'runtime'));
     const repository = createUserAccountErasure(
       client,
       () => secrets.emailOutbox,
@@ -105,7 +112,11 @@ async function createErasure(input: EraseUserAccountCliInput): Promise<{
       async (userId) =>
         createOperatorAvatarErasure(client, storage).erase(userId),
     );
-    return { repository, storage };
+    return {
+      repository,
+      statusReader: createUserAccountErasureStatusReader(client),
+      storage,
+    };
   } catch (error) {
     await storage.close();
     throw error;

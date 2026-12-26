@@ -22,8 +22,15 @@ export class PostgresOrganizationAuditRecorder
     actorUserAccountId: string,
     occurredAt: Date,
     actorSource?: OrganizationAuditStampInput['actorSource'],
+    securityJournal?: OrganizationAuditStampInput['securityJournal'],
   ): OrganizationAuditStampInput {
-    return auditStamp(input, actorUserAccountId, occurredAt, actorSource);
+    return auditStamp(
+      input,
+      actorUserAccountId,
+      occurredAt,
+      actorSource,
+      securityJournal,
+    );
   }
 
   async record(

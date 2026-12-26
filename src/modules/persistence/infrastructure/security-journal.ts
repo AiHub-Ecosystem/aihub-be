@@ -1,3 +1,4 @@
+import { internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 
 /**
@@ -90,7 +91,7 @@ interface MembershipSubject {
   readonly userAccountId: string;
 }
 
-type SecurityJournalEntry =
+export type SecurityJournalEntry =
   | (OrganizationSubject & {
       readonly act: 'api_key.revoked';
       readonly state: SecurityJournalApiKeyRevokedState;
@@ -228,4 +229,40 @@ export async function recordSecurityJournalEntry(
     entry.userAccountId ?? null,
     JSON.stringify(entry.state),
   );
+}
+
+export interface SecurityJournalReplayMarker {
+  readonly id: string;
+  readonly entry: SecurityJournalEntry;
+  /** The payload timestamp is kept as text so Postgres receives its microseconds. */
+  readonly recordedAt: string;
+}
+
+const MARK_SECURITY_JOURNAL_ENTRY_SQL = `
+  INSERT INTO security_journal (
+    id, act, organization_id, user_account_id, recorded_at, state, shipped_at
+  ) VALUES ($1, $2, $3, $4, $5::timestamptz, $6::jsonb, clock_timestamp())
+  ON CONFLICT DO NOTHING
+`;
+
+/** Inserts the original row as a shipped marker, using only INSERT privilege. */
+export async function markSecurityJournalEntry(
+  transaction: SecurityJournalTransaction,
+  marker: SecurityJournalReplayMarker,
+): Promise<boolean> {
+  const changed: unknown = await transaction.$executeRawUnsafe(
+    MARK_SECURITY_JOURNAL_ENTRY_SQL,
+    marker.id,
+    marker.entry.act,
+    marker.entry.organizationId ?? null,
+    marker.entry.userAccountId ?? null,
+    marker.recordedAt,
+    JSON.stringify(marker.entry.state),
+  );
+  if (typeof changed !== 'number') {
+    throw internalError(
+      'security journal marker insert returned an invalid count',
+    );
+  }
+  return changed === 1;
 }

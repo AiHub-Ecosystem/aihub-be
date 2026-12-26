@@ -1,9 +1,4 @@
-export const LOCK_ORGANIZATION_FOR_MUTATION_SQL = `
-  SELECT id, status
-  FROM organizations
-  WHERE id = $1
-  FOR UPDATE
-`;
+export { LOCK_ORGANIZATION_FOR_MUTATION_SQL } from '@/modules/identity/shared/infrastructure/postgres/organization-mutation-sql';
 
 export const LOCK_MEMBERSHIPS_FOR_MUTATION_SQL = `
   SELECT

@@ -1,7 +1,6 @@
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import {
-  disableDecision,
   reopenVerificationDecision,
   restoreDecision,
 } from '@/modules/auth/shared/application/user-account-status.policy';
@@ -27,10 +26,10 @@ import {
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import {
   cancelVerificationSignIn,
+  disableUserAccountInTransaction,
   findActiveActorId,
   recordStatusAudit,
   rethrowDatabaseFailure,
-  revokeAccountSessions,
   withLockedActorAndTarget,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
@@ -59,47 +58,14 @@ export class PostgresUserAccountStatusRepository
       this.client,
       input,
       async (transaction, { actorId, target }) => {
-        const decision = disableDecision(target.status);
-        if (decision !== 'apply') {
-          return {
-            kind: decision === 'refuse' ? 'account_closed' : 'unchanged',
-            userId: target.id,
-            username: target.username,
-          };
-        }
-
-        await transaction.userAccount.update({
-          where: { id: target.id },
-          data: { status: 'disabled', updatedAt: input.occurredAt },
-        });
-
-        const revokedSessions = await revokeAccountSessions(
-          transaction,
-          target.id,
-          input.occurredAt,
-        );
-
-        await recordStatusAudit(transaction, {
-          userAccountId: target.id,
-          actorUserAccountId: actorId,
-          action: 'user_account.disabled',
-          fromStatus: target.status,
-          toStatus: 'disabled',
+        return await disableUserAccountInTransaction(transaction, {
+          userId: target.id,
+          username: target.username,
+          status: target.status,
+          actorId,
           requestId: input.requestId,
           occurredAt: input.occurredAt,
         });
-        await recordSecurityJournalEntry(transaction, {
-          act: 'user.disabled',
-          userAccountId: target.id,
-          state: {},
-        });
-
-        return {
-          kind: 'disabled',
-          userId: target.id,
-          username: target.username,
-          revokedSessions,
-        };
       },
     );
   }

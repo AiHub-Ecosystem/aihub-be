@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import {
   DEFAULT_TEST_DATABASE_NAME,
   SANDBOX_TEST_DATABASE_NAME,
+  TEST_DATABASE_NAME,
   type TenantIsolationDatabaseRole,
   adminDatabaseUrl,
   testDatabaseUrl,
@@ -52,25 +53,79 @@ export async function prepareTenantIsolationTestRoles(
   const database = new Client({ connectionString: testDatabaseUrl() });
   await database.connect();
   try {
-    await database.query(
-      'GRANT USAGE ON SCHEMA public TO aihub_production_runtime, aihub_sandbox_reader',
-    );
-    await database.query(
-      'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aihub_production_runtime',
-    );
-    await database.query(
-      'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aihub_production_runtime',
-    );
-    await database.query(
-      `GRANT SELECT (organization_id, issuer, jwks_url, public_keys_jwks,
-        allowed_algorithms, max_assertion_ttl_seconds, status, jwks_cache_version)
-       ON public.organization_identity_configs TO aihub_sandbox_reader`,
-    );
-    await database.query(
-      'GRANT EXECUTE ON FUNCTION public.organization_identity_readiness_for_account(text), public.aihub_current_organization() TO aihub_production_runtime, aihub_sandbox_reader',
-    );
+    await resetTenantIsolationTestRolePrivileges(database);
   } finally {
     await database.end();
+  }
+}
+
+async function resetTenantIsolationTestRolePrivileges(
+  database: Client,
+): Promise<void> {
+  await database.query(
+    'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
+    'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
+    'REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public FROM aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
+    'REVOKE ALL PRIVILEGES ON SCHEMA public FROM aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
+    'GRANT USAGE ON SCHEMA public TO aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
+    'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aihub_production_runtime',
+  );
+  await database.query(
+    'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aihub_production_runtime',
+  );
+  await database.query(
+    `GRANT SELECT (organization_id, issuer, jwks_url, public_keys_jwks,
+      allowed_algorithms, max_assertion_ttl_seconds, status, jwks_cache_version)
+     ON public.organization_identity_configs TO aihub_sandbox_reader`,
+  );
+  await database.query(
+    'GRANT EXECUTE ON FUNCTION public.organization_identity_readiness_for_account(text), public.aihub_current_organization() TO aihub_production_runtime, aihub_sandbox_reader',
+  );
+  // Match ops/postgres/provision-roles.sql on the append-only tables.
+  await database.query(
+    'GRANT EXECUTE ON FUNCTION public.redact_account_audit_events(text[], text) TO aihub_production_runtime',
+  );
+  await database.query(
+    'REVOKE UPDATE, DELETE, TRUNCATE ON public.organization_audit_events FROM aihub_production_runtime',
+  );
+  await database.query(
+    'REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON public.security_journal FROM aihub_production_runtime',
+  );
+}
+
+export async function releaseTenantIsolationTestRoles(
+  admin: Client,
+  closeClients: () => Promise<void>,
+): Promise<void> {
+  try {
+    await closeClients();
+  } finally {
+    try {
+      await admin.connect();
+      if (TEST_DATABASE_NAME === 'aihub_tenant_isolation_lane') {
+        const database = new Client({ connectionString: testDatabaseUrl() });
+        await database.connect();
+        try {
+          await resetTenantIsolationTestRolePrivileges(database);
+        } finally {
+          await database.end();
+        }
+      } else {
+        await dropTenantIsolationTestRoles(admin);
+      }
+    } finally {
+      await admin.end().catch(() => undefined);
+    }
   }
 }
 
