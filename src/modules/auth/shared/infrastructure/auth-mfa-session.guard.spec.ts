@@ -1,4 +1,5 @@
 import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import { matchingTotpStep } from '@/modules/auth/mfa/public/mfa-policy';
 import type { Prisma } from '@prisma-client/client';
 import { authorizeMfaSession } from './auth-mfa-session.guard';
 
@@ -6,22 +7,27 @@ const USER_ID = 'usr_01J00000000000000000000000';
 const FACTOR_ID = 'mfa_01J00000000000000000000000';
 const NOW = new Date(0);
 
-function transaction(rows: {
-  readonly status: string;
-  readonly factorId?: string;
-  readonly consumedRecoveryCodes?: number;
-}) {
+function transaction(
+  rows: {
+    readonly status: string;
+    readonly factorId?: string;
+    readonly consumedRecoveryCodes?: number;
+  },
+  databaseNow = NOW,
+) {
   let lastTotpStep = -1n;
   const updateMany = jest.fn(async () => ({
     count: rows.consumedRecoveryCodes ?? 0,
   }));
   const executeRawUnsafe = jest.fn(async () => 1);
+  const queryRawUnsafe = jest.fn(async (text: string) => {
+    if (text.includes('clock_timestamp()')) return [{ now: databaseNow }];
+    if (text.includes('FROM user_accounts')) return [{ status: rows.status }];
+    return rows.factorId === undefined ? [] : [{ factor_id: rows.factorId }];
+  });
   const client = {
     $executeRawUnsafe: executeRawUnsafe,
-    $queryRawUnsafe: jest.fn(async (text: string) => {
-      if (text.includes('FROM user_accounts')) return [{ status: rows.status }];
-      return rows.factorId === undefined ? [] : [{ factor_id: rows.factorId }];
-    }),
+    $queryRawUnsafe: queryRawUnsafe,
     userMfaFactor: {
       async updateMany(input: {
         where: { factorId: string };
@@ -42,10 +48,10 @@ function transaction(rows: {
   return { client, updateMany, executeRawUnsafe };
 }
 
-const totp = (factorId: string): MfaSessionProof => ({
+const totp = (factorId: string, step = 1): MfaSessionProof => ({
   kind: 'totp',
   factorId,
-  step: 1,
+  step,
 });
 const recovery: MfaSessionProof = {
   kind: 'recovery',
@@ -108,6 +114,45 @@ describe('authorizeMfaSession', () => {
       authorizeMfaSession(client, USER_ID, proof, NOW),
     ).resolves.toBeUndefined();
   });
+
+  it('refuses a TOTP proof outside tolerance at durable admission', async () => {
+    const { client } = transaction(
+      { status: 'active', factorId: FACTOR_ID },
+      new Date(90_000),
+    );
+
+    await expect(
+      authorizeMfaSession(client, USER_ID, totp(FACTOR_ID), NOW),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['still within tolerance', 89_999, true],
+    ['at the expiry boundary', 90_000, false],
+    ['after expiry', 120_000, false],
+  ] as const)(
+    'checks a previously matched TOTP proof %s at admission',
+    async (_description, admittedAt, expected) => {
+      const proofStep = matchingTotpStep(
+        'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
+        '287082',
+        new Date(59_000),
+      );
+      if (proofStep === undefined) throw new Error('expected RFC TOTP match');
+      const { client } = transaction(
+        { status: 'active', factorId: FACTOR_ID },
+        new Date(admittedAt),
+      );
+
+      const admission = await authorizeMfaSession(
+        client,
+        USER_ID,
+        totp(FACTOR_ID, proofStep),
+        new Date(59_000),
+      );
+      expect(admission !== undefined).toBe(expected);
+    },
+  );
 
   it('admits a Recovery Code proof only when this transaction consumes the code', async () => {
     const unused = transaction({

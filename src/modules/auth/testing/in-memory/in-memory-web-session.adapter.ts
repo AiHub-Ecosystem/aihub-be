@@ -102,17 +102,19 @@ export class InMemoryWebSessionAdapter implements WebSessionRepositoryPort {
       throw new Error('durable store unavailable');
     }
     const row = this.state.webSessions.get(input.tokenHash);
+    const expiresAt = new Date(input.now.getTime() + input.ttlMs);
     if (
       row === undefined ||
       row.revokedAt !== undefined ||
-      row.expiresAt.getTime() <= input.renewedAt.getTime() ||
-      row.lastRenewedAt.getTime() > input.renewedAtBefore.getTime() ||
-      row.expiresAt.getTime() >= input.expiresAt.getTime()
+      row.expiresAt.getTime() <= input.now.getTime() ||
+      row.lastRenewedAt.getTime() >
+        input.now.getTime() - input.renewalIntervalMs ||
+      row.expiresAt.getTime() >= expiresAt.getTime()
     ) {
       return false;
     }
-    row.expiresAt = input.expiresAt;
-    row.lastRenewedAt = input.renewedAt;
+    row.expiresAt = expiresAt;
+    row.lastRenewedAt = input.now;
     return true;
   }
 

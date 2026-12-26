@@ -143,8 +143,31 @@ describe('PostgresVerificationTokenRepository', () => {
       }),
     ).resolves.toEqual({ kind: 'verified' });
 
-    expect(script.statements).toHaveLength(2);
+    expect(script.statements).toHaveLength(3);
     expect(allArgs(script)).not.toContain(refreshToken.hash);
+  });
+
+  it('rejects a verification token expired at the post-lock database time', async () => {
+    const script = new ScriptedPrisma();
+    script.inside = [
+      [{ id: USER_ID, status: 'active' }],
+      [openToken({ expires_at: new Date('2026-09-18T23:59:59.999Z') })],
+    ];
+
+    await expect(
+      repositoryOver(script).consumeVerificationToken({
+        tokenHash: input.tokenHash,
+        signInSession: {
+          kind: 'refresh',
+          token: refreshToken,
+          issuedAt: input.now,
+        },
+        now: input.now,
+      }),
+    ).resolves.toEqual({ kind: 'invalid' });
+    expect(script.statements.map(({ name }) => name)).not.toContain(
+      'refreshToken.create',
+    );
   });
 
   it('records the Email Verification Proof when a pending account is activated', async () => {

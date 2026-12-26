@@ -222,8 +222,20 @@ export class ScriptedPrisma {
             property === '$queryRawUnsafe' ||
             property === '$executeRawUnsafe'
           ) {
-            return async (text: string, ...values: unknown[]) =>
-              record(text, values, property);
+            return async (text: string, ...values: unknown[]) => {
+              if (
+                property === '$queryRawUnsafe' &&
+                text.includes('clock_timestamp()')
+              ) {
+                this.statements.push({
+                  name: text,
+                  args: values,
+                  transaction: transaction(),
+                });
+                return [{ now: new Date('2026-09-19T00:00:00.000Z') }];
+              }
+              return record(text, values, property);
+            };
           }
           if (property.startsWith('$') || property === 'then') return undefined;
           return new Proxy(

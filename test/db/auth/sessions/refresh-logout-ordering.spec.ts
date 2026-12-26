@@ -7,6 +7,7 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
+  waitForBlockedBy,
 } from '../../shared/database';
 import { racePausedFirst } from '../pause-before-commit';
 import {
@@ -15,7 +16,7 @@ import {
 } from '../postgres-auth.client';
 import { issueRefreshToken } from '../refresh-token-fixture';
 
-const NOW = new Date('2026-10-01T00:00:00.000Z');
+const NOW = new Date();
 const DAY = 24 * 60 * 60 * 1000;
 
 let pool: Pool;
@@ -115,6 +116,56 @@ async function familyState(familyId: string) {
 }
 
 describe('Refresh Token logout and rotation ordering', () => {
+  it('refuses rotation when the token expires while waiting for the account lock', async () => {
+    const { userId, current } = await seedFamily();
+    const expiry = new Date(Date.now() + 500);
+    await pool.query(
+      'UPDATE refresh_tokens SET expires_at = $2 WHERE id = $1',
+      [current.id, expiry],
+    );
+    const holder = await pool.connect();
+    await holder.query('BEGIN');
+    try {
+      await holder.query(
+        'SELECT id FROM user_accounts WHERE id = $1 FOR UPDATE',
+        [userId],
+      );
+      const { rows } = await holder.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      const holderPid = rows[0]?.pid;
+      if (holderPid === undefined) throw new Error('lock holder pid missing');
+
+      const successor = newRefreshToken(current.familyId);
+      const rotation = rotate(refreshSessions, current, successor);
+      await waitForBlockedBy(pool, holderPid);
+      let expired = false;
+      for (let attempt = 0; attempt < 100 && !expired; attempt += 1) {
+        const result = await pool.query<{ expired: boolean }>(
+          'SELECT expires_at <= clock_timestamp() AS expired FROM refresh_tokens WHERE id = $1',
+          [current.id],
+        );
+        expired = result.rows[0]?.expired === true;
+        if (!expired) {
+          // real-timer-ok: wait for PostgreSQL's expiry while rotation is observed blocked.
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      }
+      expect(expired).toBe(true);
+      await holder.query('COMMIT');
+      await expect(rotation).resolves.toEqual({
+        kind: 'invalid',
+        reason: 'expired',
+      });
+      expect(await familyState(current.familyId)).toEqual({
+        total: 2,
+        open: 1,
+      });
+    } finally {
+      holder.release(true);
+    }
+  });
+
   it('revokes a successor when logout of a used predecessor waits behind rotation', async () => {
     const { userId, predecessor, current } = await seedFamily();
     const successor = newRefreshToken(current.familyId);

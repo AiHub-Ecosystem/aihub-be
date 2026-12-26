@@ -214,9 +214,9 @@ describe('Account closure against PostgreSQL (#650, ADR-0209, ADR-0210)', () => 
     );
     const renewal = {
       tokenHash: webSessionHash,
-      expiresAt: new Date(NOW.getTime() + 30 * DAY),
-      renewedAt: new Date(NOW.getTime() + 2000),
-      renewedAtBefore: new Date(NOW.getTime() + 2000),
+      now: new Date(NOW.getTime() + 2000),
+      ttlMs: 30 * DAY,
+      renewalIntervalMs: 60 * 60 * 1000,
     };
 
     const guard = new UserAccessJwtGuard(

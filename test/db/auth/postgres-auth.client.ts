@@ -107,3 +107,48 @@ export function createPostgresAuthClient(
     async () => holder.close(),
   );
 }
+
+/** Real PostgreSQL client and transactions with a controlled admission clock. */
+export function withAuthDatabaseClock(
+  client: PostgresAuthClient,
+  readNow: () => Date,
+): PostgresAuthClient {
+  const wrap = (target: object): object =>
+    new Proxy(target, {
+      get(owner, property) {
+        const value: unknown = Reflect.get(owner, property, owner);
+        if (property === '$queryRawUnsafe' && typeof value === 'function') {
+          return (text: string, ...values: unknown[]) => {
+            if (text.includes('clock_timestamp()')) {
+              return Promise.resolve([{ now: readNow() }]);
+            }
+            const result: unknown = Reflect.apply(value, owner, [
+              text,
+              ...values,
+            ]);
+            return result;
+          };
+        }
+        if (property === '$transaction' && typeof value === 'function') {
+          return (
+            callback: (transaction: Prisma.TransactionClient) => unknown,
+            options?: unknown,
+          ) => {
+            const result: unknown = Reflect.apply(value, owner, [
+              (transaction: Prisma.TransactionClient) =>
+                callback(wrap(transaction) as Prisma.TransactionClient),
+              options,
+            ]);
+            return result;
+          };
+        }
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          const result: unknown = Reflect.apply(value, owner, args);
+          return result;
+        };
+      },
+    });
+
+  return wrap(client) as PostgresAuthClient;
+}
