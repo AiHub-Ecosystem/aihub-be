@@ -30,7 +30,6 @@ import {
   generateTotpSecret,
   hashMfaRecoveryCode,
   matchingTotpStep,
-  verifyTotp,
 } from './mfa-policy';
 
 const AUTHENTICATOR_LABEL = 'AIHUB';
@@ -233,16 +232,18 @@ export class AuthMfaService implements AuthMfaServicePort {
     if (factor === undefined) throw invalidCredentials();
     await checkLoginLimits(this.rateLimiter, input.ip, factor.email);
     const secret = this.readSeed(factor);
-    if (!verifyTotp(secret, input.code, this.clock.now())) {
+    const now = this.clock.now();
+    const totpStep = matchingTotpStep(secret, input.code, now);
+    if (totpStep === undefined) {
       return rejectCredentials(this.rateLimiter, input.ip, factor.email);
     }
 
     const recoveryCodes = generateMfaRecoveryCodes();
-    const now = this.clock.now();
     const confirmed = await this.repository.confirmFactor({
       factorId: factor.factorId,
       userId: input.userId,
       email: factor.email,
+      totpStep,
       recoveryCodeHashes: recoveryCodes.map(hashMfaRecoveryCode),
       emailDelivery: this.emailDelivery(
         'mfa_enabled_notification',
