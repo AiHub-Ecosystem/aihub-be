@@ -446,6 +446,18 @@ async function observeGroup(
 }
 
 export const accountRehearsalGroup: RehearsalGroup = {
+  sensitiveValues: () =>
+    Object.values(state.cases).flatMap((value) => [
+      value.username,
+      value.email,
+      value.oldPassword,
+      value.oldPasswordHash,
+      value.resetTokenHash ?? '',
+      value.webSessionHash,
+      RECOVERY_CODE,
+      OTHER_RECOVERY_CODE,
+      RFC_TOTP_SECRET,
+    ]),
   async seed(live) {
     const passwordHash = await new Argon2PasswordHasher().hash(OLD_PASSWORD);
     await seedAccount(live, 'passwordReset', passwordHash, { reset: true });

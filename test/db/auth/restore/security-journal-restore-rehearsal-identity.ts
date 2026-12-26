@@ -45,12 +45,14 @@ const state: {
   entryIds: Record<string, string>;
   cacheVersions: Record<string, string[]>;
   replayKeys: string[];
+  signedAssertions: string[];
   eventIndex: number;
 } = {
   cases: {},
   entryIds: {},
   cacheVersions: {},
   replayKeys: [],
+  signedAssertions: [],
   eventIndex: 0,
 };
 
@@ -203,7 +205,7 @@ async function signedAssertion(
   state.replayKeys.push(
     `aihub:v1:user-assertion-replay:${value.id}:production:${jti}`,
   );
-  return new SignJWT({})
+  const assertion = await new SignJWT({})
     .setProtectedHeader({ alg: 'RS256', kid: identityKey.kid })
     .setIssuer(issuer)
     .setAudience('aihub')
@@ -212,6 +214,8 @@ async function signedAssertion(
     .setExpirationTime('2m')
     .setJti(jti)
     .sign(identityKey.privateKey);
+  state.signedAssertions.push(assertion);
+  return assertion;
 }
 
 async function observeGroup(
@@ -450,6 +454,12 @@ async function performActs(live: LiveContext): Promise<void> {
 }
 
 export const identityRehearsalGroup: RehearsalGroup = {
+  sensitiveValues: () =>
+    Object.values(state.cases).flatMap((value) => [
+      value.oldKey.kid,
+      value.newKey.kid,
+      ...state.signedAssertions,
+    ]),
   async seed(live) {
     await seedCase(live, 'retired', 'https://retired.identity.rehearsal.test', {
       version: '40',

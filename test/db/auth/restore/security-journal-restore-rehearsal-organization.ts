@@ -17,8 +17,16 @@ import type {
 
 interface OrganizationCase {
   readonly id: string;
-  readonly revokedKey: { readonly id: string; readonly raw: string };
-  readonly accessKey: { readonly id: string; readonly raw: string };
+  readonly revokedKey: {
+    readonly id: string;
+    readonly raw: string;
+    readonly hash: string;
+  };
+  readonly accessKey: {
+    readonly id: string;
+    readonly raw: string;
+    readonly hash: string;
+  };
   readonly removedUser: { readonly id: string; readonly username: string };
   readonly demotedAdmin: { readonly id: string; readonly username: string };
   readonly transferredUser: { readonly id: string; readonly username: string };
@@ -59,7 +67,7 @@ async function seedKey(
   live: LiveContext,
   organizationId: string,
   name: string,
-): Promise<{ id: string; raw: string }> {
+): Promise<{ id: string; raw: string; hash: string }> {
   const key = generateOrganizationApiKey();
   await live.database.pool.query(
     `INSERT INTO api_keys
@@ -67,7 +75,7 @@ async function seedKey(
      VALUES ($1, $2, decode($3, 'hex'), $4, $5, ARRAY['writing.grade'], ARRAY['production'])`,
     [key.id, organizationId, key.hash, key.prefix, name],
   );
-  return { id: key.id, raw: key.raw };
+  return { id: key.id, raw: key.raw, hash: key.hash };
 }
 
 function requestContext(organizationId: string, userId: string) {
@@ -200,6 +208,8 @@ async function observeGroup(
     };
   }
   result['heldOrganizationId'] = state.heldOrganizationId;
+  result['unavailableTransferOrganizationId'] =
+    state.organizations['unavailableTransfer']?.id;
   result['transferTargetAfterCloneId'] = state.transferTargetAfterClone.id;
   const activeOwners = await restored.database.pool.query<{
     organization_id: string;
@@ -410,6 +420,17 @@ async function performOrganizationActs(live: LiveContext): Promise<void> {
 }
 
 export const organizationRehearsalGroup: RehearsalGroup = {
+  sensitiveValues: () =>
+    Object.values(state.organizations).flatMap((value) => [
+      value.revokedKey.raw,
+      value.revokedKey.hash,
+      value.accessKey.raw,
+      value.accessKey.hash,
+      value.removedUser.username,
+      value.demotedAdmin.username,
+      value.transferredUser.username,
+      state.transferTargetAfterClone.username,
+    ]),
   async seed(live) {
     const names = [
       ['keyRevoked', {}],

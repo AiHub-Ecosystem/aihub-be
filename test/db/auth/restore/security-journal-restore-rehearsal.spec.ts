@@ -3,6 +3,7 @@ import {
   createSecurityJournalRestoreRehearsal,
 } from './security-journal-restore-rehearsal.fixture';
 
+const NOT_WRITTEN = 'No replay act writes this table.';
 let rehearsal: SecurityJournalRestoreRehearsal;
 
 beforeAll(async () => {
@@ -75,6 +76,12 @@ function identityOutcome(name: string): void {
 
 function accountOutcome(name: string): void {
   const id = entryId(name, 2);
+  expect(outcome(rehearsal.previewLines, id)['outcome']).toBe('would_apply');
+  expect(outcome(rehearsal.applyLines, id)['outcome']).toBe('applied');
+}
+
+function erasureOutcome(name: string): void {
+  const id = entryId(name, 3);
   expect(outcome(rehearsal.previewLines, id)['outcome']).toBe('would_apply');
   expect(outcome(rehearsal.applyLines, id)['outcome']).toBe('applied');
 }
@@ -388,16 +395,410 @@ it('untouched account password and second factor keep working', () => {
   });
 });
 
+it('closure erases the member after sign-in works, removes its avatar and leaves the owner', () => {
+  const before = observations(3)['closedAccount'] as Record<string, unknown>;
+  const after = afterObservations(3)['closedAccount'] as Record<
+    string,
+    unknown
+  >;
+  const userId = observations(3)['closedUserId'];
+  expect(before['signIn']).toBe(true);
+  expect(observations(3)['avatarStillPresent']).toBe(true);
+  expect(after['signIn']).toBe('AUTH_CREDENTIALS_INVALID');
+  expect(after).toMatchObject({
+    account: { status: 'closed' },
+    workflow: 'completed',
+  });
+  expect((after['account'] as Record<string, unknown>)['username']).not.toBe(
+    observations(3)['originalUsername'],
+  );
+  expect(rehearsal.afterApply.authIdentities).not.toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ user_account_id: userId }),
+    ]),
+  );
+  for (const table of [
+    'mfaFactors',
+    'recoveryCodes',
+    'webSessions',
+    'refreshTokens',
+    'verificationTokens',
+    'passwordResetTokens',
+    'invitations',
+  ] as const) {
+    expect(
+      (rehearsal.afterApply[table] as Record<string, unknown>[]).filter(
+        (row) => row['user_account_id'] === userId,
+      ),
+    ).toEqual([]);
+  }
+  expect(rehearsal.afterApply.members).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        organization_id: observations(3)['organizationId'],
+        user_account_id: userId,
+        role: 'member',
+        status: 'disabled',
+      }),
+      expect.objectContaining({
+        organization_id: observations(3)['organizationId'],
+        user_account_id: rehearsal.actorId,
+        role: 'owner',
+        status: 'active',
+      }),
+    ]),
+  );
+  expect(afterObservations(3)['avatarDeletes']).toEqual([
+    observations(3)['avatarObjectKey'],
+  ]);
+  expect(afterObservations(3)['avatarStillPresent']).toBe(false);
+  erasureOutcome('ownerTransfer');
+  const id = entryId('closed', 3);
+  expect(outcome(rehearsal.previewLines, id)['outcome']).toBe('would_apply');
+  expect(outcome(rehearsal.applyLines, id)['outcome']).toBe('applied');
+  expect(rehearsal.afterApply.members).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        organization_id: observations(3)['organizationId'],
+        user_account_id: rehearsal.actorId,
+        role: 'owner',
+        status: 'active',
+      }),
+      expect.objectContaining({
+        organization_id: observations(3)['organizationId'],
+        user_account_id: userId,
+        role: 'member',
+        status: 'disabled',
+      }),
+    ]),
+  );
+  expect(rehearsal.afterApply.avatars).toEqual([]);
+  expect(
+    (
+      rehearsal.afterApply.avatarUploadGrants as Record<string, unknown>[]
+    ).filter((row) => row['user_account_id'] === userId),
+  ).toEqual([]);
+  const auditRowsBefore = (
+    rehearsal.before.avatarAudits as Record<string, unknown>[]
+  ).filter((row) => row['user_account_id'] === userId);
+  const auditRowsAfter = (
+    rehearsal.afterApply.avatarAudits as Record<string, unknown>[]
+  ).filter((row) => row['user_account_id'] === userId);
+  expect(auditRowsBefore).toHaveLength(1);
+  // Avatar audit history is append-only under ADR-0214 decision 6.
+  expect(auditRowsAfter).toEqual(auditRowsBefore);
+  expect(rehearsal.afterSecondApply.avatarAudits).toEqual(
+    rehearsal.before.avatarAudits,
+  );
+  expect(JSON.stringify(rehearsal.before)).toContain(
+    observations(3)['originalUsername'],
+  );
+  expect(JSON.stringify(rehearsal.before)).toContain(
+    observations(3)['originalEmail'],
+  );
+  expect(JSON.stringify(rehearsal.afterApply)).not.toContain(
+    observations(3)['originalUsername'],
+  );
+  expect(JSON.stringify(rehearsal.afterApply)).not.toContain(
+    observations(3)['originalEmail'],
+  );
+  const targetEmailRows = (
+    rehearsal.afterApply.emailRequests as Record<string, unknown>[]
+  ).filter((row) => row['user_account_id'] === userId);
+  expect(targetEmailRows).toEqual([
+    expect.objectContaining({
+      status: 'cancelled',
+      payload_ciphertext: null,
+      cancel_reason: 'not_actionable',
+    }),
+  ]);
+});
+
+it('transfers the sole owner before replaying that owner account closure', () => {
+  expect(observations(3)['ownerChain']).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        organization_id: observations(3)['ownerChainOrganizationId'],
+        user_account_id: rehearsal.actorId,
+        role: 'member',
+        status: 'active',
+      }),
+      expect.objectContaining({
+        organization_id: observations(3)['ownerChainOrganizationId'],
+        user_account_id: observations(3)['closedUserId'],
+        role: 'owner',
+        status: 'active',
+      }),
+    ]),
+  );
+  expect(afterObservations(3)['ownerChain']).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        organization_id: observations(3)['ownerChainOrganizationId'],
+        user_account_id: rehearsal.actorId,
+        role: 'owner',
+        status: 'active',
+      }),
+      expect.objectContaining({
+        organization_id: observations(3)['ownerChainOrganizationId'],
+        user_account_id: observations(3)['closedUserId'],
+        role: 'admin',
+        status: 'disabled',
+      }),
+    ]),
+  );
+  expect(
+    outcome(rehearsal.applyLines, entryId('ownerTransfer', 3))['outcome'],
+  ).toBe('applied');
+  expect(outcome(rehearsal.applyLines, entryId('closed', 3))['outcome']).toBe(
+    'applied',
+  );
+});
+
+it('nets the first transfer, then attaches C before removing snapshot owner A', () => {
+  const before = observations(3);
+  const after = afterObservations(3);
+  const accounts = before['nettingChainAccounts'] as {
+    id: string;
+    username: string;
+  }[];
+  const organizationId = before['nettingChainOrganizationId'];
+  const a = accounts[0];
+  const b = accounts[1];
+  const c = accounts[2];
+  if (a === undefined || b === undefined || c === undefined)
+    throw new Error('netting chain accounts are missing');
+  const rows = after['nettingChain'] as {
+    organization_id: string;
+    user_account_id: string;
+    role: string;
+    status: string;
+  }[];
+  const byId = rows
+    .map(({ organization_id, user_account_id, role, status }) => ({
+      organization_id,
+      user_account_id,
+      role,
+      status,
+    }))
+    .sort((left, right) =>
+      left.user_account_id.localeCompare(right.user_account_id),
+    );
+  expect(byId).toEqual(
+    [
+      {
+        organization_id: organizationId,
+        user_account_id: a.id,
+        role: 'owner',
+        status: 'disabled',
+      },
+      {
+        organization_id: organizationId,
+        user_account_id: b.id,
+        // Replay attaches the new owner but never promotes anyone else.
+        role: 'member',
+        status: 'active',
+      },
+      {
+        organization_id: organizationId,
+        user_account_id: c.id,
+        role: 'owner',
+        status: 'active',
+      },
+    ].sort((left, right) =>
+      left.user_account_id.localeCompare(right.user_account_id),
+    ),
+  );
+  expect(
+    outcome(rehearsal.previewLines, entryId('netTransferToB', 3))['outcome'],
+  ).toBe('cancelled');
+  expect(
+    outcome(rehearsal.previewLines, entryId('netRemoveA', 3))['outcome'],
+  ).toBe('would_apply');
+  expect(
+    outcome(rehearsal.previewLines, entryId('netTransferToC', 3))['outcome'],
+  ).toBe('would_apply');
+  expect(
+    outcome(rehearsal.applyLines, entryId('netTransferToB', 3))['outcome'],
+  ).toBe('cancelled');
+  expect(
+    outcome(rehearsal.applyLines, entryId('netRemoveA', 3))['outcome'],
+  ).toBe('applied');
+  expect(
+    outcome(rehearsal.applyLines, entryId('netTransferToC', 3))['outcome'],
+  ).toBe('applied');
+});
+
+it('recreates the Customer End-User erasure fence and leaves another subject admitted', () => {
+  const before = observations(3);
+  const after = afterObservations(3);
+  expect(before['endUser']).toEqual({ fenced: false, otherFenced: false });
+  expect(before['untouchedAccountSignIn']).toBe(true);
+  expect(before['endUserWorkflow']).toBeNull();
+  expect(after['endUser']).toEqual({ fenced: true, otherFenced: false });
+  expect(after['untouchedAccountSignIn']).toBe(true);
+  expect(after['endUserWorkflow']).toEqual({
+    operation_id: after['operationId'],
+    end_user_id: after['endUserId'],
+    status: 'in_progress',
+  });
+  const operationId = after['operationId'];
+  const steps = (
+    rehearsal.afterApply.endUserSteps as Record<string, unknown>[]
+  ).filter((step) => step['operation_id'] === operationId);
+  expect(steps.length).toBeGreaterThan(0);
+  expect(steps.every((step) => step['status'] === 'pending')).toBe(true);
+  erasureOutcome('endUser');
+});
+
+it('second apply holds the closure and End-User markers', () => {
+  for (const name of ['closed', 'endUser', 'ownerTransfer'])
+    expect(
+      outcome(rehearsal.secondApplyLines, entryId(name, 3))['outcome'],
+    ).toBe('held');
+});
+
+it('reports the sole unresolved Organization and the exact withdrawn suspension', () => {
+  const contact = rehearsal.applyLines
+    .map(parsed)
+    .find((line) => line['event'] === 'security_journal_contacts');
+  expect(contact).toEqual({
+    event: 'security_journal_contacts',
+    organizations: [observations(0)['unavailableTransferOrganizationId']],
+    user_accounts: [],
+  });
+  const withdrawn = rehearsal.applyLines
+    .map(parsed)
+    .find(
+      (line) =>
+        line['event'] === 'security_journal_withdrawn_after_restore_point',
+    );
+  expect(withdrawn).toMatchObject({
+    entries: [
+      expect.objectContaining({ entry_id: entryId('withdrawnRestore') }),
+    ],
+  });
+});
+
+it('keeps the replay output and unresolved error messages free of personal data and credentials', () => {
+  const lines = [
+    ...rehearsal.previewLines,
+    ...rehearsal.applyLines,
+    ...rehearsal.secondApplyLines,
+    ...rehearsal.errorMessages,
+  ].join('\n');
+  expect(rehearsal.sensitiveValues.length).toBeGreaterThanOrEqual(40);
+  for (const value of rehearsal.sensitiveValues.filter(
+    (value) => value.length >= 8,
+  ))
+    expect(lines).not.toContain(value);
+});
+
+it('does not queue mail during replay beyond the closure cancellation', () => {
+  const before = rehearsal.before.emailRequests as Record<string, unknown>[];
+  const after = rehearsal.afterApply.emailRequests as Record<string, unknown>[];
+  expect(after).toHaveLength(before.length);
+  expect(before).toHaveLength(1);
+  expect(after[0]).toMatchObject({
+    id: before[0]?.['id'],
+    status: 'cancelled',
+    payload_ciphertext: null,
+    cancel_reason: 'not_actionable',
+  });
+});
+
+it('accounts for every database table in snapshots or explicit exclusions', async () => {
+  const tracked = [
+    'organizations',
+    'organization_members',
+    'api_keys',
+    'organization_audit_events',
+    'security_journal',
+    'organization_identity_configs',
+    'user_accounts',
+    'auth_identities',
+    'user_mfa_factors',
+    'user_mfa_recovery_codes',
+    'web_sessions',
+    'refresh_tokens',
+    'email_verification_tokens',
+    'password_reset_tokens',
+    'user_account_status_audits',
+    'user_account_erasure_workflows',
+    'user_account_erasure_steps',
+    'end_user_erasure_workflows',
+    'end_user_erasure_steps',
+    'user_avatars',
+    'user_avatar_audits',
+    'user_avatar_upload_grants',
+    'writing_embed_configs',
+    'email_delivery_requests',
+    'organization_invitations',
+  ];
+  const ignored = new Map([
+    [
+      '_prisma_migrations',
+      'Prisma migration history is schema metadata, not replayed application state.',
+    ],
+    ['usage_records', 'Usage data is not changed by these replay acts.'],
+    [
+      'idempotency_records',
+      'Request idempotency data is not changed by these replay acts.',
+    ],
+    ['speaking_audio_upload_intents', NOT_WRITTEN],
+    ['speaking_audio_assets', NOT_WRITTEN],
+    ['sandbox_dispatch_reservations', NOT_WRITTEN],
+    ['writing_practice_exercises', NOT_WRITTEN],
+    ['writing_practice_attempts', NOT_WRITTEN],
+    [
+      'avatar_pending_publications',
+      'Avatar erasure reads pending publications as a deletion gate but does not change them.',
+    ],
+    ['notification_events', NOT_WRITTEN],
+    ['dispatch_attempts', NOT_WRITTEN],
+    ['writing_chart_uploads', NOT_WRITTEN],
+    ['writing_chart_revocation_audits', NOT_WRITTEN],
+    ['writing_practice_session_assignments', NOT_WRITTEN],
+    ['writing_practice_dev_control', NOT_WRITTEN],
+    ['writing_practice_dev_attempts', NOT_WRITTEN],
+    ['writing_practice_grades', NOT_WRITTEN],
+    ['operation_suspensions', NOT_WRITTEN],
+    ['operation_suspension_audits', NOT_WRITTEN],
+    ['email_daily_send_budgets', NOT_WRITTEN],
+    ['auth_email_recipient_rate_limits', NOT_WRITTEN],
+    ['auth_registration_attempt_counters', NOT_WRITTEN],
+    ['operator_redis_failures', NOT_WRITTEN],
+    ['public_api_major_usage', NOT_WRITTEN],
+    ['public_api_major_usage_dropped_interval', NOT_WRITTEN],
+    ['public_api_major_usage_coverage', NOT_WRITTEN],
+    ['public_api_major_unattributed_usage', NOT_WRITTEN],
+    ['user_access_token_revocations', NOT_WRITTEN],
+    ['speaking_v2_result_ownership', NOT_WRITTEN],
+    ['speaking_grading_jobs', NOT_WRITTEN],
+    ['speaking_audio_publication_protocol', NOT_WRITTEN],
+    ['speaking_audio_publication_reservations', NOT_WRITTEN],
+    ['undelivered_responses', NOT_WRITTEN],
+    ['undeliverable_recipients', NOT_WRITTEN],
+    ['resend_webhook_events', NOT_WRITTEN],
+    ['billing_adjustments', NOT_WRITTEN],
+    ['billing_month_closures', NOT_WRITTEN],
+    ['sandbox_allowance_defaults', NOT_WRITTEN],
+    ['sandbox_allowance_overrides', NOT_WRITTEN],
+  ]);
+  const tableNames = await rehearsal.databaseTableNames();
+  expect([...tracked, ...ignored.keys()].sort()).toEqual(tableNames.sort());
+});
+
 it('previews without changing snapshot rows and reports exact outcomes and summaries', () => {
   expect(rehearsal.afterPreview).toEqual(rehearsal.before);
   expect(summary(rehearsal.previewLines)).toEqual({
     event: 'security_journal_reapply',
     mode: 'preview',
     held: 1,
-    cancelled: 1,
+    cancelled: 2,
     nothing_to_do: 1,
     applied: 0,
-    would_apply: 15,
+    would_apply: 20,
     already_satisfied: 0,
     absent: 0,
     unresolved: 1,
@@ -410,9 +811,9 @@ it('previews without changing snapshot rows and reports exact outcomes and summa
     event: 'security_journal_reapply',
     mode: 'apply',
     held: 1,
-    cancelled: 1,
+    cancelled: 2,
     nothing_to_do: 1,
-    applied: 15,
+    applied: 20,
     would_apply: 0,
     already_satisfied: 0,
     absent: 0,
@@ -436,7 +837,7 @@ it('holds every settled entry on the second run without changing rows', () => {
   expect(summary(rehearsal.secondApplyLines)).toEqual({
     event: 'security_journal_reapply',
     mode: 'apply',
-    held: 18,
+    held: 24,
     cancelled: 0,
     nothing_to_do: 0,
     applied: 0,
