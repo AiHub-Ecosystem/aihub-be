@@ -230,7 +230,9 @@ describe('MFA session persistence on PostgreSQL', () => {
        FROM user_mfa_factors WHERE user_account_id = $1`,
       [userId],
     );
-    expect(factor.rows).toEqual([{ status: 'enabled', last_totp_step: '100' }]);
+    expect(factor.rows).toEqual([
+      { status: 'enabled', last_totp_step: enrollmentStep.toString() },
+    ]);
     await expect(mfa.readRecoveryCodeStatus(userId)).resolves.toMatchObject({
       remaining: 8,
     });
