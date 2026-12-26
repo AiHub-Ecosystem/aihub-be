@@ -964,11 +964,9 @@ describe('required command options', () => {
     if (main?.body === undefined)
       throw new Error('main() not found in cli.mjs');
 
-    const routes = new Map<string, ts.Node>();
-    for (const statement of main.body.statements) {
-      if (!ts.isIfStatement(statement)) continue;
+    const commandNames = (root: ts.Node): Set<string> => {
       const commands = new Set<string>();
-      visit(statement.expression, (node) => {
+      visit(root, (node) => {
         if (
           ts.isBinaryExpression(node) &&
           node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
@@ -978,35 +976,35 @@ describe('required command options', () => {
         )
           commands.add(node.right.text);
       });
-      for (const command of commands)
+      return commands;
+    };
+    const routes = new Map<string, ts.Node>();
+    for (const statement of main.body.statements) {
+      if (!ts.isIfStatement(statement)) continue;
+      for (const command of commandNames(statement.expression))
         routes.set(command, statement.thenStatement);
     }
     if (routes.size === 0) throw new Error('No command routes found in main()');
 
+    const requiredCalls = new Set<ts.CallExpression>();
+    visit(source, (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'requiredOption'
+      )
+        requiredCalls.add(node);
+    });
+    const reachedCalls = new Set<ts.CallExpression>();
     const failures: string[] = [];
     for (const [command, route] of routes) {
       const required = new Set<string>();
       let resolved = false;
-      const pending = [{ node: route, isRoute: true }];
+      const pending = [route];
       const seen = new Set<ts.FunctionDeclaration>();
       while (pending.length > 0) {
         const current = pending.pop();
         if (current === undefined) continue;
-        const commandGuards = (expression: ts.Expression): Set<string> => {
-          const guarded = new Set<string>();
-          visit(expression, (part) => {
-            if (
-              ts.isBinaryExpression(part) &&
-              part.operatorToken.kind ===
-                ts.SyntaxKind.EqualsEqualsEqualsToken &&
-              ts.isIdentifier(part.left) &&
-              part.left.text === 'command' &&
-              ts.isStringLiteral(part.right)
-            )
-              guarded.add(part.right.text);
-          });
-          return guarded;
-        };
         const returns = (node: ts.Statement): boolean => {
           if (ts.isReturnStatement(node)) return true;
           if (ts.isBlock(node)) {
@@ -1015,7 +1013,7 @@ describe('required command options', () => {
           }
           return (
             ts.isIfStatement(node) &&
-            commandGuards(node.expression).has(command) &&
+            commandNames(node.expression).has(command) &&
             returns(node.thenStatement)
           );
         };
@@ -1028,7 +1026,7 @@ describe('required command options', () => {
             return;
           }
           if (ts.isIfStatement(node)) {
-            const guarded = commandGuards(node.expression);
+            const guarded = commandNames(node.expression);
             if (guarded.size > 0) {
               const branch = guarded.has(command)
                 ? node.thenStatement
@@ -1043,23 +1041,21 @@ describe('required command options', () => {
             node.expression.text === 'requiredOption' &&
             node.arguments[1] !== undefined &&
             ts.isStringLiteral(node.arguments[1])
-          )
+          ) {
+            reachedCalls.add(node);
             required.add(node.arguments[1].text);
+          }
           if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
             const handler = functions.get(node.expression.text);
-            if (
-              current.isRoute &&
-              handler?.body !== undefined &&
-              !seen.has(handler)
-            ) {
+            if (handler?.body !== undefined && !seen.has(handler)) {
               resolved = true;
               seen.add(handler);
-              pending.push({ node: handler.body, isRoute: false });
+              pending.push(handler.body);
             }
           }
           node.forEachChild(inspect);
         };
-        inspect(current.node);
+        inspect(current);
       }
       if (!resolved && required.size === 0) {
         throw new Error(`Could not resolve ${command}`);
@@ -1072,6 +1068,14 @@ describe('required command options', () => {
           failures.push(`${command} requires --${option}`);
         }
       }
+    }
+    const unreached = [...requiredCalls].filter(
+      (call) => !reachedCalls.has(call),
+    );
+    if (unreached.length > 0) {
+      throw new Error(
+        `${unreached.length} requiredOption call(s) are not reached by a command route`,
+      );
     }
     expect(failures).toEqual([]);
   });
