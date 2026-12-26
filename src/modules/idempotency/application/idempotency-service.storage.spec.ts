@@ -1,3 +1,4 @@
+import { AppError } from '@/common/errors/app-error';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   FakeRepository,
@@ -380,5 +381,121 @@ describe('IdempotencyService completion storage (#498)', () => {
       expect(recorder.recordUnstoredResult).toHaveBeenCalledWith(
         'background_retries_exhausted',
       );
+    }));
+
+  it('releases the reservation and keeps a 4xx completion refusal without marking it failed', async () => {
+    const repository = new InMemoryIdempotencyRepository();
+    const logger = storageLogger();
+    const recorder = unstoredRecorder();
+    const service = new IdempotencyService(
+      repository,
+      Date.now,
+      Math.random,
+      logger,
+      recorder,
+    );
+    let refuse = true;
+
+    const run = async () =>
+      await service.execute(
+        {
+          ...input('req_limit_refusal', 5_000),
+          completionWrite: () => async () => {
+            if (refuse) {
+              throw new AppError({
+                code: 'RATE_LIMITED',
+                message: 'Attempt limit exceeded',
+                retryable: true,
+                retryAfterMs: 12_000,
+              });
+            }
+            return { stored: true };
+          },
+        },
+        async () => ({ stored: false }),
+        (value) => value as never,
+      );
+
+    await expect(run()).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryAfterMs: 12_000,
+    });
+    expect(logger.unstoredResult).not.toHaveBeenCalled();
+    expect(recorder.recordUnstoredResult).not.toHaveBeenCalled();
+
+    refuse = false;
+    await expect(run()).resolves.toEqual({
+      result: { stored: true },
+      replay: false,
+    });
+  });
+
+  it('releases the reservation when an in-flight completion write refuses after the response deadline', () =>
+    withFakeTimers(async () => {
+      const repository = new InMemoryIdempotencyRepository();
+      const logger = storageLogger();
+      const recorder = unstoredRecorder();
+      const service = new IdempotencyService(
+        repository,
+        Date.now,
+        Math.random,
+        logger,
+        recorder,
+      );
+      const lifecycle = {
+        started: jest.fn(),
+        settled: jest.fn(),
+        completed: jest.fn(),
+        failed: jest.fn(),
+      };
+      let release: (() => void) | undefined;
+      let refuse = true;
+
+      const run = (requestId: string) =>
+        service.execute(
+          {
+            ...input(requestId, 100),
+            backgroundLifecycle: lifecycle,
+            completionWrite: () => async () => {
+              if (refuse) {
+                await new Promise<void>((resolve) => {
+                  release = resolve;
+                });
+                throw new AppError({
+                  code: 'RATE_LIMITED',
+                  message: 'Attempt limit exceeded',
+                  retryable: true,
+                  retryAfterMs: 12_000,
+                });
+              }
+              return { stored: true };
+            },
+          },
+          async () => ({ stored: false }),
+          (value) => value as never,
+        );
+
+      const outcome = run('req_bg_refusal').catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(100);
+
+      expect(await outcome).toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+      expect(lifecycle.started).toHaveBeenCalledTimes(1);
+      expect(lifecycle.settled).not.toHaveBeenCalled();
+
+      release?.();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(lifecycle.completed).not.toHaveBeenCalled();
+      expect(lifecycle.failed).not.toHaveBeenCalled();
+      expect(lifecycle.settled).toHaveBeenCalledTimes(1);
+      expect(logger.unstoredResult).not.toHaveBeenCalled();
+      expect(recorder.recordUnstoredResult).not.toHaveBeenCalled();
+
+      refuse = false;
+      await expect(run('req_bg_refusal_retry')).resolves.toEqual({
+        result: { stored: true },
+        replay: false,
+      });
     }));
 });

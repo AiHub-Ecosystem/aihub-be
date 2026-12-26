@@ -1541,7 +1541,8 @@ The schedule uses the VPS's UTC clock:
   registrations that stayed unverified for seven days
   ([Pending registration expiry](#pending-registration-expiry), ADR-0123).
 - `idempotency-cleanup` runs `idempotency:cleanup` at 02:50 daily, deleting
-  expired idempotency records in bounded batches (#1486).
+  expired idempotency records and expired Writing embed sessions in bounded
+  batches (#1486, #2594).
 
 `scripts/ci/cleanup-commands-scheduled.spec.ts` fails when a sweep, prune, or
 cleanup command is neither in this schedule nor listed there as manual with a

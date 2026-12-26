@@ -5,7 +5,7 @@ import { WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH } from '@/modules/writing/public/
 const UUID_PATTERN =
   '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
-const LongWritingExerciseResponse = Type.Object(
+export const LongWritingExerciseResponseSchema = Type.Object(
   {
     meta: Type.Object(
       {
@@ -50,7 +50,6 @@ const LongWritingExerciseResponse = Type.Object(
   { additionalProperties: false },
 );
 
-export const LongWritingExerciseResponseSchema = LongWritingExerciseResponse;
 export type LongWritingExerciseResponse = Static<
   typeof LongWritingExerciseResponseSchema
 >;

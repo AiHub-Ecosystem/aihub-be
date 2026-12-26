@@ -177,7 +177,14 @@ describe('web session HTTP boundary', () => {
       expect(response.json()).toMatchObject({
         error: { code: 'UNAUTHORIZED' },
       });
-      expect(suite.context.limiter.calls).toEqual([]);
+      expect(suite.context.limiter.calls).toEqual([
+        {
+          scope: 'web_session_client_secret_ip',
+          key: '127.0.0.1',
+          limit: 20,
+          windowMs: 300_000,
+        },
+      ]);
       // The session survives a refused caller: only the exchange was refused.
       expect(suite.context.state.webSessions.size).toBe(1);
     });

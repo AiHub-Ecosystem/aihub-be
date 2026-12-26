@@ -52,10 +52,11 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 18      |
 | WritingChartRevocationAudit         | writing     | 10      |
-| WritingPracticeExercise             | writing     | 12      |
-| WritingPracticeAttempt              | writing     | 16      |
+| WritingPracticeExercise             | writing     | 13      |
+| WritingPracticeAttempt              | writing     | 17      |
 | WritingPracticeGrade                | writing     | 14      |
 | WritingEmbedConfig                  | writing     | 6       |
+| WritingEmbedSession                 | writing     | 11      |
 | UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
 | UserAccount                         | auth        | 27      |
@@ -855,6 +856,7 @@ Owner: `writing`
 | createdAt      | DateTime                 | @default(now()) @map("created_at") @db.Timestamptz(6) |
 | attempts       | WritingPracticeAttempt[] |                                                       |
 | grades         | WritingPracticeGrade[]   |                                                       |
+| embedSessions  | WritingEmbedSession[]    |                                                       |
 
 ## WritingPracticeAttempt
 
@@ -878,6 +880,7 @@ Owner: `writing`
 | completedAt       | String?                 | @map("completed_at")                                                                             |
 | serverReceiptTime | DateTime                | @map("server_receipt_time") @db.Timestamptz(6)                                                   |
 | status            | String                  |                                                                                                  |
+| fromEmbedSession  | Boolean                 | @default(false) @map("from_embed_session")                                                       |
 
 ## WritingPracticeGrade
 
@@ -912,6 +915,24 @@ Owner: `writing`
 | origins        | String[] |                                                       |
 | createdAt      | DateTime | @default(now()) @map("created_at") @db.Timestamptz(6) |
 | updatedAt      | DateTime | @default(now()) @map("updated_at") @db.Timestamptz(6) |
+
+## WritingEmbedSession
+
+Owner: `writing`
+
+| Column         | Type                    | Attributes                                                                                       |
+| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| tokenHash      | String                  | @id @map("token_hash")                                                                           |
+| apiKeyHash     | String                  | @map("api_key_hash")                                                                             |
+| environment    | String                  |                                                                                                  |
+| organizationId | String                  | @map("organization_id")                                                                          |
+| endUserId      | String                  | @map("end_user_id")                                                                              |
+| exerciseId     | String                  | @map("exercise_id")                                                                              |
+| exercise       | WritingPracticeExercise | @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction) |
+| embedId        | String                  | @map("embed_id")                                                                                 |
+| parentOrigin   | String                  | @map("parent_origin")                                                                            |
+| expiresAt      | DateTime                | @map("expires_at") @db.Timestamptz(6)                                                            |
+| createdAt      | DateTime                | @default(now()) @map("created_at") @db.Timestamptz(6)                                            |
 
 ## UsageRecord
 

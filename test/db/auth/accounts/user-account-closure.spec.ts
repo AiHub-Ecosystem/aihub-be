@@ -20,6 +20,7 @@ import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/in
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 import {
   createTestPool,
@@ -70,7 +71,10 @@ beforeAll(async () => {
     client,
     releaseClosingAccountMemberships,
   );
-  status = new PostgresUserAccountStatusRepository(client);
+  status = new PostgresUserAccountStatusRepository(
+    client,
+    invalidateAllInvitations,
+  );
   accounts = new PostgresUserAccountRepository(client, emailOutbox);
   refreshSessions = new PostgresRefreshSessionRepository(client);
   revocations = new PostgresUserAccessTokenRevocationRepository(client);

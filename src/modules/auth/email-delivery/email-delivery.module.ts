@@ -11,6 +11,10 @@ import {
   RESEND_WEBHOOK_EVENT_PURGER,
   type ResendWebhookEventPurger,
 } from '@/modules/auth/email-deliverability/public';
+import {
+  FIND_INVITATION_CREDENTIAL,
+  type FindInvitationCredential,
+} from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository';
 import {
   AUTH_RATE_LIMITER,
@@ -21,6 +25,7 @@ import {
   assertRetainedKeyVersionsCoverLiveWindows,
   pruneExpiredAddressCounterWindows,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
+import type { AuthSqlClient } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import {
   EMAIL_DAILY_BUDGET_PRISMA_CLIENT,
   PersistenceModule,
@@ -223,6 +228,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         configuration: ConfigType<typeof appConfig>,
         notices: EmailNoticeResolvers,
         secrets: RuntimeSecretProvider,
+        findInvitation: FindInvitationCredential<AuthSqlClient>,
       ): EmailDeliveryPoller => {
         const isProduction =
           configuration.NODE_ENV === 'production' ||
@@ -240,7 +246,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
               secrets.getSnapshot().emailOutbox,
             ),
           ),
-          new PostgresEmailCredentialRepository(runtime.prisma),
+          new PostgresEmailCredentialRepository(runtime.prisma, findInvitation),
           cipher,
           sender,
           sendRateLimiter,
@@ -278,6 +284,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         appConfig.KEY,
         EMAIL_NOTICE_RESOLVERS,
         RUNTIME_SECRET_PROVIDER,
+        FIND_INVITATION_CREDENTIAL,
       ],
     },
     {

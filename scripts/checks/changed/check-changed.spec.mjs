@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import process from 'node:process';
 import { test } from 'node:test';
 
-import { buildBunTestArgs } from '../../cli/run-bun-test.mjs';
-import { BATCHED_GATES, runBatch } from './check-batch.cjs';
+import {
+  acquireUnitLane,
+  buildBunTestArgs,
+  forkPoint,
+  isBroadRun,
+  testWorkers,
+} from '../../cli/run-bun-test.mjs';
+import { BATCHED_GATES, VERIFY_GATES, runBatch } from './check-batch.cjs';
 import {
   GATE_COMMANDS,
   gateInvocation,
@@ -169,6 +176,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:check-changed',
+      'type-check:scripts',
     ],
   },
   {
@@ -178,6 +186,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:issue-triage',
+      'type-check:scripts',
     ],
   },
   {
@@ -187,6 +196,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:duplication-register',
+      'type-check:scripts',
     ],
   },
   {
@@ -196,6 +206,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:duplication-register',
+      'type-check:scripts',
     ],
   },
   {
@@ -205,6 +216,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:duplication',
+      'type-check:scripts',
     ],
   },
   {
@@ -214,6 +226,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:doc-drift',
+      'type-check:scripts',
     ],
   },
   {
@@ -226,6 +239,7 @@ const pathCases = [
       'check:log-redaction',
       'lint',
       'test:log-redaction',
+      'type-check:scripts',
     ],
   },
   {
@@ -236,6 +250,7 @@ const pathCases = [
       'check:log-redaction',
       'lint',
       'test:log-redaction',
+      'type-check:scripts',
     ],
   },
   {
@@ -248,6 +263,7 @@ const pathCases = [
       'check:tmp-scratch',
       'lint',
       'test:tmp-scratch',
+      'type-check:scripts',
     ],
   },
   {
@@ -258,6 +274,7 @@ const pathCases = [
       'check:tmp-scratch',
       'lint',
       'test:tmp-scratch',
+      'type-check:scripts',
     ],
   },
   {
@@ -269,6 +286,7 @@ const pathCases = [
       'check:marker-ledger',
       'lint',
       'test:marker-ledger',
+      'type-check:scripts',
     ],
   },
   {
@@ -279,6 +297,7 @@ const pathCases = [
       'check:marker-ledger',
       'lint',
       'test:marker-ledger',
+      'type-check:scripts',
     ],
   },
   {
@@ -288,6 +307,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:lint-staged',
+      'type-check:scripts',
     ],
   },
   {
@@ -297,6 +317,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:check-staged',
+      'type-check:scripts',
     ],
   },
   {
@@ -306,6 +327,18 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:check-staged',
+      'type-check:scripts',
+    ],
+  },
+  {
+    path: 'scripts/generate/provider-contract-refresh/fetch.mjs',
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'lint',
+      'test:provider-contract-refresh',
+      'test:related',
+      'type-check:scripts',
     ],
   },
   {
@@ -316,6 +349,7 @@ const pathCases = [
       'check:image-digests',
       'lint',
       'test:capacity-benchmark',
+      'type-check:scripts',
     ],
   },
   {
@@ -325,6 +359,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:monitoring-config',
+      'type-check:scripts',
     ],
   },
   {
@@ -380,6 +415,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:commit-messages',
+      'type-check:scripts',
     ],
   },
   {
@@ -389,6 +425,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:commit-messages',
+      'type-check:scripts',
     ],
   },
   {
@@ -400,6 +437,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:generated-drift',
+      'type-check:scripts',
     ],
   },
   {
@@ -409,15 +447,28 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:generated-drift',
+      'type-check:scripts',
     ],
   },
   {
     path: 'scripts/checks/architecture/check-architecture.mjs',
-    gates: ['arch-check', 'check:doc-drift', 'check:folder-entries', 'lint'],
+    gates: [
+      'arch-check',
+      'check:doc-drift',
+      'check:folder-entries',
+      'lint',
+      'type-check:scripts',
+    ],
   },
   {
     path: 'scripts/checks/architecture/dependency-cruiser-cache.cjs',
-    gates: ['arch-check', 'check:doc-drift', 'check:folder-entries', 'lint'],
+    gates: [
+      'arch-check',
+      'check:doc-drift',
+      'check:folder-entries',
+      'lint',
+      'type-check:scripts',
+    ],
   },
   {
     path: 'ops/nginx/site.conf',
@@ -471,6 +522,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:check-changed',
+      'type-check:scripts',
     ],
   },
   {
@@ -503,6 +555,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:bun-toolchain',
+      'type-check:scripts',
     ],
   },
   { path: '.jscpd.json', gates: ['check:duplication', 'test:duplication'] },
@@ -548,6 +601,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:format-check',
+      'type-check:scripts',
     ],
   },
   {
@@ -559,6 +613,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:secret-scan',
+      'type-check:scripts',
     ],
   },
   {
@@ -568,6 +623,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:secret-scan',
+      'type-check:scripts',
     ],
   },
   { path: '.prettierrc', gates: ['format:check'] },
@@ -588,6 +644,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:api-compatibility',
+      'type-check:scripts',
     ],
   },
   {
@@ -597,6 +654,7 @@ const pathCases = [
       'check:folder-entries',
       'lint',
       'test:api-compatibility',
+      'type-check:scripts',
     ],
   },
   {
@@ -704,7 +762,13 @@ const pathCases = [
   },
   {
     path: 'scripts/ci/image/host-job-image-check.cjs',
-    gates: ['check:doc-drift', 'check:folder-entries', 'lint', 'test:related'],
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'lint',
+      'test:related',
+      'type-check:scripts',
+    ],
   },
 ];
 
@@ -903,10 +967,88 @@ await test('the Bun runner keeps the default when -t has a separate value', () =
 });
 
 await test('the Bun runner forwards changed and watch options with default specs', () => {
-  const args = buildBunTestArgs(['--', '--changed=origin/main', '--watch']);
-  assert.ok(args.includes('--changed=origin/main'));
+  const args = buildBunTestArgs(['--', '--changed=no-such-ref', '--watch'], 3);
+  assert.ok(args.includes('--changed=no-such-ref'));
   assert.ok(args.includes('--watch'));
+  assert.ok(!args.some((arg) => arg.startsWith('--parallel')));
   assert.equal(args.at(-1), '.spec.ts');
+});
+
+await test('changed specs are selected from the fork point, not the tip of main', () => {
+  assert.equal(
+    forkPoint('origin/main', (ref) => `fork-of-${ref}`),
+    'fork-of-origin/main',
+  );
+  assert.equal(
+    forkPoint('origin/main', () => {
+      throw new Error('no merge base');
+    }),
+    'origin/main',
+  );
+});
+
+await test('only broad unit runs queue for the machine', () => {
+  for (const args of [[], ['--changed=no-such-ref'], ['--', '-t', 'name']]) {
+    assert.equal(isBroadRun(args), true, args.join(' '));
+  }
+  for (const args of [
+    ['--', './test/example.spec.ts'],
+    ['--', 'src/modules/writing'],
+    ['--watch'],
+  ]) {
+    assert.equal(isBroadRun(args), false, args.join(' '));
+  }
+});
+
+await test('a second broad unit run waits until the first one releases the lane', async () => {
+  // An ephemeral port, so a real unit run on this machine cannot interfere.
+  const probe = createServer();
+  await new Promise((resolve) => {
+    probe.listen(0, '127.0.0.1', () => resolve(undefined));
+  });
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    probe.address()
+  );
+  await new Promise((resolve) => {
+    probe.close(() => resolve(undefined));
+  });
+
+  /** @type {string[]} */
+  const lines = [];
+  const options = {
+    port,
+    pollMs: 5,
+    log: (/** @type {string} */ line) => lines.push(line),
+  };
+  const releaseFirst = await acquireUnitLane(options);
+  let secondStarted = false;
+  const second = acquireUnitLane(options).then((release) => {
+    secondStarted = true;
+    return release;
+  });
+  await new Promise((resolve) => {
+    setTimeout(resolve, 40);
+  });
+  assert.equal(secondStarted, false);
+  assert.equal(lines.length, 1);
+
+  // A wait past the limit runs anyway instead of blocking for ever.
+  const unlocked = await acquireUnitLane({ ...options, waitMs: 0 });
+  unlocked();
+  assert.match(lines.at(-1) ?? '', /without the unit lane lock/);
+
+  releaseFirst();
+  (await second)();
+});
+
+await test('the unit lane adds workers only when memory allows, and never in CI', () => {
+  const GiB = 1024 ** 3;
+  assert.equal(testWorkers({ env: {}, freeBytes: 0.5 * GiB }), 1);
+  assert.equal(testWorkers({ env: {}, freeBytes: 3.5 * GiB }), 3);
+  assert.equal(testWorkers({ env: {}, freeBytes: 64 * GiB }), 4);
+  assert.equal(testWorkers({ env: { CI: 'true' }, freeBytes: 64 * GiB }), 1);
+  assert.ok(buildBunTestArgs([], 3).includes('--parallel=3'));
+  assert.ok(!buildBunTestArgs([], 1).some((arg) => arg.startsWith('--par')));
 });
 
 await test('wrappers whose directory has no co-located suite select documentation drift only (#1460)', () => {
@@ -1245,6 +1387,8 @@ await test('plans independent gates as one concurrent batch and keeps dependents
   for (const gate of ['lint', 'type-check', 'build', 'test:related']) {
     assert.ok(order.includes(`gate:${gate}`));
   }
+  // The unit lane takes minutes, so every quicker gate reports before it.
+  assert.equal(order.at(-1), 'gate:test:related');
 });
 
 await test('reports the failing concurrent gate and stops dependent gates', async () => {
@@ -1393,6 +1537,31 @@ await test('all gates in bun run verify have commands and a tested path mapping'
   // individual gates, because narrowing to fewer checks is its whole purpose.
   assert.ok(!Object.hasOwn(GATE_COMMANDS, 'check:batch'));
   assert.ok(invoked.includes('check:batch'));
+});
+
+await test('CI runs every gate that verify runs, so verify can stay optional locally', () => {
+  const packageJson = /** @type {{scripts: Record<string, string>}} */ (
+    JSON.parse(readFileSync('package.json', 'utf8'))
+  );
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  /** @type {Readonly<Record<string, string>>} */
+  const ciName = {
+    'generate:prisma-client': 'generate:prisma-client',
+    'knip:verify': 'knip',
+    'lint:verify': 'lint',
+    'type-check:verify': 'type-check',
+    'test:verify': 'coverage:unit',
+    'build:verify': 'build',
+    'check:duplication': 'check:duplication:full',
+  };
+  const missing = [
+    ...packageJson.scripts.verify.matchAll(/\bbun run\s+([\w:-]+)/g),
+  ]
+    .map((match) => match[1] ?? '')
+    .flatMap((gate) => (gate === 'check:batch' ? VERIFY_GATES : [gate]))
+    .map((gate) => ciName[gate] ?? gate)
+    .filter((gate) => !new RegExp(`bun run ${gate}(?![\\w:-])`).test(workflow));
+  assert.deepEqual(missing, []);
 });
 
 await test('check:changed stays out of verify and CI', () => {

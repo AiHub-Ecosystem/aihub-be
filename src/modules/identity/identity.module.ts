@@ -119,6 +119,7 @@ import { PostgresOrganizationInvitationAcceptRepository } from './invitations/in
 import { PostgresOrganizationInvitationCreateRepository } from './invitations/infrastructure/postgres-organization-invitation-create.repository';
 import { PostgresOrganizationInvitationReadRepository } from './invitations/infrastructure/postgres-organization-invitation-read.repository';
 import { PostgresOrganizationInvitationRevokeRepository } from './invitations/infrastructure/postgres-organization-invitation-revoke.repository';
+import { InvitationCredentialsModule } from './invitations/invitation-credentials.module';
 import { OrganizationInvitationController } from './invitations/presentation/organization-invitation.controller';
 import { ListOrganizationMemberships } from './membership/application/list-organization-memberships';
 import { ManageOrganizationMembership } from './membership/application/manage-organization-membership';
@@ -235,6 +236,7 @@ type IdentityTransactionClient = ReturnType<
     SecretsModule,
     AuthModule,
     GatewayModule,
+    InvitationCredentialsModule,
     SandboxTrialDispatchModule,
     IdempotencyModule,
     PrivacyModule,

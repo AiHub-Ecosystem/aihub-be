@@ -10,6 +10,11 @@ export type StoredPracticeAttempt = PracticeAttemptRecord &
     readonly answersFormat: 'by-question-number';
   };
 
+/** Attempt write input: callers must state whether the attempt came from an embed session. */
+export type InsertPracticeAttemptInput = StoredPracticeAttempt & {
+  readonly fromEmbedSession: boolean;
+};
+
 /** One keyset position in the newest-first attempt history. */
 export interface PracticeAttemptPosition {
   readonly receiptTime: string;
@@ -23,7 +28,7 @@ export interface WritingPracticeAttemptRepositoryPort {
    */
   insertAttempt(
     transaction: unknown,
-    attempt: StoredPracticeAttempt,
+    attempt: InsertPracticeAttemptInput,
   ): Promise<void>;
   /**
    * At most `limit` attempts of one owner and exercise, newest-first by the
@@ -50,6 +55,27 @@ export interface WritingPracticeAttemptRepositoryPort {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number>;
+  /**
+   * Locks the owning exercise row with `FOR NO KEY UPDATE` so concurrent
+   * embed-session attempts serialize without blocking API-key inserts.
+   * Returns false if the exercise no longer exists for the owner.
+   */
+  lockExerciseForSessionAttempt(
+    transaction: unknown,
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+  ): Promise<boolean>;
+  /**
+   * Inspects up to `limit` newest embed-session attempts for one exercise
+   * strictly newer than `since`. Returns the oldest timestamp among them when
+   * at least `limit` exist (the limit is reached), otherwise `null`.
+   */
+  oldestSessionAttemptAtLimit(
+    transaction: unknown,
+    exerciseId: string,
+    since: Date,
+    limit: number,
+  ): Promise<Date | null>;
   /**
    * The database clock, read inside the same transaction as the grade rows,
    * so the submission boundary and the grade commit times are comparable.

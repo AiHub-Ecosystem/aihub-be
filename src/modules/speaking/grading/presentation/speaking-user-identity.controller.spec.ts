@@ -102,6 +102,9 @@ describe('Speaking user identity HTTP flow', () => {
             allowedEnvironments: [environment],
           }
         : authenticatedApiKey,
+    authenticateByHash: async () => {
+      throw new Error('authenticateByHash is not used in this spec');
+    },
   };
 
   beforeAll(async () => {

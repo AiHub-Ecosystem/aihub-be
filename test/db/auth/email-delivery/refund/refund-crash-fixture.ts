@@ -23,6 +23,7 @@ import {
   RedisEmailSendRateLimiter,
 } from '@/modules/auth/email-delivery/infrastructure/redis-rate-limiter/redis-email-send-rate-limiter';
 import { ResendEmailSender } from '@/modules/auth/email-delivery/infrastructure/resend/resend-email.sender';
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import {
   createSandboxTestRedis,
   createTestPool,
@@ -258,7 +259,10 @@ export function makePoller(input: {
   );
   return new EmailDeliveryPoller(
     input.store,
-    new PostgresEmailCredentialRepository(input.client),
+    new PostgresEmailCredentialRepository(
+      input.client,
+      findInvitationCredential,
+    ),
     cipher,
     sender,
     input.sendRateLimiter ?? { reserve: async () => ({ reserved: true }) },
@@ -558,7 +562,10 @@ export function recordingPoller(input: {
 }): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
     input.store,
-    new PostgresEmailCredentialRepository(input.client),
+    new PostgresEmailCredentialRepository(
+      input.client,
+      findInvitationCredential,
+    ),
     cipher,
     {
       send: async (_message, options) => {

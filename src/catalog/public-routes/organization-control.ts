@@ -315,7 +315,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
           in: 'query',
           required: false,
           description:
-            'Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected.',
+            'Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected.',
           schema: { type: 'string', minLength: 1 },
         },
       ],

@@ -182,6 +182,13 @@ class FakeReplicationClient {
     this.errorHandlers.push(handler);
   }
 
+  // pg-logical-replication 2.7 detaches its setup error listener once the
+  // connection is ready, before attaching the long-lived one.
+  off(_event: string, handler: (error: Error) => void): void {
+    const index = this.errorHandlers.indexOf(handler);
+    if (index !== -1) this.errorHandlers.splice(index, 1);
+  }
+
   removeAllListeners(): void {
     this.errorHandlers.length = 0;
   }

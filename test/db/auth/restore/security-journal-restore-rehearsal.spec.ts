@@ -784,6 +784,7 @@ it('accounts for every database table in snapshots or explicit exclusions', asyn
     ['billing_month_closures', NOT_WRITTEN],
     ['sandbox_allowance_defaults', NOT_WRITTEN],
     ['sandbox_allowance_overrides', NOT_WRITTEN],
+    ['writing_embed_sessions', NOT_WRITTEN],
   ]);
   const tableNames = await rehearsal.databaseTableNames();
   expect([...tracked, ...ignored.keys()].sort()).toEqual(tableNames.sort());
