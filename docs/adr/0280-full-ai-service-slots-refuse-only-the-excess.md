@@ -4,9 +4,10 @@
 - Date: 2026-12-25
 - Approval: The AIHUB owner accepted this record on 2026-12-25, including the order
   in decision 7. Each release still needs its own approval.
-- Amended 2026-12-26: decisions 2 and 7 and the required evidence change. See
-  [the amendment](#amendment-2026-12-26-refuse-on-a-second-stall). It takes effect
-  when the owner approves the pull request that adds it.
+- Amended 2026-12-26: decisions 2 and 7 and the required evidence change. The
+  AIHUB owner accepted
+  [the amendment](#amendment-2026-12-26-refuse-on-a-second-stall) on 2026-12-26,
+  including the grading limit for runners of normal speed.
 - Related issue: [#2567](https://github.com/AiHub-Ecosystem/aihub-be/issues/2567)
 - Amends: [ADR-0173](0173-gateway-prioritized-load-shedding.md) by removing the
   AI Service saturation trigger, the shared level and its alert
