@@ -184,7 +184,7 @@ describe('Writing embed session creation and learner view', () => {
   });
 
   it.each(['short_writing', 'long_writing'])(
-    'refuses %s before inserting a session',
+    'refuses %s before inserting a session and names exercise_id in details',
     async (type) => {
       const exercise = {
         ...dataFixture('micro-gap_filling.response.json'),
@@ -193,10 +193,58 @@ describe('Writing embed session creation and learner view', () => {
       const { service, inserted } = createService({ exercise });
       await expect(
         service.create({ owner, apiKeyHash: 'ab'.repeat(32), exerciseId }),
-      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      ).rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+        message:
+          'Writing embed sessions currently support objective exercises only',
+        details: { exercise_id: exerciseId },
+      });
       expect(inserted).toHaveLength(0);
     },
   );
+
+  it('refuses short_writing and long_writing through issueForExercise with the same error', async () => {
+    const { service, inserted } = createService();
+    const target = await service.prepareCreate(owner);
+    for (const type of ['short_writing', 'long_writing']) {
+      await expect(
+        service.issueForExercise({
+          owner,
+          apiKeyHash: 'ab'.repeat(32),
+          exerciseId,
+          exerciseType: type,
+          target,
+        }),
+      ).rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+        message:
+          'Writing embed sessions currently support objective exercises only',
+        details: { exercise_id: exerciseId },
+      });
+    }
+    expect(inserted).toHaveLength(0);
+  });
+
+  it('validates the feature flag and parent origin in prepareCreate', async () => {
+    const disabled = createService({ enabled: false });
+    await expect(disabled.service.prepareCreate(owner)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+
+    const missing = createService({ config: null });
+    await expect(missing.service.prepareCreate(owner)).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+      details: {
+        parent_origin: 'must name a registered Writing embed origin',
+      },
+    });
+
+    const valid = createService();
+    await expect(valid.service.prepareCreate(owner)).resolves.toEqual({
+      embedId: embed.embedId,
+      parentOrigin: embed.origins[0],
+    });
+  });
 
   it('returns 403 when the tier flag is off', async () => {
     const { service } = createService({ enabled: false });

@@ -9,6 +9,23 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.39.0] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/embed-sessions` now also accepts new-exercise inputs
+  (`topic`, `writing_task`, `criterion`, `error_code`, and optional
+  `reference`) to create, retain, and open an exercise in one call, alongside
+  the existing `exercise_id` form (never both). `Idempotency-Key` is required
+  for the new-exercise form and optional for `exercise_id`; replays return the
+  same `exercise_id` with a fresh iframe URL and token without dispatching
+  again or spending additional quota, including after token expiry.
+  `reference.image_url` must use the AIHUB chart host (`https://s3.wispace.app`).
+  Until #2596 enables writing exercises in the iframe, a generated
+  `short_writing` or `long_writing` exercise is retained and metered
+  (`billableRequests: 0`, outcome `client_error`) but refused with
+  `400 INVALID_REQUEST` and `details.exercise_id` (#2595, ADR-0283).
+
 ## [2.38.0] - Unreleased
 
 ### Added

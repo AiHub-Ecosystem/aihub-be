@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.38.0"
+    "version": "2.39.0"
   },
   "servers": [
     {
@@ -17933,10 +17933,11 @@
     "/v2/ielts/writing/embed-sessions": {
       "post": {
         "operationId": "writing.embedSessions.create",
-        "summary": "Open a retained Writing exercise in an embed session",
-        "description": "Sandbox-only for the initial rollout. Requires an API key with `writing.exercise` and a registered parent origin. Embed sessions are disabled by default per tier; a disabled tier returns `403 FORBIDDEN`. Repeating this call for the same retained exercise is safe and returns that exercise ID with a new iframe URL and token.",
+        "summary": "Open a Writing exercise in an embed session",
+        "description": "Sandbox-only for the initial rollout. Requires an API key with `writing.exercise` and a registered parent origin. Embed sessions are disabled by default per tier; a disabled tier returns `403 FORBIDDEN`. Accepts either an owned retained `exercise_id` or new-exercise inputs (`topic`, `writing_task`, `criterion`, `error_code`, and optional `reference`), never both. `Idempotency-Key` is required for the new-exercise form and optional for the `exercise_id` form; repeating the same call returns the same `exercise_id` with a new iframe URL and token without spending additional quota, including after the previous token expired. `reference.image_url` must use the AIHUB chart host (`https://s3.wispace.app`). Until objective-only restrictions are lifted, a generated `short_writing` or `long_writing` exercise is retained and metered (`billableRequests: 0`, outcome `client_error`) but refused with `400 INVALID_REQUEST` and `details.exercise_id`.",
         "x-identity-scope": "user",
         "x-required-scope": "writing.exercise",
+        "x-idempotency": "optional",
         "security": [
           {
             "ApiKeyAuth": []
@@ -17947,6 +17948,17 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Optional. When supplied, the key replays the completed result for a repeat call."
+          },
+          {
             "$ref": "#/components/parameters/UserIdentity"
           }
         ],
@@ -17955,21 +17967,137 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": false,
-                "type": "object",
-                "required": ["exercise_id"],
-                "properties": {
-                  "exercise_id": {
-                    "minLength": 1,
-                    "maxLength": 64,
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": ["exercise_id"],
+                    "properties": {
+                      "exercise_id": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "parent_origin": {
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "type": "string"
+                      }
+                    }
                   },
-                  "parent_origin": {
-                    "minLength": 1,
-                    "maxLength": 512,
-                    "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "topic",
+                      "writing_task",
+                      "criterion",
+                      "error_code"
+                    ],
+                    "properties": {
+                      "topic": {
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      "writing_task": {
+                        "anyOf": [
+                          {
+                            "const": 1,
+                            "type": "number"
+                          },
+                          {
+                            "const": 2,
+                            "type": "number"
+                          }
+                        ]
+                      },
+                      "criterion": {
+                        "anyOf": [
+                          {
+                            "const": "task_achievement",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task_response",
+                            "type": "string"
+                          },
+                          {
+                            "const": "coherence_cohesion",
+                            "type": "string"
+                          },
+                          {
+                            "const": "lexical_resource",
+                            "type": "string"
+                          },
+                          {
+                            "const": "grammatical_range_accuracy",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "error_code": {
+                        "minLength": 1,
+                        "description": "Provider-owned informational code; clients must tolerate new or renamed values.",
+                        "type": "string"
+                      },
+                      "reference": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": ["prompt", "question_type", "comments"],
+                        "properties": {
+                          "prompt": {
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "type": "string"
+                          },
+                          "question_type": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "image_url": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "comments": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": ["quote", "explanation"],
+                              "properties": {
+                                "quote": {
+                                  "minLength": 1,
+                                  "maxLength": 1000,
+                                  "type": "string"
+                                },
+                                "explanation": {
+                                  "minLength": 1,
+                                  "maxLength": 1000,
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "parent_origin": {
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "type": "string"
+                      }
+                    }
                   }
-                }
+                ]
               }
             }
           }
@@ -18040,14 +18168,23 @@
           "404": {
             "$ref": "#/components/responses/Error404"
           },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
           "503": {
             "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
           }
         }
       }

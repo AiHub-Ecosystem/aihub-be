@@ -9,6 +9,11 @@
   [#2594](https://github.com/AiHub-Ecosystem/aihub-be/issues/2594), before any
   implementation: an attempt limit (decision 11), totals only in results
   (decision 10), and the [Rollout](#rollout) section.
+- Amended 2026-12-27 during implementation of
+  [#2595](https://github.com/AiHub-Ecosystem/aihub-be/issues/2595): the practice
+  session UUID is derived deterministically instead of stored with the
+  idempotency reservation (decision 2), and the rollout note records how a
+  generated `short_writing` or `long_writing` exercise is handled until #2596.
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
 - Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
@@ -44,10 +49,19 @@ token. The second remains true, so this record limits what the credential can do
 2. **Two request forms.** The body names either a retained `exercise_id` that the
    learner owns, or the inputs for a new exercise: `topic`, `writing_task`,
    `criterion`, `error_code` and an optional `reference`. For a new exercise,
-   AIHUB draws the practice session UUID, uses index 1, and stores that UUID with
-   the idempotency reservation before dispatch, so a retry reaches the same
-   exercise. A customer who wants a planned series keeps using the
-   practice-session route and opens each result by `exercise_id`.
+   AIHUB uses index 1 and derives the practice session UUID deterministically
+   with SHA-256 over a fixed label, environment, Organization, End-User,
+   `Idempotency-Key` and the validated request inputs, formatted as a UUID. A
+   random UUID stored after input preparation would change the idempotency
+   fingerprint on retry (causing `409` or a second exercise), so deriving it
+   lets a retry reach the same exercise with no extra reservation storage,
+   including after a crash before completion. A customer who wants a planned
+   series keeps using the practice-session route and opens each result by
+   `exercise_id`. In `/v2` 2.39.0 the request body widened from one object to
+   `anyOf` so both forms are mutually exclusive; every request valid under
+   2.38.0 still validates against the first subschema, which is why the
+   accepted-breaking-changes entry for the `oasdiff` report on `exercise_id` and
+   `parent_origin` is safe.
 3. **`parent_origin`.** The body names the registered origin of the page that will
    hold the iframe. It may be omitted when the configuration has exactly one
    origin. An unregistered origin or a missing configuration is refused with
@@ -153,6 +167,12 @@ token. The second remains true, so this record limits what the credential can do
   deletion of expired ones.
 - **Objective types first.** Until the iframe can grade writing (#2596), a session
   for a `short_writing` or `long_writing` exercise is refused at creation.
+  Because the provider chooses the exercise type and AIHUB cannot limit it with
+  the existing contract, the new-exercise form can generate, meter (as outcome
+  `client_error`, not billable with `billableRequests: 0`), and retain an
+  exercise whose session is refused; the exercise stays available through the
+  retained-exercise and history APIs, and Production stays off until #2596 is
+  deployed.
 
 ## What a leaked token allows
 
