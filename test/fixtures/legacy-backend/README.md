@@ -27,8 +27,11 @@ list page. The Listening id was `4`; the Reading id was `32`.
 The detail error capture returned HTTP 404; the other captures returned HTTP 200.
 The legacy backend honours `page` and
 `pageSize`, plus `unitMode` on Listening and Reading, and caps `pageSize` at 200 on reading. It returns the whole Writing
-list unpaginated, so AIHUB slices Writing in memory and forwards the page window
-for the other three.
+list unpaginated, so AIHUB fetches the full Writing list and selects one random
+item in memory. For Speaking, Listening and Reading, AIHUB probes
+`page=1&pageSize=1` to read the total page count and fetches one random page
+with `pageSize=1` when a page other than 1 is chosen. No capture uses
+`pageSize=1`, and upstream support for `pageSize=1` is not yet verified.
 
 The repository is public, so each Writing template's author was replaced after
 capture: every `userName` value is `Template Author` and every `userId` value is

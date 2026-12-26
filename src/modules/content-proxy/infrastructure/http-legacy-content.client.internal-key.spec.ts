@@ -11,35 +11,47 @@ import { HttpLegacyContentClient } from './http-legacy-content.client';
 describe('HttpLegacyContentClient internal key', () => {
   const INTERNAL_KEY = 'legacy-content-internal-key';
 
+  function withTotalPages(filename: string, field: string, total: number) {
+    const payload = JSON.parse(fixture(filename)) as Record<string, unknown>;
+    payload[field] = total;
+    return JSON.stringify(payload);
+  }
+
   const routes: readonly (readonly [
     string,
     string,
+    number,
     (client: HttpLegacyContentClient) => Promise<unknown>,
   ])[] = [
     [
       'Writing Task 1 templates',
-      'writing-template-task1.200.json',
-      (client) => client.fetchWritingTask1Templates(5, 1, REQ_ID),
+      fixture('writing-template-task1.200.json'),
+      1,
+      (client) => client.fetchWritingTask1Templates(REQ_ID),
     ],
     [
       'Writing Task 2 templates',
-      'writing-template-task2.200.json',
-      (client) => client.fetchWritingTask2Templates(5, 1, REQ_ID),
+      fixture('writing-template-task2.200.json'),
+      1,
+      (client) => client.fetchWritingTask2Templates(REQ_ID),
     ],
     [
       'the Speaking library',
-      'speaking-library.200.json',
-      (client) => client.fetchSpeakingLibrary(5, 1, REQ_ID),
+      fixture('speaking-library.200.json'),
+      2,
+      (client) => client.fetchSpeakingLibrary(REQ_ID),
     ],
     [
       'Listening tests',
-      'listening-tests.200.json',
-      (client) => client.fetchListeningTests(5, 1, REQ_ID),
+      withTotalPages('listening-tests.200.json', 'total_pages', 3),
+      2,
+      (client) => client.fetchListeningTests(REQ_ID),
     ],
     [
       'Reading tests',
-      'reading-tests.200.json',
-      (client) => client.fetchReadingTests(5, 1, REQ_ID),
+      withTotalPages('reading-tests.200.json', 'total_pages', 3),
+      2,
+      (client) => client.fetchReadingTests(REQ_ID),
     ],
   ];
 
@@ -56,24 +68,28 @@ describe('HttpLegacyContentClient internal key', () => {
   }
 
   it.each(routes)(
-    'sends the internal key upstream for %s',
-    async (_name, file, call) => {
-      const { fetchFn, sentKeys } = keyRecordingFetch(fixture(file));
+    'sends the internal key upstream on every request for %s',
+    async (_name, body, expectedCalls, call) => {
+      const { fetchFn, sentKeys } = keyRecordingFetch(body);
 
-      await call(new HttpLegacyContentClient(BASE_URL, fetchFn, INTERNAL_KEY));
+      await call(
+        new HttpLegacyContentClient(BASE_URL, fetchFn, INTERNAL_KEY, () => 0.5),
+      );
 
-      expect(sentKeys).toEqual([INTERNAL_KEY]);
+      expect(sentKeys).toEqual(Array(expectedCalls).fill(INTERNAL_KEY));
     },
   );
 
   it.each(routes)(
     'sends no internal key for %s when none is provisioned',
-    async (_name, file, call) => {
-      const { fetchFn, sentKeys } = keyRecordingFetch(fixture(file));
+    async (_name, body, expectedCalls, call) => {
+      const { fetchFn, sentKeys } = keyRecordingFetch(body);
 
-      await call(new HttpLegacyContentClient(BASE_URL, fetchFn));
+      await call(
+        new HttpLegacyContentClient(BASE_URL, fetchFn, undefined, () => 0.5),
+      );
 
-      expect(sentKeys).toEqual([null]);
+      expect(sentKeys).toEqual(Array(expectedCalls).fill(null));
     },
   );
 
@@ -83,7 +99,7 @@ describe('HttpLegacyContentClient internal key', () => {
     const client = new HttpLegacyContentClient(BASE_URL, fetchFn, INTERNAL_KEY);
 
     const error: unknown = await client
-      .fetchReadingTests(5, 1, REQ_ID)
+      .fetchReadingTests(REQ_ID)
       .catch((caught: unknown) => caught);
 
     expect(error).toMatchObject({

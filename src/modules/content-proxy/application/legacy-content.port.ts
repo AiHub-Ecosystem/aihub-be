@@ -22,32 +22,16 @@ export interface FetchLegacyContentPort {
   fetchReadingTest(id: number, requestId: string): Promise<ReadingTestResponse>;
 
   fetchWritingTask1Templates(
-    limit: number,
-    page: number,
     requestId: string,
   ): Promise<WritingTask1TemplatesResponse>;
 
   fetchWritingTask2Templates(
-    limit: number,
-    page: number,
     requestId: string,
   ): Promise<WritingTask2TemplatesResponse>;
 
-  fetchSpeakingLibrary(
-    limit: number,
-    page: number,
-    requestId: string,
-  ): Promise<SpeakingLibraryResponse>;
+  fetchSpeakingLibrary(requestId: string): Promise<SpeakingLibraryResponse>;
 
-  fetchListeningTests(
-    limit: number,
-    page: number,
-    requestId: string,
-  ): Promise<ListeningTestsResponse>;
+  fetchListeningTests(requestId: string): Promise<ListeningTestsResponse>;
 
-  fetchReadingTests(
-    limit: number,
-    page: number,
-    requestId: string,
-  ): Promise<ReadingTestsResponse>;
+  fetchReadingTests(requestId: string): Promise<ReadingTestsResponse>;
 }

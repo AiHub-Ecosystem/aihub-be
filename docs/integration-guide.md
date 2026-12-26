@@ -125,17 +125,23 @@ The following list routes use the Organization bound to `X-API-Key`:
 
 Use a key with `practice.read`, `writing.grade`, `speaking.grade`, or
 `writing.exercise`. The caller's key is consumed at AIHUB; the request to the
-Legacy Content Backend uses AIHUB's internal credential. Practice Content
-responses carry `Cache-Control: no-store`. All list and detail routes share a budget of
-120 requests per 60 seconds per Organization. If an application needs to reuse
-these lists, fetch and cache them on its own server according to its own
-freshness policy; do not store the AIHUB response in a browser or shared HTTP
-cache.
+Legacy Content Backend uses AIHUB's internal credential. Each call returns one
+uniformly random item, or an empty array if the upstream bank is empty, with
+`next_cursor` always `null`. Calls are independent, so repeats are possible and
+these routes cannot be traversed to retrieve the full bank. `limit` and `cursor`
+are still accepted and validated (a positive decimal integer `limit`, a
+non-empty `cursor`, and no undeclared parameters, or `400 INVALID_REQUEST`), and
+their values are ignored: `limit=500` and any non-empty `cursor` are accepted.
+Practice Content responses carry `Cache-Control: no-store`. All list and detail
+routes share a budget of 120 requests per 60 seconds per Organization. Do not
+store AIHUB responses in a browser or shared HTTP cache, and do not treat a list
+response as a cacheable full bank; if your application needs to keep the
+selected item for an active session, store that item on your own server.
 
 For example:
 
 ```bash
-curl -sS 'https://api.aihubproduction.com/v2/ielts/speaking/library?limit=20' \
+curl -sS 'https://api.aihubproduction.com/v2/ielts/speaking/library' \
   -H "X-API-Key: $AIHUB_API_KEY"
 ```
 
@@ -164,7 +170,8 @@ must sanitize this markup before rendering it, including after inserting gap
 controls. Option `key` values are labels, not correct answers. Detail responses
 publish an allowlist of fields and do not publish answer keys, explanations,
 transcripts, per-user attempt counts, or upstream test references and passage
-foreign keys. Cache details on your own server under the same policy as lists.
+foreign keys. Cache details on your own server according to your own freshness
+policy; do not store AIHUB responses in a browser or shared HTTP cache.
 
 ## Compatibility promise
 

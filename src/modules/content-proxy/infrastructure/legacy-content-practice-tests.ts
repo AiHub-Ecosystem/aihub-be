@@ -14,8 +14,14 @@ import {
   type ReadingTestsResponse,
   ReadingTestsResponseSchema,
 } from '@/contracts/practice/v2/tests';
-import { encodeCursor } from '@/modules/content-proxy/application/cursor-pagination';
-import { LegacyContentTransport } from './legacy-content-transport';
+import {
+  type PagedLegacyItems,
+  fetchRandomPagedItem,
+} from '@/modules/content-proxy/application/random-selection';
+import {
+  LegacyContentTransport,
+  isValidTotalPages,
+} from './legacy-content-transport';
 
 interface LegacyPracticeTestItem {
   readonly id: number;
@@ -36,7 +42,7 @@ interface LegacyPracticeTestItem {
 }
 
 interface LegacyPracticeTestsResponse {
-  readonly total_pages?: number;
+  readonly total_pages: number;
   readonly items: readonly LegacyPracticeTestItem[];
 }
 
@@ -45,6 +51,7 @@ function isLegacyPracticeTestsResponse(
 ): value is LegacyPracticeTestsResponse {
   return (
     isRecord(value) &&
+    isValidTotalPages(value['total_pages']) &&
     Array.isArray(value['items']) &&
     value['items'].every(
       (item) =>
@@ -74,24 +81,42 @@ function mapBasePracticeTest(item: LegacyPracticeTestItem) {
   };
 }
 
-export async function fetchListeningTests(
+async function fetchPracticeTestPage(
   transport: LegacyContentTransport,
-  limit: number,
+  path: string,
+  resource: string,
   page: number,
-  requestId: string,
-): Promise<ListeningTestsResponse> {
+): Promise<PagedLegacyItems<LegacyPracticeTestItem>> {
   const raw = await transport.fetchJson<unknown>(
-    `${transport.baseUrl}/v1/listening/tests?page=${page}&pageSize=${limit}&unitMode=full`,
-    'ListeningTests',
+    `${transport.baseUrl}${path}?page=${page}&pageSize=1&unitMode=full`,
+    resource,
   );
   if (!isLegacyPracticeTestsResponse(raw)) {
     throw new AppError({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
-      message: 'Legacy backend returned malformed ListeningTests payload',
+      message: `Legacy backend returned malformed ${resource} payload`,
       retryable: false,
     });
   }
-  const mapped = raw.items.map((item) => ({
+  return { totalPages: raw.total_pages, items: raw.items };
+}
+
+export async function fetchListeningTests(
+  transport: LegacyContentTransport,
+  requestId: string,
+  random: () => number,
+): Promise<ListeningTestsResponse> {
+  const selected = await fetchRandomPagedItem(
+    async (page) =>
+      fetchPracticeTestPage(
+        transport,
+        '/v1/listening/tests',
+        'ListeningTests',
+        page,
+      ),
+    random,
+  );
+  const mapped = selected.map((item) => ({
     ...mapBasePracticeTest(item),
     ...(item.topic !== undefined ? { topic: item.topic } : {}),
     ...(item.duration_seconds !== undefined
@@ -102,11 +127,8 @@ export async function fetchListeningTests(
       : {}),
     ...(item.audio_url !== undefined ? { audio_url: item.audio_url } : {}),
   }));
-  const totalPages = raw.total_pages ?? 0;
-  const nextCursor =
-    page < totalPages ? encodeCursor({ page: page + 1, limit }) : null;
   const response: ListeningTestsResponse = {
-    data: { tests: mapped, next_cursor: nextCursor },
+    data: { tests: mapped, next_cursor: null },
     meta: { request_id: requestId },
   };
   transport.assertValid(
@@ -119,33 +141,28 @@ export async function fetchListeningTests(
 
 export async function fetchReadingTests(
   transport: LegacyContentTransport,
-  limit: number,
-  page: number,
   requestId: string,
+  random: () => number,
 ): Promise<ReadingTestsResponse> {
-  const raw = await transport.fetchJson<unknown>(
-    `${transport.baseUrl}/v1/reading/tests?page=${page}&pageSize=${limit}&unitMode=full`,
-    'ReadingTests',
+  const selected = await fetchRandomPagedItem(
+    async (page) =>
+      fetchPracticeTestPage(
+        transport,
+        '/v1/reading/tests',
+        'ReadingTests',
+        page,
+      ),
+    random,
   );
-  if (!isLegacyPracticeTestsResponse(raw)) {
-    throw new AppError({
-      code: 'AI_SERVICE_CONTRACT_VIOLATION',
-      message: 'Legacy backend returned malformed ReadingTests payload',
-      retryable: false,
-    });
-  }
-  const mapped = raw.items.map((item) => ({
+  const mapped = selected.map((item) => ({
     ...mapBasePracticeTest(item),
     ...(item.word_count !== undefined ? { word_count: item.word_count } : {}),
     ...(item.thumbnail_url !== undefined
       ? { thumbnail_url: item.thumbnail_url }
       : {}),
   }));
-  const totalPages = raw.total_pages ?? 0;
-  const nextCursor =
-    page < totalPages ? encodeCursor({ page: page + 1, limit }) : null;
   const response: ReadingTestsResponse = {
-    data: { tests: mapped, next_cursor: nextCursor },
+    data: { tests: mapped, next_cursor: null },
     meta: { request_id: requestId },
   };
   transport.assertValid(

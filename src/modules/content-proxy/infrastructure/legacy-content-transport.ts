@@ -198,6 +198,10 @@ export class LegacyContentTransport {
   }
 }
 
+export function isValidTotalPages(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 function inFlightKey(
   url: string,
   headers: Readonly<Record<string, string>>,

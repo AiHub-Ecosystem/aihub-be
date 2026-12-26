@@ -27,15 +27,21 @@ describe('Practice Content authentication HTTP behavior', () => {
     },
   );
 
-  it.each(ROUTES)(
-    '%s accepts every permitted scope and removes only the listed fields',
+  const LIST_ROUTES = ROUTES.slice(0, 5);
+  const DETAIL_ROUTES = ROUTES.slice(5);
+  const PERMITTED_KEYS = [
+    KEYS.writing,
+    KEYS.speaking,
+    KEYS.exercise,
+    KEYS.practice,
+  ] as const;
+  const FORBIDDEN_FIELDS =
+    /"(type_id|source_id|book_id|test_id|original_id|card_id|test_ref|section_number|passage_id|userId|userName|attemptCount)"/;
+
+  it.each(LIST_ROUTES)(
+    '%s accepts every permitted scope, returns one item with next_cursor null, and removes only the listed fields',
     async (route) => {
-      for (const key of [
-        KEYS.writing,
-        KEYS.speaking,
-        KEYS.exercise,
-        KEYS.practice,
-      ]) {
+      for (const key of PERMITTED_KEYS) {
         const response = await harness.production.request(route, key);
         expect(response.statusCode).toBe(200);
         expect(response.headers['cache-control']).toBe('no-store');
@@ -43,15 +49,63 @@ describe('Practice Content authentication HTTP behavior', () => {
         if (!isRecord(body) || !isRecord(body['data']))
           throw new Error('Expected content envelope');
         const data = body['data'];
-        const items: unknown = isRecord(data['test'])
-          ? data['test']['parts']
-          : Object.values(data).find(Array.isArray);
-        expect(Array.isArray(items) && items.length > 0).toBe(true);
-        expect(response.body).not.toMatch(
-          /"(type_id|source_id|book_id|test_id|original_id|card_id|test_ref|section_number|passage_id|userId|userName|attemptCount)"/,
-        );
+        const items = Object.values(data).find(Array.isArray);
+        expect(items).toHaveLength(1);
+        expect(data['next_cursor']).toBeNull();
+        expect(response.body).not.toMatch(FORBIDDEN_FIELDS);
         expect(harness.production.state.lookupBudgetCalls).toBe(0);
       }
+    },
+  );
+
+  it.each(DETAIL_ROUTES)(
+    '%s accepts every permitted scope and removes only the listed fields',
+    async (route) => {
+      for (const key of PERMITTED_KEYS) {
+        const response = await harness.production.request(route, key);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers['cache-control']).toBe('no-store');
+        const body: unknown = response.json();
+        if (
+          !isRecord(body) ||
+          !isRecord(body['data']) ||
+          !isRecord(body['data']['test'])
+        )
+          throw new Error('Expected detail envelope');
+        const parts = body['data']['test']['parts'];
+        expect(Array.isArray(parts)).toBe(true);
+        expect((parts as unknown[]).length).toBeGreaterThan(0);
+        expect(response.body).not.toMatch(FORBIDDEN_FIELDS);
+        expect(harness.production.state.lookupBudgetCalls).toBe(0);
+      }
+    },
+  );
+
+  it.each(LIST_ROUTES)(
+    '%s accepts and ignores limit and cursor while rejecting malformed queries',
+    async (route) => {
+      const accepted = await harness.production.request(
+        `${route}?limit=500&cursor=anything-non-empty`,
+        KEYS.writing,
+      );
+      expect(accepted.statusCode).toBe(200);
+      const body = accepted.json<{ data: Record<string, unknown> }>();
+      const items = Object.values(body.data).find(Array.isArray);
+      expect(items).toHaveLength(1);
+      expect(body.data['next_cursor']).toBeNull();
+
+      harness.production.reset();
+      for (const query of ['limit=abc', 'limit=0', 'cursor=', 'extra=1']) {
+        const refused = await harness.production.request(
+          `${route}?${query}`,
+          KEYS.writing,
+        );
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json()).toMatchObject({
+          error: { code: 'INVALID_REQUEST' },
+        });
+      }
+      expect(harness.production.state.upstreamCalls).toBe(0);
     },
   );
 
