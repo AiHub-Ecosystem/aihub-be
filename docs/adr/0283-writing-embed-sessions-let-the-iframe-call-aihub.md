@@ -1,0 +1,179 @@
+# ADR-0283: A short-lived embed session lets the Writing iframe call AIHUB itself
+
+- Status: Accepted; implementation pending (#2592)
+- Date: 2026-12-26
+- Approval: The AIHUB owner accepted this record on 2026-12-26, including the
+  four-hour lifetime, the limit of five grades per question in 24 hours, no
+  explanations in the iframe, and images from the AIHUB chart bucket only.
+- Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
+- Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
+- Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
+
+## Context
+
+ADR-0254 gives customers an AIHUB-hosted iframe that holds no credential and
+makes no network call. The customer's page and backend carry every message. To
+show one exercise, a customer must write relay routes, handle the
+`wispace-micro` messages, remove answer material, map `feedback` to `comment`
+and `verified_score` to top-level counts, and proxy question images.
+
+The owner wants a customer to do as little as possible: one backend call and
+one iframe tag. That requires the iframe to call AIHUB, which ADR-0254 rejected
+for two reasons:
+
+- **A token in the URL.** In the query it reaches logs, and in the fragment it
+  never reaches the server that must set `frame-ancestors`.
+- **A direct call.** It would put a credential in the browser.
+
+The first reason goes away when each part does one job: the query keeps the
+public values that select `frame-ancestors`, and the fragment carries only the
+token. The second remains true, so this record limits what the credential can do.
+
+## Decision
+
+### Creating a session
+
+1. **One session opens one exercise.** The customer backend calls
+   `POST /v2/ielts/writing/embed-sessions` with its API key (`writing.exercise`)
+   and learner identity. It receives `iframe_url`, `exercise_id` and
+   `expires_at`. For another exercise, it calls again.
+2. **Two request forms.** The body names either a retained `exercise_id` that the
+   learner owns, or the inputs for a new exercise: `topic`, `writing_task`,
+   `criterion`, `error_code` and an optional `reference`. For a new exercise,
+   AIHUB draws the practice session UUID, uses index 1, and stores that UUID with
+   the idempotency reservation before dispatch, so a retry reaches the same
+   exercise. A customer who wants a planned series keeps using the
+   practice-session route and opens each result by `exercise_id`.
+3. **`parent_origin`.** The body names the registered origin of the page that will
+   hold the iframe. It may be omitted when the configuration has exactly one
+   origin. An unregistered origin or a missing configuration is refused.
+4. **Every call returns a new token.** The idempotency store keeps response
+   bodies, so the token is never part of the stored result. A replay returns the
+   same `exercise_id` with a new URL. `Idempotency-Key` is required for the form
+   that generates an exercise and optional for the other.
+
+### The URL and the token
+
+5. **URL.** `https://<tier host>/embed/writing-micro/v1/?e=<embed_id>&parent=<origin>&mode=session#token=<token>`.
+   The tier host comes from fixed configuration. Iframe requests carry no API
+   key, so on the shared hostname they reach Production (ADR-0277). A Sandbox URL
+   therefore uses `sandbox.aihubproduction.com`.
+6. **Token.** 32 random bytes from the existing opaque-token issuer. AIHUB stores
+   only its SHA-256 hash, in the runtime database of the request Environment,
+   with the owner, `exercise_id`, `embed_id`, parent origin, creating API key and
+   expiry. The iframe sends it in the `Authorization` header, never in a URL.
+7. **Lifetime.** Four hours from creation, without extension. The token can be
+   used more than once until then, so reloading the iframe reopens the exercise.
+   Unsent answers are lost on reload, as today. The bundle warns the learner
+   before expiry. After expiry it keeps the typed answers visible and asks the
+   learner to reopen the exercise from the customer's page.
+8. **The fragment stays in place.** The bundle does not remove it. The same URL is
+   already in the parent page's `src`, so removal protects nothing, and it breaks
+   reload in browsers that restore the frame's last URL.
+
+### What the session can do
+
+9. **Routes.** Session calls use their own routes below
+   `/embed/writing-micro/v1/session/`. They read the learner view, list
+   attempt summaries for that exercise, submit an attempt, grade a question and
+   load a question image. Owner and exercise always come from the session.
+10. **Learner view.** AIHUB passes listed fields only: question number, text,
+    options, annotation text, hints, and display metadata. `correct`,
+    `explanation`, `sample_answer` and `ai_grading_rubric` are never sent,
+    before or after a submission. Showing explanations later needs its own
+    decision.
+11. **Grading limit.** Across all sessions, one exercise accepts at most five
+    provider grades per question in any 24 hours. AIHUB reserves the grade before
+    dispatch, so concurrent requests cannot pass the limit. Replays and grades
+    that failed without being billed do not count. The API-key grading route is
+    not limited by this rule.
+12. **Quota and rate.** Session calls use the creating Organization's quota,
+    metering and `rate_limit_rpm`. Each session is first limited to 30 requests
+    per minute, so one learner cannot use up the Organization's allowance.
+13. **Idempotency.** The iframe creates one key per learner action. AIHUB stores it
+    under the exercise, so a browser-chosen key cannot match a key the customer
+    backend used.
+14. **Images.** The bundle fetches the image with its token and shows it as a
+    `data:` URL, which the current `img-src` already permits. AIHUB serves only
+    charts from its own chart bucket, read by object key. It never fetches
+    another host, so this adds no server-side request risk. Any other image shows
+    a placeholder, and the form that generates an exercise refuses a
+    `reference.image_url` outside the chart host.
+
+### When a session stops
+
+15. AIHUB checks these on every session call:
+
+    | Event                                             | Effect                                                 |
+    | ------------------------------------------------- | ------------------------------------------------------ |
+    | Four hours pass                                   | Session ends                                           |
+    | The creating API key is revoked, rotated, expired | Session ends, through the existing key lookup          |
+    | The Organization is suspended                     | Session ends                                           |
+    | The parent origin is removed                      | Session ends; an open frame no longer survives removal |
+    | The learner is erased                             | New calls are fenced, then session rows are deleted    |
+
+    The iframe receives one `401` code for an unknown, expired or stopped session.
+    The cache windows of ADR-0226 apply unchanged.
+
+### Frame and messages
+
+16. **CSP.** With `mode=session`, the entry is served with `connect-src 'self'`.
+    Without it, `connect-src 'none'` stays, so the relay mode keeps its
+    browser-enforced isolation. All other directives are unchanged. The entry is
+    served with `Cache-Control: no-store, no-transform`, so the edge does not
+    insert scripts into a page that can read the token.
+17. **Messages.** Session mode ignores `init` and result messages from the parent.
+    It sends `resize` and one new version 1 type, `attempt.completed`, with only
+    `exercise_id` and `attempt_id`. The customer may ignore both.
+18. **The relay mode stays supported.** A partner that serves the iframe under its
+    own domain (ADR-0254 decision 30) uses the relay mode; session URLs name the
+    AIHUB host only.
+
+## What a leaked token allows
+
+Any script on the customer's page, any extension the learner installed, and the
+learner can read the token. Until it expires, its holder can read one exercise
+without its answers, see that exercise's attempt summaries, submit attempts as
+that learner, and spend at most the grading limit.
+
+It does not give the API key, answer material, another exercise or another
+learner. The origin allowlist does **not** stop a holder who calls AIHUB from
+outside a browser: `frame-ancestors` controls embedding, not token use. The narrow
+scope, the lifetime and the grading limit are the protection.
+
+## Alternatives
+
+- **Publish a host script that performs the relay:** rejected. The customer's
+  backend would still need relay routes and answer removal.
+- **Single-use token exchanged for a session:** rejected. Reload would lose the
+  exercise, because browsers partition or block third-party storage.
+- **Signed token without storage:** rejected. Each call already checks the key and
+  origin, so it saves no lookup and cannot be erased or revoked by itself.
+- **Token in the query:** rejected. It would reach access logs.
+- **Allow `connect-src 'self'` in both modes:** rejected. It would remove a
+  protection from customers who do not need the change.
+
+## Consequences
+
+- A customer integration is one backend call and one iframe tag.
+- Browsers now hold a credential that can spend a bounded part of a customer's
+  quota.
+- Rotating an API key interrupts learners in open sessions. The customer creates a
+  new session.
+- Learner browsers now call AIHUB directly. A school behind one address shares the
+  edge limits of 600 requests per minute and 20 concurrent requests, so
+  `/embed/` needs its own edge limit before Production.
+- Session rows are personal data. The inventory and the erasure workflow must
+  cover them.
+- The new bundle must be pinned in a tier before that tier issues session URLs.
+
+## Confirmation
+
+- Route specs check the CSP and cache headers in both modes.
+- Contract specs prove that no answer field reaches the learner view, for every
+  exercise type.
+- Specs cover each row of the table in decision 15, and concurrent grading at the
+  limit.
+- Tenant-isolation specs cover another Organization, Environment, End-User and
+  exercise.
+- A browser test completes an exercise on a page that contains only the iframe tag.
