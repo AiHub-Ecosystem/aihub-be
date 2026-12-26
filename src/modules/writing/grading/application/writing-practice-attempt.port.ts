@@ -70,7 +70,7 @@ export interface WritingPracticeAttemptRepositoryPort {
    * strictly newer than `since`. Returns the oldest timestamp among them when
    * at least `limit` exist (the limit is reached), otherwise `null`.
    */
-  countSessionAttemptsSince(
+  oldestSessionAttemptAtLimit(
     transaction: unknown,
     exerciseId: string,
     since: Date,

@@ -50,7 +50,7 @@ const LOCK_EXERCISE_FOR_SESSION_ATTEMPT_SQL = `
   FOR NO KEY UPDATE
 `;
 
-const COUNT_SESSION_ATTEMPTS_SINCE_SQL = `
+const OLDEST_SESSION_ATTEMPT_AT_LIMIT_SQL = `
   SELECT CASE WHEN COUNT(*) >= $3 THEN MIN(server_receipt_time) END AS oldest_in_window
   FROM (
     SELECT server_receipt_time
@@ -114,7 +114,7 @@ export class PostgresWritingPracticeAttemptRepository
     return rows.length > 0;
   }
 
-  async countSessionAttemptsSince(
+  async oldestSessionAttemptAtLimit(
     transaction: unknown,
     exerciseId: string,
     since: Date,
@@ -123,7 +123,7 @@ export class PostgresWritingPracticeAttemptRepository
     const client = transaction as Prisma.TransactionClient;
     const rows = await client.$queryRawUnsafe<
       { oldest_in_window: Date | null }[]
-    >(COUNT_SESSION_ATTEMPTS_SINCE_SQL, exerciseId, since, limit);
+    >(OLDEST_SESSION_ATTEMPT_AT_LIMIT_SQL, exerciseId, since, limit);
     return rows[0]?.oldest_in_window ?? null;
   }
 

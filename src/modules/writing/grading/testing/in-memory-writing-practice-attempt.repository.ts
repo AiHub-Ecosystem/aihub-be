@@ -33,7 +33,7 @@ export class InMemoryWritingPracticeAttemptRepository
     return Promise.resolve(!this.missingSessionExercises.has(exerciseId));
   }
 
-  countSessionAttemptsSince(
+  oldestSessionAttemptAtLimit(
     _transaction: unknown,
     exerciseId: string,
     since: Date,

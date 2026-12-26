@@ -364,7 +364,7 @@ export class WritingPracticeAttemptRecorder {
     exerciseId: string,
     serverReceiptTime: Date,
   ): Promise<void> {
-    const oldestInWindow = await this.attempts.countSessionAttemptsSince(
+    const oldestInWindow = await this.attempts.oldestSessionAttemptAtLimit(
       transaction,
       exerciseId,
       new Date(serverReceiptTime.getTime() - EMBED_SESSION_ATTEMPT_WINDOW_MS),

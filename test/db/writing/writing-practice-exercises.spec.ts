@@ -1165,8 +1165,8 @@ describe('writing practice exercises (real Postgres)', () => {
           owner,
           exercise,
         ),
-      countSessionAttemptsSince: (transaction, exercise, since, limit) =>
-        realAttempts.countSessionAttemptsSince(
+      oldestSessionAttemptAtLimit: (transaction, exercise, since, limit) =>
+        realAttempts.oldestSessionAttemptAtLimit(
           transaction,
           exercise,
           since,
