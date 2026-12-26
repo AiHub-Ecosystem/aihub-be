@@ -98,8 +98,9 @@ export function harness(
   });
   const limiter = new FakeLimiter();
   const securityEvents = options.securityEvents ?? { record: jest.fn() };
+  const repository = new InMemoryAuthMfaAdapter(state);
   const service = new AuthMfaService(
-    new InMemoryAuthMfaAdapter(state),
+    repository,
     options.cipher ?? new FakeCipher(),
     new InMemoryUserAccountAdapter(state),
     new FakeHasher(),
@@ -108,5 +109,5 @@ export function harness(
     new FakeClock(),
     securityEvents,
   );
-  return { service, state, limiter, securityEvents };
+  return { service, state, limiter, securityEvents, repository };
 }

@@ -54,6 +54,7 @@ export interface AuthMfaRepositoryPort {
     readonly factorId: string;
     readonly userId: string;
     readonly email: string;
+    readonly totpStep: number;
     readonly recoveryCodeHashes: readonly string[];
     readonly emailDelivery: QueueEmailDeliveryRequestInput;
     readonly now: Date;

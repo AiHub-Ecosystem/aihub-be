@@ -109,6 +109,17 @@ async function seedEnabledFactor(
   return factorId;
 }
 
+async function seedPendingFactor(userId: string): Promise<string> {
+  const factorId = `mfa_${ulid()}`;
+  await pool.query(
+    `INSERT INTO user_mfa_factors (
+       factor_id, user_account_id, secret_key_id, secret_ciphertext,
+       status, created_at, updated_at
+     ) VALUES ($1, $2, 'test-key', 'ciphertext', 'pending', $3, $3)`,
+    [factorId, userId, NOW],
+  );
+  return factorId;
+}
 function recoveryProof(codeHash: string): MfaSessionProof {
   return { kind: 'recovery', codeHash };
 }
@@ -133,6 +144,29 @@ async function createWebSession(
   });
 }
 
+async function createRefreshSession(userId: string): Promise<{
+  tokenId: string;
+  tokenHash: string;
+  familyId: string;
+}> {
+  const tokenId = `rft_${ulid()}`;
+  const hash = tokenHash();
+  const familyId = `rfs_${ulid()}`;
+  await refreshSessions.createRefreshSession({
+    userId,
+    token: {
+      id: tokenId,
+      familyId,
+      raw: 'raw-refresh-token',
+      hash,
+      expiresAt: new Date(NOW.getTime() + 30 * 24 * 60 * 60 * 1000),
+    },
+    issuedAt: NOW,
+    expectedPasswordHash: PASSWORD_HASH,
+  });
+  return { tokenId, tokenHash: hash, familyId };
+}
+
 function delivery(
   kind:
     | 'mfa_enabled_notification'
@@ -147,6 +181,208 @@ function delivery(
 }
 
 describe('MFA session persistence on PostgreSQL', () => {
+  it('stores the enrollment step and revokes earlier sessions in one transaction', async () => {
+    const userId = await seedAccount();
+    const {
+      tokenHash: refreshTokenHash,
+      tokenId: refreshTokenId,
+      familyId,
+    } = await createRefreshSession(userId);
+    await createRefreshSession(userId);
+    const webSessionHash = tokenHash();
+    await expect(
+      webSessions.createWebSession({
+        sessionId: `wbs_${ulid()}`,
+        userId,
+        expectedPasswordHash: PASSWORD_HASH,
+        token: {
+          raw: 'raw-web-session-token',
+          hash: webSessionHash,
+          expiresAt: new Date(NOW.getTime() + 30 * 24 * 60 * 60 * 1000),
+        },
+        now: NOW,
+      }),
+    ).resolves.toBe(true);
+    await expect(createWebSession(userId)).resolves.toBe(true);
+    const factorId = await seedPendingFactor(userId);
+    const confirmationNotice = delivery('mfa_enabled_notification');
+    await expect(
+      mfa.confirmFactor({
+        factorId,
+        userId,
+        email: EMAIL,
+        totpStep: 100,
+        recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
+        emailDelivery: confirmationNotice,
+        now: NOW,
+      }),
+    ).resolves.toBe(true);
+
+    const factor = await pool.query<{
+      status: string;
+      last_totp_step: string | null;
+    }>(
+      `SELECT status, last_totp_step::text AS last_totp_step
+       FROM user_mfa_factors WHERE user_account_id = $1`,
+      [userId],
+    );
+    expect(factor.rows).toEqual([{ status: 'enabled', last_totp_step: '100' }]);
+    await expect(mfa.readRecoveryCodeStatus(userId)).resolves.toMatchObject({
+      remaining: 8,
+    });
+    const notifications = await pool.query<{ kind: string }>(
+      'SELECT kind FROM email_delivery_requests WHERE kind = $1 AND created_at = $2',
+      [confirmationNotice.kind, confirmationNotice.createdAt],
+    );
+    expect(notifications.rows).toEqual([{ kind: 'mfa_enabled_notification' }]);
+    const revokedSessions = await pool.query<{ revoked_at: Date | null }>(
+      `SELECT revoked_at FROM web_sessions WHERE user_account_id = $1
+       UNION ALL
+       SELECT revoked_at FROM refresh_tokens WHERE user_account_id = $1`,
+      [userId],
+    );
+    expect(revokedSessions.rows).toHaveLength(4);
+    expect(
+      revokedSessions.rows.every(
+        ({ revoked_at }) => revoked_at instanceof Date,
+      ),
+    ).toBe(true);
+    await expect(
+      refreshSessions.rotateRefreshToken({
+        tokenId: refreshTokenId,
+        tokenHash: refreshTokenHash,
+        successor: {
+          id: `rft_${ulid()}`,
+          familyId,
+          raw: 'successor-refresh-token',
+          hash: tokenHash(),
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 60 * 60 * 1000),
+        },
+        now: new Date(NOW.getTime() + 1),
+      }),
+    ).resolves.toMatchObject({ kind: 'invalid', reason: 'revoked' });
+    await expect(
+      webSessions.findExchangeableWebSession({
+        tokenHash: webSessionHash,
+        now: new Date(NOW.getTime() + 1),
+      }),
+    ).resolves.toBeUndefined();
+
+    const reusedStep = {
+      kind: 'totp',
+      factorId,
+      step: 100,
+    } satisfies MfaSessionProof;
+    await expect(createWebSession(userId, reusedStep)).resolves.toBe(false);
+    await expect(
+      refreshSessions.createRefreshSession({
+        userId,
+        token: {
+          id: `rft_${ulid()}`,
+          familyId: `rfs_${ulid()}`,
+          raw: 'replayed-refresh-token',
+          hash: tokenHash(),
+          expiresAt: new Date(NOW.getTime() + 30 * 24 * 60 * 60 * 1000),
+        },
+        issuedAt: NOW,
+        expectedPasswordHash: PASSWORD_HASH,
+        mfaProof: reusedStep,
+      }),
+    ).resolves.toBe(false);
+    const recoveryStatus = await mfa.readRecoveryCodeStatus(userId);
+    if (recoveryStatus === undefined)
+      throw new Error('expected enabled factor');
+    await expect(
+      mfa.replaceRecoveryCodes({
+        userId,
+        factorId,
+        email: EMAIL,
+        expectedPasswordHash: PASSWORD_HASH,
+        version: recoveryStatus.version,
+        totpStep: 100,
+        recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
+        emailDelivery: delivery('mfa_recovery_codes_regenerated_notification'),
+        now: NOW,
+      }),
+    ).resolves.toBe('invalid');
+    await expect(
+      mfa.removeFactor({
+        factorId,
+        userId,
+        email: EMAIL,
+        expectedPasswordHash: PASSWORD_HASH,
+        totpStep: 100,
+        emailDelivery: delivery('mfa_removed_notification'),
+        now: NOW,
+      }),
+    ).resolves.toBe(false);
+    await expect(mfa.readRecoveryCodeStatus(userId)).resolves.toEqual(
+      recoveryStatus,
+    );
+    await expect(
+      createWebSession(userId, { ...reusedStep, step: 101 }),
+    ).resolves.toBe(true);
+  });
+
+  it('rolls back the enrollment watermark, recovery codes, and revocations if its notice cannot be queued', async () => {
+    const userId = await seedAccount();
+    await createRefreshSession(userId);
+    await createWebSession(userId);
+    const factorId = await seedPendingFactor(userId);
+    const notice = delivery('mfa_enabled_notification');
+    const secrets = createCliRuntimeSecretProvider().getSnapshot().emailOutbox;
+    const failingRepository = new PostgresAuthMfaRepository(
+      client,
+      createDatabaseTestEmailOutbox(secrets, new FailingEmailRequests()),
+    );
+
+    await expect(
+      failingRepository.confirmFactor({
+        factorId,
+        userId,
+        email: EMAIL,
+        totpStep: 100,
+        recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
+        emailDelivery: notice,
+        now: NOW,
+      }),
+    ).rejects.toThrow('email delivery request store is unavailable');
+    await expect(
+      pool.query(
+        `SELECT status, last_totp_step::text AS last_totp_step
+         FROM user_mfa_factors WHERE user_account_id = $1`,
+        [userId],
+      ),
+    ).resolves.toMatchObject({
+      rows: [{ status: 'pending', last_totp_step: null }],
+    });
+    await expect(
+      pool.query(
+        'SELECT code_hash FROM user_mfa_recovery_codes WHERE user_account_id = $1',
+        [userId],
+      ),
+    ).resolves.toHaveProperty('rowCount', 0);
+    await expect(
+      pool.query(
+        `SELECT revoked_at FROM web_sessions WHERE user_account_id = $1
+         UNION ALL
+         SELECT revoked_at FROM refresh_tokens WHERE user_account_id = $1`,
+        [userId],
+      ),
+    ).resolves.toMatchObject({
+      rows: [
+        expect.objectContaining({ revoked_at: null }),
+        expect.objectContaining({ revoked_at: null }),
+      ],
+    });
+    await expect(
+      pool.query(
+        'SELECT id FROM email_delivery_requests WHERE kind = $1 AND created_at = $2',
+        [notice.kind, notice.createdAt],
+      ),
+    ).resolves.toHaveProperty('rowCount', 0);
+  });
+
   it('rolls back an unqueued replacement and lets only one request replace the same set', async () => {
     const userId = await seedAccount();
     expect(await createWebSession(userId)).toBe(true);
@@ -321,19 +557,7 @@ describe('MFA session persistence on PostgreSQL', () => {
 
   it('rolls back MFA removal if its notice cannot be queued, then revokes both session types atomically', async () => {
     const userId = await seedAccount();
-    const refreshTokenHash = tokenHash();
-    await refreshSessions.createRefreshSession({
-      userId,
-      token: {
-        id: `rft_${ulid()}`,
-        familyId: `rfs_${ulid()}`,
-        raw: 'raw-refresh-token',
-        hash: refreshTokenHash,
-        expiresAt: new Date(NOW.getTime() + 30 * 24 * 60 * 60 * 1000),
-      },
-      issuedAt: NOW,
-      expectedPasswordHash: PASSWORD_HASH,
-    });
+    await createRefreshSession(userId);
     await createWebSession(userId);
     const codeHash = createHash('sha256')
       .update('unused-recovery-code')
