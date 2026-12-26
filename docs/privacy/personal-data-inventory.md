@@ -376,7 +376,10 @@ wait for the daily `idempotency-cleanup` job, so a row can remain for up to
 about 28 hours in either runtime database. Learner erasure has an erasure fence
 while the exercise step deletes the owning exercise; the foreign key cascade
 removes its sessions in both Production and Sandbox. The token itself is
-returned once in the iframe URL and is not persisted.
+returned once in the iframe URL and is not persisted. Attempts submitted
+through a session carry an internal boolean marker (`from_embed_session`) on
+`writing_practice_attempts` that is absent from public responses and erased
+with the attempt row.
 
 ## At-rest status and access
 

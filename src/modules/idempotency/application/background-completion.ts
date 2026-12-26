@@ -71,6 +71,7 @@ export class BackgroundCompletion {
 
   async finishStorage(
     input: AnyKeyedExecutionInput,
+    requestId: string,
     stored: Promise<unknown>,
     controller: AbortController,
     hardTimer: ReturnType<typeof setTimeout>,
@@ -81,9 +82,12 @@ export class BackgroundCompletion {
       await stored;
       succeeded = true;
     } catch (error) {
-      // Counting, logging, and markFailed already happened in the retry loop.
       if (error instanceof CompletionStorageError) {
+        // Counting, logging, and markFailed already happened in the retry loop.
         storageError = error;
+      } else {
+        // A raw refusal bypassed markFailed and still holds the pending row.
+        await this.releaseAfterFailure(input, requestId, error);
       }
     }
     await this.settle(input, succeeded, storageError, controller, hardTimer);

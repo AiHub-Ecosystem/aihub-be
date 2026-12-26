@@ -174,6 +174,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         WRITING_EMBED_SESSION_REPOSITORY,
         WRITING_PRACTICE_ATTEMPT_REPOSITORY,
         appConfig.KEY,
+        WritingPracticeAttemptRecorder,
       ],
       useFactory: (
         configs: WritingEmbedConfigRepositoryPort,
@@ -181,10 +182,18 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         sessions: WritingEmbedSessionRepositoryPort,
         attempts: WritingPracticeAttemptRepositoryPort,
         configuration: ConfigType<typeof appConfig>,
+        attemptRecorder: WritingPracticeAttemptRecorder,
       ) =>
-        new WritingEmbedSessions(configs, snapshots, sessions, attempts, {
-          enabled: configuration.AIHUB_WRITING_EMBED_SESSIONS_ENABLED,
-        }),
+        new WritingEmbedSessions(
+          configs,
+          snapshots,
+          sessions,
+          attempts,
+          {
+            enabled: configuration.AIHUB_WRITING_EMBED_SESSIONS_ENABLED,
+          },
+          attemptRecorder,
+        ),
     },
     WritingEmbedSessionGuard,
     {
