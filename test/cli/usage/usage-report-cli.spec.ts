@@ -10,7 +10,7 @@ function recentWindow(): readonly [string, string] {
 }
 
 describe('usage report CLI', () => {
-  it('ships the generic loader and no obsolete command loaders', async () => {
+  it('ships runtime CLI dependencies and no obsolete command loaders', async () => {
     const [dockerfile, dockerignore] = await Promise.all([
       readFile('Dockerfile', 'utf8'),
       readFile('.dockerignore', 'utf8'),
@@ -24,6 +24,9 @@ describe('usage report CLI', () => {
     ];
 
     expect(dockerfile).toContain('/app/scripts/cli/load-cli-runner.cjs');
+    expect(dockerfile).toContain(
+      '/app/src/common/request-context/aihub-environment.ts ./src/common/request-context/aihub-environment.ts',
+    );
     expect(dockerignore).toContain('!scripts/cli/load-cli-runner.cjs');
     for (const loader of obsoleteLoaders) {
       expect(dockerfile).not.toContain(`/app/scripts/${loader}`);
