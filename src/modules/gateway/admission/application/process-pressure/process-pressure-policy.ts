@@ -16,20 +16,31 @@ export type ProcessPressureState = Readonly<
   Record<ProcessPressureSignal, boolean>
 >;
 
+/**
+ * A second event-loop stall within this time starts a refusal (ADR-0280). One
+ * stall alone is usually the host, not AIHUB's own load.
+ */
+const EVENT_LOOP_CONFIRM_MS = 60_000;
+
 interface SignalState {
   active: boolean;
+  lastHighAt: number;
   belowSince: number | undefined;
 }
 
-const IDLE: SignalState = { active: false, belowSince: undefined };
+const IDLE: SignalState = {
+  active: false,
+  lastHighAt: -Infinity,
+  belowSince: undefined,
+};
 
 /**
  * Turns process samples into active signals with enter/exit hysteresis.
  *
- * Entering is immediate: one sample over the calibrated threshold means the
- * process is already strained. Leaving needs the sample to stay below the exit
- * threshold for the whole hold window, so a single dip between spikes cannot
- * restore traffic the next spike would refuse again.
+ * The event loop enters on its second high sample within a minute, the heap on
+ * its first: heap use is a level, not a spike. Leaving needs the sample to stay
+ * below the exit threshold for the whole hold window, so a single dip between
+ * spikes cannot restore traffic the next spike would refuse again.
  */
 export class ProcessPressurePolicy {
   private readonly eventLoop: SignalState = { ...IDLE };
@@ -51,6 +62,7 @@ export class ProcessPressurePolicy {
         this.thresholds.eventLoopEnterMs,
         this.thresholds.eventLoopExitMs,
         nowMs,
+        EVENT_LOOP_CONFIRM_MS,
       ),
       heap: this.observeSignal(
         this.heap,
@@ -68,13 +80,15 @@ export class ProcessPressurePolicy {
     enter: number,
     exit: number,
     nowMs: number,
+    confirmWithinMs = Infinity,
   ): boolean {
     if (enter <= 0 || !Number.isFinite(value)) return state.active;
 
     if (value >= enter) {
-      state.active = true;
+      state.active ||= nowMs - state.lastHighAt <= confirmWithinMs;
+      state.lastHighAt = nowMs;
       state.belowSince = undefined;
-      return true;
+      return state.active;
     }
 
     if (!state.active || value >= exit) {

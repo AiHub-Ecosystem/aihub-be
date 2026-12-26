@@ -32,8 +32,10 @@ describe('ProcessPressureGovernor', () => {
     ]);
     expect(governor.hasActiveSignal()).toBe(false);
 
-    now = 1_000;
     sample = { eventLoopMs: 300, heapRatio: 0.95 };
+    now = 1_000;
+    governor.runPass();
+    now = 2_000;
     governor.runPass();
 
     expect(governor.hasActiveSignal()).toBe(true);
@@ -42,6 +44,51 @@ describe('ProcessPressureGovernor', () => {
       ['heap', true],
     ]);
   });
+
+  it.each([
+    { countOnly: false, refuses: true },
+    { countOnly: true, refuses: false },
+  ])(
+    'counts each start once and refuses: $refuses when count-only is $countOnly',
+    ({ countOnly, refuses }) => {
+      let eventLoopMs = 300;
+      let now = 0;
+      const published: boolean[] = [];
+      const starts: string[] = [];
+      const governor = new ProcessPressureGovernor(
+        () => ({ eventLoopMs, heapRatio: 0 }),
+        new ProcessPressurePolicy(THRESHOLDS),
+        (signal, active) => {
+          if (signal === 'event_loop') published.push(active);
+        },
+        () => now,
+        1_000,
+        (signal) => starts.push(signal),
+        countOnly,
+      );
+      const passAt = (at: number) => {
+        now = at;
+        governor.runPass();
+      };
+
+      passAt(0);
+      expect(starts).toEqual([]);
+      passAt(1_000);
+      passAt(2_000);
+      expect(starts).toEqual(['event_loop']);
+      expect(governor.hasActiveSignal()).toBe(refuses);
+
+      eventLoopMs = 10;
+      passAt(3_000);
+      passAt(23_000);
+      expect(governor.hasActiveSignal()).toBe(false);
+      expect(published).toEqual([false, true, true, true, false]);
+
+      eventLoopMs = 300;
+      passAt(24_000);
+      expect(starts).toEqual(['event_loop', 'event_loop']);
+    },
+  );
 
   it('stays inactive while the policy is disabled', () => {
     const governor = new ProcessPressureGovernor(

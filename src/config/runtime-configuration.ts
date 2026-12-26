@@ -139,8 +139,8 @@ const fields = {
     minValue: 1,
     maxValue: 2_147_483_647,
   },
-  // Zero enters mean disabled: the hook ships dark until #2423 publishes
-  // calibration and ADR-0255 is accepted (#2424).
+  // Zero enters mean disabled. Compose sets the measured values for Production
+  // only (ADR-0280).
   AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: {
     kind: 'number',
     defaultValue: 0,
@@ -178,6 +178,11 @@ const fields = {
     defaultValue: 1_000,
     minValue: 1,
     maxValue: 2_147_483_647,
+  },
+  // Counts what would be refused and refuses nothing (ADR-0280 decision 7).
+  AIHUB_PROCESS_PRESSURE_COUNT_ONLY: {
+    kind: 'boolean',
+    defaultValue: false,
   },
   AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID: {
     kind: 'string',
@@ -535,6 +540,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO',
     'AIHUB_PROCESS_PRESSURE_HOLD_MS',
     'AIHUB_PROCESS_PRESSURE_SAMPLE_MS',
+    'AIHUB_PROCESS_PRESSURE_COUNT_ONLY',
     'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID',
     'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH',
     'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
