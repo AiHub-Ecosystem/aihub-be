@@ -5,11 +5,7 @@ import type { AihubEnvironment } from '@/common/request-context/aihub-environmen
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { type Dispatcher, Pool } from 'undici/index.js';
 
-import {
-  AppError,
-  internalError,
-  timeoutError,
-} from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 import {
   type DownstreamPoolQueuedSample,
   setDownstreamPoolQueuedSource,
@@ -36,7 +32,6 @@ import {
   type DispatchSlots,
   fairShareRefusal,
 } from '@/modules/gateway/dispatch/application/policy/dispatch-fair-share';
-import { recoveryRampRefusal } from '@/modules/gateway/dispatch/application/policy/local-admission-refusal';
 import {
   type DownstreamConcurrencySample,
   recordDownstreamLimitDropped,
@@ -62,6 +57,11 @@ import {
   readJsonWithin,
   toRequestBody,
 } from './downstream-http-support';
+import {
+  RECOVERY_PERMIT_MAX_HOLD_MS,
+  acquireRecoveryPermit,
+  renewRecoveryPermit,
+} from './downstream-recovery-permit';
 
 export {
   isDefinitelyNotDispatched,
@@ -222,7 +222,7 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     let failure: unknown;
     let failed = false;
     try {
-      const permit = await this.acquireRecoveryPermit(
+      const permit = await acquireRecoveryPermit(
         recoveryPool,
         recoveryGate,
         options,
@@ -233,7 +233,22 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
         deadlineMs = permit.deadlineMs;
       }
       if (options.onBeforeSend !== undefined) {
+        const heldSince = performance.now();
         await options.onBeforeSend();
+        if (
+          recoveryGate !== undefined &&
+          gatePermit !== undefined &&
+          performance.now() - heldSince > RECOVERY_PERMIT_MAX_HOLD_MS
+        ) {
+          const deadlineAt = heldSince + deadlineMs;
+          gatePermit = await renewRecoveryPermit(
+            recoveryGate,
+            gatePermit.pool,
+            options.signal,
+            deadlineAt,
+          );
+          deadlineMs = Math.max(1, Math.ceil(deadlineAt - performance.now()));
+        }
       }
       // The adaptive limit learns from the AI Service's time alone.
       startedAt = performance.now();
@@ -415,42 +430,6 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     pools.add(dispatcher);
     downstreamPools.set(base.origin, pools);
     return dispatcher;
-  }
-
-  private async acquireRecoveryPermit(
-    recoveryPool: 'ai-writing' | 'ai-speaking' | undefined,
-    recoveryGate: AiServiceRecoveryGatePort | undefined,
-    options: DownstreamHttpRequestOptions,
-    waitedMs: number,
-  ): Promise<
-    | {
-        readonly permit: AiServiceRecoveryGatePermit;
-        readonly deadlineMs: number;
-      }
-    | undefined
-  > {
-    if (
-      recoveryPool === undefined ||
-      recoveryGate?.isEnabled(recoveryPool) !== true
-    ) {
-      return undefined;
-    }
-    const gateStartedAt = performance.now();
-    const decision = await recoveryGate.acquire(recoveryPool);
-    const gateWaitedMs = performance.now() - gateStartedAt;
-    if (!decision.allowed) {
-      throw markNotDispatched(recoveryRampRefusal(decision.retryAfterMs));
-    }
-    const remainingMs = options.deadlineMs - waitedMs - gateWaitedMs;
-    // The permit is already spent; stop before anything is marked as
-    // dispatched if the wait consumed the request's remaining budget.
-    if (options.signal.aborted || remainingMs <= 0) {
-      throw markNotDispatched(timeoutError(options.signal.reason));
-    }
-    return {
-      permit: decision.permit,
-      deadlineMs: Math.max(1, Math.ceil(remainingMs)),
-    };
   }
 
   private async readResponse(

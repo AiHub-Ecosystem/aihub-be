@@ -527,6 +527,114 @@ describe('DownstreamHttpClient recovery ramp and outcome boundaries', () => {
     }
   });
 
+  describe('when the pre-send hook holds the recovery permit', () => {
+    const permitOf = (generation: number): AiServiceRecoveryGatePermit => ({
+      pool: 'ai-writing',
+      generation,
+      phase: 0,
+      recovery: true,
+    });
+
+    async function sendWithHook(input: {
+      readonly hookMs: number;
+      readonly deadlineMs: number;
+      readonly decide: (
+        call: number,
+        clock: { now: number },
+      ) => AiServiceRecoveryGateAcquireDecision;
+    }) {
+      const clock = { now: 1_000 };
+      const now = jest
+        .spyOn(performance, 'now')
+        .mockImplementation(() => clock.now);
+      let receipts = 0;
+      let acquires = 0;
+      const server = createServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          receipts += 1;
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end('{"ok":true}');
+        });
+      });
+      const gate = new RecordingGate(['ai-writing']);
+      gate.acquireHandler = async () => {
+        acquires += 1;
+        return input.decide(acquires, clock);
+      };
+      const client = new DownstreamHttpClient(
+        await listenOnLoopback(server),
+        undefined,
+        {},
+        GRADIENT2_DEFAULT_CONFIG,
+        undefined,
+        gate,
+      );
+      try {
+        const result = await client
+          .request(
+            task1Request,
+            requestOptions('req_held_permit', {
+              deadlineMs: input.deadlineMs,
+              onBeforeSend: async () => {
+                clock.now += input.hookMs;
+              },
+            }),
+          )
+          .catch((error: unknown) => error);
+        return { result, receipts, acquires, outcomes: gate.outcomes };
+      } finally {
+        now.mockRestore();
+        await client.close();
+        await closeLoopbackServer(server);
+      }
+    }
+
+    it('sends on the first permit when the hook is quick', async () => {
+      const sent = await sendWithHook({
+        hookMs: 50,
+        deadlineMs: 5_000,
+        decide: (call) => ({ allowed: true, permit: permitOf(call) }),
+      });
+      expect(sent.result).toMatchObject({ status: 200 });
+      expect(sent).toMatchObject({ receipts: 1, acquires: 1 });
+      expect(sent.outcomes).toEqual([
+        { permit: permitOf(1), outcome: 'success' },
+      ]);
+    });
+
+    it('waits for a new permit instead of sending on one the hook held too long', async () => {
+      const sent = await sendWithHook({
+        hookMs: 51,
+        deadlineMs: 5_000,
+        decide: (call) =>
+          call === 2
+            ? { allowed: false, retryAfterMs: 1 }
+            : { allowed: true, permit: permitOf(call) },
+      });
+      expect(sent.result).toMatchObject({ status: 200 });
+      expect(sent).toMatchObject({ receipts: 1, acquires: 3 });
+      expect(sent.outcomes).toEqual([
+        { permit: permitOf(3), outcome: 'success' },
+      ]);
+    });
+
+    it('sends nothing when no new permit arrives before the deadline', async () => {
+      const sent = await sendWithHook({
+        hookMs: 100,
+        deadlineMs: 1_000,
+        decide: (call, clock) => {
+          if (call === 1) return { allowed: true, permit: permitOf(call) };
+          clock.now += 500;
+          return { allowed: false, retryAfterMs: 1 };
+        },
+      });
+      expect(sent.result).toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+      expect(isDefinitelyNotDispatched(sent.result)).toBe(true);
+      expect(sent).toMatchObject({ receipts: 0, acquires: 3, outcomes: [] });
+    });
+  });
+
   it('reports no recovery outcome for unreadable Speaking audio while the breaker also ignores it', async () => {
     const server = createServer((request, response) => {
       request.resume();
