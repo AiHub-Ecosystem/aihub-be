@@ -27,7 +27,10 @@ export function selectShellSpecs(
 export function runCheckChanged(options: {
   readonly resolveFiles: () => string[];
   readonly runGate: (gate: string) => number | Promise<number>;
-  readonly runBatchGates: (gates: string[]) => Promise<{ failed: string[] }>;
+  readonly runBatchGates: (
+    gates: string[],
+    heavy?: boolean,
+  ) => Promise<{ failed: string[] }>;
   readonly runFullVerify: () => unknown;
 }): Promise<string>;
 export function isEntryPoint(

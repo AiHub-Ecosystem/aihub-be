@@ -16,7 +16,9 @@ not a finding already proven.
 ## Automated gate (#1420)
 
 `bun run check:duplication` scans `src` and `test` at 8 lines / 80 tokens and
-compares clone fingerprints with `origin/main`. It follows the current
+compares clone fingerprints with the branch's fork point from `origin/main`,
+which it caches per commit under `node_modules/.cache/jscpd`. CI runs
+`check:duplication:full`, which reads `origin/main` itself. The scan follows the current
 inventory: specs and `testing/` code are included; `**/fixtures/**` and
 `**/generated/**` are excluded. CI fetches full history so the baseline ref is
 available. The gate checks only new clones; it does not enforce a total

@@ -1361,7 +1361,11 @@ await test('plans independent gates as one concurrent batch and keeps dependents
       order.push(`gate:${gate}`);
       return 0;
     },
-    runBatchGates: async (/** @type {string[]} */ gates) => {
+    runBatchGates: async (/** @type {string[]} */ gates, heavy) => {
+      if (heavy === true) {
+        order.push(`heavy:${gates.join(',')}`);
+        return { failed: [] };
+      }
       order.push(`batch:${gates.join(',')}`);
       assert.deepEqual(gates, [
         'check:data-ownership',
@@ -1382,11 +1386,15 @@ await test('plans independent gates as one concurrent batch and keeps dependents
   assert.equal(result, 'passed');
   assert.deepEqual(order.slice(0, 2), [
     'batch:check:data-ownership,check:deprecation,check:doc-drift,check:domain-globals,check:file-size,check:imports,check:log-redaction,check:tenant-global,check:tmp-scratch',
-    'gate:arch-check',
+    'heavy:type-check,lint,arch-check,check:duplication,knip,check:app-errors,check:folder-entries',
   ]);
-  for (const gate of ['lint', 'type-check', 'build', 'test:related']) {
-    assert.ok(order.includes(`gate:${gate}`));
-  }
+  // The two `dist/` checks read what the build wrote, so they stay in order.
+  assert.deepEqual(order.slice(2), [
+    'gate:build',
+    'gate:check:build-output',
+    'gate:check:imports:dist',
+    'gate:test:related',
+  ]);
   // The unit lane takes minutes, so every quicker gate reports before it.
   assert.equal(order.at(-1), 'gate:test:related');
 });
@@ -1409,6 +1417,25 @@ await test('reports the failing concurrent gate and stops dependent gates', asyn
 
   assert.equal(result, 'check:file-size');
   assert.deepEqual(order, ['batch']);
+});
+
+await test('a failing heavy gate stops the build and the unit lane', async () => {
+  /** @type {string[]} */
+  const order = [];
+  const result = await runCheckChanged({
+    resolveFiles: () => ['src/modules/example/domain/policy.ts'],
+    runGate: async (gate) => {
+      order.push(gate);
+      return 0;
+    },
+    runBatchGates: async (_gates, heavy) => ({
+      failed: heavy === true ? ['type-check'] : [],
+    }),
+    runFullVerify: () => undefined,
+  });
+
+  assert.equal(result, 'type-check');
+  assert.deepEqual(order, []);
 });
 
 await test('keeps a single batchable gate sequential', async () => {
