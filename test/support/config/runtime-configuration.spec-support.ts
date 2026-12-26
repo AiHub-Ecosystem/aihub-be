@@ -15,6 +15,8 @@ export const deployedEnvironment = {
     'postgres://email-wal:fake@db.test.invalid/aihub',
   AIHUB_EMAIL_DAILY_SEND_BUDGET: '80',
   AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+  AIHUB_TERMS_VERSION: '2026-01-01-dev',
+  AIHUB_PRIVACY_POLICY_VERSION: '2026-01-01-dev',
   AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
   AIHUB_PRODUCTION_HOST: 'api.test.invalid',
   AIHUB_RUNTIME_DATABASE_SCOPE: 'production',

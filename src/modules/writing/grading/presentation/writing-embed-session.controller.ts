@@ -8,7 +8,10 @@ import type {
   WritingEmbedAttemptResponseEnvelope,
   WritingEmbedLearnerViewEnvelope,
 } from '@/contracts/writing/v2/writing-embed-session';
-import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
+import {
+  RateLimitGuard,
+  SANDBOX_EMBED_RATE_LIMIT,
+} from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
@@ -20,6 +23,7 @@ import {
   Inject,
   Post,
   Req,
+  SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 
@@ -32,6 +36,7 @@ export class WritingEmbedSessionController {
   ) {}
 
   @Get(WRITING_EMBED_SESSION_ROUTES.exercise.path)
+  @SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
   async exercise(
     @Req() request: AuthenticatedRequest,
   ): Promise<WritingEmbedLearnerViewEnvelope> {
@@ -44,6 +49,7 @@ export class WritingEmbedSessionController {
   }
 
   @Post(WRITING_EMBED_SESSION_ROUTES.attempts.path)
+  @SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
   @HttpCode(
     PUBLIC_ROUTES['writing.practiceExercises.attempts.create'].successStatus,
   )

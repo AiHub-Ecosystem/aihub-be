@@ -19,6 +19,7 @@ export interface CreateOrganizationRecordInput {
   readonly terms: SelfServeOrganizationTerms;
   /** The Organization Creation Limit: lifetime creations per account. */
   readonly creationLimit: number;
+  readonly termsOfServiceVersion?: string;
 }
 
 export type CreateOrganizationRecordResult =

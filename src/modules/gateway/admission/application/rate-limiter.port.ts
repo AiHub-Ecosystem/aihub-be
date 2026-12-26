@@ -3,9 +3,12 @@ export interface RateLimitRequest {
   readonly apiKeyId: string;
   /** The Organization's commercial allowance across all API keys. */
   readonly rateLimitRpm: number;
-  /** Sandbox-only ceiling retained per API key alongside the Organization bucket. */
+  /** Sandbox-only ceiling spent against the selected Sandbox bucket. */
   readonly sandboxRateLimitRpm?: number;
+  readonly sandboxBucket?: 'embed';
 }
+
+export const SANDBOX_EMBED_RATE_LIMIT_RPM = 120;
 
 /** Where an Organization stands in its current window, for `RateLimit` headers. */
 export interface RateLimitStanding {

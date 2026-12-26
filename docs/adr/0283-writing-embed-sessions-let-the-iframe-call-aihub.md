@@ -9,6 +9,7 @@
   [#2594](https://github.com/AiHub-Ecosystem/aihub-be/issues/2594), before any
   implementation: an attempt limit (decision 11), totals only in results
   (decision 10), and the [Rollout](#rollout) section.
+- Amended 2026-12-27 for [#2624](https://github.com/AiHub-Ecosystem/aihub-be/issues/2624): Sandbox session calls that do not reach a provider use a shared 120-RPM per-creating-key bound instead of spending the API-key's 5-RPM cap.
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
 - Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
@@ -99,7 +100,14 @@ token. The second remains true, so this record limits what the credential can do
     are not limited by these rules.
 12. **Quota and rate.** Session calls use the creating Organization's quota,
     metering and `rate_limit_rpm`. Each session is first limited to 30 requests
-    per minute, so one learner cannot use up the Organization's allowance.
+    per minute, so one learner cannot use up the Organization's allowance. In
+    Sandbox, calls that do not reach an AI provider (reading the exercise and
+    submitting an attempt) share a separate 120-request-per-minute counter per
+    creating API key across all its sessions; they do not spend that key's
+    5-per-minute Sandbox cap. Only the exercise-read and attempt-submit routes
+    use this bound. Any new session route, including one that reaches a provider,
+    keeps the 5-per-minute cap unless explicitly marked otherwise. Creating a session with the API key also
+    keeps that cap. Production behavior is unchanged.
 13. **Idempotency.** The iframe creates one key per learner action. AIHUB stores it
     under the exercise, so a browser-chosen key cannot match a key the customer
     backend used.

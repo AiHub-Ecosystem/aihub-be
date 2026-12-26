@@ -2,6 +2,12 @@
 
 Read this before changing `src/config`, an environment file, a Vault-held secret, or the SeaweedFS client.
 
+`AIHUB_TERMS_VERSION` and `AIHUB_PRIVACY_POLICY_VERSION` are non-secret legal
+document versions. Development and test default both to `2026-01-01-dev`;
+Production and Sandbox require valid values in `.env.production`, passed by
+Compose to both tiers and their slots. A version change is a deployment
+configuration change and the prior release ignores these new variables.
+
 - The Nest application has one TypeBox-backed environment schema under `src/config`. It owns names, types, defaults, requiredness, and secret metadata; validate one snapshot before pre-DI consumers such as OpenTelemetry, then expose typed configuration through `@nestjs/config` for DI. Direct `process.env` reads stay inside the configuration boundary; this rule does not cover independent CLI and operational scripts.
 - Keep Vault as the source for runtime secret values. The schema records sensitivity but never loads or prints secret values. Preserve existing `NODE_ENV` modes and `AIHUB_RUNTIME_DATABASE_SCOPE` conditions; staging follows production rules.
 - Check `.env.example`, `.env.production.example`, and the CI boot fixture against the schema. The CI fixture supplies fake values; it does not define configuration metadata.

@@ -795,6 +795,10 @@ it('accounts for every database table in snapshots or explicit exclusions', asyn
     ['sandbox_allowance_defaults', NOT_WRITTEN],
     ['sandbox_allowance_overrides', NOT_WRITTEN],
     ['writing_embed_sessions', NOT_WRITTEN],
+    [
+      'legal_acceptances',
+      'Append-only; a closed account keeps its rows (ADR-0285), and no replay act writes one.',
+    ],
   ]);
   const tableNames = await rehearsal.databaseTableNames();
   expect([...tracked, ...ignored.keys()].sort()).toEqual(tableNames.sort());
