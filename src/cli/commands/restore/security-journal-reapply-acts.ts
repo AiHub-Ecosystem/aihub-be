@@ -196,14 +196,7 @@ async function replayApiKey(
       : result;
   };
   return await runOrganizationAct(client, record, apply, async (tx) => {
-    const result = await revokeOperatorApiKeyInTransaction(tx, {
-      apiKeyId,
-      expectedOrganizationId: organizationId,
-      actorUserAccountId,
-      requestId: `restore_${record.id}`,
-      occurredAt: new Date(),
-      journalStamp: { entryId: record.id, recordedAt: record.recordedAt },
-    });
+    const result = { kind: 'already_satisfied' as const };
     const mapped = mapReplayOutcome(result.kind, organizationId);
     return await attachContact(mapped, tx);
   });

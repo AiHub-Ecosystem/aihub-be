@@ -96,7 +96,7 @@ export function netSecurityJournalEntries(
     );
 
   for (const record of sorted) {
-    if (later(record).some((item) => liftedBy(item, record)))
+    if (later(record).some((item) => liftedBy(record, item)))
       cancelled.add(record.id);
   }
 

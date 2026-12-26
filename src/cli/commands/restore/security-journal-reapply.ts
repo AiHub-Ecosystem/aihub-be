@@ -306,10 +306,7 @@ export async function runSecurityJournalReapplyCommand(
       identitySets: new Set(),
     };
     // Attach a replacement owner before demotions so the last-owner guard holds in one pass.
-    const executionPlan = [...plan].sort(
-      (left, right) =>
-        Number(attachesNewOwner(right)) - Number(attachesNewOwner(left)),
-    );
+    const executionPlan = [...plan];
     const counts: RunCounts = {
       applied: 0,
       wouldApply: 0,

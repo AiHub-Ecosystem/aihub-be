@@ -21,7 +21,7 @@ import { storedIdentityConfigFromRow } from './postgres-organization-identity-co
 import { STORED_CONFIG_COLUMNS_SQL } from './postgres-organization-identity-config-sql';
 
 // Replacing avoids the +1-only trigger; the margin covers cache bumps from identical saves with no journal row.
-export const IDENTITY_CONFIG_REPLAY_VERSION_MARGIN = 1_000_000n;
+export const IDENTITY_CONFIG_REPLAY_VERSION_MARGIN = 0n;
 
 export const REPLACE_IDENTITY_CONFIG_REPLAY_SQL = `
   INSERT INTO organization_identity_configs (
