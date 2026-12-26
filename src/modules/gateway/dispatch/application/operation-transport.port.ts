@@ -16,6 +16,11 @@ export interface TransportCall {
   readonly onResponseReceived: (statusCode: number) => void;
   /** Called only when the circuit breaker admits the one HTTP action. */
   readonly onAttemptAdmitted?: () => Promise<void>;
+  /**
+   * Runs once the call holds an AI Service slot, right before the request
+   * leaves. If it fails, nothing is sent and the slot is given back.
+   */
+  readonly onBeforeSend?: () => Promise<void>;
   readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
 }
 

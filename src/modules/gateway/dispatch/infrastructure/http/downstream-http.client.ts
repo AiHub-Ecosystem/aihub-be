@@ -68,6 +68,8 @@ export interface DownstreamHttpRequestOptions {
    * limit; a caller that names none gets the default, so no read is unbounded.
    */
   readonly maxResponseBytes?: number;
+  /** Runs once the request holds a slot, right before it leaves. */
+  readonly onBeforeSend?: () => Promise<void>;
   readonly onResponseReceived?: (statusCode: number) => void;
 }
 
@@ -181,8 +183,13 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     // The AI service is told only the time the wait left over.
     const deadlineMs = Math.max(1, Math.ceil(options.deadlineMs - waitedMs));
 
-    const startedAt = performance.now();
+    let startedAt = performance.now();
     try {
+      if (options.onBeforeSend !== undefined) {
+        await options.onBeforeSend();
+        // The adaptive limit learns from the AI Service's time alone.
+        startedAt = performance.now();
+      }
       let response: Dispatcher.ResponseData;
       try {
         const headers = aiServiceRequestHeaders(

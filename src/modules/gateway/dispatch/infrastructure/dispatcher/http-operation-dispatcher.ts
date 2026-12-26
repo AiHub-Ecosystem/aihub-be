@@ -141,6 +141,7 @@ export class HttpOperationTransport<
         let downstream: DownstreamTarget = adapter.downstream;
         let authorization = standardAuthorization;
         const requestState = { started: false };
+        const beforeSend = call.onBeforeSend;
         try {
           if (sandboxPractice) {
             useDev ??= await this.resolveWritingUpstream(
@@ -204,6 +205,18 @@ export class HttpOperationTransport<
                     ? {}
                     : { maxResponseBytes: responseLimit }),
                   signal: call.signal,
+                  ...(beforeSend === undefined
+                    ? {}
+                    : {
+                        onBeforeSend: async () => {
+                          try {
+                            await beforeSend();
+                          } catch (error) {
+                            attemptStartedAt = undefined;
+                            throw error;
+                          }
+                        },
+                      }),
                   onResponseReceived: (statusCode) => {
                     responseStatus = statusCode;
                     call.onResponseReceived(statusCode);

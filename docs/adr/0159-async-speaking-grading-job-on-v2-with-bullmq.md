@@ -12,6 +12,7 @@
 - Amended 2026-12-04 for #2142: see the fair-claiming and admission-bounds amendment below. #2271 delivers the metrics; #2272 the admission bound; #2273 the fair claim.
 - Amended 2026-12-04 for #2272: see the admission-semantics amendment below, approved in the owner's local design discussion (Q1–Q10). The submission implementation follows this amendment; deployment remains a separate action.
 - Amended 2026-12-04 for #1950: serialize monthly quota admission with successful Production job metering settlement on the Organization advisory lock; see the amendment below.
+- Amended 2026-12-26 for [#2583](https://github.com/AiHub-Ecosystem/aihub-be/issues/2583): the dispatch mark is written once the job holds an AI Service slot, and a refusal before the mark returns the job to its queue. See the amendment to decisions 5 and 6 below.
 
 ## Amended 2026-12-04 — issue #2142: fair claiming and admission bounds
 
@@ -184,6 +185,20 @@ A worker can record a pre-dispatch failure only while `dispatch_started_at`
 is unset. It releases the Sandbox dispatch reservation only if its failure
 update succeeds. This protects a job already marked by another worker after
 lease recovery.
+
+**Amended 2026-12-26 (refusals before the mark, #2583).** The mark was written
+before the job waited for an AI Service slot, so a job refused for a slot looked
+dispatched and ended `failed`. The worker now writes the mark while it holds the
+slot, immediately before the request leaves. A mark that fails sends nothing and
+frees the slot.
+
+AIHUB returns an unmarked job to `queued`, with a wake-up after five seconds,
+when it refuses the call for a reason that passes: the operation is suspended,
+its circuit breaker is open, no slot freed in time, the Organization is over its
+fair share, or the process is overloaded. No usage is recorded. The 15-minute
+queue expiry still bounds the wait, so during a long outage a job ends
+`JOB_EXPIRED` instead of failing at once with `AI_SERVICE_UNAVAILABLE`. A job is
+still never sent again after the mark, and a connection failure comes after it.
 
 **Amended 2026-11-30 (result-ownership erasure).**
 The previous worker wrote ownership before attempting to settle the job;

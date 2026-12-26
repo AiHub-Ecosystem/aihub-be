@@ -1428,7 +1428,9 @@ including with a different body.
 
 A `202` confirms durable acceptance; it does not guarantee success or completion
 within 15 minutes. A job expires with `JOB_EXPIRED` while still queued for 15
-minutes. A running job has no 15-minute completion deadline.
+minutes. A running job has no 15-minute completion deadline. When the AI Service
+is full or paused before AIHUB sends the job, the job returns to `queued` and
+AIHUB tries again; you do not resubmit it.
 
 The Speaking job backlog counts `queued + running` jobs, initially allowing
 **6 per Organization** and **12 across each Environment**, separately in
