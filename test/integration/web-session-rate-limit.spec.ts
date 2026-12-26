@@ -257,6 +257,42 @@ describe('Web Session HTTP rate limits with Redis unavailable', () => {
     expect(state.webSessions.size).toBe(0);
   });
 
+  it('limits failed client secrets by trusted peer through the Redis outage fallback', async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const failed = await request(
+        BASE,
+        { email: EMAIL, password: PASSWORD },
+        { 'x-aihub-client-secret': 'wrong-secret' },
+      );
+      expect(failed.statusCode).toBe(401);
+    }
+
+    const blocked = await request(
+      BASE,
+      { email: EMAIL, password: PASSWORD },
+      {
+        'x-aihub-client-secret': 'wrong-secret',
+        'x-aihub-end-user-ip': OTHER_END_USER_IP,
+      },
+    );
+    expect(blocked.statusCode).toBe(429);
+
+    const valid = await request(
+      BASE,
+      { email: EMAIL, password: PASSWORD },
+      { 'x-aihub-end-user-ip': OTHER_END_USER_IP },
+    );
+    expect(valid.statusCode).toBe(201);
+
+    now += 5 * 60_000;
+    const afterExpiry = await request(
+      BASE,
+      { email: EMAIL, password: 'wrong password' },
+      { 'x-aihub-end-user-ip': OTHER_END_USER_IP },
+    );
+    expect(afterExpiry.statusCode).toBe(401);
+  });
+
   it('bounds failed exchanges while repeated successful exchanges consume no budget', async () => {
     const created = await request(BASE, { email: EMAIL, password: PASSWORD });
     const body: unknown = created.json();

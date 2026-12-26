@@ -21,7 +21,8 @@ export type AuthRateLimitScope =
   | 'organization_invitation_organization'
   | 'organization_invitation_email'
   | 'bearer_user'
-  | 'identity_config_user';
+  | 'identity_config_user'
+  | 'web_session_client_secret_ip';
 
 export interface AuthRateLimiterPort {
   check(input: {
