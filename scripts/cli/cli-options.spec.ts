@@ -1,7 +1,17 @@
 import { execFile, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import ts from 'typescript';
 
 import {
   CliUsageError,
@@ -318,6 +328,42 @@ describe('operator CLI unknown options', () => {
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('Command failed');
   });
+
+  it.each([
+    ['operation:suspend', '--reason', 'incident response', '--dry-run', 'true'],
+    ['operation:suspend', '--reason', 'incident response'],
+    ['operation:resume', '--reason', 'provider recovered'],
+  ])('accepts %s with its required reason through main()', async (...args) => {
+    const result = await runCli([
+      ...args,
+      '--operation',
+      'writing.v2.micro-exercises.grade',
+      '--environment',
+      'sandbox',
+      '--actor',
+      'ops-alice',
+    ]);
+    expect(result.status).not.toBe(2);
+    expect(result.stderr).not.toContain('Invalid CLI arguments');
+    expect(result.stderr).toContain('operator database URL is required');
+  });
+
+  it.each(['operation:suspend', 'operation:resume'])(
+    'still refuses %s without --reason through main()',
+    async (command) => {
+      const result = await runCli([
+        command,
+        '--operation',
+        'writing.v2.micro-exercises.grade',
+        '--environment',
+        'sandbox',
+        '--actor',
+        'ops-alice',
+      ]);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('Invalid CLI arguments');
+    },
+  );
 
   it('still rejects an unknown option before any database work', async () => {
     const result = await runCli([
@@ -887,5 +933,146 @@ describe('operator CLI safety', () => {
     // runtime database, so --target names that database (#2259).
     expect([...CONTROL_PLANE_COMMANDS]).toContain('end-user:erase');
     expect([...CONTROL_PLANE_COMMANDS]).not.toContain('end-user:erase-sweep');
+  });
+});
+
+// Derive required options from main() and the handlers it calls so this check
+// cannot drift from the CLI implementation.
+describe('required command options', () => {
+  it('accepts every requiredOption used by a routed command', () => {
+    const source = ts.createSourceFile(
+      'cli.mjs',
+      readFileSync(
+        fileURLToPath(new URL('./cli.mjs', import.meta.url)),
+        'utf8',
+      ),
+      ts.ScriptTarget.ES2022,
+      true,
+      ts.ScriptKind.JS,
+    );
+    const functions = new Map<string, ts.FunctionDeclaration>();
+    const visit = (node: ts.Node, action: (node: ts.Node) => void): void => {
+      action(node);
+      node.forEachChild((child) => visit(child, action));
+    };
+    visit(source, (node) => {
+      if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
+        functions.set(node.name.text, node);
+      }
+    });
+    const main = functions.get('main');
+    if (main?.body === undefined)
+      throw new Error('main() not found in cli.mjs');
+
+    const routes = new Map<string, ts.Node>();
+    for (const statement of main.body.statements) {
+      if (!ts.isIfStatement(statement)) continue;
+      const commands = new Set<string>();
+      visit(statement.expression, (node) => {
+        if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+          ts.isIdentifier(node.left) &&
+          node.left.text === 'command' &&
+          ts.isStringLiteral(node.right)
+        )
+          commands.add(node.right.text);
+      });
+      for (const command of commands)
+        routes.set(command, statement.thenStatement);
+    }
+    if (routes.size === 0) throw new Error('No command routes found in main()');
+
+    const failures: string[] = [];
+    for (const [command, route] of routes) {
+      const required = new Set<string>();
+      let resolved = false;
+      const pending = [{ node: route, isRoute: true }];
+      const seen = new Set<ts.FunctionDeclaration>();
+      while (pending.length > 0) {
+        const current = pending.pop();
+        if (current === undefined) continue;
+        const commandGuards = (expression: ts.Expression): Set<string> => {
+          const guarded = new Set<string>();
+          visit(expression, (part) => {
+            if (
+              ts.isBinaryExpression(part) &&
+              part.operatorToken.kind ===
+                ts.SyntaxKind.EqualsEqualsEqualsToken &&
+              ts.isIdentifier(part.left) &&
+              part.left.text === 'command' &&
+              ts.isStringLiteral(part.right)
+            )
+              guarded.add(part.right.text);
+          });
+          return guarded;
+        };
+        const returns = (node: ts.Statement): boolean => {
+          if (ts.isReturnStatement(node)) return true;
+          if (ts.isBlock(node)) {
+            const last = node.statements.at(-1);
+            return last !== undefined && returns(last);
+          }
+          return (
+            ts.isIfStatement(node) &&
+            commandGuards(node.expression).has(command) &&
+            returns(node.thenStatement)
+          );
+        };
+        const inspect = (node: ts.Node): void => {
+          if (ts.isBlock(node)) {
+            for (const statement of node.statements) {
+              inspect(statement);
+              if (returns(statement)) return;
+            }
+            return;
+          }
+          if (ts.isIfStatement(node)) {
+            const guarded = commandGuards(node.expression);
+            if (guarded.size > 0) {
+              const branch = guarded.has(command)
+                ? node.thenStatement
+                : node.elseStatement;
+              if (branch !== undefined) inspect(branch);
+              return;
+            }
+          }
+          if (
+            ts.isCallExpression(node) &&
+            ts.isIdentifier(node.expression) &&
+            node.expression.text === 'requiredOption' &&
+            node.arguments[1] !== undefined &&
+            ts.isStringLiteral(node.arguments[1])
+          )
+            required.add(node.arguments[1].text);
+          if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+            const handler = functions.get(node.expression.text);
+            if (
+              current.isRoute &&
+              handler?.body !== undefined &&
+              !seen.has(handler)
+            ) {
+              resolved = true;
+              seen.add(handler);
+              pending.push({ node: handler.body, isRoute: false });
+            }
+          }
+          node.forEachChild(inspect);
+        };
+        inspect(current.node);
+      }
+      if (!resolved && required.size === 0) {
+        throw new Error(`Could not resolve ${command}`);
+      }
+      const accepted = COMMAND_OPTIONS[command];
+      if (accepted === undefined)
+        throw new Error(`No options declared for ${command}`);
+      for (const option of required) {
+        if (option !== 'target' && !accepted.includes(option)) {
+          failures.push(`${command} requires --${option}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });
