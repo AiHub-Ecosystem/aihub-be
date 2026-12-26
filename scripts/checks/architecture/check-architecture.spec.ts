@@ -1905,8 +1905,6 @@ describe('cross-module table access', () => {
       // #510 (ADR-0257): Metering recovers missing usage from evidence
       // stored with completed idempotency results.
       'idempotency_records: idempotency + metering',
-      // ADR-0074: Auth asks whether the credential is still actionable.
-      'organization_invitations: auth + identity',
       // #1041: Auth skips a pending account a Membership retains so its
       // expiry sweep never fails on the foreign key.
       'organization_members: auth + identity',

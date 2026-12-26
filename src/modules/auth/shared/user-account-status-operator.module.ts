@@ -4,7 +4,10 @@ import type {
   ReleaseClosingAccountMemberships,
   UserAccountClosurePort,
 } from './application/user-account-closure.port';
-import type { UserAccountStatusPort } from './application/user-account-status.port';
+import type {
+  InvalidateAllInvitations,
+  UserAccountStatusPort,
+} from './application/user-account-status.port';
 import { isAccountStatus } from './infrastructure/auth-row';
 import {
   type AuthTransactionClient,
@@ -39,8 +42,9 @@ export async function tryLockNonClosedUserAccount(
 /** Binds user-account status persistence for Operator commands. */
 export function createOperatorUserAccountStatusRepository(
   prisma: PrismaClientHolder['prisma'],
+  invalidateInvitations: InvalidateAllInvitations<AuthTransactionClient>,
 ): UserAccountStatusPort {
-  return new PostgresUserAccountStatusRepository(prisma);
+  return new PostgresUserAccountStatusRepository(prisma, invalidateInvitations);
 }
 
 /**

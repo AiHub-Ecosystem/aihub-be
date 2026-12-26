@@ -1,3 +1,4 @@
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresEmailCredentialRepository } from './postgres-email-credential.repository';
 
@@ -14,7 +15,10 @@ function check(
 ) {
   const script = new ScriptedPrisma();
   script.outside = [row];
-  const result = new PostgresEmailCredentialRepository(script.client()).check({
+  const result = new PostgresEmailCredentialRepository(
+    script.client(),
+    findInvitationCredential,
+  ).check({
     kind,
     tokenHash: TOKEN_HASH,
     now: NOW,
