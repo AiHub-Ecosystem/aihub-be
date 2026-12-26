@@ -16,8 +16,11 @@ bun run cli operation:suspend \
   --dry-run true
 ```
 
-Review the operation, environment selection, actor, reason, and database target
-printed by the preview. The operation must be a model-metered catalog ID.
+Review the operation, environment selection, actor, and database target printed
+by the preview. The preview confirms the reason was supplied
+(`reason_supplied: "true"`) but never prints its text, so a reason containing
+sensitive context stays out of the log. The operation must be a model-metered
+catalog ID.
 
 ## Suspend
 
