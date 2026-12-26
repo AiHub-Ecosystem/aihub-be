@@ -1,4 +1,7 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   CliUsageError,
@@ -489,6 +492,38 @@ describe('environmentOption', () => {
       CliUsageError,
     );
   });
+});
+
+// The runtime image has dist/ and no src/ (#242).
+it('starts the CLI from the shipped files alone', () => {
+  const app = mkdtempSync(join(tmpdir(), 'aihub-cli-image-'));
+  try {
+    for (const file of [
+      'cli.mjs',
+      'cli-options.cjs',
+      'load-cli-runner.cjs',
+      'operator-safety.cjs',
+      'avatar-sweep-exit-code.cjs',
+    ]) {
+      cpSync(join('scripts/cli', file), join(app, 'scripts/cli', file));
+    }
+    const built = join(app, 'dist/common/request-context');
+    mkdirSync(built, { recursive: true });
+    writeFileSync(
+      join(built, 'aihub-environment.js'),
+      "exports.AIHUB_ENVIRONMENTS = ['production'];\n",
+    );
+
+    const result = spawnSync('node', ['scripts/cli/cli.mjs', 'unknown'], {
+      cwd: app,
+      encoding: 'utf8',
+    });
+
+    expect(result.stderr).toContain('Invalid CLI arguments');
+    expect(result.status).toBe(2);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
 });
 
 describe('environmentValue', () => {
