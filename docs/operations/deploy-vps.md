@@ -3037,7 +3037,9 @@ fixed tag. Other services must show `json-file`, `max-size=10m`, and
 A registration that is never verified would hold its email and username for
 ever, so `registration-sweep` deletes it, with its identity and verification
 tokens, once seven days have passed since it was made or last replaced by a new
-registration for the same email (ADR-0123). The window is
+registration for the same email (ADR-0123). A registration that recorded a
+Legal Acceptance is the exception: its evidence is append-only, so the account
+is kept and its email and username stay reserved (ADR-0285). The window is
 `PENDING_REGISTRATION_LIFETIME_MS` in
 `src/modules/auth/accounts/application/expire-pending-registrations.ts`;
 changing it is a code change and a deploy. A run deletes in batches of 500 and
@@ -3050,15 +3052,18 @@ Each run prints one line of counts, with no address or username:
 ```
 
 `deleted` is how many expired registrations went; `retained` counts expired
-pending accounts an Organization Membership keeps alive (a pending account
-attached as a first owner, ADR-0045) so their retention is visible without
-blocking the sweep. A nonzero `retained` is expected, not a failure: those
-accounts are skipped, and the rest of the batch is still deleted (#1041).
+pending accounts that an Organization Membership (a pending account attached as
+a first owner, ADR-0045) or a Legal Acceptance (ADR-0285) keeps alive, so their
+retention is visible without blocking the sweep. An account both keep counts
+once. A nonzero `retained` is expected, not a failure: those accounts are
+skipped, and the rest of the batch is still deleted (#1041). Expect it to grow
+as clients send `legal_acceptance` at registration.
 
 To run it by hand, use the operator command form in
 [Incident response](incident-response.md) with `registrations:sweep` and no
-options. A pending account a Membership retains is skipped, so it no longer
-fails the run on the foreign key and starve the rest of the batch.
+options. A pending account a Membership or a Legal Acceptance retains is
+skipped, so it does not fail the run on the foreign key and starve the rest of
+the batch.
 
 ### Checking deployed state
 

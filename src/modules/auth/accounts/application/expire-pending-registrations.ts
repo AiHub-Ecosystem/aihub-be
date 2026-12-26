@@ -17,8 +17,9 @@ export interface PendingRegistrationRecordPort {
 
   /**
    * Counts pending-verification accounts older than `expiredAtOrBefore` that
-   * an Organization Membership retains, so their retention is reported rather
-   * than silent (#1041). The count is bounded and names no account.
+   * an Organization Membership (#1041) or a Legal Acceptance (ADR-0285)
+   * retains, so their retention is reported rather than silent. The count is
+   * bounded and names no account.
    */
   countRetainedPending(input: {
     readonly expiredAtOrBefore: Date;
