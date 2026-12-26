@@ -650,7 +650,9 @@ it('orders an ownership transfer before closure in the full lost window', async 
     rows: [
       { user_account_id: previous.id, role: 'admin', status: 'disabled' },
       { user_account_id: next.id, role: 'owner', status: 'active' },
-    ],
+    ].sort((left, right) =>
+      left.user_account_id.localeCompare(right.user_account_id),
+    ),
   });
   const closedPrevious = await pool.query<{ status: string; username: string }>(
     'SELECT status, username FROM user_accounts WHERE id = $1',

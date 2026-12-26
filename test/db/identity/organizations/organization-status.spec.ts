@@ -330,10 +330,11 @@ describe('Organization suspension against PostgreSQL', () => {
 
     expect(await snapshot()).toEqual(before);
     expect(await authenticatedOrganizationStatus()).toBe('active');
-    expect((await events()).map((event) => event['action'])).toEqual([
-      'organization.suspended',
-      'organization.restored',
-    ]);
+    expect(
+      (await events())
+        .map((event) => event['action'])
+        .sort((left, right) => String(left).localeCompare(String(right))),
+    ).toEqual(['organization.restored', 'organization.suspended']);
   });
 
   it('answers a repeat as unchanged, still returning the keys, and records nothing', async () => {

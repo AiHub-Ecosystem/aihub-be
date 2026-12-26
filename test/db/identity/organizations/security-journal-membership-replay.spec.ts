@@ -225,11 +225,15 @@ async function expectChainFinal(
 ): Promise<void> {
   await expect(runChain(records)).resolves.toEqual({ unresolved: 0 });
   const afterFirstRun = await snapshot();
-  expect(afterFirstRun.members).toEqual([
-    { user_account_id: a, role: 'admin', status: 'active' },
-    { user_account_id: b, role: 'admin', status: 'active' },
-    { user_account_id: c, role: 'owner', status: 'active' },
-  ]);
+  expect(afterFirstRun.members).toEqual(
+    [
+      { user_account_id: a, role: 'admin', status: 'active' },
+      { user_account_id: b, role: 'admin', status: 'active' },
+      { user_account_id: c, role: 'owner', status: 'active' },
+    ].sort((left, right) =>
+      left.user_account_id.localeCompare(right.user_account_id),
+    ),
+  );
   await expect(runChain(records)).resolves.toEqual({ unresolved: 0 });
   expect(await snapshot()).toEqual(afterFirstRun);
 }
