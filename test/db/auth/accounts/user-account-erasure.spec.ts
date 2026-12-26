@@ -36,6 +36,7 @@ import {
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 const EMAIL = 'alice@example.test';
@@ -52,7 +53,10 @@ let client: PostgresAuthClient;
 
 beforeAll(() => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => new Date(),
+  );
 });
 
 afterAll(async () => {

@@ -88,7 +88,11 @@ async function insertToken(options: {
 }
 
 async function verify(hash: string, now = NOW): Promise<boolean> {
-  const outcome = await verificationTokens.consumeVerificationToken({
+  const repository = new PostgresVerificationTokenRepository(
+    withAuthDatabaseClock(client, () => now),
+    UNUSED_EMAIL_OUTBOX,
+  );
+  const outcome = await repository.consumeVerificationToken({
     tokenHash: hash,
     signInSession: signInSession(tokenHash()),
     now,
