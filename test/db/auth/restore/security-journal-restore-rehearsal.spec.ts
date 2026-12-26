@@ -68,6 +68,14 @@ function entryId(name: string, groupIndex = 0): string {
   return value;
 }
 
+function accountId(name: string): string {
+  const ids = groupCase(observations(2), 'accountIds');
+  const value = ids[name];
+  if (typeof value !== 'string')
+    throw new Error(`account id is missing: ${name}`);
+  return value;
+}
+
 function identityOutcome(name: string): void {
   const id = entryId(name, 1);
   expect(outcome(rehearsal.previewLines, id)['outcome']).toBe('would_apply');
@@ -658,14 +666,20 @@ it('second apply holds the closure and End-User markers', () => {
     ).toBe('held');
 });
 
-it('reports the sole unresolved Organization and the exact withdrawn suspension', () => {
+it('reports the unresolved Organization, withdrawn suspension, and accounts to contact', () => {
   const contact = rehearsal.applyLines
     .map(parsed)
     .find((line) => line['event'] === 'security_journal_contacts');
   expect(contact).toEqual({
     event: 'security_journal_contacts',
     organizations: [observations(0)['unavailableTransferOrganizationId']],
-    user_accounts: [],
+    user_accounts: [
+      accountId('passwordChange'),
+      accountId('passwordReset'),
+      accountId('disabled'),
+      accountId('factorChange'),
+      accountId('recoveryUse'),
+    ].sort(),
   });
   const withdrawn = rehearsal.applyLines
     .map(parsed)
@@ -736,10 +750,6 @@ it('accounts for every database table in snapshots or explicit exclusions', asyn
     'organization_invitations',
   ];
   const ignored = new Map([
-    [
-      '_prisma_migrations',
-      'Prisma migration history is schema metadata, not replayed application state.',
-    ],
     ['usage_records', 'Usage data is not changed by these replay acts.'],
     [
       'idempotency_records',

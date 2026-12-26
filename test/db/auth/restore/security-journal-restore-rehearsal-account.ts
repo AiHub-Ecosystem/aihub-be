@@ -407,6 +407,9 @@ async function observeGroup(
 ): Promise<Record<string, unknown>> {
   return {
     entryIds: state.entryIds,
+    accountIds: Object.fromEntries(
+      Object.entries(state.cases).map(([name, value]) => [name, value.id]),
+    ),
     passwordReset: {
       signIn: await passwordWorks(restored, requireCase('passwordReset')),
       webSession: await webSessionWorks(restored, requireCase('passwordReset')),
