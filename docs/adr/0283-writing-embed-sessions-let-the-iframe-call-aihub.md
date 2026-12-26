@@ -104,8 +104,9 @@ token. The second remains true, so this record limits what the credential can do
     Sandbox, calls that do not reach an AI provider (reading the exercise and
     submitting an attempt) share a separate 120-request-per-minute counter per
     creating API key across all its sessions; they do not spend that key's
-    5-per-minute Sandbox cap. A future session call that reaches a provider keeps
-    the 5-per-minute cap by default. Creating a session with the API key also
+    5-per-minute Sandbox cap. Only the exercise-read and attempt-submit routes
+    use this bound. Any new session route, including one that reaches a provider,
+    keeps the 5-per-minute cap unless explicitly marked otherwise. Creating a session with the API key also
     keeps that cap. Production behavior is unchanged.
 13. **Idempotency.** The iframe creates one key per learner action. AIHUB stores it
     under the exercise, so a browser-chosen key cannot match a key the customer

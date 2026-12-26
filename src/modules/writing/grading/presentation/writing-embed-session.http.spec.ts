@@ -483,7 +483,7 @@ describe('Writing embed session route and guard', () => {
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: configuration },
         { provide: WRITING_EMBED_BUNDLE_STORAGE, useValue: bundle },
         { provide: RATE_LIMITER, useValue: organizationLimiter },
-        { provide: Reflector, useValue: { getAllAndOverride: () => true } },
+        Reflector,
         RateLimitGuard,
         {
           provide: WRITING_EMBED_CONFIG_REPOSITORY,
@@ -513,7 +513,8 @@ describe('Writing embed session route and guard', () => {
         organizationId: session.organizationId,
         apiKeyId: key.apiKeyId,
         rateLimitRpm: key.rateLimitRpm,
-        sandboxEmbedRateLimitRpm: 120,
+        sandboxRateLimitRpm: 120,
+        sandboxBucket: 'embed',
       });
     } finally {
       await app?.close();
@@ -993,10 +994,25 @@ describe('Writing embed session route and guard', () => {
     const tokens = Array.from({ length: 30 }, (_unused, index) =>
       `${index}`.padStart(43, 'a'),
     );
+    const counts = new Map<string, number>();
     const embedBound = {
-      consume: jest.fn(async (_request: RateLimitRequest) => ({
-        allowed: true,
-      })),
+      consume: jest.fn(async (request: RateLimitRequest) => {
+        const bucket =
+          request.sandboxBucket === 'embed'
+            ? `${request.apiKeyId}:embed`
+            : request.sandboxRateLimitRpm === undefined
+              ? request.organizationId
+              : `${request.apiKeyId}:api`;
+        const count = (counts.get(bucket) ?? 0) + 1;
+        counts.set(bucket, count);
+        const limit =
+          request.sandboxBucket === 'embed'
+            ? 120
+            : (request.sandboxRateLimitRpm ?? request.rateLimitRpm);
+        return count > limit
+          ? { allowed: false, retryAfterMs: 60_000 }
+          : { allowed: true };
+      }),
     };
     const exercises = new InMemoryWritingPracticeExerciseRepository();
     const attempts = new InMemoryWritingPracticeAttemptRepository();
@@ -1099,23 +1115,39 @@ describe('Writing embed session route and guard', () => {
         });
         expect(submitted.statusCode).toBe(200);
       }
-      // Two consumes per call: WritingEmbedSessionGuard's 30-per-minute session
-      // window and RateLimitGuard's Sandbox embed bound for the same key.
-      expect(embedBound.consume).toHaveBeenCalledTimes(120);
-      const decisions = embedBound.consume.mock.calls.map(
-        ([request]) => request,
-      );
-      expect(
-        decisions.filter((request) =>
-          request.organizationId.startsWith('writing-embed-session:'),
+      expect(counts.get(`${key.apiKeyId}:api`)).toBeUndefined();
+      expect(counts.get(`${key.apiKeyId}:embed`)).toBe(60);
+      let retryAfter: string | undefined;
+      for (let index = 0; index < 61; index += 1) {
+        const refused = await app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/exercise',
+          headers: { authorization: `Bearer ${tokens[index % tokens.length]}` },
+        });
+        expect(refused.statusCode).toBe(index === 60 ? 429 : 200);
+        if (index === 60) retryAfter = refused.headers['retry-after'];
+      }
+      expect(retryAfter).toBe('60');
+      expect(counts.get(`${key.apiKeyId}:embed`)).toBe(121);
+
+      const keyRequests = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          embedBound.consume({
+            organizationId: key.organizationId,
+            apiKeyId: key.apiKeyId,
+            rateLimitRpm: key.rateLimitRpm,
+            sandboxRateLimitRpm: 5,
+          }),
         ),
-      ).toHaveLength(60);
-      expect(
-        decisions.filter((request) => request.sandboxEmbedRateLimitRpm === 120),
-      ).toHaveLength(60);
-      expect(
-        decisions.some((request) => request.sandboxRateLimitRpm !== undefined),
-      ).toBe(false);
+      );
+      expect(keyRequests.map(({ allowed }) => allowed)).toEqual([
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+      ]);
     } finally {
       await app.close();
     }

@@ -27,12 +27,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-/**
- * Every session route reaches no AI provider today, so the class-level bound is
- * the default. A provider-reaching route must opt out per handler, so forgetting
- * to choose the cap is safe (ADR-0283 decision 12).
- */
-@SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
 @Controller()
 @UseGuards(WritingEmbedSessionGuard, RateLimitGuard)
 export class WritingEmbedSessionController {
@@ -42,6 +36,7 @@ export class WritingEmbedSessionController {
   ) {}
 
   @Get(WRITING_EMBED_SESSION_ROUTES.exercise.path)
+  @SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
   async exercise(
     @Req() request: AuthenticatedRequest,
   ): Promise<WritingEmbedLearnerViewEnvelope> {
@@ -54,6 +49,7 @@ export class WritingEmbedSessionController {
   }
 
   @Post(WRITING_EMBED_SESSION_ROUTES.attempts.path)
+  @SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
   @HttpCode(
     PUBLIC_ROUTES['writing.practiceExercises.attempts.create'].successStatus,
   )

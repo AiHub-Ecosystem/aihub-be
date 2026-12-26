@@ -1,5 +1,5 @@
-import type { ExecutionContext } from '@nestjs/common';
-import type { Reflector } from '@nestjs/core';
+import { type ExecutionContext, SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { RateLimiterPort } from '@/modules/gateway/admission/application/rate-limiter.port';
@@ -32,12 +32,16 @@ function contextFor(headers = new Map<string, string>()): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-/** The guard reads its bound from Nest metadata; these stubs pin both paths. */
-function reflectorFor(embedBound: boolean): Reflector {
-  return {
-    getAllAndOverride: () => (embedBound ? true : undefined),
-  } as unknown as Reflector;
+class DecoratedController {
+  marked(this: void) {}
+  unmarked(this: void) {}
 }
+SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)(
+  DecoratedController.prototype,
+  'marked',
+  Object.getOwnPropertyDescriptor(DecoratedController.prototype, 'marked')!,
+);
+const reflector = new Reflector();
 
 async function rejectedCount(reason: string): Promise<number> {
   const line = (await getMetrics())
@@ -54,7 +58,7 @@ describe('RateLimitGuard', () => {
       ReturnType<RateLimiterPort['consume']>,
       Parameters<RateLimiterPort['consume']>
     >(async () => ({ allowed: true }));
-    const guard = new RateLimitGuard({ consume }, reflectorFor(false));
+    const guard = new RateLimitGuard({ consume }, reflector);
 
     await expect(guard.canActivate(contextFor())).resolves.toBe(true);
 
@@ -65,65 +69,41 @@ describe('RateLimitGuard', () => {
     });
   });
 
-  it('keeps the Sandbox per-key cap separate from the Organization allowance', async () => {
-    const sandbox = {
-      ...authenticated,
-      environment: 'sandbox',
-      sandboxRateLimitRpm: 5,
-    } as const;
-    const consume = jest.fn<
-      ReturnType<RateLimiterPort['consume']>,
-      Parameters<RateLimiterPort['consume']>
-    >(async () => ({ allowed: true }));
-    const guard = new RateLimitGuard({ consume }, reflectorFor(false));
-    const context = {
-      switchToHttp: () => ({
-        getRequest: () => ({ aihubAuth: sandbox }),
-        getResponse: () => ({ header: jest.fn() }),
-      }),
-      getHandler: () => ({}),
-      getClass: () => ({}),
-    } as unknown as ExecutionContext;
+  it.each([
+    ['ordinary', DecoratedController.prototype.unmarked, 5, undefined],
+    ['embed', DecoratedController.prototype.marked, 120, 'embed'],
+  ] as const)(
+    '%s Sandbox handler chooses its declared bucket',
+    async (_name, handler, limit, bucket) => {
+      const sandbox = {
+        ...authenticated,
+        environment: 'sandbox',
+        sandboxRateLimitRpm: 5,
+      } as const;
+      const consume = jest.fn<
+        ReturnType<RateLimiterPort['consume']>,
+        Parameters<RateLimiterPort['consume']>
+      >(async () => ({ allowed: true }));
+      const guard = new RateLimitGuard({ consume }, reflector);
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({ aihubAuth: sandbox }),
+          getResponse: () => ({ header: jest.fn() }),
+        }),
+        getHandler: () => handler,
+        getClass: () => DecoratedController,
+      } as unknown as ExecutionContext;
 
-    await expect(guard.canActivate(context)).resolves.toBe(true);
-
-    expect(consume).toHaveBeenCalledWith({
-      organizationId: sandbox.organizationId,
-      apiKeyId: sandbox.apiKeyId,
-      rateLimitRpm: sandbox.rateLimitRpm,
-      sandboxRateLimitRpm: 5,
-    });
-  });
-
-  it('spends the Sandbox embed bound instead of the per-key cap on a declared route', async () => {
-    const sandbox = {
-      ...authenticated,
-      environment: 'sandbox',
-      sandboxRateLimitRpm: 5,
-    } as const;
-    const consume = jest.fn<
-      ReturnType<RateLimiterPort['consume']>,
-      Parameters<RateLimiterPort['consume']>
-    >(async () => ({ allowed: true }));
-    const guard = new RateLimitGuard({ consume }, reflectorFor(true));
-    const context = {
-      switchToHttp: () => ({
-        getRequest: () => ({ aihubAuth: sandbox }),
-        getResponse: () => ({ header: jest.fn() }),
-      }),
-      getHandler: () => ({}),
-      getClass: () => ({ [SANDBOX_EMBED_RATE_LIMIT]: true }),
-    } as unknown as ExecutionContext;
-
-    await expect(guard.canActivate(context)).resolves.toBe(true);
-
-    expect(consume).toHaveBeenCalledWith({
-      organizationId: sandbox.organizationId,
-      apiKeyId: sandbox.apiKeyId,
-      rateLimitRpm: sandbox.rateLimitRpm,
-      sandboxEmbedRateLimitRpm: 120,
-    });
-  });
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(consume).toHaveBeenCalledWith({
+        organizationId: sandbox.organizationId,
+        apiKeyId: sandbox.apiKeyId,
+        rateLimitRpm: sandbox.rateLimitRpm,
+        sandboxRateLimitRpm: limit,
+        ...(bucket === undefined ? {} : { sandboxBucket: bucket }),
+      });
+    },
+  );
 
   it('reports the Organization standing in the RateLimit fields', async () => {
     const headers = new Map<string, string>();
@@ -131,7 +111,7 @@ describe('RateLimitGuard', () => {
       {
         consume: async () => ({ allowed: true, standing }),
       },
-      reflectorFor(false),
+      reflector,
     );
 
     await guard.canActivate(contextFor(headers));
@@ -153,7 +133,7 @@ describe('RateLimitGuard', () => {
           standing: { ...standing, remaining: 0 },
         }),
       },
-      reflectorFor(false),
+      reflector,
     );
 
     await expect(guard.canActivate(contextFor(headers))).rejects.toMatchObject({

@@ -3,14 +3,9 @@ export interface RateLimitRequest {
   readonly apiKeyId: string;
   /** The Organization's commercial allowance across all API keys. */
   readonly rateLimitRpm: number;
-  /** Sandbox-only ceiling retained per API key alongside the Organization bucket. */
+  /** Sandbox-only ceiling spent against the selected Sandbox bucket. */
   readonly sandboxRateLimitRpm?: number;
-  /**
-   * Sandbox-only ceiling for the calls that spend no provider quota. Replaces
-   * `sandboxRateLimitRpm` on such a call, so the API-key cap is not spent; the
-   * caller supplies a subject shared by every session of the creating key.
-   */
-  readonly sandboxEmbedRateLimitRpm?: number;
+  readonly sandboxBucket?: 'embed';
 }
 
 export const SANDBOX_EMBED_RATE_LIMIT_RPM = 120;

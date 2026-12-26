@@ -19,10 +19,8 @@ import type { AuthenticatedRequest } from '@/modules/gateway/shared/presentation
 import { reportStanding } from './rate-limit-standing';
 
 /**
- * A Sandbox session route that reaches no AI provider declares this metadata to
- * spend the Sandbox embed bound instead of the per-key cap (ADR-0283 decision
- * 12). Without it the per-key cap applies, so a new session route keeps the
- * 5-per-minute limit until its own issue decides otherwise.
+ * Only Sandbox routes that reach no AI provider declare this metadata. All
+ * other routes use the Sandbox API-key cap by default.
  */
 export const SANDBOX_EMBED_RATE_LIMIT = 'aihub:sandbox-embed-rate-limit';
 
@@ -51,22 +49,18 @@ export class RateLimitGuard implements CanActivate {
       SANDBOX_EMBED_RATE_LIMIT,
       [context.getHandler(), context.getClass()],
     );
-    const sandboxBound =
-      authenticated.sandboxRateLimitRpm === undefined
-        ? undefined
-        : embedBound
-          ? 'embed'
-          : authenticated.sandboxRateLimitRpm;
-
     const decision = await this.limiter.consume({
       organizationId: authenticated.organizationId,
       apiKeyId: authenticated.apiKeyId,
       rateLimitRpm: authenticated.rateLimitRpm,
-      ...(sandboxBound === undefined
+      ...(authenticated.sandboxRateLimitRpm === undefined
         ? {}
-        : sandboxBound === 'embed'
-          ? { sandboxEmbedRateLimitRpm: SANDBOX_EMBED_RATE_LIMIT_RPM }
-          : { sandboxRateLimitRpm: sandboxBound }),
+        : {
+            sandboxRateLimitRpm: embedBound
+              ? SANDBOX_EMBED_RATE_LIMIT_RPM
+              : authenticated.sandboxRateLimitRpm,
+            ...(embedBound ? { sandboxBucket: 'embed' as const } : {}),
+          }),
     });
     reportStanding(
       context.switchToHttp().getResponse<FastifyReply>(),
