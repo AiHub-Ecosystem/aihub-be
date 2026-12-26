@@ -465,6 +465,8 @@ function createConnectionConfiguration(
     redisUrl: sandboxTestRedisUrl(),
     identityCacheHmacKey: undefined,
     emailSendRateRedisUrl: sandboxTestRedisUrl(),
+    breakerRecoveryRedisUrl: undefined,
+    aiServiceRecoveryPhases: undefined,
     sandboxAssertionPrivateKey: undefined,
     sandboxAssertionKeyId: undefined,
   };

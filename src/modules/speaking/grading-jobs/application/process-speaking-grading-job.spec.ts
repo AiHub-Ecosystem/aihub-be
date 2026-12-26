@@ -53,6 +53,17 @@ describe('ProcessSpeakingGradingJob', () => {
     ['a full AI Service', refused('AI_SERVICE_UNAVAILABLE')],
     ['an exceeded fair share', refused('CONCURRENCY_LIMIT')],
     ['an overloaded process', refused('SERVICE_OVERLOADED')],
+    [
+      'the recovery ramp gate',
+      new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'AI service is temporarily unavailable',
+        retryable: true,
+        retryAfterMs: 1_500,
+        localRefusal: true,
+        diagnostic: 'ai_service:recovery_ramp_refused',
+      }),
+    ],
   ])(
     'returns a job refused for %s to the queue without metering',
     async (_reason, refusal) => {
@@ -73,6 +84,74 @@ describe('ProcessSpeakingGradingJob', () => {
       expect(subject.finalize).not.toHaveBeenCalled();
     },
   );
+  it('defers a recovery-ramp refusal without a dispatch mark or model attempt and keeps the original queue expiry', async () => {
+    const rampRefusal = new AppError({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      message: 'AI service is temporarily unavailable',
+      retryable: true,
+      retryAfterMs: 1_500,
+      localRefusal: true,
+      diagnostic: 'ai_service:recovery_ramp_refused',
+    });
+    const subject = harness({ refusal: rampRefusal });
+    const telemetryBefore = await dispatchMetrics('downstream_error');
+
+    await subject.processor.execute({ environment: job.environment });
+    await subject.processor.execute({ environment: job.environment });
+
+    expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
+    expect(subject.repository.returnToQueue).toHaveBeenCalledTimes(2);
+    expect(subject.queue.enqueue).toHaveBeenCalledTimes(2);
+    expect(subject.queue.enqueue).toHaveBeenCalledWith({
+      jobId: job.jobId,
+      environment: job.environment,
+      delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+    });
+    expect(subject.repository.fail).not.toHaveBeenCalled();
+    expect(subject.finalize).not.toHaveBeenCalled();
+    expect(subject.sandboxRelease).not.toHaveBeenCalled();
+    expect(subject.recordOutcome).not.toHaveBeenCalled();
+    expect(await dispatchMetrics('downstream_error')).toEqual(telemetryBefore);
+    // Every deferral re-claims against the job's original creation time, so a
+    // refusal never extends the 15-minute queue deadline.
+    const expectedExpireBefore = new Date(
+      NOW.getTime() - SPEAKING_GRADING_JOB_POLICY.queueExpiryMs,
+    );
+    expect(subject.repository.claimNext).toHaveBeenCalledTimes(2);
+    for (const [claim] of subject.repository.claimNext.mock.calls) {
+      expect(claim.expireBefore).toEqual(expectedExpireBefore);
+    }
+  });
+
+  it('keeps a recovery refusal that follows the dispatch mark a post-dispatch failure, not a deferral', async () => {
+    const subject = harness({
+      dispatchError: new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'AI service is temporarily unavailable',
+        retryable: true,
+        retryAfterMs: 1_500,
+        localRefusal: true,
+        diagnostic: 'ai_service:recovery_ramp_refused',
+      }),
+    });
+
+    await subject.processor.execute({ environment: job.environment });
+
+    expect(subject.repository.markDispatchStarted).toHaveBeenCalledWith(
+      job.jobId,
+      NOW,
+    );
+    expect(subject.repository.returnToQueue).not.toHaveBeenCalled();
+    expect(subject.queue.enqueue).not.toHaveBeenCalled();
+    expect(subject.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelCalled: true,
+        outcome: 'downstream_error',
+      }),
+    );
+    expect(subject.repository.fail).toHaveBeenCalled();
+  });
+
   it('exports both worker dispatch outcomes and the latency count at zero before a job runs', async () => {
     const metrics = await getMetrics();
     for (const outcome of ['success', 'downstream_error']) {

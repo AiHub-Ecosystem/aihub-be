@@ -1,6 +1,6 @@
 # ADR-0201: Pace recovery across AIHUB tiers and slots
 
-- Status: Accepted; implementation pending
+- Status: Accepted; implemented behind configuration, activation pending capacity evidence (#273)
 - Date: 2026-11-28
 - Related issue: [#631](https://github.com/AiHub-Ecosystem/aihub-be/issues/631)
 - Related: [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398), [#632](https://github.com/AiHub-Ecosystem/aihub-be/issues/632), [#1473](https://github.com/AiHub-Ecosystem/aihub-be/issues/1473), [ADR-0076](0076-terminus-readiness-and-opossum-breakers.md), [ADR-0185](0185-adaptive-concurrency-limit-for-ai-service-dispatch.md)
@@ -39,3 +39,9 @@ Synchronous refusals return retryable `503 AI_SERVICE_UNAVAILABLE` with the exis
 Use synthetic limits for implementation and tests. Before enabling a service, record the provider's verified sustainable throughput from [#273](https://github.com/AiHub-Ecosystem/aihub-be/issues/273) and AIHUB's sustainable throughput for the actual topology and operation mix using [#327](https://github.com/AiHub-Ecosystem/aihub-be/issues/327). Set the phase rates and bursts within that evidence. The historical per-process benchmark cannot set current Production thresholds, as [ADR-0167](0167-production-capacity-alerts-and-same-host-response.md) records. This capacity evidence is the rollout prerequisite shared with #632. Completing the rest of the retry-budget work is independent of #631. #398 covers steady-state tenant isolation and #1473 covers jitter on open-breaker refusals.
 
 Deploy configuration readers before writing new Vault keys under [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md). Activate a pool only once all active, candidate and supported rollback images in both tiers participate in the same gate. A release that can bypass this gate falls below the supported rollback floor while the protection is active.
+
+## Amendment for #631 (2026-12-26)
+
+**Preview target scope.** The Sandbox-only Writing practice preview upstream (`ai-writing-practice-preview`) stays outside the shared pools: it is a separate deployment with its own breaker and no evidence that it shares capacity with the standard Writing service. Its breaker keeps the local-refusal and earlier-result fixes, and a separate preview pool can be added if evidence later shows shared capacity.
+
+**Breaker holds expire.** Each open-breaker hold in the shared coordinator carries an expiry of one breaker reset timeout plus the longest catalog operation deadline, and a reopening breaker renews its own hold. Expired holds are pruned when admission is evaluated. An expired hold only removes the wait for that slot; a phase still advances only after its observation time and a successful dispatch. Closing the last hold restarts the phase clock so phase 0 cannot end on the first probe.

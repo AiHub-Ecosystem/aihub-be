@@ -30,6 +30,36 @@ export async function listenOnLoopback(
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+/** A promise resolved from outside, for holding a controlled reply open. */
+export function deferred(): {
+  readonly promise: Promise<void>;
+  resolve(): void;
+} {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return {
+    promise,
+    resolve: () => {
+      resolve();
+    },
+  };
+}
+
+export async function closeLoopbackServer(
+  server: ReturnType<typeof createServer> | undefined,
+): Promise<void> {
+  server?.closeAllConnections();
+  await new Promise<void>((resolve, reject) => {
+    if (server === undefined) {
+      resolve();
+      return;
+    }
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+}
+
 export async function executeTwentyTransportFailures(
   client: DownstreamHttpClient,
   circuitBreakers: DownstreamCircuitBreakers,
