@@ -62,6 +62,13 @@ const INFRASTRUCTURE_ROUTES = [
     reason: 'Public static embed bundle assets.',
   },
   {
+    id: 'writing.embed.session.exercise',
+    method: 'GET',
+    path: '/embed/writing-micro/v1/session/exercise',
+    reason:
+      'Iframe session route authenticated by WritingEmbedSessionGuard and RateLimitGuard.',
+  },
+  {
     id: 'auth.resend-webhook',
     method: 'POST',
     path: '/internal/webhooks/resend',
