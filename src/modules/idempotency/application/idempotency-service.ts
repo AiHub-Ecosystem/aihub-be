@@ -343,6 +343,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         input.backgroundLifecycle?.started();
         void this.background.finishStorage(
           input,
+          requestId,
           stored,
           controller,
           hardTimer,

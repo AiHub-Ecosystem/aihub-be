@@ -73,7 +73,7 @@ export function practiceAttemptResponse(
 export function practiceAttemptRecord(
   response: PracticeAttemptResponseData,
   owner: WritingPracticeExerciseOwner,
-  fromEmbedSession = false,
+  fromEmbedSession: boolean,
 ): PracticeAttemptRecord &
   WritingPracticeExerciseOwner & {
     readonly answersFormat: 'by-question-number';

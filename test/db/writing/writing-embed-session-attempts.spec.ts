@@ -384,4 +384,98 @@ describe('Writing embed session attempts (real Production and Sandbox runtime da
       ),
     ).resolves.toMatchObject({ exercise_id: EXERCISE_MAIN });
   });
+
+  it('returns UNAUTHORIZED without storing an attempt or idempotency row when the exercise is erased mid-call', async () => {
+    const owner = {
+      environment: 'production' as const,
+      organizationId: ORG_MAIN,
+      endUserId: USER_MAIN,
+    };
+    await seedGapFillingExercise(harness.production, owner, EXERCISE_MAIN);
+    const { service } = harness.stack('production');
+    const session = await openSession(service, owner, EXERCISE_MAIN);
+
+    const deleter = await harness.production.connect();
+    let committed = false;
+    let submission:
+      | Promise<
+          | { status: 'fulfilled'; value: unknown }
+          | { status: 'rejected'; reason: unknown }
+        >
+      | undefined;
+    try {
+      await deleter.query('BEGIN');
+      const pidResult = await deleter.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      const deleterPid = pidResult.rows[0]?.pid;
+      if (deleterPid === undefined) {
+        throw new Error('pg_backend_pid returned no row');
+      }
+      await deleter.query(
+        'DELETE FROM writing_practice_exercises WHERE exercise_id = $1',
+        [EXERCISE_MAIN],
+      );
+
+      submission = service
+        .submitAttempt(session, submitInput('erased-mid-call'))
+        .then(
+          (value) => ({ status: 'fulfilled' as const, value }),
+          (reason: unknown) => ({ status: 'rejected' as const, reason }),
+        );
+
+      const deadline = Date.now() + 10_000;
+      let waitingOnLock = false;
+      while (Date.now() < deadline) {
+        const waiting = await harness.production.query<{ pid: number }>(
+          `SELECT pid
+           FROM pg_stat_activity
+           WHERE datname = current_database()
+             AND pid <> $1
+             AND wait_event_type = 'Lock'
+             AND $1 = ANY(pg_blocking_pids(pid))`,
+          [deleterPid],
+        );
+        if (waiting.rows.length > 0) {
+          waitingOnLock = true;
+          break;
+        }
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+      }
+      expect(waitingOnLock).toBe(true);
+
+      await deleter.query('COMMIT');
+      committed = true;
+
+      const outcome = await submission;
+      expect(outcome.status).toBe('rejected');
+      if (outcome.status !== 'rejected') {
+        throw new Error('expected submission to be rejected');
+      }
+      expect(outcome.reason).toBeInstanceOf(AppError);
+      expect(outcome.reason).toMatchObject({
+        code: 'UNAUTHORIZED',
+        httpStatus: 401,
+      });
+
+      const attemptCount = await harness.production.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM writing_practice_attempts WHERE exercise_id = $1',
+        [EXERCISE_MAIN],
+      );
+      expect(attemptCount.rows[0]?.count).toBe(0);
+      const keyCount = await harness.production.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM idempotency_records WHERE organization_id = $1 AND operation = $2',
+        [ORG_MAIN, EMBED_SESSION_ATTEMPT_CREATE_OPERATION],
+      );
+      expect(keyCount.rows[0]?.count).toBe(0);
+    } finally {
+      if (!committed) {
+        await deleter.query('ROLLBACK').catch(() => undefined);
+        await submission;
+      }
+      deleter.release();
+    }
+  });
 });

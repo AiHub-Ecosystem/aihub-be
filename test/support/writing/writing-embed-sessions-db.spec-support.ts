@@ -36,11 +36,23 @@ export interface EmbedSessionDbHarness {
   close(): Promise<void>;
 }
 
+const EMBED_SESSION_POOL_MAX = 30;
+
 export function createEmbedSessionDbHarness(): EmbedSessionDbHarness {
   const production = createTestPool();
   const sandbox = createSandboxTestPool();
-  const productionClient = createFixturePrismaClient(testDatabaseUrl());
-  const sandboxClient = createFixturePrismaClient(sandboxTestDatabaseUrl());
+  const productionClient = createFixturePrismaClient(
+    testDatabaseUrl(),
+    undefined,
+    undefined,
+    EMBED_SESSION_POOL_MAX,
+  );
+  const sandboxClient = createFixturePrismaClient(
+    sandboxTestDatabaseUrl(),
+    undefined,
+    undefined,
+    EMBED_SESSION_POOL_MAX,
+  );
 
   const clientFor = (environment: EmbedSessionDbEnvironment): PrismaClient =>
     environment === 'production' ? productionClient : sandboxClient;

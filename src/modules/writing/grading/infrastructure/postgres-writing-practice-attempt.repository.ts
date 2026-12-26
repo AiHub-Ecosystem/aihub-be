@@ -4,8 +4,8 @@ import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
+  InsertPracticeAttemptInput,
   PracticeAttemptPosition,
-  SessionAttemptWindow,
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
@@ -51,7 +51,7 @@ const LOCK_EXERCISE_FOR_SESSION_ATTEMPT_SQL = `
 `;
 
 const COUNT_SESSION_ATTEMPTS_SINCE_SQL = `
-  SELECT COUNT(*)::int AS count, MIN(server_receipt_time) AS oldest_in_window
+  SELECT CASE WHEN COUNT(*) >= $3 THEN MIN(server_receipt_time) END AS oldest_in_window
   FROM (
     SELECT server_receipt_time
     FROM writing_practice_attempts
@@ -119,21 +119,17 @@ export class PostgresWritingPracticeAttemptRepository
     exerciseId: string,
     since: Date,
     limit: number,
-  ): Promise<SessionAttemptWindow> {
+  ): Promise<Date | null> {
     const client = transaction as Prisma.TransactionClient;
     const rows = await client.$queryRawUnsafe<
-      { count: number; oldest_in_window: Date | null }[]
+      { oldest_in_window: Date | null }[]
     >(COUNT_SESSION_ATTEMPTS_SINCE_SQL, exerciseId, since, limit);
-    const row = rows[0];
-    return {
-      count: Number(row?.count ?? 0),
-      oldestInWindow: row?.oldest_in_window ?? null,
-    };
+    return rows[0]?.oldest_in_window ?? null;
   }
 
   async insertAttempt(
     transaction: unknown,
-    attempt: StoredPracticeAttempt,
+    attempt: InsertPracticeAttemptInput,
   ): Promise<void> {
     const client = transaction as Prisma.TransactionClient;
     const inserted = await client.$queryRawUnsafe<{ attempt_id: string }[]>(
@@ -159,7 +155,7 @@ export class PostgresWritingPracticeAttemptRepository
       attempt.completedAt,
       attempt.serverReceiptTime,
       attempt.status,
-      attempt.fromEmbedSession === true,
+      attempt.fromEmbedSession,
     );
     if (inserted.length > 0) return;
     const existing = await client.writingPracticeAttempt.findUnique({
@@ -171,7 +167,7 @@ export class PostgresWritingPracticeAttemptRepository
       existing.environment !== attempt.environment ||
       existing.organizationId !== attempt.organizationId ||
       existing.endUserId !== attempt.endUserId ||
-      existing.fromEmbedSession !== (attempt.fromEmbedSession === true) ||
+      existing.fromEmbedSession !== attempt.fromEmbedSession ||
       canonicalJson(existing.answers) !== canonicalJson(attempt.answers) ||
       canonicalJson(existing.verifiedScore) !==
         canonicalJson(

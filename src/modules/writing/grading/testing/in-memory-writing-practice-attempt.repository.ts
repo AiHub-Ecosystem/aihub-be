@@ -1,8 +1,8 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type {
+  InsertPracticeAttemptInput,
   PracticeAttemptPosition,
-  SessionAttemptWindow,
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
@@ -13,7 +13,7 @@ import { countRowsByEndUser } from './count-rows-by-end-user';
 export class InMemoryWritingPracticeAttemptRepository
   implements WritingPracticeAttemptRepositoryPort
 {
-  private readonly byId = new Map<string, StoredPracticeAttempt>();
+  private readonly byId = new Map<string, InsertPracticeAttemptInput>();
   private clock = new Date('2026-12-15T06:00:01.000Z');
   private readonly missingSessionExercises = new Set<string>();
 
@@ -38,12 +38,12 @@ export class InMemoryWritingPracticeAttemptRepository
     exerciseId: string,
     since: Date,
     limit: number,
-  ): Promise<SessionAttemptWindow> {
+  ): Promise<Date | null> {
     const recent = [...this.byId.values()]
       .filter(
         (attempt) =>
           attempt.exerciseId === exerciseId &&
-          attempt.fromEmbedSession === true &&
+          attempt.fromEmbedSession &&
           Date.parse(attempt.serverReceiptTime) > since.getTime(),
       )
       .sort(
@@ -53,11 +53,11 @@ export class InMemoryWritingPracticeAttemptRepository
       )
       .slice(0, limit);
     const oldest = recent[recent.length - 1];
-    return Promise.resolve({
-      count: recent.length,
-      oldestInWindow:
-        oldest === undefined ? null : new Date(oldest.serverReceiptTime),
-    });
+    return Promise.resolve(
+      recent.length >= limit && oldest !== undefined
+        ? new Date(oldest.serverReceiptTime)
+        : null,
+    );
   }
 
   now(): Promise<Date> {
@@ -68,11 +68,11 @@ export class InMemoryWritingPracticeAttemptRepository
     return this.byId.size;
   }
 
-  attemptById(attemptId: string): StoredPracticeAttempt | undefined {
+  attemptById(attemptId: string): InsertPracticeAttemptInput | undefined {
     const found = this.byId.get(attemptId);
     return found === undefined
       ? undefined
-      : (JSON.parse(JSON.stringify(found)) as StoredPracticeAttempt);
+      : (JSON.parse(JSON.stringify(found)) as InsertPracticeAttemptInput);
   }
 
   clear(): void {
@@ -81,7 +81,7 @@ export class InMemoryWritingPracticeAttemptRepository
 
   insertAttempt(
     _transaction: unknown,
-    attempt: StoredPracticeAttempt,
+    attempt: InsertPracticeAttemptInput,
   ): Promise<void> {
     const existing = this.byId.get(attempt.attemptId);
     if (
@@ -92,7 +92,7 @@ export class InMemoryWritingPracticeAttemptRepository
     }
     this.byId.set(
       attempt.attemptId,
-      JSON.parse(JSON.stringify(attempt)) as StoredPracticeAttempt,
+      JSON.parse(JSON.stringify(attempt)) as InsertPracticeAttemptInput,
     );
     return Promise.resolve();
   }
@@ -130,7 +130,7 @@ export class InMemoryWritingPracticeAttemptRepository
       ordered
         .slice(0, limit)
         .map(
-          (attempt) =>
+          ({ fromEmbedSession: _fromEmbedSession, ...attempt }) =>
             JSON.parse(JSON.stringify(attempt)) as StoredPracticeAttempt,
         ),
     );

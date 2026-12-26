@@ -43,6 +43,7 @@ function attempt(
     attemptId,
     exerciseId: EXERCISE_ID,
     answersFormat: 'by-question-number' as const,
+    fromEmbedSession: false,
     answers: { '1': 'increases' },
     reportedScore: { correctCount: 1, total: 1 },
     verifiedScore: { correctCount: 1, total: 1 },

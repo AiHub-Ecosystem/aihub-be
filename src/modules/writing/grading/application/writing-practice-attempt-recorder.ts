@@ -169,34 +169,11 @@ export class WritingPracticeAttemptRecorder {
             // decision 16).
             const serverReceiptTime = await this.attempts.now(transaction);
             if (embedSession) {
-              const window = await this.attempts.countSessionAttemptsSince(
+              await this.enforceSessionAttemptLimit(
                 transaction,
                 exerciseId,
-                new Date(
-                  serverReceiptTime.getTime() - EMBED_SESSION_ATTEMPT_WINDOW_MS,
-                ),
-                EMBED_SESSION_ATTEMPT_LIMIT,
+                serverReceiptTime,
               );
-              if (window.count >= EMBED_SESSION_ATTEMPT_LIMIT) {
-                const retryAfterMs =
-                  window.oldestInWindow === null
-                    ? EMBED_SESSION_ATTEMPT_WINDOW_MS
-                    : Math.max(
-                        1,
-                        Math.ceil(
-                          window.oldestInWindow.getTime() +
-                            EMBED_SESSION_ATTEMPT_WINDOW_MS -
-                            serverReceiptTime.getTime(),
-                        ),
-                      );
-                recordRejected('rate_limit');
-                throw new AppError({
-                  code: 'RATE_LIMITED',
-                  message: 'Writing embed session attempt limit exceeded',
-                  retryable: true,
-                  retryAfterMs,
-                });
-              }
             }
             const response: PracticeAttemptResponseData = {
               ...verified,
@@ -380,6 +357,35 @@ export class WritingPracticeAttemptRecorder {
           ? { aggregate: verification.aggregateTenths / 10 }
           : null,
     };
+  }
+
+  private async enforceSessionAttemptLimit(
+    transaction: unknown,
+    exerciseId: string,
+    serverReceiptTime: Date,
+  ): Promise<void> {
+    const oldestInWindow = await this.attempts.countSessionAttemptsSince(
+      transaction,
+      exerciseId,
+      new Date(serverReceiptTime.getTime() - EMBED_SESSION_ATTEMPT_WINDOW_MS),
+      EMBED_SESSION_ATTEMPT_LIMIT,
+    );
+    if (oldestInWindow === null) return;
+    const retryAfterMs = Math.max(
+      1,
+      Math.ceil(
+        oldestInWindow.getTime() +
+          EMBED_SESSION_ATTEMPT_WINDOW_MS -
+          serverReceiptTime.getTime(),
+      ),
+    );
+    recordRejected('rate_limit');
+    throw new AppError({
+      code: 'RATE_LIMITED',
+      message: 'Writing embed session attempt limit exceeded',
+      retryable: true,
+      retryAfterMs,
+    });
   }
 
   /** A stored or replayed result must carry the receipt time. */

@@ -18,25 +18,31 @@ const OPERATION_TIMEOUT_BY_PATH: ReadonlyMap<string, number> = new Map(
 );
 const OPERATION_TIMEOUTS = operationEntries().map(([, operation]) => operation);
 
+// tsconfig.scripts.json omits exactOptionalPropertyTypes, so `'timeoutMs' in route`
+// keeps `undefined` in that project while tsconfig.json narrows it to `number`.
+function timedRoute(
+  method: string,
+  path: string,
+  timeoutMs: number | undefined,
+): { method: string; path: RegExp; timeoutMs: number | undefined } {
+  return {
+    method,
+    path: new RegExp(`^${path.replace(/:[^/]+/g, '[^/]+')}$`),
+    timeoutMs,
+  };
+}
+
 const TIMED_ROUTES = [
   ...publicRouteEntries().flatMap(([routeId, route]) =>
     'timeoutMs' in route
-      ? compatibleRoutePaths(routeId).map((path) => ({
-          method: route.method,
-          path: new RegExp(`^${path.replace(/:[^/]+/g, '[^/]+')}$`),
-          timeoutMs: route.timeoutMs,
-        }))
+      ? compatibleRoutePaths(routeId).map((path) =>
+          timedRoute(route.method, path, route.timeoutMs),
+        )
       : [],
   ),
   ...Object.values(WRITING_EMBED_SESSION_ROUTES).flatMap((route) =>
     'timeoutMs' in route
-      ? [
-          {
-            method: route.method,
-            path: new RegExp(`^${route.path.replace(/:[^/]+/g, '[^/]+')}$`),
-            timeoutMs: route.timeoutMs,
-          },
-        ]
+      ? [timedRoute(route.method, route.path, route.timeoutMs)]
       : [],
   ),
 ];

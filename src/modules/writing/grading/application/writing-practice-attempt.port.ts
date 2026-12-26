@@ -8,13 +8,12 @@ import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/dom
 export type StoredPracticeAttempt = PracticeAttemptRecord &
   WritingPracticeExerciseOwner & {
     readonly answersFormat: 'by-question-number';
-    readonly fromEmbedSession?: boolean;
   };
 
-export interface SessionAttemptWindow {
-  readonly count: number;
-  readonly oldestInWindow: Date | null;
-}
+/** Attempt write input: callers must state whether the attempt came from an embed session. */
+export type InsertPracticeAttemptInput = StoredPracticeAttempt & {
+  readonly fromEmbedSession: boolean;
+};
 
 /** One keyset position in the newest-first attempt history. */
 export interface PracticeAttemptPosition {
@@ -29,7 +28,7 @@ export interface WritingPracticeAttemptRepositoryPort {
    */
   insertAttempt(
     transaction: unknown,
-    attempt: StoredPracticeAttempt,
+    attempt: InsertPracticeAttemptInput,
   ): Promise<void>;
   /**
    * At most `limit` attempts of one owner and exercise, newest-first by the
@@ -67,15 +66,16 @@ export interface WritingPracticeAttemptRepositoryPort {
     exerciseId: string,
   ): Promise<boolean>;
   /**
-   * Counts up to `limit` newest embed-session attempts for one exercise
-   * strictly newer than `since`, returning the oldest timestamp among them.
+   * Inspects up to `limit` newest embed-session attempts for one exercise
+   * strictly newer than `since`. Returns the oldest timestamp among them when
+   * at least `limit` exist (the limit is reached), otherwise `null`.
    */
   countSessionAttemptsSince(
     transaction: unknown,
     exerciseId: string,
     since: Date,
     limit: number,
-  ): Promise<SessionAttemptWindow>;
+  ): Promise<Date | null>;
   /**
    * The database clock, read inside the same transaction as the grade rows,
    * so the submission boundary and the grade commit times are comparable.
