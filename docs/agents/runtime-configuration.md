@@ -22,11 +22,6 @@ set the corresponding `AIHUB_SANDBOX_SPEAKING_JOB_*` deployment values in
 `.env.production`; Compose maps them to the canonical runtime names in both
 Sandbox slots, allowing independent calibration.
 
-Writing embed sessions use `AIHUB_WRITING_EMBED_SESSIONS_ENABLED` for
-Production and `AIHUB_SANDBOX_WRITING_EMBED_SESSIONS_ENABLED` for Sandbox in
-Compose. Both default to off; a disabled tier returns `403` for session
-creation and refuses token-authenticated session calls.
-
 The initial 300 seconds is an assumption based on the question-grading timeout,
 not a measured p95. After two weeks of available job-duration metrics, review
 each Environment separately and manually set the bounds to
@@ -40,6 +35,13 @@ overlap can exceed the bounds; rollback removes the guarantee while preserving
 accepted-job processing. Lowering limits does not cancel jobs. No database
 constraint prevents older writers from inserting. This describes release
 conditions and does not authorize deployment.
+
+## Writing embed sessions (#2594)
+
+Writing embed sessions use `AIHUB_WRITING_EMBED_SESSIONS_ENABLED` for
+Production and `AIHUB_SANDBOX_WRITING_EMBED_SESSIONS_ENABLED` for Sandbox in
+Compose. Both default to off; a disabled tier returns `403` for session
+creation and refuses token-authenticated session calls.
 
 ## Process-pressure refusal thresholds (#2424)
 

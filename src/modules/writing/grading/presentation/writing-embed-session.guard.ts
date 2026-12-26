@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import {
   RATE_LIMITER,
@@ -84,8 +85,10 @@ export class WritingEmbedSessionGuard implements CanActivate {
     if (
       key.organizationId !== session.organizationId ||
       !key.scopes.includes('writing.exercise')
-    )
+    ) {
+      recordRejected('auth');
       throw this.sessions.unauthorizedSession();
+    }
 
     const embed = await this.configs.findByEmbedId(session.embedId);
     if (
@@ -117,7 +120,8 @@ export class WritingEmbedSessionGuard implements CanActivate {
       apiKeyId: `writing-embed-session:${session.tokenHash}`,
       rateLimitRpm: 30,
     });
-    if (!sessionLimit.allowed)
+    if (!sessionLimit.allowed) {
+      recordRejected('rate_limit');
       throw new AppError({
         code: 'RATE_LIMITED',
         message: 'Rate limit exceeded',
@@ -126,6 +130,7 @@ export class WritingEmbedSessionGuard implements CanActivate {
           ? {}
           : { retryAfterMs: sessionLimit.retryAfterMs }),
       });
+    }
     request.aihubAuth = key;
     request.aihubWritingEmbedSession = session;
     return true;

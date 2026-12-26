@@ -371,11 +371,12 @@ must provide deployment evidence before these facts can be marked verified.
 
 Writing embed sessions (#2594) retain the learner and exercise binding, the
 parent origin, and hashes of the session token and creating API key in each
-Environment runtime database for at most four hours. Learner erasure has an
-erasure fence while the exercise step deletes the owning exercise; the foreign
-key cascade removes its sessions in both Production and Sandbox. The existing
-daily `idempotency-cleanup` job removes expired rows in both runtime databases.
-The token itself is returned once in the iframe URL and is not persisted.
+Environment runtime database. Tokens expire after four hours, and expired rows
+wait for the daily `idempotency-cleanup` job, so a row can remain for up to
+about 28 hours in either runtime database. Learner erasure has an erasure fence
+while the exercise step deletes the owning exercise; the foreign key cascade
+removes its sessions in both Production and Sandbox. The token itself is
+returned once in the iframe URL and is not persisted.
 
 ## At-rest status and access
 

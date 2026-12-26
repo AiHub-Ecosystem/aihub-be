@@ -40,10 +40,6 @@ export class WritingEmbedSessions {
     readonly parentOrigin?: string;
   }): Promise<{ iframe_url: string; exercise_id: string; expires_at: string }> {
     this.requireEnabled();
-    if (!isWritingEmbedEnvironment(input.owner.environment))
-      throw internalError(
-        'Writing embed sessions require a Production or Sandbox environment',
-      );
     const exercise = await this.snapshots.get(input.owner, input.exerciseId);
     if (!isObjectiveExerciseType(exercise.meta.type)) {
       throw new AppError({
@@ -53,10 +49,10 @@ export class WritingEmbedSessions {
         retryable: false,
       });
     }
-    const config = await this.configs.findConfig(
-      input.owner.organizationId,
-      input.owner.environment,
-    );
+    const environment = input.owner.environment;
+    const config = isWritingEmbedEnvironment(environment)
+      ? await this.configs.findConfig(input.owner.organizationId, environment)
+      : undefined;
     const parent =
       input.parentOrigin ??
       (config?.origins.length === 1 ? config.origins[0] : undefined);

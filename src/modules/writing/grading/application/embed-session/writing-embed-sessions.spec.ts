@@ -194,16 +194,27 @@ describe('Writing embed session creation and learner view', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('rejects a non-Writing environment before looking up the exercise', async () => {
-    const { service, snapshots } = createService();
-    await expect(
-      service.create({
+  it('returns 400 naming parent_origin for a non-Writing environment', async () => {
+    const { service, configs, inserted } = createService();
+    let error: unknown;
+    try {
+      await service.create({
         owner: { ...owner, environment: 'development' },
         apiKeyHash: 'ab'.repeat(32),
         exerciseId,
-      }),
-    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
-    expect(snapshots.get).not.toHaveBeenCalled();
+      });
+    } catch (caught: unknown) {
+      error = caught;
+    }
+    if (!(error instanceof AppError))
+      throw new Error('expected invalid parent_origin error');
+    expect(error.code).toBe('INVALID_REQUEST');
+    expect(error.httpStatus).toBe(400);
+    expect(error.details?.['parent_origin']).toBe(
+      'must name a registered Writing embed origin',
+    );
+    expect(configs.findConfig).not.toHaveBeenCalled();
+    expect(inserted).toHaveLength(0);
   });
 
   it.each([
@@ -236,9 +247,10 @@ describe('Writing embed session creation and learner view', () => {
     const attemptRepository = {
       listForExercise,
     } as unknown as WritingPracticeAttemptRepositoryPort;
+    const get = jest.fn(async () => dataFixture(filename));
     const serviceWithAttempts = new WritingEmbedSessions(
       { findByEmbedId: jest.fn() } as never,
-      { get: jest.fn(async () => dataFixture(filename)) } as never,
+      { get } as never,
       { insert: jest.fn(), find: jest.fn() } as never,
       attemptRepository,
       { enabled: true },
@@ -311,6 +323,7 @@ describe('Writing embed session creation and learner view', () => {
       expect(attempt).not.toHaveProperty('answers');
       expect(attempt).not.toHaveProperty('questions');
     }
+    expect(get).toHaveBeenCalledWith(owner, exerciseId);
     expect(listForExercise).toHaveBeenCalledWith(
       owner,
       exerciseId,

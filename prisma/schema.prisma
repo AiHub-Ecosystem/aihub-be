@@ -1149,7 +1149,7 @@ model WritingEmbedSession {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([expiresAt], map: "writing_embed_sessions_expiry_idx")
-  @@index([organizationId, endUserId], map: "writing_embed_sessions_subject_idx")
+  @@index([exerciseId], map: "writing_embed_sessions_exercise_idx")
   @@map("writing_embed_sessions")
 }
 

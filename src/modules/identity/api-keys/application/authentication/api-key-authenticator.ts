@@ -218,7 +218,10 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
     clientIp?: string,
   ): Promise<AuthenticatedApiKey> {
     if (record?.status !== 'active') {
-      if (clientIp === undefined) throw unauthorized();
+      if (clientIp === undefined) {
+        recordRejected('auth');
+        throw unauthorized();
+      }
       throw await this.invalidCredential(clientIp);
     }
     const now = this.now();
@@ -226,7 +229,10 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       record.expiresAt !== null &&
       record.expiresAt.getTime() <= now.getTime()
     ) {
-      if (clientIp === undefined) throw unauthorized();
+      if (clientIp === undefined) {
+        recordRejected('auth');
+        throw unauthorized();
+      }
       throw await this.invalidCredential(clientIp);
     }
     if (record.organizationStatus !== 'active') {

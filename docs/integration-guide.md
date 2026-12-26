@@ -1915,9 +1915,9 @@ and Environment with your operator (origin registration is an audited
 operator command, at most 20 origins). Learners open
 `GET /embed/writing-micro/v1/?e=<embed_id>&parent=<origin>` in an iframe;
 the entry is served only when `parent` exactly matches a registered origin
-for that configuration, and any other case returns `404`. The browser never
-calls AIHUB directly: messages relay through your backend, which holds the
-API key and calls the routes above.
+for that configuration, and any other case returns `404`. In the relay mode,
+the browser never calls AIHUB directly: messages relay through your backend,
+which holds the API key and calls the routes above.
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that

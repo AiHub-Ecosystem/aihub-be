@@ -37,6 +37,10 @@ import {
   bootTestHttpApplication,
   registerTestHttpApplication,
 } from '../../../../../test/support/http/register-test-http-application';
+import {
+  rejectedAuthCount,
+  rejectedRateLimitCount,
+} from '../../../../../test/support/identity/api-key-authenticator.spec-support';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const token = 'a'.repeat(43);
@@ -625,6 +629,7 @@ describe('Writing embed session route and guard', () => {
   });
 
   it('keeps repeated revoked-key calls at the same 401 session response', async () => {
+    const before = await rejectedAuthCount();
     const harness = guardHarness({
       keyError: new AppError({
         code: 'UNAUTHORIZED',
@@ -641,6 +646,22 @@ describe('Writing embed session route and guard', () => {
       });
     }
     expect(harness.authenticator.authenticateByHash).toHaveBeenCalledTimes(25);
+    // ApiKeyAuthenticator owns counting authenticator refusals; the guard must not double-count them.
+    expect(await rejectedAuthCount()).toBe(before);
+  });
+
+  it('records one auth rejection when the creating key loses writing.exercise', async () => {
+    const before = await rejectedAuthCount();
+    const harness = guardHarness({
+      authenticatedKey: { ...key, scopes: [] },
+    });
+    await expect(
+      harness.guard.canActivate(contextFor(harness.request)),
+    ).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+      message: 'Writing embed session is unavailable',
+    });
+    expect(await rejectedAuthCount()).toBe(before + 1);
   });
 
   it('refuses an off tier, uses only Authorization, reauthenticates the key hash, then spends the session limit', async () => {
@@ -677,6 +698,7 @@ describe('Writing embed session route and guard', () => {
   });
 
   it('reports the session limit Retry-After before the Organization guard can run', async () => {
+    const before = await rejectedRateLimitCount();
     const harness = guardHarness({
       rateDecisions: [{ allowed: false, retryAfterMs: 5_000 }],
     });
@@ -684,6 +706,7 @@ describe('Writing embed session route and guard', () => {
       harness.guard.canActivate(contextFor(harness.request)),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED', retryAfterMs: 5_000 });
     expect(harness.limiter.consume).toHaveBeenCalledTimes(1);
+    expect(await rejectedRateLimitCount()).toBe(before + 1);
   });
 
   it('passes an API-key lookup limit through as a retryable rate limit', async () => {

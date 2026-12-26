@@ -116,6 +116,7 @@ describe('ApiKeyAuthenticator', () => {
   });
 
   it('does not record repeated failures for a revoked Sandbox key', async () => {
+    const before = await rejectedAuthCount();
     const sandbox = createAuthenticator({
       ...activeRecord,
       allowedEnvironments: ['sandbox'],
@@ -132,6 +133,7 @@ describe('ApiKeyAuthenticator', () => {
       ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     }
 
+    expect(await rejectedAuthCount()).toBe(before + 25);
     expect(sandbox.failures.sandboxLookups).toBe(0);
     expect(sandbox.failures.getCalls).toBe(0);
     expect(sandbox.failures.recordFailureCalls).toBe(0);
@@ -163,6 +165,7 @@ describe('ApiKeyAuthenticator', () => {
   ])(
     'revalidates the stored key when it is $name without IP counters',
     async ({ record, code }) => {
+      const before = await rejectedAuthCount();
       const sandbox = createAuthenticator(record);
       await expect(
         sandbox.authenticator.authenticateByHash({
@@ -170,6 +173,7 @@ describe('ApiKeyAuthenticator', () => {
           environment: 'sandbox',
         }),
       ).rejects.toMatchObject({ code });
+      expect(await rejectedAuthCount()).toBe(before + 1);
       expect(sandbox.failures.getCalls).toBe(0);
       expect(sandbox.failures.recordFailureCalls).toBe(0);
       expect(sandbox.failures.sandboxLookups).toBe(0);

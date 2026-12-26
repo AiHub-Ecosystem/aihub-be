@@ -4,7 +4,7 @@ import { runIdempotencyCleanupCommand } from '@/cli/sweeps/idempotency-cleanup';
 import { hashOpaqueToken } from '@/common/security/opaque-token-issuer';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
-import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-session.repository';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
@@ -73,10 +73,7 @@ function makeSessions(environment: 'production' | 'sandbox') {
     {
       findConfig: async () => embedConfig,
     } as never,
-    {
-      get: async (owner: WritingPracticeExerciseOwner, exerciseId: string) =>
-        await exercises.findByIdForOwner(owner, exerciseId),
-    } as never,
+    new WritingPracticeExerciseSnapshots(exercises),
     sessions,
     attempts,
     { enabled: true },
@@ -260,7 +257,7 @@ describe('Writing embed sessions (real Production and Sandbox runtime databases)
       const otherToken = rawToken(other.iframe_url);
       const erasedOwnerExpiredToken = rawToken(expired.iframe_url);
       await poolFor(environment).query(
-        "UPDATE writing_embed_sessions SET expires_at = now() - interval '1 second' WHERE token_hash = $1",
+        "UPDATE writing_embed_sessions SET created_at = now() - interval '5 hours', expires_at = now() - interval '1 second' WHERE token_hash = $1",
         [hashOpaqueToken(erasedOwnerExpiredToken)],
       );
 

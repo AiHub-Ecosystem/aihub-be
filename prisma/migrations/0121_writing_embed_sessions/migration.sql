@@ -16,4 +16,6 @@ CREATE TABLE writing_embed_sessions (
 );
 
 CREATE INDEX writing_embed_sessions_expiry_idx ON writing_embed_sessions (expires_at);
-CREATE INDEX writing_embed_sessions_subject_idx ON writing_embed_sessions (organization_id, end_user_id);
+-- The exercise_id foreign key is checked on every exercise delete; this
+-- index covers its referencing column for the erasure cascade.
+CREATE INDEX writing_embed_sessions_exercise_idx ON writing_embed_sessions (exercise_id);
