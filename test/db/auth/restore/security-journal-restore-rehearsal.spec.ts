@@ -56,8 +56,8 @@ function afterObservations(index: number): Record<string, unknown> {
   return value;
 }
 
-function entryId(name: string): string {
-  const ids = observations(0)['entryIds'];
+function entryId(name: string, groupIndex = 0): string {
+  const ids = observations(groupIndex)['entryIds'];
   if (typeof ids !== 'object' || ids === null || Array.isArray(ids)) {
     throw new Error('group entry ids are missing');
   }
@@ -65,6 +65,12 @@ function entryId(name: string): string {
   if (typeof value !== 'string')
     throw new Error(`entry id is missing: ${name}`);
   return value;
+}
+
+function identityOutcome(name: string): void {
+  const id = entryId(name, 1);
+  expect(outcome(rehearsal.previewLines, id)['outcome']).toBe('would_apply');
+  expect(outcome(rehearsal.applyLines, id)['outcome']).toBe('applied');
 }
 
 function groupCase(
@@ -82,7 +88,7 @@ it('API key revocation: authentication works before replay and is refused after'
   const before = groupCase(observations(0), 'keyRevoked');
   const after = groupCase(afterObservations(0), 'keyRevoked');
   expect(before['key']).toBe(true);
-  expect(after['key']).toBe(false);
+  expect(after['key']).toBe('UNAUTHORIZED');
   expect(
     outcome(rehearsal.previewLines, entryId('keyRevoked'))['outcome'],
   ).toBe('would_apply');
@@ -108,7 +114,7 @@ it('demotion: the admin read is authorized before and refused after while member
   const before = groupCase(observations(0), 'adminDemoted');
   const after = groupCase(afterObservations(0), 'adminDemoted');
   expect(before['adminCanList']).toBe(true);
-  expect(after['adminCanList']).toBe(false);
+  expect(after['adminCanList']).toBe('FORBIDDEN');
   expect(after['demotedAdminMembership']).toMatchObject({
     kind: 'active',
     membership: { role: 'member' },
@@ -175,7 +181,7 @@ it('suspension: the API request is admitted before replay and refused after', ()
   const before = groupCase(observations(0), 'suspended');
   const after = groupCase(afterObservations(0), 'suspended');
   expect(before['accessKey']).toBe(true);
-  expect(after['accessKey']).toBe(false);
+  expect(after['accessKey']).toBe('FORBIDDEN');
   expect(outcome(rehearsal.previewLines, entryId('suspended'))['outcome']).toBe(
     'would_apply',
   );
@@ -232,7 +238,9 @@ it('every rehearsal Organization retains an active owner with an active account'
     unknown
   >[];
   expect(
-    ownerRows.map((owner) => String(owner['organization_id'])).sort(),
+    [
+      ...new Set(ownerRows.map((owner) => String(owner['organization_id']))),
+    ].sort(),
   ).toEqual(
     organizations.map((organization) => String(organization['id'])).sort(),
   );
@@ -245,6 +253,58 @@ it('every rehearsal Organization retains an active owner with an active account'
   ).toBe(true);
 });
 
+it('retires signing key K1 and accepts replacement K2', () => {
+  const before = groupCase(observations(1), 'retired');
+  const after = groupCase(afterObservations(1), 'retired');
+  expect(before).toEqual({
+    oldKey: 'accepted',
+    newKey: 'INVALID_USER_IDENTITY',
+  });
+  expect(after).toEqual({
+    oldKey: 'INVALID_USER_IDENTITY',
+    newKey: 'accepted',
+  });
+  identityOutcome('retired');
+});
+
+it('disables the identity configuration and refuses its assertion', () => {
+  expect(observations(1)['disabled']).toBe('accepted');
+  expect(afterObservations(1)['disabled']).toBe('INVALID_USER_IDENTITY');
+  identityOutcome('disabled');
+});
+
+it('releases Organization A issuer and transfers the claim to Organization B', () => {
+  expect(observations(1)['issuerA']).toBe('accepted');
+  expect(observations(1)['issuerB']).toBe('INVALID_USER_IDENTITY');
+  expect(afterObservations(1)['issuerA']).toBe('INVALID_USER_IDENTITY');
+  expect(afterObservations(1)['issuerB']).toBe('accepted');
+  identityOutcome('issuerRelease');
+  identityOutcome('issuerClaim');
+});
+
+it('leaves an untouched Organization and issuer usable', () => {
+  expect(observations(1)['untouched']).toBe('accepted');
+  expect(afterObservations(1)['untouched']).toBe('accepted');
+});
+
+it('ignores surviving retired-key JWKS cache entries after the version-margin replay', () => {
+  const before = groupCase(observations(1), 'cache');
+  const after = groupCase(afterObservations(1), 'cache');
+  expect(before).toMatchObject({
+    retired: 'accepted',
+    cacheFetchesForRetiredKey: 0,
+  });
+  expect(after).toMatchObject({
+    retired: 'INVALID_USER_IDENTITY',
+  });
+  expect(groupCase(afterObservations(1), 'retired')).toEqual({
+    oldKey: 'INVALID_USER_IDENTITY',
+    newKey: 'accepted',
+  });
+  expect(after['version']).toBe('1000041');
+  identityOutcome('retired');
+});
+
 it('previews without changing snapshot rows and reports exact outcomes and summaries', () => {
   expect(rehearsal.afterPreview).toEqual(rehearsal.before);
   expect(summary(rehearsal.previewLines)).toEqual({
@@ -254,7 +314,7 @@ it('previews without changing snapshot rows and reports exact outcomes and summa
     cancelled: 1,
     nothing_to_do: 1,
     applied: 0,
-    would_apply: 5,
+    would_apply: 9,
     already_satisfied: 0,
     absent: 0,
     unresolved: 1,
@@ -269,7 +329,7 @@ it('previews without changing snapshot rows and reports exact outcomes and summa
     held: 1,
     cancelled: 1,
     nothing_to_do: 1,
-    applied: 5,
+    applied: 9,
     would_apply: 0,
     already_satisfied: 0,
     absent: 0,
@@ -285,7 +345,7 @@ it('holds every settled entry on the second run without changing rows', () => {
   expect(summary(rehearsal.secondApplyLines)).toEqual({
     event: 'security_journal_reapply',
     mode: 'apply',
-    held: 6,
+    held: 10,
     cancelled: 1,
     nothing_to_do: 1,
     applied: 0,

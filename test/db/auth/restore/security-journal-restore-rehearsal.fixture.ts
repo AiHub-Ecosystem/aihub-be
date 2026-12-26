@@ -17,6 +17,7 @@ import {
   releaseTenantIsolationTestRoles,
   resetTenantIsolationTestRolePrivileges,
 } from '../../shared/tenant-isolation-test-roles';
+import { identityRehearsalGroup } from './security-journal-restore-rehearsal-identity';
 import { organizationRehearsalGroup } from './security-journal-restore-rehearsal-organization';
 
 const RESTORE_POINT = '2026-12-20T09:00:00.000Z';
@@ -51,6 +52,7 @@ export interface RehearsalGroup {
   perform(live: LiveContext): Promise<void>;
   /** What a request would see on restored, before and after apply. */
   observe(restored: RestoredContext): Promise<Record<string, unknown>>;
+  cleanup?(): Promise<void>;
 }
 
 async function resetRuntimePrivileges(databaseName: string): Promise<void> {
@@ -69,29 +71,47 @@ async function resetRuntimePrivileges(databaseName: string): Promise<void> {
 }
 
 async function snapshot(database: OwnedDatabase) {
-  const [organizations, members, keys, audits, journal] = await Promise.all([
-    database.pool.query('SELECT id, status FROM organizations'),
-    database.pool.query(
-      'SELECT organization_id, user_account_id, role, status FROM organization_members',
-    ),
-    database.pool.query(
-      'SELECT id, organization_id, status, revoked_at, last_used_at FROM api_keys',
-    ),
-    database.pool.query(
-      'SELECT organization_id, action, detail FROM organization_audit_events',
-    ),
-    database.pool.query<{
-      id: string;
-      act: string;
-      organization_id: string;
-      user_account_id: string | null;
-      state: Record<string, unknown>;
-      shipped_at: Date | null;
-    }>(
-      `SELECT id, act, organization_id, user_account_id, state, shipped_at FROM security_journal
+  const [organizations, members, keys, audits, journal, identityConfigs] =
+    await Promise.all([
+      database.pool.query('SELECT id, status FROM organizations'),
+      database.pool.query(
+        'SELECT organization_id, user_account_id, role, status FROM organization_members',
+      ),
+      database.pool.query(
+        'SELECT id, organization_id, status, revoked_at, last_used_at FROM api_keys',
+      ),
+      database.pool.query(
+        'SELECT organization_id, action, detail FROM organization_audit_events',
+      ),
+      database.pool.query<{
+        id: string;
+        act: string;
+        organization_id: string;
+        user_account_id: string | null;
+        state: Record<string, unknown>;
+        shipped_at: Date | null;
+      }>(
+        `SELECT id, act, organization_id, user_account_id, state, shipped_at FROM security_journal
        `,
-    ),
-  ]);
+      ),
+      database.pool.query<{
+        organization_id: string;
+        issuer: string;
+        jwks_url: string | null;
+        public_keys_jwks: unknown;
+        allowed_algorithms: string[];
+        max_assertion_ttl_seconds: number;
+        status: string;
+        revision: string;
+        jwks_cache_version: string;
+        issuer_claimed: boolean;
+      }>(
+        `SELECT organization_id, issuer, jwks_url, public_keys_jwks,
+              allowed_algorithms, max_assertion_ttl_seconds, status,
+              revision, jwks_cache_version, issuer_claimed
+       FROM organization_identity_configs`,
+      ),
+    ]);
   const ordered = <T>(rows: T[]): T[] =>
     rows.sort((left, right) =>
       JSON.stringify(left).localeCompare(JSON.stringify(right)),
@@ -102,6 +122,15 @@ async function snapshot(database: OwnedDatabase) {
     keys: ordered(keys.rows),
     audits: ordered(audits.rows),
     journal: ordered(journal.rows),
+    identityConfigs: ordered(identityConfigs.rows),
+    issuerClaims: ordered(
+      identityConfigs.rows
+        .filter((row) => row['issuer_claimed'])
+        .map((row) => ({
+          organization_id: row['organization_id'],
+          issuer: row['issuer'],
+        })),
+    ),
   };
 }
 
@@ -141,7 +170,10 @@ export interface SecurityJournalRestoreRehearsal {
 }
 
 export async function createSecurityJournalRestoreRehearsal(
-  groups: readonly RehearsalGroup[] = [organizationRehearsalGroup],
+  groups: readonly RehearsalGroup[] = [
+    organizationRehearsalGroup,
+    identityRehearsalGroup,
+  ],
 ): Promise<SecurityJournalRestoreRehearsal> {
   const admin = new Client({ connectionString: adminDatabaseUrl() });
   let rolesPrepared = false;
@@ -296,6 +328,7 @@ export async function createSecurityJournalRestoreRehearsal(
         unresolvedSecondApply,
         cleanup: async () => {
           rmSync(markerDirectory, { recursive: true, force: true });
+          for (const group of groups) await group.cleanup?.();
           const releaseAdmin = new Client({
             connectionString: adminDatabaseUrl(),
           });
@@ -312,6 +345,9 @@ export async function createSecurityJournalRestoreRehearsal(
       restoredIdentity?.close(),
       restoredRuntime?.close(),
     ]);
+    await Promise.allSettled(
+      groups.map(async (group) => await group.cleanup?.()),
+    );
     await removeOwnedDatabases().catch(() => undefined);
     if (rolesPrepared) {
       const releaseAdmin = new Client({ connectionString: adminDatabaseUrl() });

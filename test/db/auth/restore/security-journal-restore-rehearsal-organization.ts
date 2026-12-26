@@ -1,3 +1,4 @@
+import { AppError } from '@/common/errors/app-error';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
@@ -50,6 +51,10 @@ async function seedAccount(
   return { id, username };
 }
 
+function uniqueUsername(): string {
+  return `rh_${ulid().slice(-20).toLowerCase()}`;
+}
+
 async function seedKey(
   live: LiveContext,
   organizationId: string,
@@ -79,7 +84,7 @@ function requestContext(organizationId: string, userId: string) {
 async function authenticate(
   restored: RestoredContext,
   credential: { readonly id: string; readonly raw: string },
-): Promise<boolean> {
+): Promise<boolean | string> {
   const repository = new PostgresApiKeyRepository(
     restored.identity,
     restored.identity,
@@ -111,8 +116,9 @@ async function authenticate(
       forceFresh: true,
     });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (error instanceof AppError) return error.code;
+    throw error;
   }
 }
 
@@ -134,7 +140,7 @@ async function canListMembers(
   restored: RestoredContext,
   organizationId: string,
   userId: string,
-): Promise<boolean> {
+): Promise<boolean | string> {
   try {
     await new ListOrganizationMemberships(
       new PostgresOrganizationMembershipRepository(restored.identity),
@@ -146,8 +152,9 @@ async function canListMembers(
       limit: 20,
     });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (error instanceof AppError) return error.code;
+    throw error;
   }
 }
 
@@ -246,18 +253,9 @@ async function seedCase(
 ): Promise<OrganizationCase> {
   const id = `org_rehearsal_${name}_${ulid()}`;
   await insertOrganization(live, id);
-  const removedUser = await seedAccount(
-    live,
-    `rehearsal_${name}_removed_${ulid().slice(0, 8).toLowerCase()}`,
-  );
-  const demotedAdmin = await seedAccount(
-    live,
-    `rehearsal_${name}_admin_${ulid().slice(0, 8).toLowerCase()}`,
-  );
-  const transferredUser = await seedAccount(
-    live,
-    `rehearsal_${name}_owner_${ulid().slice(0, 8).toLowerCase()}`,
-  );
+  const removedUser = await seedAccount(live, uniqueUsername());
+  const demotedAdmin = await seedAccount(live, uniqueUsername());
+  const transferredUser = await seedAccount(live, uniqueUsername());
   const tuples = [
     ...(roles.removed === true ? [[removedUser.id, 'member']] : []),
     ...(roles.demoted === true ? [[demotedAdmin.id, 'admin']] : []),
@@ -374,10 +372,7 @@ async function performOrganizationActs(live: LiveContext): Promise<void> {
   const unavailable = organizations['unavailableTransfer'];
   if (unavailable === undefined)
     throw new Error('unavailable transfer case missing');
-  const lateTarget = await seedAccount(
-    live,
-    `rehearsal_late_owner_${ulid().slice(0, 8).toLowerCase()}`,
-  );
+  const lateTarget = await seedAccount(live, uniqueUsername());
   state.transferTargetAfterClone = lateTarget;
   await live.database.pool.query(
     `INSERT INTO organization_members (organization_id, user_account_id, role, status)
