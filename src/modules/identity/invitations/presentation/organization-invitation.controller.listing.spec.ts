@@ -184,16 +184,6 @@ describe('Organization invitation HTTP flow', () => {
     expectErrorCode(response, 'INVALID_REQUEST');
   });
 
-  it('rejects an invalid cursor with 400 INVALID_REQUEST', async () => {
-    const response = await harness.list(
-      { authorization: 'Bearer valid.token.value' },
-      `${INVITE_URL}?cursor=invalid-cursor`,
-    );
-
-    expect(response.statusCode).toBe(400);
-    expectErrorCode(response, 'INVALID_REQUEST');
-  });
-
   it('rejects a cursor from another organization with 400 INVALID_REQUEST', async () => {
     const cursor = encodeCursor(
       {

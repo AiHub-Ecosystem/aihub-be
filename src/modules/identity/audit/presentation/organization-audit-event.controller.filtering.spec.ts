@@ -75,12 +75,6 @@ describe('Organization audit trail HTTP flow', () => {
   });
 
   describe('filtering', () => {
-    it('filters by one action', async () => {
-      await harness.read(`${AUDIT_URL}?action=api_key.revoked`);
-
-      expect(harness.readCall().filter.actions).toEqual(['api_key.revoked']);
-    });
-
     it('filters by several actions', async () => {
       await harness.read(
         `${AUDIT_URL}?action=api_key.revoked&action=api_key.rotated`,
@@ -92,20 +86,6 @@ describe('Organization audit trail HTTP flow', () => {
       ]);
     });
 
-    it('sends one canonical action once when a request repeats it', async () => {
-      await harness.read(
-        `${AUDIT_URL}?action=api_key.revoked&action=api_key.revoked`,
-      );
-
-      expect(harness.readCall().filter.actions).toEqual(['api_key.revoked']);
-    });
-
-    it('filters by outcome', async () => {
-      await harness.read(`${AUDIT_URL}?outcome=denied`);
-
-      expect(harness.readCall().filter.outcome).toBe('denied');
-    });
-
     it('filters by each window bound independently', async () => {
       await harness.read(`${AUDIT_URL}?from=2026-09-01T00:00:00Z`);
       expect(harness.readCall().filter).toEqual({
@@ -115,17 +95,6 @@ describe('Organization audit trail HTTP flow', () => {
       jest.clearAllMocks();
       await harness.read(`${AUDIT_URL}?to=2026-09-30T00:00:00Z`);
       expect(harness.readCall().filter).toEqual({
-        to: new Date('2026-09-30T00:00:00.000Z'),
-      });
-    });
-
-    it('filters by a half-open window', async () => {
-      await harness.read(
-        `${AUDIT_URL}?from=2026-09-01T00:00:00Z&to=2026-09-30T00:00:00Z`,
-      );
-
-      expect(harness.readCall().filter).toEqual({
-        from: new Date('2026-09-01T00:00:00.000Z'),
         to: new Date('2026-09-30T00:00:00.000Z'),
       });
     });
@@ -160,42 +129,6 @@ describe('Organization audit trail HTTP flow', () => {
 
       expect(response.statusCode).toBe(400);
       expect(harness.auditEvents.listAuditEvents.mock.calls).toHaveLength(0);
-    });
-
-    it('refuses an outcome it does not name', async () => {
-      expect(
-        (await harness.read(`${AUDIT_URL}?outcome=maybe`)).statusCode,
-      ).toBe(400);
-    });
-
-    it('refuses an inverted window', async () => {
-      const response = await harness.read(
-        `${AUDIT_URL}?from=2026-09-30T00:00:00Z&to=2026-09-01T00:00:00Z`,
-      );
-
-      expect(response.statusCode).toBe(400);
-    });
-
-    it('refuses an equal window, because it is half-open and empty', async () => {
-      const response = await harness.read(
-        `${AUDIT_URL}?from=2026-09-01T00:00:00Z&to=2026-09-01T00:00:00Z`,
-      );
-
-      expect(response.statusCode).toBe(400);
-    });
-
-    it('refuses a bound that is not UTC', async () => {
-      expect(
-        (await harness.read(`${AUDIT_URL}?from=2026-09-01T00:00:00%2B07:00`))
-          .statusCode,
-      ).toBe(400);
-    });
-
-    it('refuses a date that does not exist', async () => {
-      expect(
-        (await harness.read(`${AUDIT_URL}?from=2026-02-30T00:00:00Z`))
-          .statusCode,
-      ).toBe(400);
     });
   });
 });

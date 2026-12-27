@@ -85,10 +85,16 @@ describe('ManageOrganizationMembership', () => {
     const membership = membershipWith('owner', 'suspended');
     const manager = new ManageOrganizationMembership(membership);
 
-    await expect(manager.disable(input())).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-    });
+    for (const mutate of [
+      async () => manager.changeRole({ ...input(), role: 'admin' }),
+      async () => manager.disable(input()),
+      async () => manager.transfer(input()),
+    ]) {
+      await expect(mutate()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    expect(membership.changeRole.mock.calls).toHaveLength(0);
     expect(membership.disable.mock.calls).toHaveLength(0);
+    expect(membership.transfer.mock.calls).toHaveLength(0);
   });
 
   it('lets an authorized owner change a role and preserves the result', async () => {
