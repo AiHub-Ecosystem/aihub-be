@@ -115,21 +115,28 @@ token. The second remains true, so this record limits what the credential can do
 12. **Quota and rate.** Session calls use the creating Organization's quota,
     metering and `rate_limit_rpm`. Each session is first limited to 30 requests
     per minute, so one learner cannot use up the Organization's allowance. In
-    Sandbox, calls that do not reach an AI provider (reading the exercise and
-    submitting an attempt) share a separate 120-request-per-minute counter per
-    creating API key across all its sessions; they do not spend that key's
-    5-per-minute Sandbox cap. Only the exercise-read and attempt-submit routes
-    use this bound. Any new session route, including one that reaches a provider,
-    keeps the 5-per-minute cap unless explicitly marked otherwise. Creating a session with the API key also
-    keeps that cap. Production behavior is unchanged.
+    Sandbox, calls that do not reach an AI provider (reading the exercise,
+    submitting an attempt, and reading a question image) share a separate
+    120-request-per-minute counter per creating API key across all its sessions;
+    they do not spend that key's 5-per-minute Sandbox cap. Only those three
+    routes use this bound. Any new session route, including one that reaches a
+    provider, keeps the 5-per-minute cap unless explicitly marked otherwise.
+    Creating a session with the API key also keeps that cap. Production behavior
+    is unchanged.
 13. **Idempotency.** The iframe creates one key per learner action. AIHUB stores it
     under the exercise, so a browser-chosen key cannot match a key the customer
     backend used.
-14. **Images.** The bundle fetches the image with its token and shows it as a
-    `data:` URL, which the current `img-src` already permits. AIHUB serves only
-    charts from its own chart bucket, read by object key. It never fetches
-    another host, so this adds no server-side request risk. Any other image shows
-    a placeholder, and the form that generates an exercise refuses a
+14. **Images.** The learner view reports `has_image` (boolean) and never sends
+    the stored `question_image` URL. The bundle fetches
+    `GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
+    token and shows it as a `data:` URL, which the current `img-src` already
+    permits. AIHUB serves only non-revoked published charts from its own chart
+    bucket for this Environment, matched against `AIHUB_CHART_PUBLIC_BASE_URL`
+    with no credentials, query, or fragment and checked for size (before and
+    while reading), content type, and container signature. It never fetches
+    another host, so this adds no server-side request risk. Any other image
+    (including the shared-bucket sample chart) answers `404` and shows a
+    placeholder, and the form that generates an exercise refuses a
     `reference.image_url` outside the chart host.
 
 ### When a session stops

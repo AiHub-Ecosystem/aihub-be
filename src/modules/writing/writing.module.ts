@@ -62,9 +62,18 @@ import {
   type WritingChartContentType,
   type WritingChartEnvironment,
 } from './chart-uploads/domain/writing-chart-upload';
+import { PostgresWritingChartRevocationCheck } from './chart-uploads/infrastructure/postgres-writing-chart-revocation-check';
 import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
+import { S3WritingChartImageReader } from './chart-uploads/infrastructure/s3-writing-chart-image.reader';
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
+import { WritingEmbedChartImage } from './grading/application/embed-session/writing-embed-chart-image';
+import {
+  WRITING_EMBED_CHART_IMAGE_STORAGE,
+  WRITING_EMBED_CHART_REVOCATION,
+  type WritingEmbedChartImageStoragePort,
+  type WritingEmbedChartRevocationPort,
+} from './grading/application/embed-session/writing-embed-image.port';
 import {
   WRITING_EMBED_SESSION_REPOSITORY,
   type WritingEmbedSessionRepositoryPort,
@@ -105,6 +114,7 @@ import { PostgresWritingPracticeExerciseRepository } from './grading/infrastruct
 import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
 import { CreateWritingEmbedSessionController } from './grading/presentation/create-writing-embed-session.controller';
+import { WritingEmbedSessionImageController } from './grading/presentation/embed-session-image/writing-embed-session-image.controller';
 import { WritingEmbedSessionController } from './grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from './grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
@@ -133,6 +143,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingEmbedController,
     CreateWritingEmbedSessionController,
     WritingEmbedSessionController,
+    WritingEmbedSessionImageController,
     WritingChartUploadController,
   ],
   providers: [
@@ -196,6 +207,47 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         ),
     },
     WritingEmbedSessionGuard,
+    {
+      provide: WRITING_EMBED_CHART_IMAGE_STORAGE,
+      inject: [SEAWEEDFS_S3_CLIENT, appConfig.KEY],
+      useFactory: (
+        client: S3Client | undefined,
+        configuration: ConfigType<typeof appConfig>,
+      ): WritingEmbedChartImageStoragePort =>
+        new S3WritingChartImageReader(client, {
+          environment:
+            configuration.AIHUB_RUNTIME_DATABASE_SCOPE === 'sandbox'
+              ? 'sandbox'
+              : 'production',
+          ...(configuration.SEAWEEDFS_CHART_PUBLIC_BUCKET === undefined
+            ? {}
+            : { publicBucket: configuration.SEAWEEDFS_CHART_PUBLIC_BUCKET }),
+          ...(configuration.AIHUB_CHART_PUBLIC_BASE_URL === undefined
+            ? {}
+            : { publicBaseUrl: configuration.AIHUB_CHART_PUBLIC_BASE_URL }),
+        }),
+    },
+    {
+      provide: WRITING_EMBED_CHART_REVOCATION,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingEmbedChartRevocationPort =>
+        new PostgresWritingChartRevocationCheck(runtime.prisma),
+    },
+    {
+      provide: WritingEmbedChartImage,
+      inject: [
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+        WRITING_EMBED_CHART_IMAGE_STORAGE,
+        WRITING_EMBED_CHART_REVOCATION,
+      ],
+      useFactory: (
+        snapshots: WritingPracticeExerciseSnapshots,
+        storage: WritingEmbedChartImageStoragePort,
+        revocations: WritingEmbedChartRevocationPort,
+      ) => new WritingEmbedChartImage(snapshots, storage, revocations),
+    },
     {
       provide: EraseWritingPracticeExercises,
       inject: [WRITING_PRACTICE_EXERCISE_REPOSITORY],

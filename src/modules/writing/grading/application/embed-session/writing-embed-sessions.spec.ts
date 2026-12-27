@@ -357,7 +357,7 @@ describe('Writing embed session creation and learner view', () => {
           [
             'questions_no',
             'question_text',
-            'question_image',
+            'has_image',
             'options',
             'text_for_annotation',
             'hint',
@@ -394,20 +394,26 @@ describe('Writing embed session creation and learner view', () => {
     );
   });
 
-  it('returns only the canonical public Task 1 sample image URL', async () => {
+  it('exposes only has_image and never leaks the stored question_image URL', async () => {
     const exercise = dataFixture('micro-task1-image.response.json');
     const source = exercise.exercise;
+    const uploadedChartUrl =
+      'https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts/chart_01J00000000000000000000001/published';
     const adjusted = {
       ...exercise,
       exercise: source.map((question, index) =>
-        index === 1
-          ? {
-              ...question,
-              question_image: 'https://s3.wispace.app/ielts-task1/other',
-            }
-          : index === 2
-            ? { ...question, question_image: 'https://images.example/private' }
-            : question,
+        index === 0
+          ? { ...question, question_image: uploadedChartUrl }
+          : index === 1
+            ? { ...question, question_image: TASK1_SAMPLE_IMAGE_URL }
+            : index === 2
+              ? {
+                  ...question,
+                  question_image: 'https://images.example/private',
+                }
+              : index === 3
+                ? { ...question, question_image: null }
+                : { ...question, question_image: '   ' },
       ),
     };
     const serviceWithImage = new WritingEmbedSessions(
@@ -428,11 +434,18 @@ describe('Writing embed session creation and learner view', () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
 
-    expect(view.exercise.exercise[0]?.question_image).toBe(
-      TASK1_SAMPLE_IMAGE_URL,
-    );
-    expect(view.exercise.exercise[1]).not.toHaveProperty('question_image');
-    expect(view.exercise.exercise[2]).not.toHaveProperty('question_image');
+    expect(view.exercise.exercise[0]?.has_image).toBe(true);
+    expect(view.exercise.exercise[1]?.has_image).toBe(true);
+    expect(view.exercise.exercise[2]?.has_image).toBe(true);
+    expect(view.exercise.exercise[3]?.has_image).toBe(false);
+    expect(view.exercise.exercise[4]?.has_image).toBe(false);
+    for (const question of view.exercise.exercise) {
+      expect(question).not.toHaveProperty('question_image');
+    }
+    const serialized = JSON.stringify(view);
+    expect(serialized).not.toContain(uploadedChartUrl);
+    expect(serialized).not.toContain(TASK1_SAMPLE_IMAGE_URL);
+    expect(serialized).not.toContain('https://images.example/private');
   });
 
   it('submits through the session owner and exercise and returns totals only', async () => {

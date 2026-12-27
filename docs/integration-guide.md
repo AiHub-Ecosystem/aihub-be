@@ -1943,12 +1943,19 @@ new-exercise form can generate, meter, and retain a `short_writing` or
 iframe ships (#2596), so Production stays off until then.
 
 In Sandbox, creating an iframe session with your API key remains limited to 5
-requests per minute per key. The iframe's exercise-read and attempt-submit
-calls use the session token and share a separate limit of 120 requests per
-minute per creating API key across all its sessions; each session is also
-limited to 30 requests per minute. Both kinds of calls still use the
+requests per minute per key. The iframe's exercise-read, attempt-submit, and
+question-image calls use the session token and share a separate limit of 120
+requests per minute per creating API key across all its sessions; each session
+is also limited to 30 requests per minute. Both kinds of calls still use the
 Organization's `rate_limit_rpm`. A refused request returns `429 RATE_LIMITED`
 with `Retry-After`. Production limits are unchanged.
+
+In session mode, the learner view reports `has_image` instead of exposing the
+stored `question_image` URL. The iframe loads question images from
+`GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
+session token; AIHUB serves only non-revoked charts from its own chart bucket
+for that Environment (no external host fetch) and returns `404` for any other
+image, including the shared-bucket sample chart.
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that
