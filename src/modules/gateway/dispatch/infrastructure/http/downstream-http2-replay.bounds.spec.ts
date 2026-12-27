@@ -1,12 +1,11 @@
 import {
   createHttp2Harness,
-  describeWithNativeHttp2RefusedStream,
   jsonRequest,
   serializedBody,
 } from '../../../../../../test/support/gateway/downstream-http2-replay.spec-support';
 
 describe('Undici HTTP/2 protocol replays', () => {
-  describeWithNativeHttp2RefusedStream('REFUSED_STREAM replay bounds', () => {
+  describe('REFUSED_STREAM replay bounds', () => {
     it('bounds repeated and mixed protocol refusals', async () => {
       const repeated = createHttp2Harness(['refused', 'refused', 'success']);
       await repeated.ready;
@@ -43,7 +42,8 @@ describe('Undici HTTP/2 protocol replays', () => {
           status: 200,
           body: { ok: true },
         });
-        expect(mixed.attempts).toHaveLength(3);
+        expect(mixed.goawayCount).toBe(1);
+        expect(mixed.attempts).toHaveLength(2);
         expect(mixed.executions).toEqual([serializedBody]);
       } finally {
         await mixed.close();
@@ -89,12 +89,13 @@ describe('Undici HTTP/2 protocol replays', () => {
     const controller = new AbortController();
     const request = jsonRequest(held.client, controller.signal);
     try {
-      await held.waitForStreams(2);
+      await held.waitForStreams(1);
       controller.abort();
       await expect(request).rejects.toMatchObject({
         code: 'AI_SERVICE_TIMEOUT',
       });
-      expect(held.attempts.length).toBeLessThanOrEqual(2);
+      expect(held.goawayCount).toBe(1);
+      expect(held.attempts).toHaveLength(1);
       expect(held.executions).toEqual([]);
     } finally {
       controller.abort();

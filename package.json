@@ -2,7 +2,7 @@
   "name": "aihub-be",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "bun@1.4.5-canary.20261204.1",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "node": ">=22.22.3"
   },

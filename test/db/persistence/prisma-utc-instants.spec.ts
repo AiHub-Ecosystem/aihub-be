@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
 
 import { createPostgresPool } from '@/common/postgres/postgres-pool';
+import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import { parseBillingMonth } from '@/modules/metering/billing/application/billing-statement';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import type { PrismaClient } from '@prisma-client/client';
@@ -286,7 +287,10 @@ async function expectBilling(
   const month = parseBillingMonth('2026-11');
   expect(month.from.toISOString()).toBe('2026-11-01T00:00:00.000Z');
   expect(month.to.toISOString()).toBe('2026-12-01T00:00:00.000Z');
-  const repository = new PostgresBillingStatementRepository(prisma);
+  const repository = new PostgresBillingStatementRepository(
+    prisma,
+    listInternalApiKeyIds,
+  );
   const fixtures = [
     [
       ['A', '2026-10-31T20:00:00Z', false],
