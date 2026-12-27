@@ -1,6 +1,6 @@
 import { Counter } from '@prometheus-io/client';
 
-import { registry } from './metrics';
+import { registry } from '@/common/observability/metrics/metrics';
 
 export type LegalAcceptanceOmissionRoute =
   | 'auth_register'
