@@ -38,9 +38,9 @@ import {
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
 import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
+import { WritingEmbedController } from '@/modules/writing/grading/presentation/origins/writing-embed.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
-import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';

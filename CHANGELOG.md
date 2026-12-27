@@ -9,6 +9,16 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.41.0] - Unreleased
+
+### Added
+
+- Active Organization owners and admins can list, add, and remove Production
+  and Sandbox Writing iframe origins through the Organization management API.
+  Origins are exact and capped at 20 per environment; the 21st returns
+  `409 ORGANIZATION_CREATION_LIMIT_REACHED`, and removal stops existing iframe
+  sessions on that origin (#2625, ADR-0254 decision 28, ADR-0283).
+
 ## [2.40.2] - Unreleased
 
 ### Changed
@@ -93,6 +103,13 @@ out.
 ### Added
 
 - Optional `legal_acceptance` with `terms_of_service_version` and `privacy_policy_version` on registration, and `terms_of_service_version` on Self-serve Organization creation. Current-user responses expose `requires_acceptance`; `POST /me/legal-acceptances` records current versions. Mismatched versions return `409` (`LEGAL_ACCEPTANCE_REQUIRED`) (#737, ADR-0285).
+
+## [1.35.0] - Unreleased
+
+### Added
+
+- The `/v1` Organization Writing iframe origin routes match contract 2.41.0
+  (#2625, ADR-0254 decision 28, ADR-0283).
 
 ## [2.37.0] - Unreleased
 

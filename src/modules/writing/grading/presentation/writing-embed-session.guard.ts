@@ -24,6 +24,7 @@ import { WritingEmbedSessions } from '@/modules/writing/grading/application/embe
 import {
   WRITING_EMBED_CONFIG_REPOSITORY,
   type WritingEmbedConfigRepositoryPort,
+  isValidWritingEmbedOrigin,
 } from '@/modules/writing/grading/application/writing-embed-config.port';
 import {
   type CanActivate,
@@ -109,6 +110,7 @@ export class WritingEmbedSessionGuard implements CanActivate {
       embed === undefined ||
       embed.organizationId !== session.organizationId ||
       embed.environment !== session.environment ||
+      !isValidWritingEmbedOrigin(session.parentOrigin, session.environment) ||
       !embed.origins.includes(session.parentOrigin)
     )
       throw this.sessions.unauthorizedSession();

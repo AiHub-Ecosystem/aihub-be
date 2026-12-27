@@ -5,6 +5,7 @@ import {
   AIHUB_ENVIRONMENT,
   isAihubEnvironment,
 } from '@/common/request-context/aihub-environment';
+import type { OrganizationManagerWriteAuthorityPort } from '@/modules/identity/membership/public/organization-admission';
 import type {
   OrganizationAuditRecorderPort,
   OrganizationAuditStampInput,
@@ -155,6 +156,9 @@ export class PostgresWritingEmbedConfigRepository
     private readonly client: ClosableClient,
     private readonly readClient: PrismaClient,
     private readonly auditRecorder: OrganizationAuditRecorderPort,
+    private readonly managerAuthority: OrganizationManagerWriteAuthorityPort = {
+      isActiveManager: async () => false,
+    },
   ) {}
 
   async addOrigin(
@@ -266,25 +270,51 @@ export class PostgresWritingEmbedConfigRepository
       stamp: OrganizationAuditStampInput,
       config: WritingEmbedConfig | undefined,
     ) => Promise<Result>,
-  ): Promise<Result | { kind: 'actor_invalid' | 'organization_not_found' }> {
+  ): Promise<
+    | Result
+    | {
+        kind:
+          | 'actor_invalid'
+          | 'caller_not_authorized'
+          | 'organization_not_found';
+      }
+  > {
     return organizationTransaction(
       this.client,
       input.organizationId,
       async (transaction) => {
-        const actorId = await this.auditRecorder.findActiveAccountId(
-          transaction,
-          input.actorUsername,
+        const organizationRows = await transaction.$queryRawUnsafe<
+          Record<string, unknown>[]
+        >(
+          'SELECT id, status FROM organizations WHERE id = $1 FOR UPDATE',
+          input.organizationId,
         );
-        if (actorId === undefined) return { kind: 'actor_invalid' as const };
-        const organization = (
-          await transaction.$queryRawUnsafe<Record<string, unknown>[]>(
-            'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
-            input.organizationId,
-          )
-        )[0];
-        if (!isRecord(organization)) {
+        const organization = organizationRows[0];
+        if (!isRecord(organization))
           return { kind: 'organization_not_found' as const };
+
+        if (
+          input.actorUserId !== undefined &&
+          (organization['status'] !== 'active' ||
+            !(await this.managerAuthority.isActiveManager(
+              transaction,
+              input.organizationId,
+              input.actorUserId,
+            )))
+        ) {
+          return { kind: 'caller_not_authorized' as const };
         }
+
+        let actorId = input.actorUserId;
+        if (actorId === undefined && input.actorUsername !== undefined) {
+          actorId = await this.auditRecorder.findActiveAccountId(
+            transaction,
+            input.actorUsername,
+          );
+          if (actorId === undefined) return { kind: 'actor_invalid' as const };
+        }
+        if (actorId === undefined) return { kind: 'actor_invalid' as const };
+
         const row = await transaction.writingEmbedConfig.findFirst({
           where: {
             organizationId: input.organizationId,
@@ -300,7 +330,9 @@ export class PostgresWritingEmbedConfigRepository
             },
             actorId,
             input.occurredAt,
-            'self_declared_operator',
+            input.actorUserId === undefined
+              ? 'self_declared_operator'
+              : 'authenticated_user',
           ),
           row === null ? undefined : toConfig(row),
         );

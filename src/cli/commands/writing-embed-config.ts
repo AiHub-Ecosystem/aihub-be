@@ -101,7 +101,7 @@ export async function runWritingEmbedOriginAddCommand(
     emit(
       'The embed configuration already holds the maximum number of origins.',
     );
-  } else {
+  } else if (result.kind === 'added' || result.kind === 'already_present') {
     emit(
       `embed_id=${result.config.embedId} ${result.kind === 'added' ? 'added' : 'already present'} ${validOrigin}`,
     );
@@ -137,7 +137,7 @@ export async function runWritingEmbedOriginRemoveCommand(
     emit(
       `No Writing embed configuration for organization ${input.organizationId} in ${env}.`,
     );
-  } else {
+  } else if (result.kind === 'removed' || result.kind === 'not_present') {
     emit(
       `embed_id=${result.config.embedId} ${result.kind === 'removed' ? 'removed' : 'not present'} ${validOrigin}`,
     );

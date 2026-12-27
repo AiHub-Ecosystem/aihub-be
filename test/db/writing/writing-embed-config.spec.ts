@@ -3,9 +3,14 @@ import { ulid } from 'ulid';
 
 import { replaySecurityJournalAct } from '@/cli/commands/restore/security-journal-reapply-acts';
 import type { SecurityJournalPayloadRecord } from '@/cli/commands/restore/security-journal-reapply-types';
+import { PostgresOrganizationManagerWriteAuthority } from '@/modules/identity/membership/infrastructure/postgres-organization-manager-write-authority';
 import { PostgresOrganizationAuditRecorder } from '@/modules/identity/shared/infrastructure/postgres-organization-audit-recorder';
 import { PostgresWritingEmbedConfigRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-config.repository';
-import { createTestPool, testDatabaseUrl } from '../shared/database';
+import {
+  createTestPool,
+  testDatabaseUrl,
+  waitForBlockedBy,
+} from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 
 // Embed origin configurations (#2412) live in the control plane, one row per
@@ -29,6 +34,7 @@ beforeAll(() => {
     client,
     client,
     new PostgresOrganizationAuditRecorder(),
+    new PostgresOrganizationManagerWriteAuthority(),
   );
 });
 
@@ -91,6 +97,18 @@ async function replayRemovedOrigin(
     { record, outcome: 'apply', reason: 'test' },
     actorUserAccountId,
     apply,
+  );
+}
+
+async function addManagerMembership(
+  role: 'owner' | 'admin' | 'member',
+  status: 'active' | 'disabled' = 'active',
+) {
+  await pool.query(
+    `INSERT INTO organization_members
+       (organization_id, user_account_id, role, status, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $5)`,
+    [ORGANIZATION_ID, ACTOR_ID, role, status, NOW],
   );
 }
 
@@ -351,6 +369,115 @@ describe('writing embed configurations (real Postgres)', () => {
         },
       },
     ]);
+  });
+
+  it('records the signed-in manager as the audit actor', async () => {
+    await addManagerMembership('owner');
+
+    const result = await repository.addOrigin({
+      ...mutation(ORIGIN),
+      actorUserId: ACTOR_ID,
+    });
+
+    expect(result.kind).toBe('added');
+    const audit = await pool.query<{
+      actor_user_account_id: string;
+      actor_source: string;
+    }>(
+      `SELECT actor_user_account_id, actor_source FROM organization_audit_events
+       WHERE organization_id = $1 AND action = 'organization.writing_embed_origin_added'`,
+      [ORGANIZATION_ID],
+    );
+    expect(audit.rows).toEqual([
+      {
+        actor_user_account_id: ACTOR_ID,
+        actor_source: 'authenticated_user',
+      },
+    ]);
+    const journal = await pool.query<{
+      act: string;
+      state: Record<string, unknown>;
+    }>(
+      `SELECT act, state FROM security_journal
+       WHERE organization_id = $1 AND act = 'writing_embed_origin.added'`,
+      [ORGANIZATION_ID],
+    );
+    expect(journal.rows).toHaveLength(1);
+    expect(journal.rows[0]?.state).toMatchObject({
+      environment: 'production',
+      origin: ORIGIN,
+    });
+  });
+
+  it.each([
+    ['owner', 'active', 'active', 'added'],
+    ['admin', 'active', 'active', 'added'],
+    ['member', 'active', 'active', 'caller_not_authorized'],
+    ['owner', 'disabled', 'active', 'caller_not_authorized'],
+    ['owner', 'active', 'suspended', 'caller_not_authorized'],
+  ] as const)(
+    'applies manager authority for role=%s membership=%s organization=%s',
+    async (role, membershipStatus, organizationStatus, expected) => {
+      await addManagerMembership(role, membershipStatus);
+      if (organizationStatus === 'suspended') {
+        await pool.query('UPDATE organizations SET status = $2 WHERE id = $1', [
+          ORGANIZATION_ID,
+          organizationStatus,
+        ]);
+      }
+      const result = await repository.addOrigin({
+        ...mutation(ORIGIN),
+        actorUserId: ACTOR_ID,
+      });
+      expect(result.kind).toBe(expected);
+    },
+  );
+
+  it('refuses an add that queues behind a committed manager demotion', async () => {
+    await addManagerMembership('admin');
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      const holderPid = await holder
+        .query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        .then(({ rows }) => rows[0]?.pid);
+      await holder.query(
+        'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
+        [ORGANIZATION_ID],
+      );
+      await holder.query(
+        `UPDATE organization_members SET role = 'member'
+         WHERE organization_id = $1 AND user_account_id = $2`,
+        [ORGANIZATION_ID, ACTOR_ID],
+      );
+      const pending = repository.addOrigin({
+        ...mutation(ORIGIN),
+        actorUserId: ACTOR_ID,
+      });
+      if (holderPid === undefined) throw new Error('missing PostgreSQL pid');
+      await waitForBlockedBy(pool, holderPid);
+      await holder.query('COMMIT');
+
+      await expect(pending).resolves.toEqual({ kind: 'caller_not_authorized' });
+      await expect(
+        repository.findConfig(ORGANIZATION_ID, 'production'),
+      ).resolves.toBeUndefined();
+      const audits = await pool.query(
+        `SELECT id FROM organization_audit_events
+         WHERE organization_id = $1 AND action = 'organization.writing_embed_origin_added'`,
+        [ORGANIZATION_ID],
+      );
+      expect(audits.rows).toHaveLength(0);
+      const journal = await pool.query(
+        `SELECT id FROM security_journal
+         WHERE organization_id = $1 AND act = 'writing_embed_origin.added'`,
+        [ORGANIZATION_ID],
+      );
+      expect(journal.rows).toHaveLength(0);
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+    }
   });
 
   it('treats a repeated add as already present without a second audit row', async () => {

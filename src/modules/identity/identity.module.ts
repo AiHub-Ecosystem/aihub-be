@@ -123,6 +123,7 @@ import { InvitationCredentialsModule } from './invitations/invitation-credential
 import { OrganizationInvitationController } from './invitations/presentation/organization-invitation.controller';
 import { ListOrganizationMemberships } from './membership/application/list-organization-memberships';
 import { ManageOrganizationMembership } from './membership/application/manage-organization-membership';
+import { ORGANIZATION_MANAGER_WRITE_AUTHORITY } from './membership/application/organization-manager-write-authority.port';
 import {
   ORGANIZATION_MEMBERSHIP_LIST,
   type OrganizationMembershipListPort,
@@ -135,6 +136,7 @@ import {
   ORGANIZATION_MEMBERSHIP,
   type OrganizationMembershipPort,
 } from './membership/application/organization-membership.port';
+import { PostgresOrganizationManagerWriteAuthority } from './membership/infrastructure/postgres-organization-manager-write-authority';
 import { PostgresOrganizationMembershipRepository } from './membership/infrastructure/postgres-organization-membership.repository';
 import { OrganizationMembershipController } from './membership/presentation/organization-membership.controller';
 import { PostgresApiKeyNearExpiryNotices } from './notifications/infrastructure/postgres-api-key-near-expiry-notices';
@@ -350,6 +352,10 @@ type IdentityTransactionClient = ReturnType<
         client: IdentityTransactionClient,
       ): OrganizationMembershipPort =>
         new PostgresOrganizationMembershipRepository(client),
+    },
+    {
+      provide: ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+      useClass: PostgresOrganizationManagerWriteAuthority,
     },
     {
       provide: ORGANIZATION_MEMBERSHIP_LIST,
@@ -754,6 +760,8 @@ type IdentityTransactionClient = ReturnType<
     ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
     ORGANIZATION_AUDIT_RECORDER,
     ORGANIZATION_MEMBERSHIP,
+    ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+    SandboxManagementGuard,
     USER_IDENTITY_RESOLVER,
     REQUEST_ENVIRONMENT_CONFIG,
   ],
