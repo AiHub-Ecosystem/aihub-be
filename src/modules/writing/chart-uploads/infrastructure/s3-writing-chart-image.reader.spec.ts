@@ -58,31 +58,23 @@ function createReader(
   });
 }
 
-function stubGetAndHead(
+function stubGet(
   contentType: string,
   bytes: Buffer,
   options: {
-    headLength?: number;
-    getContentType?: string;
+    contentLength?: number;
+    responseContentType?: string;
     etag?: string;
     bodyChunks?: readonly Buffer[];
     onDestroy?: () => void;
   } = {},
 ) {
-  const size = options.headLength ?? bytes.byteLength;
+  const size = options.contentLength ?? bytes.byteLength;
   const etag = options.etag ?? '"chart-etag"';
-  return jest.fn(async (raw: unknown) => {
-    const command = raw as {
-      readonly constructor: { readonly name: string };
-      readonly input: Record<string, unknown>;
-    };
-    if (command.constructor.name === 'HeadObjectCommand') {
-      return {
-        ContentType: contentType,
-        ContentLength: size,
-        ETag: etag,
-      };
-    }
+  return jest.fn<
+    Promise<unknown>,
+    [command: { readonly input: Record<string, unknown> }]
+  >(async () => {
     const stream = Readable.from(options.bodyChunks ?? [bytes]);
     if (options.onDestroy !== undefined) {
       const originalDestroy = stream.destroy.bind(stream);
@@ -92,8 +84,7 @@ function stubGetAndHead(
       };
     }
     return {
-      ContentType: options.getContentType ?? contentType,
-      ContentRange: `bytes 0-${size - 1}/${size}`,
+      ContentType: options.responseContentType ?? contentType,
       ContentLength: size,
       ETag: etag,
       Body: stream,
@@ -206,7 +197,7 @@ describe('S3WritingChartImageReader', () => {
   it('reads single-segment ielts-task1 images from the shared bucket in both environments', async () => {
     const bytes = await validImage('png');
     for (const environment of ['sandbox', 'production'] as const) {
-      const send = stubGetAndHead('image/png', bytes);
+      const send = stubGet('image/png', bytes);
       const reader = createReader(send, { environment });
       const result = await reader.readPublishedObject({
         kind: 'shared_task1',
@@ -214,18 +205,14 @@ describe('S3WritingChartImageReader', () => {
         key: SHARED_TASK1_KEY,
       });
       expect(result).toEqual({ contentType: 'image/png', bytes });
-      const commands = send.mock.calls.map(
-        ([raw]) => raw as { readonly input: Record<string, unknown> },
-      );
-      expect(commands).toHaveLength(2);
+      const commands = send.mock.calls.map(([raw]) => raw);
+      expect(commands).toHaveLength(1);
       expect(commands[0]?.input).toMatchObject({
         Bucket: 'ielts-task1',
         Key: SHARED_TASK1_KEY,
       });
-      expect(commands[1]?.input).toMatchObject({
-        Bucket: 'ielts-task1',
-        Key: SHARED_TASK1_KEY,
-      });
+      expect(commands[0]?.input).not.toHaveProperty('Range');
+      expect(commands[0]?.input).not.toHaveProperty('IfMatch');
     }
   });
 
@@ -237,41 +224,50 @@ describe('S3WritingChartImageReader', () => {
     'reads and signature-checks a valid %s chart object',
     async (contentType, format) => {
       const bytes = await validImage(format);
-      const send = stubGetAndHead(contentType, bytes);
+      const send = stubGet(contentType, bytes);
       const reader = createReader(send);
       const result = await reader.readPublishedObject(PUBLISHED_REF);
       expect(result).toEqual({ contentType, bytes });
-      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledTimes(1);
     },
   );
 
   it('refuses oversized objects before reading and while streaming', async () => {
-    const headOnly = jest.fn().mockResolvedValue({
+    const destroyed = jest.fn();
+    const refusedBody = Readable.from([Buffer.from([1])]);
+    const originalDestroy = refusedBody.destroy.bind(refusedBody);
+    refusedBody.destroy = (error?: Error) => {
+      destroyed();
+      return originalDestroy(error);
+    };
+    const refused = jest.fn().mockResolvedValue({
       ContentType: 'image/png',
       ContentLength: WRITING_CHART_MAX_BYTES + 1,
       ETag: '"too-big"',
+      Body: refusedBody,
     });
-    const before = createReader(headOnly);
+    const before = createReader(refused);
     await expect(
       before.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
-    expect(headOnly).toHaveBeenCalledTimes(1);
+    expect(refused).toHaveBeenCalledTimes(1);
+    expect(destroyed).toHaveBeenCalledTimes(1);
 
     const png = await validImage('png');
-    const destroyed = jest.fn();
-    const overflowingSend = stubGetAndHead('image/png', png, {
-      headLength: png.byteLength,
+    const overflowDestroyed = jest.fn();
+    const overflowingSend = stubGet('image/png', png, {
+      contentLength: png.byteLength,
       bodyChunks: [png, Buffer.from([1, 2, 3])],
-      onDestroy: destroyed,
+      onDestroy: overflowDestroyed,
     });
     const whileReading = createReader(overflowingSend);
     await expect(
       whileReading.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
-    expect(destroyed).toHaveBeenCalled();
+    expect(overflowDestroyed).toHaveBeenCalled();
   });
 
-  it('refuses disallowed, mismatched, and spoofed content types', async () => {
+  it('refuses disallowed and signature-spoofed content types', async () => {
     const png = await validImage('png');
     const disallowed = createReader(
       jest.fn().mockResolvedValue({
@@ -284,20 +280,13 @@ describe('S3WritingChartImageReader', () => {
       disallowed.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
 
-    const changedOnGet = createReader(
-      stubGetAndHead('image/png', png, { getContentType: 'image/jpeg' }),
-    );
-    await expect(
-      changedOnGet.readPublishedObject(PUBLISHED_REF),
-    ).resolves.toBeUndefined();
-
-    const spoofedPngAsJpeg = createReader(stubGetAndHead('image/jpeg', png));
+    const spoofedPngAsJpeg = createReader(stubGet('image/jpeg', png));
     await expect(
       spoofedPngAsJpeg.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
 
     const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    const spoofedSvgAsPng = createReader(stubGetAndHead('image/png', svgBytes));
+    const spoofedSvgAsPng = createReader(stubGet('image/png', svgBytes));
     await expect(
       spoofedSvgAsPng.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
@@ -342,48 +331,44 @@ describe('S3WritingChartImageReader', () => {
     });
   });
 
-  it('closes the stream when storage ignores the requested range', async () => {
+  it('closes the stream when response metadata is refused before reading', async () => {
     const png = await validImage('png');
-    const body = Readable.from([png]);
-    const reader = createReader(
-      jest
-        .fn()
-        .mockResolvedValueOnce({
-          ContentType: 'image/png',
-          ContentLength: png.byteLength,
-          ETag: '"chart-etag"',
-        })
-        .mockResolvedValueOnce({
-          ContentType: 'image/png',
-          ContentLength: png.byteLength,
-          ETag: '"chart-etag"',
-          Body: body,
-        }),
-    );
+    const destroyed = jest.fn();
+    const send = stubGet('image/png', png, {
+      etag: '',
+      onDestroy: destroyed,
+    });
+    const reader = createReader(send);
     await expect(
       reader.readPublishedObject(PUBLISHED_REF),
-    ).rejects.toMatchObject({ code: 'WRITING_CHART_STORAGE_UNAVAILABLE' });
-    expect(body.destroyed).toBe(true);
+    ).resolves.toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a short response body as a storage failure', async () => {
+    const expected = await validImage('png');
+    const send = stubGet('image/png', expected, {
+      contentLength: expected.byteLength + 1,
+      bodyChunks: [expected],
+    });
+    const reader = createReader(send);
+    await expect(
+      reader.readPublishedObject(PUBLISHED_REF),
+    ).rejects.toMatchObject({
+      code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
+      httpStatus: 503,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('aborts a stalled body read when the caller signal times out', async () => {
     const png = await validImage('png');
     const controller = new AbortController();
-    const send = jest.fn(async (raw: unknown) => {
-      const command = raw as {
-        readonly constructor: { readonly name: string };
-      };
-      if (command.constructor.name === 'HeadObjectCommand') {
-        return {
-          ContentType: 'image/png',
-          ContentLength: png.byteLength,
-          ETag: '"slow-etag"',
-        };
-      }
+    const send = jest.fn(async () => {
       const stalled = new Readable({ read() {} });
       return {
         ContentType: 'image/png',
-        ContentRange: `bytes 0-${png.byteLength - 1}/${png.byteLength}`,
         ContentLength: png.byteLength,
         ETag: '"slow-etag"',
         Body: stalled,

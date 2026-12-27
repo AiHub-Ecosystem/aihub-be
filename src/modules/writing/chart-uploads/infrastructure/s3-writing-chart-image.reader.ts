@@ -1,8 +1,4 @@
-import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  type S3Client,
-} from '@aws-sdk/client-s3';
+import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 
 import { AppError } from '@/common/errors/app-error';
 import { hasCompleteRasterImageContainer } from '@/common/image/raster-image';
@@ -185,29 +181,33 @@ export class S3WritingChartImageReader
       );
     }
     try {
-      const head = await client.send(
-        new HeadObjectCommand({ Bucket: bucket, Key: ref.key }),
+      const response = await client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: ref.key }),
         { abortSignal: signal },
       );
       if (
-        !isWritingChartContentType(head.ContentType) ||
-        head.ContentLength === undefined ||
-        head.ContentLength < 1 ||
-        head.ContentLength > WRITING_CHART_MAX_BYTES ||
-        head.ETag === undefined ||
-        head.ETag === ''
+        !isWritingChartContentType(response.ContentType) ||
+        response.ContentLength === undefined ||
+        response.ContentLength < 1 ||
+        response.ContentLength > WRITING_CHART_MAX_BYTES ||
+        response.ETag === undefined ||
+        response.ETag === ''
       ) {
+        destroyStream(response.Body);
         return undefined;
       }
-      const contentType: WritingChartContentType = head.ContentType;
-      const size = head.ContentLength;
-      const bytes = await this.readBoundedObject(
-        client,
-        bucket,
-        ref.key,
-        contentType,
-        size,
-        head.ETag,
+      if (response.Body === undefined) return undefined;
+      if (!isAsyncIterable(response.Body)) {
+        destroyStream(response.Body);
+        throw objectStorageUnavailable(
+          'WRITING_CHART_STORAGE_UNAVAILABLE',
+          'Writing chart storage is unavailable',
+        );
+      }
+      const contentType: WritingChartContentType = response.ContentType;
+      const bytes = await this.readBoundedBody(
+        response.Body,
+        response.ContentLength,
         signal,
       );
       if (
@@ -227,46 +227,6 @@ export class S3WritingChartImageReader
         signal,
       );
     }
-  }
-
-  private async readBoundedObject(
-    client: S3ClientPort,
-    bucket: string,
-    key: string,
-    contentType: WritingChartContentType,
-    size: number,
-    etag: string,
-    signal: AbortSignal,
-  ): Promise<Uint8Array | undefined> {
-    const response = await client.send(
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Range: `bytes=0-${size - 1}`,
-        IfMatch: etag,
-      }),
-      { abortSignal: signal },
-    );
-    if (
-      response.ContentRange !== `bytes 0-${size - 1}/${size}` ||
-      response.ContentLength !== size ||
-      response.ETag !== etag ||
-      !isAsyncIterable(response.Body)
-    ) {
-      destroyStream(response.Body);
-      throw objectStorageUnavailable(
-        'WRITING_CHART_STORAGE_UNAVAILABLE',
-        'Writing chart storage is unavailable',
-      );
-    }
-    if (
-      response.ContentType !== undefined &&
-      response.ContentType !== contentType
-    ) {
-      destroyStream(response.Body);
-      return undefined;
-    }
-    return await this.readBoundedBody(response.Body, size, signal);
   }
 
   private abortError(signal: AbortSignal): AppError {
