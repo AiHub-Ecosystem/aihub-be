@@ -609,79 +609,69 @@ describe('POST /v2/ielts/writing/embed-sessions new-exercise form', () => {
     }
   });
 
-  it('retains a short_writing exercise, meters it as non-billable client_error, refuses the session, and does not redispatch on replay', async () => {
-    const harness = await createHarness({
-      response: () => ({
+  it.each<[string, () => PracticeSessionExerciseResponse]>([
+    [
+      'short_writing',
+      () => ({
         ...exerciseFixture('micro-short_writing.response.json'),
         planned_types: ['gap_filling', 'annotation', 'short_writing'],
       }),
-    });
-    try {
-      const first = await harness.app.inject({
-        method: 'POST',
-        url: '/v2/ielts/writing/embed-sessions',
-        headers: { 'idempotency-key': 'short-writing-key' },
-        payload: validNewExerciseBody,
-      });
-      expect(first.statusCode).toBe(400);
-      const firstError = first.json<{
-        error: {
-          code: string;
-          message: string;
-          details: { exercise_id: string };
-        };
-      }>().error;
-      expect(firstError.code).toBe('INVALID_REQUEST');
-      expect(firstError.message).toBe(
-        'Writing embed sessions currently support objective exercises only',
-      );
-      expect(firstError.details.exercise_id).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-      );
-      expect(harness.insertedSessions).toHaveLength(0);
-      expect(harness.dispatchCalls).toHaveLength(1);
+    ],
+    [
+      'long_writing',
+      () => ({
+        ...exerciseFixture('longwriting.response.json'),
+        planned_types: [],
+      }),
+    ],
+  ])(
+    'creates, retains, and opens a %s exercise without redispatching on replay',
+    async (type, buildExercise) => {
+      const harness = await createHarness({ response: buildExercise });
+      try {
+        const first = await harness.app.inject({
+          method: 'POST',
+          url: '/v2/ielts/writing/embed-sessions',
+          headers: { 'idempotency-key': `${type}-key` },
+          payload: validNewExerciseBody,
+        });
+        expect(first.statusCode).toBe(201);
+        const firstData = first.json<{
+          data: { iframe_url: string; exercise_id: string; expires_at: string };
+        }>().data;
+        expect(firstData.exercise_id).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        );
+        expect(firstData.iframe_url).toContain('#token=');
+        expect(harness.insertedSessions).toHaveLength(1);
+        expect(harness.dispatchCalls).toHaveLength(1);
 
-      const retained = await harness.snapshots.get(
-        owner,
-        firstError.details.exercise_id,
-      );
-      expect(retained.meta.type).toBe('short_writing');
+        const retained = await harness.snapshots.get(
+          owner,
+          firstData.exercise_id,
+        );
+        expect(retained.meta.type).toBe(type);
 
-      expect(harness.usageRepository.records).toHaveLength(1);
-      expect(harness.usageRepository.records[0]).toMatchObject({
-        outcome: 'client_error',
-        billableRequests: 0,
-        httpStatus: 400,
-        errorCode: 'INVALID_REQUEST',
-        usage: {
-          inputTokens: 120,
-          outputTokens: 240,
-          totalTokens: 360,
-        },
-      });
-
-      // Repeating the same key and body reaches the same stored exercise with no second dispatch.
-      const replay = await harness.app.inject({
-        method: 'POST',
-        url: '/v2/ielts/writing/embed-sessions',
-        headers: { 'idempotency-key': 'short-writing-key' },
-        payload: validNewExerciseBody,
-      });
-      expect(replay.statusCode).toBe(400);
-      expect(
-        replay.json<{ error: { details: { exercise_id: string } } }>().error
-          .details.exercise_id,
-      ).toBe(firstError.details.exercise_id);
-      expect(harness.dispatchCalls).toHaveLength(1);
-      expect(harness.insertedSessions).toHaveLength(0);
-      expect(harness.usageRepository.records[1]).toMatchObject({
-        outcome: 'client_error',
-        billableRequests: 0,
-      });
-    } finally {
-      await harness.app.close();
-    }
-  });
+        // Repeating the same key and body reaches the same stored exercise with a fresh URL and no second dispatch.
+        const replay = await harness.app.inject({
+          method: 'POST',
+          url: '/v2/ielts/writing/embed-sessions',
+          headers: { 'idempotency-key': `${type}-key` },
+          payload: validNewExerciseBody,
+        });
+        expect(replay.statusCode).toBe(201);
+        const replayData = replay.json<{
+          data: { iframe_url: string; exercise_id: string };
+        }>().data;
+        expect(replayData.exercise_id).toBe(firstData.exercise_id);
+        expect(replayData.iframe_url).not.toBe(firstData.iframe_url);
+        expect(harness.dispatchCalls).toHaveLength(1);
+        expect(harness.insertedSessions).toHaveLength(2);
+      } finally {
+        await harness.app.close();
+      }
+    },
+  );
 
   it('preserves provider errors, timeouts and Retry-After without creating a session', async () => {
     const providerRefused = await createHarness({

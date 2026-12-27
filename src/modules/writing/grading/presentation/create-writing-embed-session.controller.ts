@@ -247,9 +247,8 @@ export class CreateWritingEmbedSessionController {
       ),
     );
 
-    // Check the exercise type and issue the token only after the pipeline
-    // commits the exercise result, so neither a token nor a refusal is ever
-    // stored in the idempotency record.
+    // Issue the token only after the pipeline commits the exercise result, so
+    // a token is never stored in the idempotency record.
     const exercise = result.data;
     const exerciseId = exercise.meta['exercise_id'];
     if (typeof exerciseId !== 'string') {
@@ -259,7 +258,6 @@ export class CreateWritingEmbedSessionController {
       owner,
       apiKeyHash,
       exerciseId,
-      exerciseType: exercise.meta['type'],
       target,
     });
     return { data, meta: { request_id: String(request.id) } };

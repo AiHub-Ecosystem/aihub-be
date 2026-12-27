@@ -1,5 +1,6 @@
 import { type Static, Type } from '@sinclair/typebox';
 import { CreatePracticeSessionExerciseRequestSchema } from './exercises';
+import { StoredPracticeGradeResponseSchema } from './practice-grades';
 
 const { topic, writing_task, criterion, error_code, reference } =
   CreatePracticeSessionExerciseRequestSchema.properties;
@@ -58,13 +59,22 @@ const WritingEmbedAttemptSummaryFields = {
   completed_at: Type.Union([Type.String(), Type.Null()]),
   server_receipt_time: Type.String(),
   status: Type.Union([Type.Literal('verified'), Type.Literal('unverified')]),
-  score: Type.Object(
-    {
-      correct_count: Type.Integer({ minimum: 0 }),
-      total: Type.Integer({ minimum: 0 }),
-    },
-    { additionalProperties: false },
-  ),
+  score: Type.Union([
+    Type.Object(
+      {
+        correct_count: Type.Integer({ minimum: 0 }),
+        total: Type.Integer({ minimum: 0 }),
+      },
+      { additionalProperties: false },
+    ),
+    Type.Object(
+      {
+        aggregate: Type.Number({ minimum: 1, maximum: 10 }),
+      },
+      { additionalProperties: false },
+    ),
+    Type.Null(),
+  ]),
 };
 
 export const WritingEmbedAttemptSummarySchema = Type.Object(
@@ -164,4 +174,26 @@ export const WritingEmbedLearnerViewEnvelopeSchema = Type.Object(
 );
 export type WritingEmbedLearnerViewEnvelope = Static<
   typeof WritingEmbedLearnerViewEnvelopeSchema
+>;
+
+const { grade_id, exercise_id, question_no, score, feedback, created_at } =
+  StoredPracticeGradeResponseSchema.properties;
+
+export const WritingEmbedGradeResponseDataSchema = Type.Object(
+  { grade_id, exercise_id, question_no, score, feedback, created_at },
+  { additionalProperties: false },
+);
+
+export const WritingEmbedGradeResponseEnvelopeSchema = Type.Object(
+  {
+    data: WritingEmbedGradeResponseDataSchema,
+    meta: Type.Object(
+      { request_id: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+export type WritingEmbedGradeResponseEnvelope = Static<
+  typeof WritingEmbedGradeResponseEnvelopeSchema
 >;

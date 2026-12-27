@@ -6,7 +6,7 @@ import {
   createEmbedSessionDbHarness,
   rawEmbedToken,
   seedGapFillingExercise,
-} from '../../support/writing/writing-embed-sessions-db.spec-support';
+} from '../../../support/writing/writing-embed-sessions-db.spec-support';
 
 const ORG_MAIN = 'org_embed_attempts_db';
 const ORG_OTHER = 'org_embed_attempts_db_other';

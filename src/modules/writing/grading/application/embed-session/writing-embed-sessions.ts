@@ -23,7 +23,6 @@ import type { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/a
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { isWritingEmbedEnvironment } from '@/modules/writing/grading/domain/writing-embed-config';
-import { isObjectiveExerciseType } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
@@ -44,27 +43,6 @@ export interface WritingEmbedSessionCreated {
   readonly expires_at: string;
 }
 
-/**
- * Shared objective-only refusal for both embed-session creation forms (#2595).
- * Remove this check when #2596 enables short_writing and long_writing sessions.
- */
-export function assertEmbedSessionExerciseTypeSupported(
-  type: unknown,
-  exerciseId?: string,
-): void {
-  if (!isObjectiveExerciseType(type)) {
-    throw new AppError({
-      code: 'INVALID_REQUEST',
-      message:
-        'Writing embed sessions currently support objective exercises only',
-      retryable: false,
-      ...(exerciseId === undefined
-        ? {}
-        : { details: { exercise_id: exerciseId } }),
-    });
-  }
-}
-
 export class WritingEmbedSessions {
   constructor(
     private readonly configs: WritingEmbedConfigRepositoryPort,
@@ -82,11 +60,7 @@ export class WritingEmbedSessions {
     readonly parentOrigin?: string;
   }): Promise<WritingEmbedSessionCreated> {
     this.requireEnabled();
-    const exercise = await this.snapshots.get(input.owner, input.exerciseId);
-    assertEmbedSessionExerciseTypeSupported(
-      exercise.meta.type,
-      input.exerciseId,
-    );
+    await this.snapshots.get(input.owner, input.exerciseId);
     const target = await this.prepareCreate(input.owner, input.parentOrigin);
     return await this.issueSession({
       owner: input.owner,
@@ -126,13 +100,8 @@ export class WritingEmbedSessions {
     readonly owner: WritingPracticeExerciseOwner;
     readonly apiKeyHash: string;
     readonly exerciseId: string;
-    readonly exerciseType: unknown;
     readonly target: WritingEmbedSessionTarget;
   }): Promise<WritingEmbedSessionCreated> {
-    assertEmbedSessionExerciseTypeSupported(
-      input.exerciseType,
-      input.exerciseId,
-    );
     return await this.issueSession({
       owner: input.owner,
       apiKeyHash: input.apiKeyHash,
@@ -211,8 +180,6 @@ export class WritingEmbedSessions {
       }
       throw error;
     }
-    if (!isObjectiveExerciseType(stored.meta.type))
-      throw this.unauthorizedSession();
     if (typeof stored.meta['type'] !== 'string')
       throw internalError('stored Writing exercise type is malformed');
     const meta = {
@@ -278,7 +245,16 @@ export class WritingEmbedSessions {
           completedAt: attempt.completedAt,
           serverReceiptTime: attempt.serverReceiptTime,
           status: attempt.status,
-          score: attempt.verifiedScore,
+          score:
+            attempt.verifiedScore !== null
+              ? {
+                  correctCount: attempt.verifiedScore.correctCount,
+                  total: attempt.verifiedScore.total,
+                }
+              : attempt.aggregateTenths !== null &&
+                  attempt.aggregateTenths !== undefined
+                ? { aggregate: attempt.aggregateTenths / 10 }
+                : null,
         }),
       ),
       expires_at: session.expiresAt.toISOString(),
@@ -328,9 +304,11 @@ export class WritingEmbedSessions {
         serverReceiptTime: response.server_receipt_time,
         status: response.status,
         score:
-          verified !== null && 'correct_count' in verified
-            ? { correctCount: verified.correct_count, total: verified.total }
-            : null,
+          verified === null
+            ? null
+            : 'correct_count' in verified
+              ? { correctCount: verified.correct_count, total: verified.total }
+              : { aggregate: verified.aggregate },
       }),
       exercise_id: response.exercise_id,
     };
@@ -350,23 +328,42 @@ export function sessionAttemptSummary(input: {
   readonly completedAt: string | null;
   readonly serverReceiptTime: string;
   readonly status: 'verified' | 'unverified';
-  readonly score: {
-    readonly correctCount: number;
-    readonly total: number;
-  } | null;
+  readonly score:
+    | {
+        readonly correctCount: number;
+        readonly total: number;
+      }
+    | {
+        readonly aggregate: number;
+      }
+    | null;
 }): WritingEmbedAttemptSummary {
   if (input.score === null) {
-    throw internalError('objective Writing attempt has no verified total');
+    if (input.status === 'verified') {
+      throw internalError('verified Writing attempt has no score');
+    }
+    return {
+      attempt_id: input.attemptId,
+      completed_at: input.completedAt,
+      server_receipt_time: input.serverReceiptTime,
+      status: input.status,
+      score: null,
+    };
   }
   return {
     attempt_id: input.attemptId,
     completed_at: input.completedAt,
     server_receipt_time: input.serverReceiptTime,
     status: input.status,
-    score: {
-      correct_count: input.score.correctCount,
-      total: input.score.total,
-    },
+    score:
+      'correctCount' in input.score
+        ? {
+            correct_count: input.score.correctCount,
+            total: input.score.total,
+          }
+        : {
+            aggregate: input.score.aggregate,
+          },
   };
 }
 

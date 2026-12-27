@@ -1062,6 +1062,7 @@ model WritingPracticeExercise {
   attempts WritingPracticeAttempt[]
   grades   WritingPracticeGrade[]
   embedSessions WritingEmbedSession[]
+  embedGradeReservations WritingEmbedGradeReservation[]
 }
 
 /// Immutable Writing practice-session attempt (#2412, ADR-0254 decisions 11
@@ -1154,6 +1155,30 @@ model WritingEmbedSession {
   @@index([expiresAt], map: "writing_embed_sessions_expiry_idx")
   @@index([exerciseId], map: "writing_embed_sessions_exercise_idx")
   @@map("writing_embed_sessions")
+}
+
+/// Durable per-question reservation ledger for Writing embed-session grades
+/// (#2596, ADR-0283 decision 11). Uncommitted rows carry a short lease so a
+/// crash never blocks a learner for 24 hours; committed rows expire 24 hours
+/// after `reserved_at`. Daily cleanup removes expired rows and learner
+/// exercise deletion cascades.
+/// @owner writing
+model WritingEmbedGradeReservation {
+  reservationId  String                  @id @map("reservation_id")
+  exerciseId     String                  @map("exercise_id")
+  exercise       WritingPracticeExercise @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction)
+  environment    String
+  organizationId String                  @map("organization_id")
+  endUserId      String                  @map("end_user_id")
+  questionNo     Int                     @map("question_no")
+  state          String
+  reservedAt     DateTime                @map("reserved_at") @db.Timestamptz(6)
+  expiresAt      DateTime                @map("expires_at") @db.Timestamptz(6)
+  consumedAt     DateTime?               @map("consumed_at") @db.Timestamptz(6)
+
+  @@index([exerciseId, questionNo, reservedAt(sort: Desc)], map: "writing_embed_grade_reservations_window_idx")
+  @@index([expiresAt], map: "writing_embed_grade_reservations_expiry_idx")
+  @@map("writing_embed_grade_reservations")
 }
 
 /// The durable per-request usage record.

@@ -15,6 +15,11 @@
   idempotency reservation (decision 2), and the rollout note records how a
   generated `short_writing` or `long_writing` exercise is handled until #2596.
 - Amended 2026-12-27 for [#2624](https://github.com/AiHub-Ecosystem/aihub-be/issues/2624): Sandbox session calls that do not reach a provider use a shared 120-RPM per-creating-key bound instead of spending the API-key's 5-RPM cap.
+- Amended 2026-12-27 during implementation of
+  [#2596](https://github.com/AiHub-Ecosystem/aihub-be/issues/2596): objective-only
+  refusals are removed so `short_writing` and `long_writing` exercises open,
+  grade, and verify inside session mode; decision 11 records the leased
+  reservation table that bounds grading without blocking learners after a crash.
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
 - Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
@@ -104,12 +109,20 @@ token. The second remains true, so this record limits what the credential can do
     which questions were correct. Showing more later needs its own decision.
 11. **Grading and attempt limits.** Across all sessions, one exercise accepts at most five
     provider grades per question in any 24 hours. AIHUB reserves the grade before
-    dispatch, so concurrent requests cannot pass the limit. Replays and grades
-    that failed without being billed do not count. Across all
+    dispatch in `writing_embed_grade_reservations` under a `FOR NO KEY UPDATE`
+    lock on the owning exercise row, so concurrent requests cannot pass the limit.
+    Uncommitted reservations carry a short lease (`expires_at`, the route's hard
+    deadline plus 60 seconds) so a process crash between reservation and
+    completion stops counting automatically instead of blocking the learner for
+    24 hours; committed grades extend `expires_at` to 24 hours after
+    `reserved_at` inside the grade and idempotency completion transaction, and
+    daily cleanup removes expired rows. Replays and grades that failed without
+    being billed do not count (failed dispatches release their reservation
+    immediately). Across all
     sessions, one exercise also accepts at most 20 attempts in any 24 hours, so a
     learner cannot submit repeatedly to find the answers from the total. Replays
-    and refused submissions do not count. The next attempt receives `429` with
-    `Retry-After`. AIHUB records internally which attempts came from a session;
+    and refused submissions do not count. The next attempt or grade receives
+    `429` with `Retry-After`. AIHUB records internally which attempts came from a session;
     the public history does not show it. The API-key grading and attempt routes
     are not limited by these rules.
 12. **Quota and rate.** Session calls use the creating Organization's quota,
@@ -173,14 +186,11 @@ token. The second remains true, so this record limits what the credential can do
 - **Safety ships with the token.** The first release that can issue a token also
   contains every check in decision 15, learner erasure of session rows, and the
   deletion of expired ones.
-- **Objective types first.** Until the iframe can grade writing (#2596), a session
-  for a `short_writing` or `long_writing` exercise is refused at creation.
-  Because the provider chooses the exercise type and AIHUB cannot limit it with
-  the existing contract, the new-exercise form can generate, meter (as outcome
-  `client_error`, not billable with `billableRequests: 0`), and retain an
-  exercise whose session is refused; the exercise stays available through the
-  retained-exercise and history APIs, and Production stays off until #2596 is
-  deployed.
+- **Writing types enabled.** Since #2596, both creation forms accept objective,
+  `short_writing`, and `long_writing` exercises, and session grading and
+  attempt verification work inside the iframe. The former objective-only refusal
+  and its metered-but-refused rollout note no longer apply; Production stays off
+  until #2598 enables the pinned bundle that supports session mode.
 
 ## What a leaked token allows
 

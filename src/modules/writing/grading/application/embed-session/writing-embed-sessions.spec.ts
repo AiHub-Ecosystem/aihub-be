@@ -184,45 +184,37 @@ describe('Writing embed session creation and learner view', () => {
   });
 
   it.each(['short_writing', 'long_writing'])(
-    'refuses %s before inserting a session and names exercise_id in details',
+    'creates a session for %s exercises',
     async (type) => {
       const exercise = {
         ...dataFixture('micro-gap_filling.response.json'),
         meta: { type },
       } as unknown as RetainedWritingExerciseResponse;
       const { service, inserted } = createService({ exercise });
-      await expect(
-        service.create({ owner, apiKeyHash: 'ab'.repeat(32), exerciseId }),
-      ).rejects.toMatchObject({
-        code: 'INVALID_REQUEST',
-        message:
-          'Writing embed sessions currently support objective exercises only',
-        details: { exercise_id: exerciseId },
+      const created = await service.create({
+        owner,
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
       });
-      expect(inserted).toHaveLength(0);
+      expect(created.exercise_id).toBe(exerciseId);
+      expect(created.iframe_url).toContain('#token=');
+      expect(inserted).toHaveLength(1);
     },
   );
 
-  it('refuses short_writing and long_writing through issueForExercise with the same error', async () => {
+  it('opens short_writing and long_writing through issueForExercise', async () => {
     const { service, inserted } = createService();
     const target = await service.prepareCreate(owner);
-    for (const type of ['short_writing', 'long_writing']) {
-      await expect(
-        service.issueForExercise({
-          owner,
-          apiKeyHash: 'ab'.repeat(32),
-          exerciseId,
-          exerciseType: type,
-          target,
-        }),
-      ).rejects.toMatchObject({
-        code: 'INVALID_REQUEST',
-        message:
-          'Writing embed sessions currently support objective exercises only',
-        details: { exercise_id: exerciseId },
+    for (const _type of ['short_writing', 'long_writing']) {
+      const created = await service.issueForExercise({
+        owner,
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
+        target,
       });
+      expect(created.exercise_id).toBe(exerciseId);
     }
-    expect(inserted).toHaveLength(0);
+    expect(inserted).toHaveLength(2);
   });
 
   it('validates the feature flag and parent origin in prepareCreate', async () => {
@@ -378,10 +370,11 @@ describe('Writing embed session creation and learner view', () => {
       expect(attempt).toEqual(
         expect.objectContaining({ score: { correct_count: 2, total: 10 } }),
       );
-      expect(Object.keys(attempt.score).sort()).toEqual([
-        'correct_count',
-        'total',
-      ]);
+      expect(
+        attempt.score !== null && 'correct_count' in attempt.score
+          ? Object.keys(attempt.score).sort()
+          : [],
+      ).toEqual(['correct_count', 'total']);
       expect(attempt).not.toHaveProperty('answers');
       expect(attempt).not.toHaveProperty('questions');
     }
@@ -393,6 +386,97 @@ describe('Writing embed session creation and learner view', () => {
       20,
     );
   });
+
+  it.each([
+    ['short_writing', 'micro-short_writing.response.json'],
+    ['long_writing', 'longwriting.response.json'],
+  ])(
+    'builds a strict learner view for %s with no answer or rubric fields and writing attempt scores',
+    async (type, filename) => {
+      const attemptRows = [
+        {
+          attemptId: 'attempt-verified',
+          exerciseId,
+          ...owner,
+          answers: { '1': 'learner essay' },
+          reportedScore: null,
+          verifiedScore: null,
+          aggregateTenths: 75,
+          durationMs: null,
+          completedAt: null,
+          serverReceiptTime: new Date(1_800_000_001_000).toISOString(),
+          status: 'verified' as const,
+          answersFormat: 'by-question-number' as const,
+        },
+        {
+          attemptId: 'attempt-unverified',
+          exerciseId,
+          ...owner,
+          answers: { '1': 'ungraded essay' },
+          reportedScore: null,
+          verifiedScore: null,
+          aggregateTenths: null,
+          durationMs: null,
+          completedAt: null,
+          serverReceiptTime: new Date(1_800_000_000_000).toISOString(),
+          status: 'unverified' as const,
+          answersFormat: 'by-question-number' as const,
+        },
+      ];
+      const serviceWithWriting = new WritingEmbedSessions(
+        { findByEmbedId: jest.fn() } as never,
+        { get: jest.fn(async () => dataFixture(filename)) } as never,
+        { insert: jest.fn(), find: jest.fn() } as never,
+        { listForExercise: jest.fn(async () => attemptRows) } as never,
+        { enabled: true },
+        { execute: jest.fn() } as never,
+      );
+      const expiresAt = new Date(Date.now() + 60_000);
+      const view = await serviceWithWriting.learnerView({
+        ...owner,
+        tokenHash: 'cd'.repeat(32),
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
+        embedId: embed.embedId,
+        parentOrigin: embed.origins[0]!,
+        expiresAt,
+      });
+
+      expect(view.exercise.meta.type).toBe(type);
+      expect(
+        Value.Check(WritingEmbedLearnerViewEnvelopeSchema, {
+          data: view,
+          meta: { request_id: 'req_writing' },
+        }),
+      ).toBe(true);
+      const serialized = JSON.stringify(view);
+      for (const forbidden of [
+        '"sample_answer"',
+        '"ai_grading_rubric"',
+        '"correct"',
+        '"explanation"',
+        '"note"',
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+      expect(view.attempts).toEqual([
+        {
+          attempt_id: 'attempt-verified',
+          completed_at: null,
+          server_receipt_time: attemptRows[0]!.serverReceiptTime,
+          status: 'verified',
+          score: { aggregate: 7.5 },
+        },
+        {
+          attempt_id: 'attempt-unverified',
+          completed_at: null,
+          server_receipt_time: attemptRows[1]!.serverReceiptTime,
+          status: 'unverified',
+          score: null,
+        },
+      ]);
+    },
+  );
 
   it('returns only the canonical public Task 1 sample image URL', async () => {
     const exercise = dataFixture('micro-task1-image.response.json');

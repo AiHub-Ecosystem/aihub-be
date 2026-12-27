@@ -66,6 +66,11 @@ import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastruc
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
 import {
+  WRITING_EMBED_GRADE_RESERVATION_REPOSITORY,
+  type WritingEmbedGradeReservationRepositoryPort,
+} from './grading/application/embed-session/writing-embed-grade-reservation.port';
+import { WritingEmbedSessionGrades } from './grading/application/embed-session/writing-embed-session-grades';
+import {
   WRITING_EMBED_SESSION_REPOSITORY,
   type WritingEmbedSessionRepositoryPort,
 } from './grading/application/embed-session/writing-embed-session.port';
@@ -99,12 +104,14 @@ import {
   type WritingPracticeGradeRepositoryPort,
 } from './grading/application/writing-practice-grade.port';
 import { PostgresWritingEmbedConfigRepository } from './grading/infrastructure/postgres-writing-embed-config.repository';
+import { PostgresWritingEmbedGradeReservationRepository } from './grading/infrastructure/postgres-writing-embed-grade-reservation.repository';
 import { PostgresWritingEmbedSessionRepository } from './grading/infrastructure/postgres-writing-embed-session.repository';
 import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
 import { CreateWritingEmbedSessionController } from './grading/presentation/create-writing-embed-session.controller';
+import { WritingEmbedSessionGradeController } from './grading/presentation/embed-session/writing-embed-session-grade.controller';
 import { WritingEmbedSessionController } from './grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from './grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
@@ -133,6 +140,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingEmbedController,
     CreateWritingEmbedSessionController,
     WritingEmbedSessionController,
+    WritingEmbedSessionGradeController,
     WritingChartUploadController,
   ],
   providers: [
@@ -193,6 +201,32 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
             enabled: configuration.AIHUB_WRITING_EMBED_SESSIONS_ENABLED,
           },
           attemptRecorder,
+        ),
+    },
+    {
+      provide: WRITING_EMBED_GRADE_RESERVATION_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingEmbedGradeReservationRepositoryPort =>
+        new PostgresWritingEmbedGradeReservationRepository(runtime.prisma),
+    },
+    {
+      provide: WritingEmbedSessionGrades,
+      inject: [
+        WritingEmbedSessions,
+        RecordWritingPracticeGrade,
+        WRITING_EMBED_GRADE_RESERVATION_REPOSITORY,
+      ],
+      useFactory: (
+        sessions: WritingEmbedSessions,
+        practiceGradeRecords: RecordWritingPracticeGrade,
+        reservations: WritingEmbedGradeReservationRepositoryPort,
+      ) =>
+        new WritingEmbedSessionGrades(
+          sessions,
+          practiceGradeRecords,
+          reservations,
         ),
     },
     WritingEmbedSessionGuard,

@@ -4,6 +4,7 @@ import {
   IDEMPOTENCY_RETENTION_BATCH_SIZE,
   PostgresIdempotencyRepository,
 } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { PostgresWritingEmbedGradeReservationRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-grade-reservation.repository';
 import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-embed-session.repository';
 
 export interface IdempotencyCleanupCliInput {
@@ -22,20 +23,37 @@ async function cleanupExpired(
 ): Promise<{
   readonly idempotencyDeleted: number;
   readonly writingEmbedSessionsDeleted: number;
+  readonly writingEmbedGradeReservationsDeleted: number;
 }> {
   const client = await createOperatorMeteringClient(databaseUrl);
   try {
     const repository = new PostgresIdempotencyRepository(client);
     const embedSessions = new PostgresWritingEmbedSessionRepository(client);
+    const gradeReservations =
+      new PostgresWritingEmbedGradeReservationRepository(client);
     let idempotencyDeleted = 0;
     let writingEmbedSessionsDeleted = 0;
+    let writingEmbedGradeReservationsDeleted = 0;
     for (;;) {
       const batch = await repository.cleanupExpired(cutoff, batchSize);
       const sessionBatch = await embedSessions.deleteExpired(cutoff, batchSize);
+      const reservationBatch = await gradeReservations.deleteExpired(
+        cutoff,
+        batchSize,
+      );
       idempotencyDeleted += batch;
       writingEmbedSessionsDeleted += sessionBatch;
-      if (batch < batchSize && sessionBatch < batchSize) {
-        return { idempotencyDeleted, writingEmbedSessionsDeleted };
+      writingEmbedGradeReservationsDeleted += reservationBatch;
+      if (
+        batch < batchSize &&
+        sessionBatch < batchSize &&
+        reservationBatch < batchSize
+      ) {
+        return {
+          idempotencyDeleted,
+          writingEmbedSessionsDeleted,
+          writingEmbedGradeReservationsDeleted,
+        };
       }
     }
   } finally {
@@ -62,6 +80,7 @@ export async function runIdempotencyCleanupCommand(
             batchSize,
           ),
           writingEmbedSessionsDeleted: 0,
+          writingEmbedGradeReservationsDeleted: 0,
         };
   const emit = input.emit ?? console.log;
   emit(
@@ -71,6 +90,8 @@ export async function runIdempotencyCleanupCommand(
       cutoff_source: input.cutoffSource ?? 'process',
       deleted: cleanupResult.idempotencyDeleted,
       writing_embed_sessions_deleted: cleanupResult.writingEmbedSessionsDeleted,
+      writing_embed_grade_reservations_deleted:
+        cleanupResult.writingEmbedGradeReservationsDeleted,
     }),
   );
   return cleanupResult.idempotencyDeleted;

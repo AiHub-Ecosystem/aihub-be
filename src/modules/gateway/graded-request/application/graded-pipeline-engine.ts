@@ -332,6 +332,9 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         ...(storeMeteringEvidence === undefined
           ? {}
           : { storeMeteringEvidence }),
+        ...(resultHooks?.beforeDispatch === undefined
+          ? {}
+          : { beforeDispatch: resultHooks.beforeDispatch }),
         ...(resultHooks?.beforeResultStored === undefined
           ? {}
           : { beforeResultStored: resultHooks.beforeResultStored }),
