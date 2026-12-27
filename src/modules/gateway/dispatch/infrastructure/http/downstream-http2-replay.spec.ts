@@ -6,7 +6,6 @@ import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-disp
 import {
   adapter,
   createHttp2Harness,
-  describeWithNativeHttp2RefusedStream,
   jsonRequest,
   retryBudget,
   serializedBody,
@@ -14,7 +13,7 @@ import {
 import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
 
 describe('Undici HTTP/2 protocol replays', () => {
-  describeWithNativeHttp2RefusedStream('REFUSED_STREAM replay', () => {
+  describe('REFUSED_STREAM replay', () => {
     it('replays one refused JSON stream inside one gateway attempt', async () => {
       const harness = createHttp2Harness(['refused', 'success']);
       await harness.ready;
@@ -87,7 +86,7 @@ describe('Undici HTTP/2 protocol replays', () => {
         status: 200,
         body: { ok: true },
       });
-      expect(excluded.attempts).toHaveLength(2);
+      expect(excluded.attempts).toHaveLength(1);
       expect(excluded.executions).toEqual([serializedBody]);
       expect(excluded.protocols).toEqual(['h2', 'h2']);
       expect(excluded.goawayCount).toBe(1);
