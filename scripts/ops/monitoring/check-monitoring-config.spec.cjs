@@ -195,6 +195,7 @@ void test('validates the exporter Compose file and Prometheus config and rules',
       'test',
       'rules',
       '/etc/prometheus/alert.rules.test.yml',
+      '/etc/prometheus/alert.rules.long.test.yml',
     ],
   });
   assert.deepEqual(commands[4], {
