@@ -618,7 +618,13 @@ describe('POST /v2/ielts/writing/embed-sessions new-exercise form', () => {
     }
   });
 
-  it('accepts a chart image URL on s3.wispace.app for Task 1', async () => {
+  it.each([
+    ['the Task 1 sample URL', TASK1_SAMPLE_IMAGE_URL],
+    [
+      'a Sandbox chart uploaded through the chart-upload route',
+      'https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts/chart_01J00000000000000000000001/published',
+    ],
+  ])('accepts %s on s3.wispace.app for Task 1', async (_label, imageUrl) => {
     const harness = await createHarness();
     try {
       const response = await harness.app.inject({
@@ -633,7 +639,7 @@ describe('POST /v2/ielts/writing/embed-sessions new-exercise form', () => {
           reference: {
             prompt: 'Describe the chart.',
             question_type: 'line_graph',
-            image_url: TASK1_SAMPLE_IMAGE_URL,
+            image_url: imageUrl,
             comments: [{ quote: 'The line rose.', explanation: 'Good.' }],
           },
         },

@@ -1,4 +1,3 @@
-import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operations/operation-catalog';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { isRecord } from '@/common/is-record';
@@ -212,16 +211,14 @@ export class WritingEmbedSessions {
         throw internalError('stored Writing question is malformed');
       }
       const image = value['question_image'];
+      const hasImage = typeof image === 'string' && image.trim().length > 0;
       const options = learnerOptions(value['options']);
       const annotation = learnerAnnotation(value['text_for_annotation']);
       const hint = learnerHints(value['hint']);
       return {
         questions_no: value['questions_no'],
         question_text: value['question_text'],
-        ...(image === null ||
-        (typeof image === 'string' && safeChartImage(image))
-          ? { question_image: image }
-          : {}),
+        has_image: hasImage,
         ...(options === undefined ? {} : { options }),
         ...(annotation === undefined
           ? {}
@@ -365,10 +362,6 @@ export function sessionAttemptSummary(input: {
             aggregate: input.score.aggregate,
           },
   };
-}
-
-function safeChartImage(value: string): boolean {
-  return value === TASK1_SAMPLE_IMAGE_URL;
 }
 
 function learnerOptions(value: unknown):

@@ -131,9 +131,7 @@ export const WritingEmbedLearnerViewSchema = Type.Object(
             {
               questions_no: Type.Integer({ minimum: 1 }),
               question_text: Type.String(),
-              question_image: Type.Optional(
-                Type.Union([Type.String(), Type.Null()]),
-              ),
+              has_image: Type.Boolean(),
               options: Type.Optional(
                 Type.Union([
                   Type.Object(

@@ -25,6 +25,13 @@ export const WRITING_EMBED_SESSION_ROUTES = {
     timeoutMs:
       OPERATION_CATALOG['writing.practiceExercises.grades.create'].timeoutMs,
   },
+  questionImage: {
+    method: 'GET',
+    path: '/embed/writing-micro/v1/session/questions/:question_no/image',
+    callerAuth: 'bearer',
+    cacheControl: { value: 'no-store' },
+    timeoutMs: PUBLIC_ROUTES['writing.chartUploads.complete'].timeoutMs,
+  },
 } as const satisfies Record<
   string,
   Pick<PublicRouteDef, 'method' | 'path' | 'callerAuth' | 'cacheControl'> & {
