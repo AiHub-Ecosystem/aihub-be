@@ -50,7 +50,12 @@ export class WritingEmbedChartImage {
     const ref = this.storage.resolveReference(imageUrl, session.environment);
     if (ref === undefined) throw this.notFound();
 
-    if (await this.revocations.isRevoked(ref.assetId)) throw this.notFound();
+    if (
+      ref.kind === 'uploaded_chart' &&
+      (await this.revocations.isRevoked(ref.assetId))
+    ) {
+      throw this.notFound();
+    }
 
     const object = await this.storage.readPublishedObject(ref, signal);
     if (object === undefined) throw this.notFound();

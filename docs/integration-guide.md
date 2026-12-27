@@ -1965,9 +1965,11 @@ are unchanged.
 In session mode, the learner view reports `has_image` instead of exposing the
 stored `question_image` URL. The iframe loads question images from
 `GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
-session token; AIHUB serves only non-revoked charts from its own chart bucket
-for that Environment (no external host fetch) and returns `404` for any other
-image, including the shared-bucket sample chart.
+session token; AIHUB reads only by object key (no external host fetch), serving
+non-revoked charts from its own chart bucket for that Environment and
+single-segment 16-character lowercase hex chart keys from the shared public
+`ielts-task1` bucket (including the documented sample chart), and returning
+`404` for everything else.
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that
