@@ -74,8 +74,11 @@ token. The second remains true, so this record limits what the credential can do
    `parent_origin` is safe.
 3. **`parent_origin`.** The body names the registered origin of the page that will
    hold the iframe. It may be omitted when the configuration has exactly one
-   origin. An unregistered origin or a missing configuration is refused with
-   `400` naming `parent_origin`.
+   origin. The stored origin must remain an exact lowercase HTTPS origin with
+   lowercase ASCII DNS labels or a plain IPv4 host; wildcard, IPv6, and
+   directive separators are refused before they can reach `frame-ancestors`.
+   An unregistered origin or a missing configuration is refused with `400`
+   naming `parent_origin`.
 4. **Every call returns a new token.** The idempotency store keeps response
    bodies, so the token is never part of the stored result. A replay returns the
    same `exercise_id` with a new URL. `Idempotency-Key` is required for the form

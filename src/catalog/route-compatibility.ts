@@ -161,6 +161,18 @@ const ROUTE_SUCCESSORS: Readonly<
     kind: 'path',
     successorPath: '/v2/organizations/:organizationId/identity-config',
   },
+  'organizations.writingEmbedOrigins.add': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
+  },
+  'organizations.writingEmbedOrigins.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
+  },
+  'organizations.writingEmbedOrigins.remove': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
+  },
   'organizations.invitations.accept': {
     kind: 'path',
     successorPath: '/v2/organizations/invitations/accept',

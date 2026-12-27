@@ -369,11 +369,12 @@ describe('Security journal restore parser', () => {
     ).toThrow('line 1: invalid_jwk_member');
   });
 
-  it('accepts product-valid underscore and shell-like origins as data', () => {
+  it('accepts legacy-invalid origins for removal events', () => {
     for (const origin of [
       'https://my_app.example.com',
       'https://a.example$(cmd)',
       "https://a'b.example",
+      "https://a.example/'quoted",
     ]) {
       const record = {
         ...ACTS[9]!,
@@ -386,14 +387,17 @@ describe('Security journal restore parser', () => {
         )[0]?.entry,
       ).toMatchObject({ state: { origin } });
     }
+  });
+
+  it('refuses legacy-invalid origins in add events', () => {
     expect(() =>
       parseSecurityJournalPayload(
         line('sj_01J00000000000000000000001', {
-          ...ACTS[9]!,
+          ...ACTS[10]!,
           state: {
             embedId: EMBED,
             environment: 'production',
-            origin: "https://a.example/'quoted",
+            origin: 'https://*.example.com',
           },
         }),
         'aihub',

@@ -2008,15 +2008,20 @@ Four steps take one learner from your backend to a finished attempt:
 
 #### 1. Register your page's origin
 
-Ask AIHUB support to register the exact origin of the page that will host the
-iframe (this is an operator step today).
+An Organization owner or admin can register the page origin in the Console,
+separately for Production and Sandbox. Contact AIHUB support if Console access
+is unavailable. No operator approval or proof of domain ownership is required.
 
 - Each Organization and Environment can register up to **20** origins.
-- An origin must be exact lowercase `https://host[:port]` with no path, query,
-  fragment, or wildcard.
+- An origin must be exact lowercase `https://host[:port]` with a lowercase ASCII
+  DNS host or plain IPv4 address. DNS labels are 1–63 letters, digits, or
+  hyphens, start and end with a letter or digit, and total at most 253
+  characters. IPv6, a trailing dot, empty labels, wildcards, policy separators,
+  paths, queries, and fragments are refused.
 - In Sandbox only, `http://localhost:<port>` is accepted for local development.
 - AIHUB returns your public `embed_id` (it also appears as `e=` in every
   `iframe_url`).
+- Removing an origin stops open iframe sessions on that origin from working.
 
 #### 2. Create a session from your backend
 

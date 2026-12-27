@@ -22,6 +22,7 @@ import {
 import {
   WRITING_EMBED_CONFIG_REPOSITORY,
   type WritingEmbedConfigRepositoryPort,
+  isValidWritingEmbedOrigin,
 } from '@/modules/writing/grading/application/writing-embed-config.port';
 
 export const WRITING_EMBED_ENTRY_PATH = '/embed/writing-micro/v1';
@@ -139,6 +140,7 @@ export class WritingEmbedController {
       embedConfig === undefined ||
       embedConfig.environment !== environment ||
       parent === undefined ||
+      !isValidWritingEmbedOrigin(parent, environment) ||
       !embedConfig.origins.includes(parent)
     ) {
       this.deny(reply);

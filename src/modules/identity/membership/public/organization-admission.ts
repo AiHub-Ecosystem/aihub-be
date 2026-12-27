@@ -18,3 +18,11 @@ export {
   type OrganizationApiKeySurface,
   type OrganizationReadSurface,
 } from '@/modules/identity/membership/application/organization-admission';
+export {
+  ORGANIZATION_MEMBERSHIP,
+  type OrganizationMembershipPort,
+} from '@/modules/identity/membership/application/organization-membership.port';
+export {
+  ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+  type OrganizationManagerWriteAuthorityPort,
+} from '@/modules/identity/membership/application/organization-manager-write-authority.port';
