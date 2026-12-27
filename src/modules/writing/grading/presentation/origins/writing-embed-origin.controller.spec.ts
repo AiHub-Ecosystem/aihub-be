@@ -303,6 +303,7 @@ describe('Writing iframe origin management HTTP routes', () => {
     [{ environment: 'production' }],
     [{ environment: 'staging', origin: 'https://app.example.com' }],
     [{ environment: 'production', origin: 'https://*.example.com' }],
+    [{ environment: 'production', origin: 'x'.repeat(2049) }],
     [
       {
         environment: 'production',
@@ -318,6 +319,7 @@ describe('Writing iframe origin management HTTP routes', () => {
     '?environment=production',
     '?environment=staging&origin=https%3A%2F%2Fapp.example.com',
     '?environment=production&origin=',
+    `?environment=production&origin=${'x'.repeat(2049)}`,
   ])('rejects invalid removal query %s', async (query) => {
     expect((await remove(query)).statusCode).toBe(400);
   });

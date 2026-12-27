@@ -54,12 +54,18 @@ export const ListWritingEmbedOriginsResponseSchema = Type.Object(
 );
 
 export const AddWritingEmbedOriginRequestSchema = Type.Object(
-  { environment: EnvironmentSchema, origin: Type.String({ minLength: 1 }) },
+  {
+    environment: EnvironmentSchema,
+    origin: Type.String({ minLength: 1, maxLength: 2048 }),
+  },
   { additionalProperties: false },
 );
 
 export const WritingEmbedOriginQuerySchema = Type.Object(
-  { environment: EnvironmentSchema, origin: Type.String({ minLength: 1 }) },
+  {
+    environment: EnvironmentSchema,
+    origin: Type.String({ minLength: 1, maxLength: 2048 }),
+  },
   { additionalProperties: false },
 );
 

@@ -40,6 +40,7 @@ export function isValidWritingEmbedOrigin(
     environment === 'sandbox' &&
     url.protocol === 'http:' &&
     url.hostname === 'localhost' &&
+    url.origin === origin &&
     localOrigin !== null &&
     String(Number(localOrigin[1])) === localOrigin[1] &&
     Number(localOrigin[1]) <= 65_535

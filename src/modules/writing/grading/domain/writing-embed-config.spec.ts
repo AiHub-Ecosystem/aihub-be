@@ -30,7 +30,7 @@ describe('isValidWritingEmbedOrigin', () => {
     ["https://a.com'x", 'production', false],
     ['https://[::1]', 'production', false],
     ['http://localhost:3000', 'sandbox', true],
-    ['http://localhost:80', 'sandbox', true],
+    ['http://localhost:80', 'sandbox', false],
     ['http://localhost:65536', 'sandbox', false],
     ['http://localhost', 'sandbox', false],
     ['http://localhost:3000', 'production', false],

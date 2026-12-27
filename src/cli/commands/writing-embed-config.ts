@@ -114,7 +114,7 @@ export async function runWritingEmbedOriginRemoveCommand(
 ): Promise<string> {
   const emit = input.emit ?? console.log;
   const env = environment(input);
-  const validOrigin = origin(input, env);
+  if (input.origin.length === 0) throw invalidRequest();
   const repository = await repositoryFor(input);
   const { result } = await runOperatorCommand(
     repository,
@@ -124,7 +124,7 @@ export async function runWritingEmbedOriginRemoveCommand(
         actorUsername: input.actorUsername,
         organizationId: input.organizationId,
         environment: env,
-        origin: validOrigin,
+        origin: input.origin,
         requestId,
         occurredAt,
       }),
@@ -139,7 +139,7 @@ export async function runWritingEmbedOriginRemoveCommand(
     );
   } else if (result.kind === 'removed' || result.kind === 'not_present') {
     emit(
-      `embed_id=${result.config.embedId} ${result.kind === 'removed' ? 'removed' : 'not present'} ${validOrigin}`,
+      `embed_id=${result.config.embedId} ${result.kind === 'removed' ? 'removed' : 'not present'} ${input.origin}`,
     );
   }
   return result.kind;
