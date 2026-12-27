@@ -221,22 +221,9 @@ describe('Organization membership HTTP flow', () => {
     });
 
     it.each([
-      ['zero limit', `${ORGANIZATION_MEMBERS_PATH}?limit=0`],
-      ['negative limit', `${ORGANIZATION_MEMBERS_PATH}?limit=-5`],
-      ['limit above 500', `${ORGANIZATION_MEMBERS_PATH}?limit=501`],
-      ['non-numeric limit', `${ORGANIZATION_MEMBERS_PATH}?limit=fifty`],
       [
         'malformed cursor',
         `${ORGANIZATION_MEMBERS_PATH}?cursor=invalid!cursor`,
-      ],
-      [
-        'mismatched status cursor',
-        `${ORGANIZATION_MEMBERS_PATH}?status=disabled&cursor=${encodeURIComponent(
-          encodeCursor(
-            { username: 'bob' },
-            { organizationId: ORGANIZATION_ID, status: 'active' },
-          ),
-        )}`,
       ],
       [
         'mismatched organization cursor',

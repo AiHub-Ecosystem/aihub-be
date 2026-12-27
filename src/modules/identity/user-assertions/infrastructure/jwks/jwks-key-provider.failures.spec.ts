@@ -157,26 +157,9 @@ describe('JwksKeyProvider', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it.each([
-    '192.0.2.10',
-    '192.88.99.1',
-    '198.18.0.1',
-    '198.51.100.7',
-    '203.0.113.10',
-    '224.0.0.1',
-    '::',
-    '::1',
-    '::ffff:127.0.0.1',
-    'fc00::1',
-    'fe80::1',
-    'ff02::1',
-    '100::1',
-    '5f00::1',
-    '2001:db8::1',
-    '3fff::1',
-    '64:ff9b:1::a00:1',
-    '2002:c000:0201::1',
-  ])(
+  // One address per family proves the provider applies the check; the full
+  // table of ranges is in jwks-host-safety.spec.ts.
+  it.each(['192.0.2.10', 'fc00::1'])(
     'rejects reserved address range %s during uncached validation',
     async (address) => {
       const fetcher = jest.fn(async () => new Response(JSON.stringify(jwks)));
@@ -323,6 +306,36 @@ describe('JwksKeyProvider', () => {
         new Response(JSON.stringify(jwks), {
           headers: { 'content-length': String(JWKS_MAX_RESPONSE_BYTES + 1) },
         }),
+      publicLookup(),
+      () => 1_000,
+    );
+
+    await expect(
+      provider.resolve({ organizationId: 'org_acme', config: remoteConfig }),
+    ).rejects.toMatchObject({ code: 'IDENTITY_JWKS_INVALID' });
+    expect(cache.setCount).toBe(0);
+  });
+
+  it('rejects a body that grows over the 64KB cap without declaring its length', async () => {
+    const cache = new FakeCache();
+    const document = JSON.stringify(jwks);
+    // Valid JSON padded past the cap, so only the byte count can refuse it.
+    const oversized = new TextEncoder().encode(
+      document + ' '.repeat(JWKS_MAX_RESPONSE_BYTES + 1 - document.length),
+    );
+    const provider = new JwksKeyProvider(
+      cache,
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              const half = oversized.length / 2;
+              controller.enqueue(oversized.slice(0, half));
+              controller.enqueue(oversized.slice(half));
+              controller.close();
+            },
+          }),
+        ),
       publicLookup(),
       () => 1_000,
     );

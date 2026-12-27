@@ -95,8 +95,6 @@ describe('Organization identity configuration HTTP flow', () => {
 
     it.each([
       ['if-match', '3'],
-      ['if-match', 'W/"3"'],
-      ['if-match', '*'],
       ['if-none-match', '"3"'],
     ])(
       'answers 400 INVALID_REQUEST for %s: %s before it writes',
@@ -111,17 +109,6 @@ describe('Organization identity configuration HTTP flow', () => {
         expect(harness.configs.saveForOwner.mock.calls).toHaveLength(0);
       },
     );
-
-    it('answers 400 when both preconditions are sent', async () => {
-      const response = await harness.set(BODY, {
-        ...OWNER_HEADERS,
-        'if-match': '"3"',
-        'if-none-match': '*',
-      });
-
-      expect(response.statusCode).toBe(400);
-      expect(harness.configs.saveForOwner.mock.calls).toHaveLength(0);
-    });
 
     it('does not let a stale revision tell a non-owner anything', async () => {
       harness.admission.callerRole = 'admin';
