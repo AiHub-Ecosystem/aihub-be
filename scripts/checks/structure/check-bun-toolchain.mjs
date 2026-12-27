@@ -16,12 +16,12 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-const VERSION = '1.4.5-canary.20261204.1';
-const PACKAGE_SPEC = `@oven/bun-linux-x64@${VERSION}+39b4945`;
+const VERSION = '1.5.0';
+const PACKAGE_SPEC = `@oven/bun-linux-x64@${VERSION}`;
 const TARBALL = `oven-bun-linux-x64-${VERSION}.tgz`;
-const REVISION = '1.4.6-canary.1+97931a5cd';
+const REVISION = '1.5.0+9749a871a';
 const SHA512 =
-  'ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490';
+  '0f8d9d2902aa10918627b102487905f0157633f9d33fa6493ebd69d698772c7a3bf51e163e270b4437b077d3bbc8b467131131366af4df761e6d613c20d1c03e';
 
 export const ACTION_PATH = '.github/actions/install-bun/action.yml';
 
