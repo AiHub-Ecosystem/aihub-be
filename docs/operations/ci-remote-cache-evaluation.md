@@ -91,7 +91,7 @@ Candidates if the cache is ever adopted: `static` (knip, lint, type-check,
 arch-check), `build`, `type-check:scripts`, and the unit assertion step.
 
 Always uncached: the database lane, tenant isolation, coverage (including
-the Jest coverage step of the unit job), and image boot. These depend on
+the Jest `unit-coverage` job), and image boot. These depend on
 services, produce artifacts another gate consumes, or prove the deployable
 image, so a replayed result is not evidence.
 

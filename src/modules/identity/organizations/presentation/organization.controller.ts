@@ -17,7 +17,6 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
-import { recordLegalAcceptanceOmitted } from '@/common/observability/metrics/legal-acceptance-omitted-metric';
 import {
   type CreateOrganizationRequest,
   CreateOrganizationRequestSchema,
@@ -26,6 +25,7 @@ import {
   RenameOrganizationRequestSchema,
   type RenameOrganizationResponse,
 } from '@/contracts/organization/organization';
+import { recordLegalAcceptanceOmitted } from '@/modules/auth/public/legal-acceptance-omitted-metric';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
 import {
   IDEMPOTENCY_SERVICE,

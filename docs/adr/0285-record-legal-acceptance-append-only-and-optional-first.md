@@ -3,7 +3,7 @@
 - Status: Accepted; implementation pending (#737)
 - Date: 2026-12-26
 - Related issues: [#737](https://github.com/AiHub-Ecosystem/aihub-be/issues/737), [#380](https://github.com/AiHub-Ecosystem/aihub-be/issues/380), [#649](https://github.com/AiHub-Ecosystem/aihub-be/issues/649)
-- Related ADRs: [ADR-0041](0041-self-serve-organization-creation-boundary.md), [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md), [ADR-0209](0209-user-account-closure.md), [ADR-0232](0232-business-module-layout-by-feature-count.md)
+- Related ADRs: [ADR-0041](0041-self-serve-organization-creation-boundary.md), [ADR-0123](0123-pending-registration-is-replaced-and-verification-reenters-its-password.md), [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md), [ADR-0209](0209-user-account-closure.md), [ADR-0232](0232-business-module-layout-by-feature-count.md)
 
 ## Context
 
@@ -47,6 +47,8 @@ Two existing constraints shape this design:
 5. **Pending re-registration and suppression.**
    Re-registering a `pending_verification` email with matching versions appends new `account`-scoped rows because the registrant may differ from the prior attempt. On the `#932` early-return path (`!recipientAllowed && pendingId !== undefined`, returning `suppressed` without modifying the pending account), insert no `legal_acceptances` rows. Brand-new accounts whose email is suppressed still write both rows in their creation transaction.
 
+   The [ADR-0123](0123-pending-registration-is-replaced-and-verification-reenters-its-password.md) expiry sweep skips a pending account that holds any `legal_acceptances` row and reports it in `retained`, as it does for a Membership. The `ON DELETE RESTRICT` foreign key and the append-only trigger would otherwise fail the sweep's single delete statement for the whole batch.
+
 6. **Deployment configuration.**
    Add non-secret `AIHUB_TERMS_VERSION` and `AIHUB_PRIVACY_POLICY_VERSION` matching `^[A-Za-z0-9._-]{1,64}$`. Both are required and fail boot when missing or invalid in `production` and `staging` (must be set in `.env.production` and Compose before deploying); `development` and `test` default to `2026-01-01-dev`.
 
@@ -63,6 +65,7 @@ Two existing constraints shape this design:
 
 ## Consequences
 
+- A registration that recorded Legal Acceptance and is never verified no longer expires after seven days: the account keeps its email, username, and password hash, and both names stay reserved. Registering again with the same email still replaces it (ADR-0123), and an operator can still close it (ADR-0209); nothing ends it on a schedule, so the number grows as clients send the fields. The sweep's `retained` count shows it. Whether to anonymize these accounts instead belongs with the retention question in [#380](https://github.com/AiHub-Ecosystem/aihub-be/issues/380).
 - `#737`'s initial pull request leaves the "reject omitted acceptance on registration" half of AC #2 to a follow-up once Customer Web sends the fields; the mismatch refusal (`409 LEGAL_ACCEPTANCE_REQUIRED`) ships immediately.
 - OpenAPI minor versions bump (`1.33.1` → `1.34.0`, `2.38.0` → `2.39.0`) alongside `CHANGELOG.md`, `docs/integration-guide.md`, and `docs/privacy/personal-data-inventory.md`.
 - Production and Sandbox deployments must configure `AIHUB_TERMS_VERSION` and `AIHUB_PRIVACY_POLICY_VERSION` before rolling out this release.

@@ -67,7 +67,7 @@
     "test:issue-triage": "node --test scripts/checks/hooks/check-issue-triage.spec.mjs scripts/checks/hooks/issue-triage-hook.spec.mjs",
     "check:duplication-register": "node scripts/checks/structure/duplication/check-duplication-register.mjs",
     "test:duplication-register": "node --test scripts/checks/structure/duplication/check-duplication-register.spec.mjs",
-    "check:duplication": "jscpd src test --config .jscpd.json --baseline-from-ref origin/main --fail-on-new-clones 0 --silent",
+    "check:duplication": "node scripts/checks/structure/duplication/check-duplication.mjs",
     "check:duplication:full": "jscpd src test --config .jscpd.json --baseline-from-ref origin/main --fail-on-new-clones 0",
     "check:grype-expiry": "bun scripts/ci/image/check-grype-expiry.ts",
     "check:image-digests": "bun scripts/ci/image/check-image-digests.ts",

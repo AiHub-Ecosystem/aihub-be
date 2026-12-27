@@ -157,7 +157,7 @@ use two multi-window pairs against the rolling 30-day error budget:
 - Sustained burn: 6x over 30 minutes **and** 6 hours; warning.
 
 The alert rules are in `ops/monitoring/alert.rules.yml`, with executable
-examples in `alert.rules.test.yml`. Provider rules name AI Writing or AI
+examples in `alert.rules.test.yml` and `alert.rules.long.test.yml`. Provider rules name AI Writing or AI
 Speaking. No traffic produces no ratio and does not burn the request-based
 budget; edge availability is monitored separately.
 

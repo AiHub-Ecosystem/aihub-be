@@ -15,7 +15,6 @@ import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
-import { recordLegalAcceptanceOmitted } from '@/common/observability/metrics/legal-acceptance-omitted-metric';
 import {
   EmptyAuthRequestSchema,
   LoginRequestSchema,
@@ -33,6 +32,7 @@ import {
   type LocalSessionPort,
   RefreshRotationCommittedError,
 } from '@/modules/auth/local-credentials/application/sessions/local-session.port';
+import { recordLegalAcceptanceOmitted } from '@/modules/auth/public/legal-acceptance-omitted-metric';
 import {
   invalidCredentials,
   invalidRefreshToken,

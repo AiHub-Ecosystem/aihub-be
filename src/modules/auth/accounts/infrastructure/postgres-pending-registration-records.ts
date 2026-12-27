@@ -17,14 +17,15 @@ import {
 // keeps the account, so deleting it would fail the statement on the foreign
 // key and roll back the whole batch, and the oldest such account would then
 // be selected again on every run, starving the rest (ADR-0123, ADR-0045). A
-// pending account cannot sign in, so in practice the only reference it can
-// hold is the Organization Membership a first-owner attachment (ADR-0045)
-// created; that account and its ownership are retained, not expired.
+// pending account cannot sign in, so it can hold two such references: the
+// Organization Membership a first-owner attachment (ADR-0045) created, and the
+// append-only Legal Acceptance its registration recorded (ADR-0285). Either
+// one retains the account; it is not expired.
 // Both statements share the predicate template below so the delete and the
 // retained count cannot drift apart (#1041).
-// shortcut: the membership exclusion is written for the single-column
-// `user_account_id` membership reference; if a migration adds another
-// RESTRICT reference a pending account can hold, extend the predicate.
+// shortcut: the retention exclusions name the Membership and Legal Acceptance
+// references only; if a migration adds another RESTRICT reference a pending
+// account can hold, extend the predicate.
 export class PostgresPendingRegistrationRecords
   implements PendingRegistrationRecordPort
 {
@@ -62,9 +63,10 @@ export class PostgresPendingRegistrationRecords
     return rows.length;
   }
 
-  // The count of expired pending accounts a Membership retains, for the run's
-  // bounded, non-PII signal. The delete above excludes them, so this is the
-  // only place their retention is reported (#1041).
+  // The count of expired pending accounts a Membership or a Legal Acceptance
+  // retains, each account once, for the run's bounded, non-PII signal. The
+  // delete above excludes them, so this is the only place their retention is
+  // reported (#1041).
   async countRetainedPending(input: {
     readonly expiredAtOrBefore: Date;
   }): Promise<number> {
@@ -85,6 +87,12 @@ export class PostgresPendingRegistrationRecords
         SELECT 1 FROM user_account_status_audits audit
         WHERE audit.user_account_id = account.id
       )
-      AND ${retained ? '' : 'NOT '}${this.membershipRetention('account')}`;
+      AND ${retained ? '' : 'NOT '}(
+        ${this.membershipRetention('account')}
+        OR EXISTS (
+          SELECT 1 FROM legal_acceptances acceptance
+          WHERE acceptance.user_account_id = account.id
+        )
+      )`;
   }
 }
