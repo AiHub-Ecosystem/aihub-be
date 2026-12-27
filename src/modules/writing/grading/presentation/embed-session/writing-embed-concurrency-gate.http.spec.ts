@@ -36,9 +36,9 @@ import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/appli
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { WritingEmbedSessionGradeController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-grade.controller';
 import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
+import { WritingEmbedController } from '@/modules/writing/grading/presentation/origins/writing-embed.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
-import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
 import { InMemoryWritingEmbedBundleStorage } from '@/modules/writing/grading/testing/in-memory-writing-embed-bundle.storage';
 import { registerTestHttpApplication } from '../../../../../../test/support/http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../../../../../../test/support/runtime/test-runtime-configuration';

@@ -25,7 +25,7 @@ import {
   WRITING_EMBED_ENTRY_PATH,
   WRITING_EMBED_WILDCARD_PATH,
   writingEmbedBundleKeyFromPath,
-} from '@/modules/writing/grading/presentation/writing-embed.controller';
+} from '@/modules/writing/grading/presentation/origins/writing-embed.controller';
 
 function isGatedByOnRequest(request: FastifyRequest): boolean {
   const routeUrl = request.routeOptions.url;

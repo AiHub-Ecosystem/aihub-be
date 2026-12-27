@@ -299,7 +299,10 @@ function parseEntry(
       if (environment !== 'production' && environment !== 'sandbox')
         refuse(line, 'invalid_environment');
       const origin = text(state['origin'], line, 'invalid_origin');
-      if (!isValidWritingEmbedOrigin(origin, environment))
+      if (
+        act === 'writing_embed_origin.added' &&
+        !isValidWritingEmbedOrigin(origin, environment)
+      )
         refuse(line, 'invalid_origin');
       return {
         ...org(['embedId', 'environment', 'origin']),
