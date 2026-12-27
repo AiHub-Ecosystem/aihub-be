@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -155,6 +156,85 @@ await test('fails on a new clone and passes a deliberate registered clone withou
       0,
       `a registered intentional clone wrapped in ignore markers should pass\n${registeredCloneRun.stdout}\n${registeredCloneRun.stderr}`,
     );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+await test('the cached gate compares with the fork point and builds its baseline once', () => {
+  mkdirSync(TEMP_ROOT, { recursive: true });
+  const fixture = mkdtempSync(join(TEMP_ROOT, 'duplication-cache-'));
+  /** @param {string[]} args */
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Duplication test',
+        '-c',
+        'user.email=duplication-test@example.invalid',
+        '-c',
+        'core.hooksPath=hooks',
+        ...args,
+      ],
+      { cwd: fixture, stdio: 'ignore' },
+    );
+  const runGate = () =>
+    spawnSync(
+      process.execPath,
+      [
+        join(
+          ROOT,
+          'scripts/checks/structure/duplication/check-duplication.mjs',
+        ),
+      ],
+      { cwd: fixture, encoding: 'utf8' },
+    );
+  const baselines = () =>
+    readdirSync(join(fixture, 'node_modules/.cache/jscpd'));
+
+  try {
+    mkdirSync(join(fixture, 'src'));
+    mkdirSync(join(fixture, 'test'));
+    writeFileSync(join(fixture, '.gitignore'), 'node_modules\ntemp\n');
+    writeFileSync(
+      join(fixture, '.jscpd.json'),
+      readFileSync(join(ROOT, '.jscpd.json'), 'utf8'),
+    );
+    writeFileSync(join(fixture, 'src/source.ts'), `${CLONE}\n${SOURCE_ONLY}\n`);
+    writeFileSync(join(fixture, 'src/old-copy.ts'), `${CLONE}\n${COPY_ONLY}\n`);
+    writeFileSync(join(fixture, 'test/other.ts'), 'export const other = 1;\n');
+    git('init', '--initial-branch=main');
+    git('add', '.');
+    git('commit', '-m', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+
+    const existing = runGate();
+    assert.equal(
+      existing.status,
+      0,
+      `a clone of the fork point should pass\n${existing.stdout}\n${existing.stderr}`,
+    );
+    assert.equal(baselines().length, 1);
+    assert.deepEqual(readdirSync(join(fixture, 'temp')), []);
+
+    writeFileSync(
+      join(fixture, 'test/new-copy.ts'),
+      `${SOURCE_ONLY}\nexport const added = 1;\n`,
+    );
+    for (const state of ['uncommitted', 'committed']) {
+      if (state === 'committed') {
+        git('add', '.');
+        git('commit', '-m', 'copy');
+      }
+      const added = runGate();
+      assert.equal(
+        added.status,
+        1,
+        `an ${state} new clone should fail\n${added.stdout}\n${added.stderr}`,
+      );
+    }
+    assert.equal(baselines().length, 1);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
