@@ -1,4 +1,4 @@
-import { Counter, Gauge, Registry } from '@prometheus-io/client';
+import { Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 
 import { registry as applicationRegistry } from '@/common/observability/metrics/registry';
 import type {
@@ -11,6 +11,7 @@ interface CapacityRefusalMetrics {
   readonly refusals: Counter<string>;
   readonly pressure: Gauge<string>;
   readonly starts: Counter<string>;
+  readonly eventLoopCpu: Histogram;
 }
 
 const metricsByRegistry = new WeakMap<Registry, CapacityRefusalMetrics>();
@@ -48,12 +49,20 @@ export function registerCapacityRefusalMetrics(
     labelNames: ['signal'],
     registers: [registry],
   });
+  const eventLoopCpu = new Histogram({
+    name: 'aihub_process_pressure_event_loop_cpu_cores',
+    help: 'AIHUB process CPU cores used during event-loop pressure samples.',
+    buckets: [
+      0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 1.5, 2,
+    ],
+    registers: [registry],
+  });
   for (const signal of SIGNALS) {
     pressure.set({ signal }, 0);
     starts.inc({ signal }, 0);
   }
 
-  const metrics = { refusals, pressure, starts };
+  const metrics = { refusals, pressure, starts, eventLoopCpu };
   metricsByRegistry.set(registry, metrics);
   return metrics;
 }
@@ -93,5 +102,18 @@ export function recordPressureStart(
     registerCapacityRefusalMetrics(registry).starts.inc({ signal });
   } catch {
     // Same: a failed count must not stop recovery or refusal.
+  }
+}
+
+export function recordPressureEventLoopCpu(
+  processCpuCores: number,
+  registry: Registry = applicationRegistry,
+): void {
+  try {
+    registerCapacityRefusalMetrics(registry).eventLoopCpu.observe(
+      processCpuCores,
+    );
+  } catch {
+    // Same: a failed metric write must not stop recovery or refusal.
   }
 }

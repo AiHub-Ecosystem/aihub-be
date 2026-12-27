@@ -300,3 +300,36 @@ adds it. Shedding stays on until they end.
   step if Production counts a start without sign-in load.
 - **Drop process pressure.** Sign-in would fall to 17% to 28% on a slow CPU, and
   to 41% on a normal one.
+
+## Amendment 2026-12-28: require AIHUB CPU use before counting a stall
+
+- Status: Proposed. Not accepted.
+
+This proposal does not change the accepted decisions above. Production
+count-only mode counted process-pressure starts at 2026-12-26 08:43 UTC and
+2026-12-27 08:01 UTC, both near a deploy. AIHUB's two-minute average CPU was
+about 0.01 of a core while the host showed 27% to 33% CPU steal. That average
+does not show how much CPU AIHUB used during the stalled second, and the cause
+of the 2026-12-27 start is not proven.
+
+### Proposed rule and evidence
+
+Count an event-loop stall toward a pressure start only when its delay is at
+least 200 ms and AIHUB used at least `X` of one core during that same second.
+`X` is not chosen here.
+
+1. Release the event-loop pressure CPU histogram and collect at least seven
+   days of Production data, including deploys. Keep the existing count-only
+   rule during this first observation.
+2. Run the capacity benchmark on GitHub-hosted runners with AIHUB limited to
+   1.5 CPU and 1 CPU. Use the Production observations and both benchmark runs
+   to choose `X`.
+3. If the Production and benchmark CPU observation sets overlap, reject this
+   amendment and take the sign-in-pressure option in the 2026-12-26 amendment.
+4. If they do not overlap, restart the seven-day count-only observation with
+   the chosen rule. Keep shedding on until that observation ends.
+
+### Known risks
+
+- A host short of CPU can keep AIHUB below `X` while sign-in suffers.
+- GitHub-hosted runners do not reproduce CPU steal.

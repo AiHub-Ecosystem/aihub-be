@@ -3,7 +3,10 @@ import {
   type ProcessPressureThresholds,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure-policy';
 import type { ProcessPressureSample } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import { ProcessPressureGovernor } from './process-pressure-governor';
+import {
+  ProcessPressureGovernor,
+  createProcessPressureGovernor,
+} from './process-pressure-governor';
 
 const THRESHOLDS: ProcessPressureThresholds = {
   eventLoopEnterMs: 200,
@@ -15,7 +18,11 @@ const THRESHOLDS: ProcessPressureThresholds = {
 
 describe('ProcessPressureGovernor', () => {
   it('publishes the policy decision and the active signal gauges', () => {
-    let sample: ProcessPressureSample = { eventLoopMs: 0, heapRatio: 0 };
+    let sample: ProcessPressureSample = {
+      eventLoopMs: 0,
+      heapRatio: 0,
+      processCpuCores: 0,
+    };
     let now = 0;
     const events: [string, boolean][] = [];
     const governor = new ProcessPressureGovernor(
@@ -32,7 +39,7 @@ describe('ProcessPressureGovernor', () => {
     ]);
     expect(governor.hasActiveSignal()).toBe(false);
 
-    sample = { eventLoopMs: 300, heapRatio: 0.95 };
+    sample = { eventLoopMs: 300, heapRatio: 0.95, processCpuCores: 0.01 };
     now = 1_000;
     governor.runPass();
     now = 2_000;
@@ -56,7 +63,7 @@ describe('ProcessPressureGovernor', () => {
       const published: boolean[] = [];
       const starts: string[] = [];
       const governor = new ProcessPressureGovernor(
-        () => ({ eventLoopMs, heapRatio: 0 }),
+        () => ({ eventLoopMs, heapRatio: 0, processCpuCores: 0.01 }),
         new ProcessPressurePolicy(THRESHOLDS),
         (signal, active) => {
           if (signal === 'event_loop') published.push(active);
@@ -92,7 +99,7 @@ describe('ProcessPressureGovernor', () => {
 
   it('stays inactive while the policy is disabled', () => {
     const governor = new ProcessPressureGovernor(
-      () => ({ eventLoopMs: 10_000, heapRatio: 1 }),
+      () => ({ eventLoopMs: 10_000, heapRatio: 1, processCpuCores: 0.01 }),
       new ProcessPressurePolicy({
         ...THRESHOLDS,
         eventLoopEnterMs: 0,
@@ -104,6 +111,34 @@ describe('ProcessPressureGovernor', () => {
 
     governor.runPass();
 
+    expect(governor.hasActiveSignal()).toBe(false);
+  });
+
+  it('records every qualifying event-loop sample in count-only mode', () => {
+    const delays = [300_000_000, 100_000_000, 250_000_000];
+    let index = 0;
+    const monitor = {
+      percentile: () => delays[index++] ?? 0,
+      reset: jest.fn(),
+      enable: jest.fn(),
+      disable: jest.fn(),
+    };
+    const recordedCpu: number[] = [];
+    const governor = createProcessPressureGovernor(
+      THRESHOLDS,
+      1_000,
+      true,
+      () => monitor,
+      () => ({ heapUsed: 0, heapLimit: 1 }),
+      (processCpuCores) => recordedCpu.push(processCpuCores),
+    );
+
+    governor.runPass();
+    governor.runPass();
+    governor.runPass();
+
+    expect(recordedCpu).toHaveLength(2);
+    expect(recordedCpu.every(Number.isFinite)).toBe(true);
     expect(governor.hasActiveSignal()).toBe(false);
   });
 });
