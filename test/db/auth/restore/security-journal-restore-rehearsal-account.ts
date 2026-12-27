@@ -22,6 +22,7 @@ import { RFC_TOTP_SECRET } from '../../../support/auth/auth-mfa.service.spec-sup
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 import type {
@@ -156,7 +157,11 @@ async function seedAccount(
     );
   }
 
-  const client = createPostgresAuthClient(live.database.connectionString);
+  // Admission reads the database clock; hold it at the instant TOTP step 0 is valid.
+  const client = withAuthDatabaseClock(
+    createPostgresAuthClient(live.database.connectionString),
+    () => MFA_NOW,
+  );
   try {
     const created = await new PostgresWebSessionRepository(
       client,
@@ -167,7 +172,8 @@ async function seedAccount(
       token: {
         raw: randomBytes(32).toString('base64url'),
         hash: webSessionHash,
-        expiresAt: new Date(NOW.getTime() + 86_400_000),
+        // The exchange check compares this with the real database clock.
+        expiresAt: new Date(Date.now() + 86_400_000),
       },
       ...(factorId === undefined
         ? {}
@@ -246,7 +252,10 @@ async function recordEntryIds(live: LiveContext): Promise<void> {
 
 async function performActs(live: LiveContext): Promise<void> {
   const hasher = new Argon2PasswordHasher();
-  const client = createPostgresAuthClient(live.database.connectionString);
+  const client = withAuthDatabaseClock(
+    createPostgresAuthClient(live.database.connectionString),
+    () => NOW,
+  );
   try {
     const reset = requireCase('passwordReset');
     if (reset.resetTokenHash === undefined)
