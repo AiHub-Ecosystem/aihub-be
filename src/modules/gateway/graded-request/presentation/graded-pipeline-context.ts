@@ -4,6 +4,7 @@ import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
@@ -36,7 +37,15 @@ const GRADED_ROUTE_OPERATION_PAIRS: ReadonlyMap<string, OperationId> = new Map([
     PUBLIC_ROUTES['writing.embedSessions.create'].path,
     'writing.v2.practice-sessions.micro-exercises.create' as const,
   ],
+  [
+    WRITING_EMBED_SESSION_ROUTES.grades.path,
+    'writing.practiceExercises.grades.create' as const,
+  ],
 ]);
+
+export interface GradedPipelineContextOptions {
+  readonly idempotencyKey?: string;
+}
 
 export function createGradedPipelineContext<K extends OperationId>(
   request: AuthenticatedRequest,
@@ -45,6 +54,7 @@ export function createGradedPipelineContext<K extends OperationId>(
   prepareInput: GradedPipelineContext<K>['prepareInput'],
   onDispatchResult?: GradedPipelineContext<K>['onDispatchResult'],
   resultHooksFor?: GradedPipelineContext<K>['resultHooksFor'],
+  options?: GradedPipelineContextOptions,
 ): GradedPipelineContext<K> {
   const route = routeTemplate(request);
   const operationPath = OPERATION_CATALOG[operation].path;
@@ -81,9 +91,12 @@ export function createGradedPipelineContext<K extends OperationId>(
     authenticated: getAuthenticatedApiKey(request),
     identity,
     ...(OPERATION_CATALOG[operation].idempotency !== 'none' &&
-    typeof request.headers['idempotency-key'] === 'string'
-      ? { idempotencyKey: request.headers['idempotency-key'] }
-      : {}),
+    options?.idempotencyKey !== undefined
+      ? { idempotencyKey: options.idempotencyKey }
+      : OPERATION_CATALOG[operation].idempotency !== 'none' &&
+          typeof request.headers['idempotency-key'] === 'string'
+        ? { idempotencyKey: request.headers['idempotency-key'] }
+        : {}),
     metering: {
       evidence,
       setDimensions: (dimensions) =>

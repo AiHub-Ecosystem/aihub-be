@@ -59,6 +59,12 @@ export type CommandFor<
     snapshot: MeteringResultSnapshot,
   ) => unknown;
   /**
+   * Runs immediately before dispatch, after admission and idempotency claim
+   * succeed (#2596). Returns a release callback invoked if dispatch or
+   * pre-storage validation fails before completion commits.
+   */
+  readonly beforeDispatch?: () => Promise<() => Promise<void>>;
+  /**
    * Runs after dispatch and before the result is stored (#2411): a throw
    * fails the attempt with that error instead of storing the result.
    */

@@ -39,7 +39,7 @@ import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/applicat
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
-import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session-image/writing-embed-session-image.controller';
+import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';

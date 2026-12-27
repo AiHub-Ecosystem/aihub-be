@@ -9,6 +9,22 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.40.1] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/embed-sessions` now opens `short_writing` and
+  `long_writing` exercises for both the `exercise_id` form and the
+  new-exercise form; the temporary objective-only refusal added in 2.40.0 is
+  removed (#2596, ADR-0283).
+- Learners can grade `short_writing` and `long_writing` questions from the
+  Writing iframe with `POST /embed/writing-micro/v1/session/grades` (up to five
+  provider grades per question per exercise in any rolling 24 hours across all
+  sessions; past the limit returns `429 RATE_LIMITED` with `Retry-After`).
+  Session attempt summaries now return `score: { aggregate }` (1 to 10, one
+  decimal) or `score: null` when unverified for writing exercises, while
+  objective types keep `score: { correct_count, total }`.
+
 ## [2.40.0] - Unreleased
 
 ### Changed

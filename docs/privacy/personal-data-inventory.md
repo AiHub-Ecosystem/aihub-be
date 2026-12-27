@@ -394,7 +394,15 @@ removes its sessions in both Production and Sandbox. The token itself is
 returned once in the iframe URL and is not persisted. Attempts submitted
 through a session carry an internal boolean marker (`from_embed_session`) on
 `writing_practice_attempts` that is absent from public responses and erased
-with the attempt row.
+with the attempt row. Writing embed grade reservations (#2596) in
+`writing_embed_grade_reservations` retain the owning Environment, Organization,
+End-User ID, exercise ID, question number, reservation state, and timestamps
+in each runtime database to enforce the five-grades-per-question-per-24-hours
+limit; they store no answer text, feedback, rubric, or token. Uncommitted
+reservations expire shortly after the route hard deadline, committed ones expire
+24 hours after reservation, the daily `idempotency-cleanup` job deletes expired
+rows (bounded to about 48 hours total), and learner exercise deletion cascades
+to remove them in both Production and Sandbox.
 
 ## At-rest status and access
 

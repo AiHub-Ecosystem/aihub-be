@@ -76,6 +76,13 @@ const INFRASTRUCTURE_ROUTES = [
       'Iframe session route authenticated by WritingEmbedSessionGuard and RateLimitGuard.',
   },
   {
+    id: 'writing.embed.session.grades.create',
+    method: 'POST',
+    path: '/embed/writing-micro/v1/session/grades',
+    reason:
+      'Iframe session route authenticated by WritingEmbedSessionGuard and admitted by GradedPipelineEngine.',
+  },
+  {
     id: 'writing.embed.session.questions.image',
     method: 'GET',
     path: '/embed/writing-micro/v1/session/questions/:question_no/image',

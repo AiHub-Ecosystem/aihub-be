@@ -37,7 +37,7 @@ import {
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
-import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session-image/writing-embed-session-image.controller';
+import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
@@ -237,6 +237,13 @@ describe('Writing embed session route and guard', () => {
           useValue: { hooksFor: jest.fn() },
         },
         { provide: RATE_LIMITER, useValue: rateLimiter },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
       ],
     })
       .overrideGuard(ApiKeyGuard)

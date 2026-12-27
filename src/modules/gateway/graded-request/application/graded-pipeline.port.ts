@@ -59,6 +59,7 @@ export interface GradedPipelineMetering {
  * same transaction as the idempotency completion.
  */
 export interface GradedResultHooks {
+  readonly beforeDispatch?: () => Promise<() => Promise<void>>;
   readonly beforeResultStored?: (
     result: DispatchResult<unknown>,
   ) => Promise<void>;
