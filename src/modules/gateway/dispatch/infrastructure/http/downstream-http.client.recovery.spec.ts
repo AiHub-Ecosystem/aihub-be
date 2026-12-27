@@ -275,14 +275,19 @@ describe('DownstreamHttpClient recovery ramp and outcome boundaries', () => {
       expect(gate.outcomes).toEqual([]);
 
       onRequest = () => secondArrived.resolve();
+      const deadline = new AbortController();
       const timedOut = client.request(
         task1Request,
         requestOptions('req_deadline_timeout', {
-          signal: AbortSignal.timeout(30),
+          signal: deadline.signal,
           organizationId: 'org_timeout',
         }),
       );
+      // The deadline passes only once the provider holds the request. A real
+      // short timer could fire before the send on a loaded machine, and that is
+      // a different outcome. The reason is what `AbortSignal.timeout` gives.
       await secondArrived.promise;
+      deadline.abort(new DOMException('deadline passed', 'TimeoutError'));
       await expect(timedOut).rejects.toMatchObject({
         code: 'AI_SERVICE_TIMEOUT',
       });
