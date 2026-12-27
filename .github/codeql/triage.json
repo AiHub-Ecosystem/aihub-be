@@ -187,6 +187,12 @@
       "reason": "Operator CLI prints how many password reset tokens Account closure revoked, a count; no token value, hash, or row is ever logged."
     },
     {
+      "ruleId": "js/clear-text-logging",
+      "path": "src/cli/commands/restore/security-journal-reapply-review.ts",
+      "fingerprint": "75b51adbb62296fc:1",
+      "reason": "The logged apiKeyId is the public identifier of the revoked key, not its secret; operators need it to identify the affected key."
+    },
+    {
       "ruleId": "js/insufficient-password-hash",
       "path": "src/modules/writing/grading/application/writing-practice-exercise-identity.ts",
       "fingerprint": "1c5a9d3559627e35:1",

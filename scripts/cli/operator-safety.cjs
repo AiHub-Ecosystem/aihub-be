@@ -78,6 +78,7 @@ const MUTATION_ACTIONS = {
     'resolve the restored email outbox before dispatch resumes',
     'restore-point',
   ],
+  'restore:reapply': ['reapply shipped Security journal acts', 'since'],
   'email:undeliverable:remove': [
     'remove an Undeliverable Recipient listing',
     'id',
@@ -186,6 +187,7 @@ const MUTATION_PREVIEW_OPTIONS = {
     'discard-missing-key',
     'restore-point',
   ],
+  'restore:reapply': ['actor', 'since', 'apply', 'allow-empty'],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
   'end-user:erase-abandon': ['organization', 'end-user', 'reason', 'actor'],
@@ -304,6 +306,7 @@ const COMMAND_OPTIONS = {
     'discard-missing-key',
     'restore-point',
   ],
+  'restore:reapply': ['actor', 'since', 'apply', 'allow-empty'],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erasure-status': ['organization', 'end-user'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
@@ -368,6 +371,8 @@ function isMutatingCommand(command, options) {
       options.get('capture')?.trim().toLowerCase() === 'true') &&
     // email:restore-recover is a dry run unless --apply true is given.
     (command !== 'email:restore-recover' ||
+      options.get('apply')?.trim().toLowerCase() === 'true') &&
+    (command !== 'restore:reapply' ||
       options.get('apply')?.trim().toLowerCase() === 'true')
   );
 }

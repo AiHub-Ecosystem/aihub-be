@@ -131,6 +131,38 @@ describe('PostgresOrganizationAuditReadRepository', () => {
     ]);
   });
 
+  it('reads the Security journal replay stamp through the audit mapper', async () => {
+    const client = new FakePostgres();
+    const entryId = 'sj_01J00000000000000000000001';
+    const recordedAt = '2026-09-21T08:00:00.123456Z';
+    client.result = [
+      row({
+        action: 'organization.suspended',
+        actor_source: 'self_declared_operator',
+        target_type: 'organization',
+        detail: {
+          name: 'Acme',
+          securityJournalEntryId: entryId,
+          securityJournalRecordedAt: recordedAt,
+        },
+      }),
+    ];
+
+    await expect(
+      new PostgresOrganizationAuditReadRepository(
+        prismaFromQueryFake(client),
+      ).listAuditEvents(input()),
+    ).resolves.toMatchObject([
+      {
+        action: 'organization.suspended',
+        detail: {
+          securityJournalEntryId: entryId,
+          securityJournalRecordedAt: recordedAt,
+        },
+      },
+    ]);
+  });
+
   it('fails the whole page on a malformed row rather than dropping it', async () => {
     const client = new FakePostgres();
     client.result = [row(), row({ action: 'membership.teleported' })];

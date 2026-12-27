@@ -2146,9 +2146,12 @@ these guarded commands through the ordinary app one-offs during a restore.
    ```
 
 6. **Reopen checklist, in order.** Run each command with the one-off
-   container from the preamble, then record it; steps whose command does
-   not exist yet can only be waived with a reason, which stays visible in
-   the restore log and is repeated by `lift`:
+   container from the preamble, then record it. `baseline-capture` and
+   `restore-evidence` can be recorded after declaring their commands with
+   `AIHUB_RESTORE_COMMANDS_AVAILABLE`; `restore-reapply` ships and needs no
+   declaration. A step
+   can be waived with a reason, which stays visible in the restore
+   log and is repeated by `lift`:
 
    - `email-restore-recover` — runs `email:restore-recover` through
      `restore-fence.sh evidence-run` for every tier that was restored
@@ -2163,21 +2166,241 @@ these guarded commands through the ordinary app one-offs during a restore.
      because account erasure decrypts queued email, so a missing payload key
      has to surface before `closed-account-reerase`. If the Restore point has
      passed 20 hours when you are ready to lift, run it again.
-   - `restore-reapply` — `restore:reapply --since <Restore point ISO>`
-     re-applies restrictive security acts journaled after the Restore
-     point ([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md)).
-     Ships in #2438; waive with a reason until then.
+   - `restore-reapply` — collect and replay the journal for each restored
+     database before recording this step. Objects are immutable and named
+     `<UTC upload stamp>-<random>.jsonl.age`; the upload stamp is not earlier
+     than the acts in the object.
+
+     Set the database, target, and service for the restored tier:
+
+     | Database        | `target`     | `service`              |
+     | --------------- | ------------ | ---------------------- |
+     | `aihub`         | `production` | `ops-evidence`         |
+     | `aihub_sandbox` | `sandbox`    | `ops-evidence-sandbox` |
+
+     On the host, run this block. It refuses a download directory containing
+     prior objects, stops on listing failures or unexpected names, and downloads
+     directly into the host directory. The temporary R2 env file is removed on
+     success or failure:
+
+     ```sh
+     (
+     set -euo pipefail
+     source "$HOME/.aihub-backup.env"
+     RCLONE_IMAGE='rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5'
+     database=aihub
+     restore_point='<Restore point ISO>'
+     download_dir="$HOME/restore-journal-$database"
+     if [[ -d "$download_dir" ]] && [[ -n "$(find "$download_dir" -mindepth 1 -print -quit)" ]]; then
+       printf 'refusing non-empty directory: %s\n' "$download_dir" >&2
+       exit 1
+     fi
+     mkdir -m 700 -p "$download_dir"
+     chmod 700 "$download_dir"
+     temp_dir="$(mktemp -d "$HOME/.aihub-journal-list.XXXXXX")"
+     rclone_env="$temp_dir/rclone.env"
+     trap 'rm -f -- "$rclone_env"; rm -rf -- "$temp_dir"' EXIT
+     {
+       printf 'RCLONE_CONFIG_R2_TYPE=s3\nRCLONE_CONFIG_R2_PROVIDER=Cloudflare\n'
+       printf 'RCLONE_CONFIG_R2_ACCESS_KEY_ID=%s\n' "$R2_ACCESS_KEY_ID"
+       printf 'RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=%s\n' "$R2_SECRET_ACCESS_KEY"
+       printf 'RCLONE_CONFIG_R2_ENDPOINT=https://%s.r2.cloudflarestorage.com\n' "$R2_ACCOUNT_ID"
+       printf 'RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true\n'
+     } >"$rclone_env"
+     chmod 600 "$rclone_env"
+     listing="$temp_dir/listing"
+     selected="$temp_dir/selected"
+     sudo -n docker run --rm --env-file "$rclone_env" "$RCLONE_IMAGE" lsf "r2:$R2_BUCKET/journal/$database" --files-only >"$listing"
+     cutoff="$(date -u -d "$restore_point - 1 hour" +%Y%m%dT%H%M%SZ)"
+     : >"$selected"
+     while IFS= read -r name; do
+       [[ -n "$name" ]] || continue
+       if [[ "$name" =~ ^([0-9]{8}T[0-9]{6}Z)-([[:xdigit:]]{16})[.]jsonl[.]age$ ]]; then
+         stamp="${BASH_REMATCH[1]}"
+       else
+         printf 'unexpected journal object name: %s\n' "$name" >&2
+         exit 1
+       fi
+       if [[ "$stamp" > "$cutoff" || "$stamp" == "$cutoff" ]]; then
+         printf '%s\n' "$name" >>"$selected"
+       fi
+     done <"$listing"
+     listed_count="$(wc -l <"$listing")"
+     selected_count="$(wc -l <"$selected")"
+     while IFS= read -r name; do
+       sudo -n docker run --rm --env-file "$rclone_env" -v "$download_dir:/data" "$RCLONE_IMAGE" copyto "r2:$R2_BUCKET/journal/$database/$name" "/data/$name"
+     done <"$selected"
+     downloaded_count="$(find "$download_dir" -maxdepth 1 -type f -name '*.jsonl.age' | wc -l)"
+     printf 'listed=%s selected=%s downloaded=%s\n' "$listed_count" "$selected_count" "$downloaded_count"
+     [[ "$selected_count" -eq "$downloaded_count" ]]
+     rm -f -- "$rclone_env"
+     rm -rf -- "$temp_dir"
+     trap - EXIT
+     )
+     ```
+
+     On the workstation, start a child `bash` shell first and run the next
+     blocks in it. If it stops unexpectedly, remove `./restore-journal.*`
+     before retrying. Keep that shell open so the variables and paths persist.
+     Copy the `downloaded` count printed on the host into `expected_objects`.
+     The encrypted copies remain on the host until the final cleanup block.
+     Decrypt every object into one mode-600 plaintext file before replay; a
+     failed copy or decrypt exits before any replay command runs:
+
+     ```sh
+     set -euo pipefail
+     database=aihub
+     target=production
+     service=ops-evidence
+     expected_objects=0 # replace with the host's downloaded count
+     work_dir="$(mktemp -d ./restore-journal.XXXXXX)"
+     chmod 700 "$work_dir"
+     encrypted_dir="$work_dir/encrypted"
+     mkdir -m 700 "$encrypted_dir"
+     scp -r "<user>@<host>:restore-journal-$database/." "$encrypted_dir/"
+     shopt -s nullglob
+     objects=("$encrypted_dir"/*.jsonl.age)
+     [[ "${#objects[@]}" -eq "$expected_objects" ]] || {
+       printf 'expected %s encrypted objects, received %s\n' "$expected_objects" "${#objects[@]}" >&2
+       exit 1
+     }
+     plaintext="$work_dir/payload.jsonl"
+     : >"$plaintext"
+     chmod 600 "$plaintext"
+     decrypted_objects=0
+     for object in "${objects[@]}"; do
+       age -d -i "<private age key file>" "$object" >>"$plaintext"
+       decrypted_objects=$((decrypted_objects + 1))
+     done
+     [[ "$decrypted_objects" -eq "$expected_objects" ]]
+     allow_empty_args=()
+     ```
+
+     For a verified empty listing only, run
+     `./scripts/ops/backups/restore-fence.sh status` on the host and confirm `security_journal_flush=success`; then set
+     `allow_empty_args=(--allow-empty true)` in the still-open workstation shell.
+     Preview and apply are separate blocks so the preview can be read. A run
+     counts only when its output ends with the `security_journal_reapply`
+     summary line. A non-zero exit with that summary can mean some entries
+     remain unresolved while resolved entries were applied. Without that final
+     summary line, find the error and assume nothing was completed. The first
+     completed preview is the complete contacts and withdrawn list, including
+     if the SSH connection drops during apply:
+
+     ```sh
+     remote_command="set -e; export AIHUB_DEPLOY_DIR=\$HOME/aihub-be AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence; cd \$AIHUB_DEPLOY_DIR; ./scripts/ops/backups/restore-fence.sh evidence-run $service scripts/cli/cli.mjs restore:reapply --target $target --actor '<username>' --since '<Restore point ISO>' ${allow_empty_args[*]}"
+     preview_output="$(mktemp "$work_dir/preview-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
+     if ssh -T '<user>@<host>' "$remote_command" <"$plaintext" >"$preview_output"; then
+       preview_status=0
+     else
+       preview_status=$?
+     fi
+     cat "$preview_output"
+     if ! tail -n 1 "$preview_output" | grep -q '"event":"security_journal_reapply"'; then
+       printf 'No replay summary: find the error and assume nothing completed.\n' >&2
+       exit 1
+     fi
+     if [[ "$preview_status" -ne 0 ]]; then
+       printf 'Preview reports unresolved entries; read it before applying resolved entries.\n' >&2
+     fi
+     ```
+
+     Read the earliest and newest entries, every ownership transfer and
+     identity-configuration change (including issuer, status, JWKS URL and key
+     thumbprints), unresolved and withdrawn entries with their commands, and
+     the contact lists before applying.
+
+     | Unresolved reason          | Operator action                                                                                                                                                                                                                                           |
+     | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+     | `sole_owner`               | The Organization ids are in `security_journal_contacts`. Waive with the entry ID; after lift, the active owner transfers ownership in the application, then run `user:close` and `user:erase` for the closed account. An admin cannot transfer ownership. |
+     | `last_owner`               | Waive with the entry ID; after lift, make another member owner in the application, then repeat the removal or demotion.                                                                                                                                   |
+     | `new_owner_unavailable`    | The account is absent or not active in the restored database. Waive with the entry ID; after lift, the current owner invites the person again and transfers ownership.                                                                                    |
+     | `issuer_claimed_elsewhere` | Resolve the issuer claim with its owning Organization, rerun, or waive with the entry ID if unresolved before lift.                                                                                                                                       |
+     | `subject_mismatch`         | Do not apply the mismatched entry. Waive with its entry ID and investigate the journal and restored subject association.                                                                                                                                  |
+     | `invalid_configuration`    | Do not apply the invalid journaled configuration. Waive with its entry ID and review the issuer, URL, keys, algorithms and TTL.                                                                                                                           |
+     | `actor_is_target`          | Rerun with a different active operator, or waive with the entry ID if none is available.                                                                                                                                                                  |
+     | `actor_invalid`            | Rerun with a valid active operator, or waive with the entry ID if one is unavailable.                                                                                                                                                                     |
+     | `erasure_unavailable`      | Repair the missing runtime storage or keyring configuration and rerun, or waive with the entry ID.                                                                                                                                                        |
+     | `erasure_incomplete`       | Resolve the reported storage failure and rerun, or waive with the entry ID.                                                                                                                                                                               |
+     | `marker_failed`            | Resolve the marker-write failure and rerun, or waive with the entry ID.                                                                                                                                                                                   |
+     | `act_failed`               | Resolve the failed act and rerun, or waive with the entry ID.                                                                                                                                                                                             |
+     | `not_closed`               | Confirm closure in the restored database; this entry does not close an account. Waive with the entry ID if it remains unresolved.                                                                                                                         |
+
+     A membership entry with outcome `withdrawn` and reason
+     `membership_absent_or_disabled` is listed separately, not as unresolved.
+     After lift, an Organization owner or admin can restore access through the
+     application invitation flow.
+
+     Do not record `restore-reapply` while anything is unresolved. Any waiver
+     reason must name the unresolved entry IDs.
+
+     After reading the preview, apply the same completed plaintext file:
+
+     ```sh
+     remote_command="set -e; export AIHUB_DEPLOY_DIR=\$HOME/aihub-be AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence; cd \$AIHUB_DEPLOY_DIR; ./scripts/ops/backups/restore-fence.sh evidence-run $service scripts/cli/cli.mjs restore:reapply --target $target --actor '<username>' --since '<Restore point ISO>' ${allow_empty_args[*]} --apply true"
+     apply_output="$(mktemp "$work_dir/apply-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
+     if ssh -T '<user>@<host>' "$remote_command" <"$plaintext" >"$apply_output"; then
+       apply_status=0
+     else
+       apply_status=$?
+     fi
+     cat "$apply_output"
+     if ! tail -n 1 "$apply_output" | grep -q '"event":"security_journal_reapply"'; then
+       printf 'No replay summary: find the error and assume nothing completed. Keep the files for a rerun.\n' >&2
+       exit 1
+     fi
+     if [[ "$apply_status" -ne 0 ]]; then
+       printf 'Apply summary reports unresolved entries; keep the files for a rerun.\n' >&2
+     fi
+     ```
+
+     Before cleanup, preserve the contacts and withdrawn lines from every
+     preview and apply outside the work directory; the resulting file contains
+     only ids and commands and is not deleted with the work directory:
+
+     ```sh
+     review_file="$(mktemp "./restore-journal-review-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
+     for output in "$work_dir"/preview-* "$work_dir"/apply-*; do
+       [[ -f "$output" ]] || continue
+       grep -E '"event":"security_journal_(contacts|withdrawn_after_restore_point)"' "$output" >>"$review_file" || true
+     done
+     printf 'Contact and withdrawn lines saved to %s\n' "$review_file"
+     ```
+
+     The journal does not include platform operation suspensions or revoked
+     Writing charts, and there is no CLI read command for either state. Check
+     suspensions against the operator’s incident record and, if available, the
+     audit rows in a newer readable database; the restored tables lack lost-window
+     rows. Check revoked charts against the operator’s incident record and
+     `writing_chart_revocation_audits` in a newer readable database, if available.
+     The available mutation commands are
+     `operation:suspend` and `writing:chart-revoke`; see
+     [operation suspension](operation-suspension.md) for the suspension
+     procedure.
+
+     After `restore-reapply` is recorded or waived, remove the encrypted host
+     copies and the workstation plaintext and encrypted files:
+
+     ```sh
+     set -euo pipefail
+     ssh -T '<user>@<host>' "rm -rf -- \$HOME/restore-journal-$database"
+     rm -rf -- "$work_dir"
+     ```
+
    - `session-token-reset` — `token:invalidate-all --actor <you>` revokes
      every Refresh Token and Web Session and invalidates every outstanding
      password-reset, verification and invitation token (#2437).
-   - `closed-account-reerase` — a restore must not make a closed User
-     Account identifiable again
+   - `closed-account-reerase` — verify that every `closed` User Account whose
+     erasure is not completed is erased, including when the dump predates the
+     first journal entry. Lost window closures and erasures are handled by the
+     preceding `restore-reapply` step. A restore must not make a closed User Account
+     identifiable again
      ([ADR-0209](../adr/0209-user-account-closure.md)). List the `closed`
      account IDs in the restored database (before restoring any older
      dump, also list them in the newest dump you can still read) and run
      `user:erase --target <tier> --user <account-id> --reviewed true` for
-     each. If the restored account predates its closure, replay
-     `user:close` by ID with the recorded reason, then confirm erasure.
+     every such account. When a dump predates the closure, replay `user:close`
+     with its recorded reason, then run `user:erase`.
      Resolve sole-owner refusals and incomplete erasure before lift. When
      an account to be closed is the only owner of a suspended
      Organization, closure is refused because ownership transfer is

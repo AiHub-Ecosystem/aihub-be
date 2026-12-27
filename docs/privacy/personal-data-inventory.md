@@ -114,6 +114,9 @@ only. A host job ships unshipped rows every minute as `age`-encrypted objects
 to R2 under `journal/<database>/`. Shipped rows are deleted from Postgres after
 30 days, while R2 retains them for 400 days; unshipped rows are never deleted.
 An erasure does not redact a row needed to re-apply it after a restore.
+The `customer_end_user.erasure_started` and
+`customer_end_user.erasure_abandoned` entries include the Customer End-User
+identifier so restore can recreate or identify the workflow that fences that subject.
 
 ### Writing Task 1 chart uploads
 
