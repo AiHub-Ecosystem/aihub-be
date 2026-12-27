@@ -1,4 +1,7 @@
-import { findImagePinViolations } from './check-image-digests';
+import {
+  findImagePinViolations,
+  findRehearsalPostgresPinViolations,
+} from './check-image-digests';
 
 const DIGEST =
   'sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf';
@@ -95,6 +98,34 @@ describe('image digest pinning (#2384)', () => {
 
     expect(violations).toEqual([
       ".github/workflows/zero-table-outbox-evaluation.yml:3: image 'postgres:16.15' is tag-only; pin it as postgres:16.15@sha256:<digest>",
+    ]);
+  });
+
+  it('requires restore-postgres-rehearsal.sh to match docker-compose.production.yml without an override', () => {
+    const compose = `services:\n  aihub-postgres:\n    image: postgres:16.15-alpine@${DIGEST}\n  redis:\n    image: redis:7.4.4-alpine@${DIGEST}\n`;
+    expect(
+      findRehearsalPostgresPinViolations(
+        compose,
+        `readonly POSTGRES_IMAGE=postgres:16.15-alpine@${DIGEST}\n`,
+      ),
+    ).toEqual([]);
+
+    expect(
+      findRehearsalPostgresPinViolations(
+        compose,
+        `readonly POSTGRES_IMAGE=postgres:16.14-alpine@${DIGEST}\n`,
+      ),
+    ).toEqual([
+      `scripts/ops/backups/restore-postgres-rehearsal.sh: POSTGRES_IMAGE 'postgres:16.14-alpine@${DIGEST}' does not match docker-compose.production.yml aihub-postgres image 'postgres:16.15-alpine@${DIGEST}'`,
+    ]);
+
+    expect(
+      findRehearsalPostgresPinViolations(
+        compose,
+        `readonly POSTGRES_IMAGE=\${AIHUB_REHEARSAL_POSTGRES_IMAGE:-postgres:16.15-alpine@${DIGEST}}\n`,
+      ),
+    ).toEqual([
+      'scripts/ops/backups/restore-postgres-rehearsal.sh: POSTGRES_IMAGE must be a fixed readonly literal with no environment override',
     ]);
   });
 });

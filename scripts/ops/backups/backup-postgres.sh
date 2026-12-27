@@ -216,23 +216,6 @@ remote_sha256() { # remote object path
   printf '%s' "$out"
 }
 
-# One listing of a prefix's complete dump/manifest pairs, newest first, as
-# "<dump> <manifest>" lines. Selectors glob *.dump.age only, never the
-# manifest sidecar, and the listing is read once instead of one call per
-# candidate.
-list_dump_pairs() { # db [prefix]
-  local db=$1 prefix=${2:-hourly}
-  rclone lsf --files-only "$(remote_prefix "$prefix" "$db")/" 2>/dev/null |
-    awk '
-      /\.dump\.age$/ { dumps[substr($0, 1, length($0) - 9)] = 1; next }
-      /\.manifest\.age$/ { manifests[substr($0, 1, length($0) - 13)] = 1 }
-      END {
-        for (key in dumps)
-          if (key in manifests) printf "%s.dump.age %s.manifest.age\n", key, key
-      }
-    ' | sort -t- -k2,2r
-}
-
 # The newest hourly pair, as "<object> <manifest>".
 newest_remote_pair() { # db
   # No `| head -n 1`: closing the pipe early fails the pipeline under
@@ -375,9 +358,17 @@ json_escape() {
 }
 
 # age defines no recipient fingerprint; this is the first 16 hex digits of
-# SHA-256 over the recipient string, enough to tell configured keys apart.
-recipient_fingerprint() {
-  printf '%s' "$AGE_RECIPIENT" | sha256sum | cut -c1-16
+# SHA-256 over each recipient string, enough to tell configured keys apart.
+recipient_fingerprints_json() {
+  local recipient first=true fp
+  printf '['
+  for recipient in "${age_recipients[@]}"; do
+    fp=$(printf '%s' "$recipient" | sha256sum | cut -c1-16) || return 1
+    [[ "$first" == true ]] || printf ', '
+    first=false
+    printf '"sha256:%s"' "$fp"
+  done
+  printf ']'
 }
 
 # ---- publication ----
@@ -516,7 +507,7 @@ capture_one_database() { # db
     sh -c 'export PGAPPNAME="$2"
       exec pg_dump -Fc --snapshot="$3" -U "$POSTGRES_USER" -d "$1"' \
     sh "$db" "$application_name" "$snapshot_id" 2>"$tmp_path/dump.err" |
-    "$age_bin" -r "$AGE_RECIPIENT" -o "$file" 2>"$tmp_path/age.err"
+    "$age_bin" "${age_recipient_args[@]}" -o "$file" 2>"$tmp_path/age.err"
   codes=("${PIPESTATUS[@]}")
   if [[ "${codes[0]}" != 0 || "${codes[1]}" != 0 || ! -s "$file" ]]; then
     log_line "backup $db failed step=dump dump_exit=${codes[0]} encrypt_exit=${codes[1]} error=$(reason_of "$tmp_path/dump.err")"
@@ -526,8 +517,9 @@ capture_one_database() { # db
   snapshot_close success
 
   ENCRYPTED_BYTES=$(stat -c %s "$file") || return 1
-  local digest index last
+  local digest index last recipients_json
   digest=$(sha256sum "$file" | cut -d' ' -f1) || return 1
+  recipients_json=$(recipient_fingerprints_json) || return 1
   ENCRYPTED_SHA256=$digest
   last=$((${#table_lines[@]} - 1))
   {
@@ -539,7 +531,7 @@ capture_one_database() { # db
     printf '  "host": "%s",\n' "$(json_escape "${AIHUB_BACKUP_HOST:-$(hostname)}")"
     printf '  "encrypted_size_bytes": %s,\n' "$ENCRYPTED_BYTES"
     printf '  "encrypted_sha256": "%s",\n' "$digest"
-    printf '  "recipients": ["sha256:%s"],\n' "$(recipient_fingerprint)"
+    printf '  "recipients": %s,\n' "$recipients_json"
     printf '  "tables": [\n'
     for ((index = 0; index <= last; index++)); do
       printf '    %s%s\n' "${table_lines[index]}" "$([[ $index -lt $last ]] && printf ,)"
@@ -548,7 +540,7 @@ capture_one_database() { # db
     printf '  "newest_migration": %s\n' "$migration_line"
     printf '}\n'
   } >"$manifest_plain" || return 1
-  "$age_bin" -r "$AGE_RECIPIENT" -o "$manifest_file" "$manifest_plain" 2>"$tmp_path/age.err" || {
+  "$age_bin" "${age_recipient_args[@]}" -o "$manifest_file" "$manifest_plain" 2>"$tmp_path/age.err" || {
     log_line "backup $db failed step=manifest_encrypt error=$(reason_of "$tmp_path/age.err")"
     return 1
   }

@@ -1,0 +1,111 @@
+{
+  "description": "Expected Cloudflare R2 lifecycle and object-lock rules for the AIHUB Postgres backup bucket (#2450, #2454). Every rule covers both aihub and aihub_sandbox under <prefix>/<db>/.",
+  "databases": ["aihub", "aihub_sandbox"],
+  "lifecycle": {
+    "rules": [
+      {
+        "id": "Default Multipart Abort Rule",
+        "enabled": true,
+        "conditions": {},
+        "abortMultipartUploadsTransition": {
+          "condition": {
+            "type": "Age",
+            "maxAge": 604800
+          }
+        }
+      },
+      {
+        "id": "expire-hourly",
+        "enabled": true,
+        "conditions": {
+          "prefix": "hourly/"
+        },
+        "deleteObjectsTransition": {
+          "condition": {
+            "type": "Age",
+            "maxAge": 172800
+          }
+        }
+      },
+      {
+        "id": "expire-daily",
+        "enabled": true,
+        "conditions": {
+          "prefix": "daily/"
+        },
+        "deleteObjectsTransition": {
+          "condition": {
+            "type": "Age",
+            "maxAge": 2592000
+          }
+        }
+      },
+      {
+        "id": "expire-monthly",
+        "enabled": true,
+        "conditions": {
+          "prefix": "monthly/"
+        },
+        "deleteObjectsTransition": {
+          "condition": {
+            "type": "Age",
+            "maxAge": 31536000
+          }
+        }
+      },
+      {
+        "id": "expire-journal",
+        "enabled": true,
+        "conditions": {
+          "prefix": "journal/"
+        },
+        "deleteObjectsTransition": {
+          "condition": {
+            "type": "Age",
+            "maxAge": 34560000
+          }
+        }
+      }
+    ]
+  },
+  "lock": {
+    "rules": [
+      {
+        "id": "lock-hourly",
+        "enabled": true,
+        "prefix": "hourly/",
+        "condition": {
+          "type": "Age",
+          "maxAgeSeconds": 172800
+        }
+      },
+      {
+        "id": "lock-daily",
+        "enabled": true,
+        "prefix": "daily/",
+        "condition": {
+          "type": "Age",
+          "maxAgeSeconds": 2592000
+        }
+      },
+      {
+        "id": "lock-monthly",
+        "enabled": true,
+        "prefix": "monthly/",
+        "condition": {
+          "type": "Age",
+          "maxAgeSeconds": 31536000
+        }
+      },
+      {
+        "id": "lock-journal",
+        "enabled": true,
+        "prefix": "journal/",
+        "condition": {
+          "type": "Age",
+          "maxAgeSeconds": 34560000
+        }
+      }
+    ]
+  }
+}

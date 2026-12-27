@@ -100,7 +100,7 @@ ship_database() { # db
     count=${#ids[@]}
     if ! run_psql "$db" "$PAYLOAD_SQL" -v "ids=$ids_csv" 2>/dev/null |
       awk -v expected="$count" 'NF { print; count++ } END { if (count != expected) exit 1 }' |
-      timeout --signal=TERM --kill-after=3s 30s "$age_bin" -r "$AGE_RECIPIENT" -o "$encrypted" 2>/dev/null; then
+      timeout --signal=TERM --kill-after=3s 30s "$age_bin" "${age_recipient_args[@]}" -o "$encrypted" 2>/dev/null; then
       rm -f -- "$encrypted"
       log_line "security-journal database=$db failed step=encrypt error=payload_or_encryption_failed"
       return 1

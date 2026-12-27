@@ -334,7 +334,10 @@ it short. Do not copy an issue's acceptance criteria here; link it.
 - **Concurrency / failure**: The fence stops every writer during the restore; traffic reopens only after the checklist and the token wait.
 - **Evidence**: `scripts/ops/backups/ship-security-journal.sh` ships the journal;
   `test/db/auth/restore/security-journal-restore-rehearsal.spec.ts` rehearses
-  the restore. Production evidence is still required.
+  the journal restore; `.github/workflows/restore-rehearsal.yml` runs
+  `scripts/ops/backups/restore-postgres-rehearsal.sh` weekly off-host and
+  `scripts/ops/backups/check-r2-bucket-rules.mjs` daily against
+  `ops/backups/r2-bucket-rules.json`. Production evidence is still required.
 - **Detection**: backup success checks, `ops/status.sh`, and the rehearsal schedule.
 - **Status**: **Tracked gap**:
   [#2438](https://github.com/AiHub-Ecosystem/aihub-be/issues/2438),

@@ -31,6 +31,6 @@ SELECT json_build_object(
   'applied_at', to_char(applied_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 )::text
 FROM schema_migrations
-ORDER BY filename DESC
+ORDER BY applied_at DESC, filename DESC
 LIMIT 1;
 SELECT '__READY__';

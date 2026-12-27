@@ -1869,8 +1869,8 @@ of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
 `AIHUB_POSTGRES_CONTAINER` in `~/.aihub-backup.env` (default `aihub-db`
 until the cutover sets it to `aihub-production-aihub-postgres-1`; the
 CD-managed crontab cannot carry it, because CD rewrites that file),
-encrypts the dump on the host with `age` to a
-public key, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
+encrypts the dump on the host with `age` to one or more configured public
+keys, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
 exits non-zero when any database fails. It takes its own lock, not the
 host-wide job lock, so a long sweep cannot make it skip an hour. It reports to
@@ -1949,10 +1949,12 @@ be missing, and `~/aihub-restore.log` records the failure.
 | `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                 |
 | `journal/<db>/` | every minute when rows are unshipped | 400 days                 |
 
-Retention is enforced by the four lifecycle rules on the bucket, not by the
-script. The `journal/` prefix has its own 400-day lifecycle rule and an R2
-object-lock rule that prevents overwrites. The **backup RPO is about one
-hour**; Security journal shipping runs every minute.
+Retention is enforced by the four lifecycle rules on the bucket (plus the
+7-day multipart abort rule), not by the script. Today only `journal/` has an
+R2 object-lock rule (400 days); lock rules for `hourly/` (2 days), `daily/`
+(30 days), and `monthly/` (365 days) are the target in
+`ops/backups/r2-bucket-rules.json` and remain open under `#2450`. The **backup
+RPO is about one hour**; Security journal shipping runs every minute.
 
 Host setup, once:
 
@@ -1962,34 +1964,186 @@ Host setup, once:
 
 - `~/.aihub-backup.env`, mode `0600`, holds `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (an R2 token limited to Object
-  Read & Write on the bucket), `R2_BUCKET`, and `AGE_RECIPIENT` (the public
-  key). The script refuses to run with any other file mode.
+  Read & Write on the bucket), `R2_BUCKET`, and `AGE_RECIPIENT` (one or more
+  space-separated `age1...` public keys, quoted when listing more than one,
+  such as `AGE_RECIPIENT="age1custodian... age1rehearsal..."`). The script
+  refuses to run with any other file mode, or when `AGE_RECIPIENT` is empty,
+  contains an entry that is not `age1...`, or repeats a recipient.
+  - **Adding a recipient:** append the new `age1...` public key separated by a
+    space in `~/.aihub-backup.env`, keeping mode `0600` and avoiding
+    world-readable temp files. Only subsequent dumps, manifests, and Security
+    journal batches are encrypted to the added key; already-uploaded objects
+    keep the recipients they were written with.
+  - **Removing a recipient:** delete that `age1...` entry from `AGE_RECIPIENT`
+    in `~/.aihub-backup.env` (mode `0600`). Subsequent dumps, manifests, and
+    journal batches stop encrypting to it immediately; objects written earlier
+    remain readable by the removed key until R2 lifecycle expires them (up to
+    365 days for `monthly/`, 400 days for `journal/`).
 - The script downloads the `age` release on its first run into
   `~/.aihub-backup-tools/` and refuses it unless the tarball's SHA-256 matches
   the one pinned in the script.
 
-The **age private key never goes on the host**. It lives in the operator's
-password manager; without it no backup can be read. Losing it makes every
-backup useless, the same failure that cost the shared Vault on 2026-10-18.
+The **age private key never goes on the Production host** — neither for a
+restore rehearsal nor for a real restore. Custodian keys live in the operators'
+password managers; losing every key makes every backup useless, the same
+failure that cost the shared Vault on 2026-10-18.
 
 #### Restore rehearsal and restore
 
-The rehearsal restores the newest hourly dump into a disposable Postgres
-container with no network and compares per-table row counts with the live
-database. The private key travels on stdin and is held only in memory:
+The rehearsal runs **off-host** with
+`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>`
+(the old SSH rehearsal command on the Production host is removed;
+[ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
+The `age` identity arrives on stdin, travels through a pipe, and is never
+written to disk or placed in arguments, container environment variables, or
+logs. The rehearsal reads only R2 settings from a mode-`0600` config file and
+requires neither `AGE_RECIPIENT` nor a database container on the caller.
 
-```sh
-ssh <user>@<host> '~/aihub-be/scripts/ops/backups/restore-postgres-rehearsal.sh aihub' \
-  < AIHUB-BACKUP-AGE-KEY.txt
-```
+It checks:
 
-It appends `result=ok|mismatch`, the selected dump's Restore point (the
-timestamp in its object name) with the measured loss window in seconds, the
-table count, the rows each table is behind the live database (the backup is
-up to an hour old), and the elapsed seconds to
-`~/aihub-postgres-restore-rehearsal.log`. The elapsed time is the measured
-restore time for that database. Run it for both databases at least monthly and
-after any change to the backup job.
+- **Pair selection and freshness:** only complete `.dump.age`/`.manifest.age`
+  pairs are eligible (`hourly`, `daily`, `monthly` take the newest complete
+  pair; `random-daily` takes a random complete pair from `daily/`). No eligible
+  complete pair fails with `reason=no_dump` (with `detail=manifest_missing`
+  when dumps exist without a matching manifest). Freshness against the pair's
+  Restore point is bounded to `8400` s (hourly), `93600` s (daily), and
+  `2764800` s (monthly); exceeding the bound fails with `reason=stale_dump`.
+  For `random-daily`, the pair must lie in the past and within the 30-day
+  retention plus one day (`2678400` s).
+- **Manifest and ciphertext integrity (before restoring):** decrypts the
+  manifest, requires `schema_version` `1`, checks `database`, `dump_object`,
+  and `restore_point` against the selected object, and verifies the encrypted
+  dump's byte size and SHA-256 digest.
+- **Isolated restore and completeness:** restores into a disposable Postgres
+  container with `--network none` and resource limits using the exact
+  digest-pinned image from `docker-compose.production.yml` (no environment
+  override). It then runs `scripts/ops/backups/backup-snapshot.sql` and
+  requires exact equality with the manifest on the schema-qualified table
+  inventory, every table's row count, and the newest applied
+  `schema_migrations` entry (`applied_at DESC, filename DESC`). The live
+  database is never queried or compared.
+- **Bounds and cleanup:** every R2 operation, decryption, restore, and count
+  query is bounded by timeout, and `EXIT`/`INT`/`TERM` traps remove the
+  disposable container and scratch directory even when signalled during a child
+  command.
+
+The log line appends `tier`, `result=ok|mismatch` (or `failed reason=...`),
+`object`, `restore_point`, `loss_window_seconds`, table/mismatch counts
+(naming at most five tables per category on mismatch, never row data), and
+elapsed `seconds`. Exit `0` occurs only for `result=ok`.
+
+##### Scheduled workflow, drift check, and alerting (#2454, #2450)
+
+`.github/workflows/restore-rehearsal.yml` runs on GitHub-hosted runners off
+`main` using the dedicated `restore-rehearsal` Environment (no approval gate,
+because a schedule cannot wait for ADR-0267 approval):
+
+- **Weekly rehearsal:** Mondays at `03:37` UTC (`37 3 * * 1`), running
+  `restore-postgres-rehearsal.sh` for `aihub` and then `aihub_sandbox` (the
+  second runs even when the first fails). `scripts/ops/backups/rehearsal-tier.mjs`
+  rotates whole UTC weeks since Monday `2026-12-28` modulo `4` — `hourly`,
+  `daily`, `monthly`, `random-daily` — so the sequence never jumps at a year
+  boundary. A single `report` job runs on a separate runner with `if: always()`
+  whenever `rehearse` or `bucket-rules` is not skipped, prepares SSH once, and
+  attempts every non-skipped task even if an earlier report fails; failures,
+  timeouts, and cancellations report `failure` over forced-command SSH, and the
+  job fails if any report fails.
+- **Daily bucket-rule drift check:** daily at `04:43` UTC (`43 4 * * *`),
+  running `scripts/ops/backups/check-r2-bucket-rules.mjs` against
+  `ops/backups/r2-bucket-rules.json`. Because the `hourly/`, `daily/`, and
+  `monthly/` object-lock rules do not exist yet (`#2450` is open), this check
+  is **expected to fail until the owner creates those three lock rules**.
+  `report` records `backup-bucket-rules success|failure` over forced-command
+  SSH.
+- **Recorder and alert windows:** CD installs
+  `scripts/ops/backups/record-restore-rehearsal.sh` on the host and removes
+  the retired `restore-postgres-rehearsal.sh` after sync succeeds. The
+  recorder accepts only `restore-rehearsal success|failure`,
+  `backup-bucket-rules success|failure`, and `true` (the tunnel-proof no-op
+  from `scripts/ci/deploy/route-ssh-through-tunnel.sh`), rejecting everything
+  else with exit `2`. It writes textfile metrics for `AIHUBScheduledJobFailed`,
+  `AIHUBScheduledJobStale` (critical after 24 hours of continuing failure), and
+  `AIHUBScheduledJobMissed` with `max_age` **8 days** (`691200` s) for
+  `restore-rehearsal` and **2 days** (`172800` s) for `backup-bucket-rules`
+  (GitHub can start scheduled workflows hours late). One line per result is
+  appended to `~/aihub-restore-rehearsal-record.log`. Until the
+  `restore-rehearsal` Environment exists, scheduled runs fail with a
+  missing-secret error and send no alert.
+
+**Running by hand:** trigger `Restore rehearsal and backup bucket rules` via
+`workflow_dispatch` on `main` (or
+`gh workflow run restore-rehearsal.yml --ref main -f job=rehearsal -f tier=hourly`).
+Choose `job` (`all`, `rehearsal`, or `bucket-rules`) and, for rehearsals,
+`tier` (`rotation`, `hourly`, `daily`, `monthly`, or `random-daily`).
+
+**When a run fails:** open the failed workflow run to read the per-database
+`rehearsal ... reason=...` or `bucket-rules failed reason=...` output (never
+logged with secrets or row data). Fix the underlying cause (stale/missing dump,
+manifest/digest mismatch, incomplete restore, Cloudflare API error/timeout, or
+rule drift), then re-run `workflow_dispatch` so a fresh `success` clears
+`AIHUBScheduledJobFailed` / `AIHUBScheduledJobStale` and resets the 8-day (or
+2-day) missed window. If
+reporting itself fails, check the forced-command SSH key, `authorized_keys`,
+host reachability/tunnel, and `~/aihub-restore-rehearsal-record.log`.
+
+**Human setup (roles only, no values):**
+
+1. **GitHub Environment `restore-rehearsal`:** create with no required
+   reviewers and restrict deployment branches to `main`.
+2. **Rehearsal `age` key:** generate a dedicated keypair (separate from
+   custodian keys), store the private key as `RESTORE_REHEARSAL_AGE_IDENTITY`,
+   and keep its public `age1...` key ready for `AGE_RECIPIENT`.
+3. **Read-only R2 token:** create an R2 token scoped to **Object Read only**
+   on this backup bucket; store `R2_ACCOUNT_ID`, `R2_BUCKET`,
+   `R2_REHEARSAL_ACCESS_KEY_ID`, and `R2_REHEARSAL_SECRET_ACCESS_KEY`.
+4. **Read-only Cloudflare API token:** create a token with the account-level
+   `Workers R2 Storage Read` permission and store it as
+   `CLOUDFLARE_R2_READ_TOKEN`. Cloudflare's REST API does not offer a
+   configuration-only permission (bucket-scoped object permissions apply only
+   to the S3 API), so this token can list buckets, view bucket configuration,
+   and read and list objects in every bucket of the account. Backups stay
+   encrypted with `age`, the token cannot write or delete, and only the
+   `bucket-rules` job receives it.
+5. **Forced-command SSH key:** generate a dedicated SSH keypair, store the
+   private key as `VPS_SSH_PRIVATE_KEY`, and add its public key on the host
+   with:
+
+   ```text
+   command="<app-dir>/scripts/ops/backups/record-restore-rehearsal.sh",restrict ssh-ed25519 <public-key>
+   ```
+
+   If installed on a user other than the backup user, prefix
+   `AIHUB_HOST_JOB_METRICS_DIR=<node-exporter-textfile-dir>` inside
+   `command=`.
+
+6. **Host and tunnel values:** store `VPS_HOST`, `VPS_USER`, `VPS_SSH_PORT`
+   (optional, defaults to `22`), `VPS_SSH_KNOWN_HOSTS`, and (when using the
+   Cloudflare Tunnel) `VPS_TUNNEL_HOSTNAME`, `VPS_TUNNEL_CLIENT_ID`, and
+   `VPS_TUNNEL_CLIENT_SECRET`.
+
+**Setup order:** (1) deploy `main` so `record-restore-rehearsal.sh` is
+installed and `restore-postgres-rehearsal.sh` is removed from the host,
+(2) create the three `#2450` object-lock rules (`hourly/`, `daily/`,
+`monthly/`) in Cloudflare R2 so `backup-bucket-rules` does not immediately fail
+and escalate to critical `AIHUBScheduledJobStale` after 24 hours, (3) create
+the `restore-rehearsal` Environment, secrets, and `authorized_keys` entry,
+(4) append the rehearsal public key to `AGE_RECIPIENT` in
+`~/.aihub-backup.env`, (5) wait for a backup pair written with that recipient,
+and (6) run the first rehearsal and bucket-rule check by hand with
+`workflow_dispatch`.
+
+**Known setup limits:**
+
+- A task that has never reported has no metric series and cannot alert as
+  missed, so the first manual run is part of setup.
+- Only dump/manifest pairs written after the rehearsal recipient was added can
+  be decrypted by it, so the `monthly` rotation week fails until a monthly
+  pair encrypted to that recipient exists (and escalates to critical
+  `AIHUBScheduledJobStale` after 24 hours). Open an issue naming the cause and
+  owner and silence `AIHUBScheduledJobFailed` / `AIHUBScheduledJobStale` for
+  `restore-rehearsal` with a link to it until the next 00 UTC day-01 monthly
+  pair is written (a manual `tier=daily` or `tier=hourly` run only proves that
+  tier, not monthly).
 
 ##### Real restore: fence, replace, validate, lift (#2436)
 
@@ -2101,45 +2255,74 @@ these guarded commands through the ordinary app one-offs during a restore.
      "SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname IN ('aihub', 'aihub_sandbox');"
    ```
 
-   Download the chosen hourly object with the same pinned `rclone` image and
-   env file `backup-postgres.sh` uses to upload it, then decrypt with `age`:
-   the age identity is read from stdin and never written to the host. Set
-   `DUMP_OBJECT` to the selected `<db>-YYYYMMDDTHHMMSSZ.dump.age` name;
-   its timestamp is the Restore point, taken before `pg_dump` started.
+   Download and decrypt the chosen dump on the **operator's own workstation**,
+   never on the Production host. The `age` private key never reaches the host,
+   and no plaintext dump file is written to it. Set `DUMP_OBJECT` to the
+   selected `<db>-YYYYMMDDTHHMMSSZ.dump.age` name; its timestamp is the Restore
+   point, taken before `pg_dump` started. On the workstation, using a temporary
+   mode-`0700` directory, download with the pinned `rclone` image and decrypt
+   with `age`:
 
    ```sh
-   set -a; source ~/.aihub-backup.env; set +a
-   mkdir -p ~/aihub-restore-work && cd ~/aihub-restore-work
-   printf 'RCLONE_CONFIG_R2_TYPE=s3\nRCLONE_CONFIG_R2_PROVIDER=Cloudflare\n' >rclone.env
-   printf 'RCLONE_CONFIG_R2_ACCESS_KEY_ID=%s\n' "$R2_ACCESS_KEY_ID" >>rclone.env
-   printf 'RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=%s\n' "$R2_SECRET_ACCESS_KEY" >>rclone.env
-   printf 'RCLONE_CONFIG_R2_ENDPOINT=https://%s.r2.cloudflarestorage.com\n' "$R2_ACCOUNT_ID" >>rclone.env
-   sudo -n docker run --rm --env-file rclone.env -v "$PWD:/data" \
+   work_dir="$(mktemp -d)" && chmod 700 "$work_dir"
+   trap 'rm -rf -- "$work_dir"' EXIT
+   # Populate "$work_dir/rclone.env" on the workstation with read-only R2 credentials.
+   docker run --rm --env-file "$work_dir/rclone.env" -v "$work_dir:/data" \
      rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5 \
      copyto "r2:$R2_BUCKET/hourly/aihub/$DUMP_OBJECT" "/data/backup.dump.age"
-   age -d -i <key-file> -o backup.dump backup.dump.age
+   age -d -i <workstation-key-file> -o "$work_dir/backup.dump" "$work_dir/backup.dump.age"
    ```
 
-   Create the restore database owned by
-   the tier owner, copy the dump in, filter the table of contents with the
-   proven cutover recipe from step 3 of the cluster cutover above (drop
-   the `pg_stat_statements` extension entries and every
-   `aihub_monitoring` entry), and restore as the tier owner:
+   Create the restore database on the host owned by the tier owner, then stream
+   the restore over SSH into the database container with no plaintext dump file
+   on the host:
 
    ```sh
-   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" psql -U postgres -d postgres -c \
-     "CREATE DATABASE aihub_restore OWNER aihub_production_owner;"
-   sudo -n docker cp backup.dump "$AIHUB_POSTGRES_CONTAINER:/tmp/backup.dump"
-   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" pg_restore -l /tmp/backup.dump > toc.txt
-   grep -v 'EXTENSION pg_stat_statements' toc.txt | grep -v 'aihub_monitoring' > toc.filtered
-   sudo -n docker cp toc.filtered "$AIHUB_POSTGRES_CONTAINER:/tmp/toc.filtered"
-   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" pg_restore --no-owner --no-acl \
-     --role=aihub_production_owner -L /tmp/toc.filtered -d aihub_restore /tmp/backup.dump
+   ssh <user>@<host> \
+     'sudo -n docker exec aihub-production-aihub-postgres-1 psql -U postgres -d postgres -c "CREATE DATABASE aihub_restore OWNER aihub_production_owner;"'
    ```
 
-   For Sandbox use `aihub_sandbox`, `aihub_sandbox_restore` and
-   `aihub_sandbox_owner`. A clean `pg_restore` exit is part of validation;
-   the live database stays untouched until the swap.
+   When no `pg_stat_statements`/`aihub_monitoring` entries need filtering,
+   stream the custom-format dump directly over SSH into `pg_restore` reading
+   stdin (use `--exit-on-error` so restore stops on the first failure; a
+   non-zero exit means dropping `aihub_restore` and starting again):
+
+   ```sh
+   ssh -T <user>@<host> \
+     'sudo -n docker exec -i aihub-production-aihub-postgres-1 pg_restore --exit-on-error --no-owner --no-acl --role=aihub_production_owner -d aihub_restore' \
+     <"$work_dir/backup.dump"
+   ```
+
+   When filtering the table of contents with the cutover recipe from step 3 of
+   the cluster cutover above (drop the `pg_stat_statements` extension entries
+   and every `aihub_monitoring` entry), run `pg_restore -l` and
+   `pg_restore -L ... -f -` on the **workstation** (`-L` requires a seekable
+   file, so filtering happens locally) and stream the resulting SQL over SSH
+   into `psql` inside the database container. Run the block with
+   `set -euo pipefail` and `--single-transaction` so a truncated `pg_restore`
+   stream cannot leave `psql` exiting `0` with a partial database; a non-zero
+   exit on either side of the pipe means dropping `aihub_restore` and starting
+   again:
+
+   ```sh
+   (
+     set -euo pipefail
+     pg_restore -l "$work_dir/backup.dump" >"$work_dir/toc.txt"
+     grep -v 'EXTENSION pg_stat_statements' "$work_dir/toc.txt" \
+       | grep -v 'aihub_monitoring' >"$work_dir/toc.filtered"
+     {
+       printf 'SET ROLE aihub_production_owner;\n'
+       pg_restore --no-owner --no-acl -L "$work_dir/toc.filtered" -f - "$work_dir/backup.dump"
+     } | ssh -T <user>@<host> \
+       'sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -U postgres -d aihub_restore -v ON_ERROR_STOP=1 --single-transaction'
+   )
+   ```
+
+   Replace `aihub-production-aihub-postgres-1` with the host's
+   `AIHUB_POSTGRES_CONTAINER` if it differs. For Sandbox use `aihub_sandbox`,
+   `aihub_sandbox_restore` and `aihub_sandbox_owner`. A clean exit is part of
+   validation; the live database stays untouched until the swap, and removing
+   `$work_dir` clears the decrypted dump from the workstation.
 
 4. **Swap by rename.** On the still-live database, drop its replication
    slot so WAL cannot accumulate against an orphaned slot, then create the
