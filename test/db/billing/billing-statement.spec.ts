@@ -154,8 +154,15 @@ async function runAdjustmentCli(
 
 describe('billing statement', () => {
   it('counts a successful usage row written by the metering finalizer for the same month', async () => {
+    const usageRepository = new PostgresUsageRepository(client);
+    let write: Promise<void> | undefined;
     const finalizer = new MeteringService(
-      new PostgresUsageRepository(client),
+      {
+        insert: (record) => {
+          write = usageRepository.insert(record);
+          return write;
+        },
+      },
       undefined,
       INERT_QUOTA_COUNTER,
     );
@@ -173,6 +180,9 @@ describe('billing statement', () => {
       totalMs: 10,
       occurredAt,
     });
+    // finalize stops waiting after METERING_WRITE_TIMEOUT_MS while the insert
+    // carries on, so a slow machine would read the table before the row lands.
+    await write;
 
     const persisted = await pool.query<{
       readonly outcome: string;
