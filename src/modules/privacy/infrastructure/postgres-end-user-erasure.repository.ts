@@ -59,11 +59,6 @@ async function erasureTransaction<T>(
     });
 }
 
-/**
- * A non-terminal workflow is the subject's admission fence in both tiers
- * (#2259 D2). `action_required` keeps the fence: the subject is still
- * mid-erasure.
- */
 export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   constructor(private readonly client: PrismaClient) {}
 

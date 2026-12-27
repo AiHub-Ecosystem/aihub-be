@@ -1,6 +1,7 @@
 # ADR-0278: The Security journal ships from a host job and replays net acts in order
 
 - Status: Accepted
+- Revised: 2026-12-27, while #2438 was implemented: decisions 5 and 9
 - Date: 2026-12-24
 - Approval: The AIHUB owner accepted the design-session recommendations
   (round 1 Q1-Q6 and round 2 Q7-Q14) for #2438.

@@ -187,6 +187,35 @@ function expectNoUnresolved(output: readonly string[]): void {
   expect(output.at(-1)).toContain('"unresolved":0');
 }
 
+function entryOutcome(
+  output: readonly string[],
+  entryId: string,
+): { entry_id: string; outcome: string; reason?: string } {
+  for (const line of output) {
+    const value: unknown = JSON.parse(line);
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      'entry_id' in value &&
+      value['entry_id'] === entryId &&
+      'outcome' in value &&
+      typeof value['outcome'] === 'string'
+    ) {
+      return {
+        entry_id: entryId,
+        outcome: value['outcome'],
+        ...('reason' in value && typeof value['reason'] === 'string'
+          ? { reason: value['reason'] }
+          : {}),
+      };
+    }
+  }
+  throw new Error(
+    `No outcome line found for security journal entry ${entryId}`,
+  );
+}
+
 async function run(
   payload: string,
   apply = true,
@@ -413,25 +442,145 @@ describe('identity configuration journal replay under tenant RLS', () => {
     );
   });
 
-  it('keeps a disabled released issuer unclaimed when the same disabled configuration is replayed', async () => {
+  it('reclaims a released issuer when a disabled configuration set is replayed', async () => {
     await insertConfig(ORGANIZATION_A, {
       issuer: 'https://disabled.identity.test',
       status: 'disabled',
     });
-    await pool.query(
-      'UPDATE organization_identity_configs SET issuer_claimed = false WHERE organization_id = $1',
-      [ORGANIZATION_A],
-    );
     const entry = configSet(
       ORGANIZATION_A,
       'https://disabled.identity.test',
       ulid(),
       setState('https://disabled.identity.test', { status: 'disabled' }),
     );
-    await run(entry);
+    const entryId = (JSON.parse(entry) as { id: string }).id;
+    const output: string[] = [];
+    await run(entry, true, output);
+    expect(entryOutcome(output, entryId)).toMatchObject({ outcome: 'applied' });
     expect((await snapshot(ORGANIZATION_A)).config[0]?.issuer_claimed).toBe(
-      false,
+      true,
     );
+  });
+
+  it('refuses to reclaim a disabled issuer already claimed by another Organization', async () => {
+    const issuer = 'https://reclaimed.identity.test';
+    await insertConfig(ORGANIZATION_A, { issuer, status: 'disabled' });
+    await insertConfig(ORGANIZATION_B, { issuer });
+    const entry = configSet(
+      ORGANIZATION_A,
+      issuer,
+      ulid(),
+      setState(issuer, { status: 'disabled' }),
+    );
+    const entryId = (JSON.parse(entry) as { id: string }).id;
+    const beforeA = await snapshot(ORGANIZATION_A);
+    const beforeB = await snapshot(ORGANIZATION_B);
+    const output: string[] = [];
+
+    await expect(run(entry, true, output)).rejects.toThrow('1 unresolved');
+
+    expect(entryOutcome(output, entryId)).toMatchObject({
+      outcome: 'unresolved',
+      reason: 'issuer_claimed_elsewhere',
+    });
+    expect(await snapshot(ORGANIZATION_A)).toEqual(beforeA);
+    expect(await snapshot(ORGANIZATION_B)).toEqual(beforeB);
+  });
+
+  it('disables a stored cross-origin configuration using its existing content', async () => {
+    const issuer = 'https://legacy.identity.test';
+    const legacyJwksUrl = 'https://old-jwks.other.test/keys';
+    await insertConfig(ORGANIZATION_A, {
+      issuer,
+      jwksUrl: legacyJwksUrl,
+      revision: '20',
+      jwksCacheVersion: '40',
+    });
+    const entry = configSet(
+      ORGANIZATION_A,
+      issuer,
+      ulid(),
+      setState(issuer, {
+        jwksUrl: legacyJwksUrl,
+        status: 'disabled',
+        revision: '90',
+        jwksCacheVersion: '5',
+      }),
+    );
+    const entryId = (JSON.parse(entry) as { id: string }).id;
+    const output: string[] = [];
+
+    await run(entry, true, output);
+
+    expect(entryOutcome(output, entryId)).toMatchObject({ outcome: 'applied' });
+    const after = await snapshot(ORGANIZATION_A);
+    expect(after.config[0]).toMatchObject({
+      issuer,
+      jwks_url: legacyJwksUrl,
+      status: 'disabled',
+      revision: '1000090',
+      jwks_cache_version: '1000040',
+      issuer_claimed: true,
+    });
+    expect(after.audits).toHaveLength(1);
+    expect(after.audits[0]).toMatchObject({
+      action: 'organization.identity_config_set',
+      detail: { securityJournalEntryId: entryId, keyThumbprints: [] },
+    });
+    expect(after.journal).toHaveLength(2);
+  });
+
+  it('keeps an invalid active configuration unresolved without changing it', async () => {
+    const issuer = 'https://legacy-active.identity.test';
+    const legacyJwksUrl = 'https://old-jwks.other.test/active-keys';
+    await insertConfig(ORGANIZATION_A, {
+      issuer,
+      jwksUrl: legacyJwksUrl,
+      revision: '20',
+      jwksCacheVersion: '40',
+    });
+    const entry = configSet(
+      ORGANIZATION_A,
+      issuer,
+      ulid(),
+      setState(issuer, {
+        jwksUrl: legacyJwksUrl,
+        status: 'active',
+        revision: '90',
+        jwksCacheVersion: '5',
+      }),
+    );
+    const entryId = (JSON.parse(entry) as { id: string }).id;
+    const before = await snapshot(ORGANIZATION_A);
+    const output: string[] = [];
+
+    await expect(run(entry, true, output)).rejects.toThrow('1 unresolved');
+
+    expect(entryOutcome(output, entryId)).toMatchObject({
+      outcome: 'unresolved',
+      reason: 'invalid_configuration',
+    });
+    expect(await snapshot(ORGANIZATION_A)).toEqual(before);
+  });
+
+  it('treats a disabled cross-origin entry without a configuration row as absent', async () => {
+    const issuer = 'https://missing-disabled.identity.test';
+    const entry = configSet(
+      ORGANIZATION_A,
+      issuer,
+      ulid(),
+      setState(issuer, {
+        jwksUrl: 'https://legacy-other-origin.identity.test/jwks',
+        status: 'disabled',
+      }),
+    );
+    const entryId = (JSON.parse(entry) as { id: string }).id;
+    const output: string[] = [];
+
+    await run(entry, true, output);
+
+    expect(entryOutcome(output, entryId)).toMatchObject({ outcome: 'absent' });
+    expect((await snapshot(ORGANIZATION_A)).config).toEqual([]);
   });
 
   it('releases an issuer and raises versions even when it was already released', async () => {

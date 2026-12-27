@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { isRecord } from '@/common/is-record';
 import { prepareIdentityConfigChange } from '@/modules/identity/organization-identity-configuration/application/prepare-identity-config-change';
 import type {
@@ -183,7 +182,7 @@ export async function replayIdentityConfigSetInTransaction(
   if (!(await lockOrganization(transaction, input.organizationId)))
     return { outcome: 'absent' };
   const current = await readConfig(transaction, input.organizationId);
-  let prepared;
+  let prepared: Awaited<ReturnType<typeof prepareIdentityConfigChange>>;
   try {
     prepared = await prepareIdentityConfigChange(
       {
@@ -199,25 +198,15 @@ export async function replayIdentityConfigSetInTransaction(
       { validateRemote: async () => ({ keys: [] }) },
     );
   } catch {
-    return { outcome: 'invalid_configuration' };
+    if (input.status !== 'disabled')
+      return { outcome: 'invalid_configuration' };
+    if (current === undefined) return { outcome: 'absent' };
+    prepared = {
+      ...current.config,
+      sourceKind: current.config.jwksUrl === null ? 'inline' : 'url',
+      keyThumbprints: [],
+    };
   }
-  const contentChanged =
-    current === undefined ||
-    current.config.issuer !== prepared.issuer ||
-    current.config.jwksUrl !== prepared.jwksUrl ||
-    !isDeepStrictEqual(
-      current.config.publicKeysJwks,
-      prepared.publicKeysJwks,
-    ) ||
-    !isDeepStrictEqual(
-      current.config.allowedAlgorithms,
-      prepared.allowedAlgorithms,
-    ) ||
-    current.config.maxAssertionTtlSeconds !== prepared.maxAssertionTtlSeconds;
-  const issuerClaimed =
-    current === undefined || input.status === 'active' || contentChanged
-      ? true
-      : current.issuerClaimed;
   const written = await replaceConfig(
     transaction,
     current,
@@ -229,7 +218,7 @@ export async function replayIdentityConfigSetInTransaction(
       allowedAlgorithms: prepared.allowedAlgorithms,
       maxAssertionTtlSeconds: prepared.maxAssertionTtlSeconds,
       status: input.status,
-      issuerClaimed,
+      issuerClaimed: true,
     },
     input.revision,
     input.jwksCacheVersion,

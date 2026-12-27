@@ -330,10 +330,11 @@ it short. Do not copy an issue's acceptance criteria here; link it.
 
 - **Invariant**: After a restore, the database reflects a point at most one hour old, the loss window is accounted for, and security acts committed after the restore point are re-applied.
 - **Source of truth**: the backup dumps plus the off-database security journal.
-- **Enforced by**: the backup job, the restore fence, and the post-restore checklist.
+- **Enforced by**: the backup job, `restore:reapply`, the restore fence, and the post-restore checklist.
 - **Concurrency / failure**: The fence stops every writer during the restore; traffic reopens only after the checklist and the token wait.
-- **Evidence**: restore rehearsals recorded in issues and operations docs.
-  Tracker only for the journal and baseline paths.
+- **Evidence**: `scripts/ops/backups/ship-security-journal.sh` ships the journal;
+  `test/db/auth/restore/security-journal-restore-rehearsal.spec.ts` rehearses
+  the restore. Production evidence is still required.
 - **Detection**: backup success checks, `ops/status.sh`, and the rehearsal schedule.
 - **Status**: **Tracked gap**:
   [#2438](https://github.com/AiHub-Ecosystem/aihub-be/issues/2438),

@@ -34,7 +34,7 @@ export async function replayEndUserErasureStarted(
           organizationId: entry.organizationId,
           endUserId: entry.state.endUserId,
           requestedBy: actorUsername,
-          reason: `Recreated from security journal entry ${record.id}`,
+          reason: `Recreated from security journal entry ${record.id} recorded at ${record.recordedAt}`,
         },
         entry.state.operationId,
       );

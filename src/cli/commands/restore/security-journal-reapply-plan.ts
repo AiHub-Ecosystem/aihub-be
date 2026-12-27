@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import type { OrganizationMembershipRole } from '@/modules/identity/membership/application/organization-membership.port';
 import { isEndUserId } from '@/modules/identity/public/end-user-id';
 import { PUBLIC_JWK_PROJECTION_MEMBERS } from '@/modules/identity/public/operator-identity-config';
@@ -11,6 +12,16 @@ const MAX_ID_LENGTH = 256;
 const ROLE = new Set(['owner', 'admin', 'member']);
 const ALGORITHM = new Set(['RS256', 'ES256']);
 const JWK_MEMBERS = new Set<string>(PUBLIC_JWK_PROJECTION_MEMBERS);
+const IDENTITY_CONFIG_SET_KEYS = [
+  'issuer',
+  'jwksUrl',
+  'publicKeysJwks',
+  'allowedAlgorithms',
+  'maxAssertionTtlSeconds',
+  'status',
+  'revision',
+  'jwksCacheVersion',
+] as const;
 
 function refuse(line: number, reason: string): never {
   throw internalError(`security journal line ${line}: ${reason}`);
@@ -21,10 +32,8 @@ function object(
   line: number,
   reason: string,
 ): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    refuse(line, reason);
-  }
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) refuse(line, reason);
+  return value;
 }
 
 function exactKeys(
@@ -207,20 +216,7 @@ function parseEntry(
     case 'organization.restored':
       return { ...org([]), act, state: {} };
     case 'organization.identity_config_set': {
-      exactKeys(
-        state,
-        [
-          'issuer',
-          'jwksUrl',
-          'publicKeysJwks',
-          'allowedAlgorithms',
-          'maxAssertionTtlSeconds',
-          'status',
-          'revision',
-          'jwksCacheVersion',
-        ],
-        line,
-      );
+      exactKeys(state, IDENTITY_CONFIG_SET_KEYS, line);
       const algorithms = state['allowedAlgorithms'];
       if (
         !Array.isArray(algorithms) ||

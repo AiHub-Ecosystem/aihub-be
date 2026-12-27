@@ -225,6 +225,7 @@ async function observeGroup(
   const store = new RedisIdentityStore('', clients.identity, CACHE_HMAC_KEY);
   const fetched: string[] = [];
   const cacheCase = requireCase('retired');
+  const issuerACase = requireCase('issuerA');
   const provider = new JwksKeyProvider(
     store,
     async (url) => {
@@ -234,7 +235,9 @@ async function observeGroup(
           ? cacheCase.oldKey.jwks
           : url === cacheCase.replacementUrl
             ? cacheCase.newKey.jwks
-            : undefined;
+            : url === issuerACase.url
+              ? issuerACase.oldKey.jwks
+              : undefined;
       if (jwks === undefined) throw new Error('unexpected rehearsal JWKS URL');
       return new Response(JSON.stringify(jwks), {
         status: 200,
@@ -283,6 +286,9 @@ async function observeGroup(
       BigInt(cacheVersion) > 1_000_000n
         ? await assertionResult(cacheCase, cacheCase.newKey)
         : undefined;
+    const issuerABeforeFetches = fetched.length;
+    const issuerA = await assertionResult(issuerACase, issuerACase.oldKey);
+    const issuerACacheFetches = fetched.length - issuerABeforeFetches;
     const result: Record<string, unknown> = {
       entryIds: state.entryIds,
       retired: await assertionPair(state.cases['retired']),
@@ -290,10 +296,8 @@ async function observeGroup(
         requireCase('disabled'),
         requireCase('disabled').oldKey,
       ),
-      issuerA: await assertionResult(
-        requireCase('issuerA'),
-        requireCase('issuerA').oldKey,
-      ),
+      issuerA,
+      issuerACacheFetches,
       issuerB: await assertionResult(
         requireCase('issuerB'),
         requireCase('issuerB').oldKey,
@@ -417,6 +421,15 @@ async function performActs(live: LiveContext): Promise<void> {
   } finally {
     await issuerReleaseClient.close();
   }
+  const issuerALiveConfig = await live.database.pool.query<{
+    jwks_cache_version: string;
+  }>(
+    'SELECT jwks_cache_version FROM organization_identity_configs WHERE organization_id = $1',
+    [issuerA.id],
+  );
+  const issuerALiveVersion = issuerALiveConfig.rows[0]?.jwks_cache_version;
+  if (issuerALiveVersion === undefined)
+    throw new Error('issuer A live configuration version missing');
   const issuerB = requireCase('issuerB');
   await setConfig(live, issuerB, issuerB.oldKey, null, 300, issuerA.issuer);
   const cache = requireCase('cache');
@@ -440,6 +453,7 @@ async function performActs(live: LiveContext): Promise<void> {
     versions.push(String(larger + increment));
   state.cacheVersions['cache'] = [...new Set(versions)];
   state.cacheVersions['disabled'] = ['70'];
+  state.cacheVersions['issuerA'] = ['20', issuerALiveVersion];
   await seedJwksCache(
     cache.id,
     state.cacheVersions['cache'] ?? [],
@@ -449,6 +463,11 @@ async function performActs(live: LiveContext): Promise<void> {
     disabled.id,
     state.cacheVersions['disabled'] ?? [],
     disabled.oldKey.jwks,
+  );
+  await seedJwksCache(
+    issuerA.id,
+    state.cacheVersions['issuerA'] ?? [],
+    issuerA.oldKey.jwks,
   );
   await recordIds(live);
 }
@@ -479,6 +498,7 @@ export const identityRehearsalGroup: RehearsalGroup = {
       },
     );
     await seedCase(live, 'issuerA', 'https://shared.identity.rehearsal.test', {
+      jwksUrl: 'https://shared.identity.rehearsal.test/keys',
       version: '20',
     });
     await seedCase(live, 'issuerB', 'https://b.identity.rehearsal.test', {
@@ -503,7 +523,7 @@ export const identityRehearsalGroup: RehearsalGroup = {
     try {
       await redisAnswers(redis);
       if (state.replayKeys.length > 0) await redis.del(...state.replayKeys);
-      for (const name of ['cache', 'disabled']) {
+      for (const name of ['cache', 'disabled', 'issuerA']) {
         const value = state.cases[name];
         if (value === undefined) continue;
         const versions = state.cacheVersions[name] ?? [];

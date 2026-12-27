@@ -296,6 +296,7 @@ it('disables the identity configuration and refuses its assertion', () => {
 
 it('releases Organization A issuer and transfers the claim to Organization B', () => {
   expect(observations(1)['issuerA']).toBe('accepted');
+  expect(observations(1)['issuerACacheFetches']).toBe(0);
   expect(observations(1)['issuerB']).toBe('INVALID_USER_IDENTITY');
   expect(afterObservations(1)['issuerA']).toBe('INVALID_USER_IDENTITY');
   expect(afterObservations(1)['issuerB']).toBe('accepted');
@@ -666,7 +667,7 @@ it('second apply holds the closure and End-User markers', () => {
     ).toBe('held');
 });
 
-it('reports the unresolved Organization, withdrawn suspension, and accounts to contact', () => {
+it('reports the unresolved Organization and accounts to contact', () => {
   const contact = rehearsal.applyLines
     .map(parsed)
     .find((line) => line['event'] === 'security_journal_contacts');
@@ -687,10 +688,9 @@ it('reports the unresolved Organization, withdrawn suspension, and accounts to c
       (line) =>
         line['event'] === 'security_journal_withdrawn_after_restore_point',
     );
-  expect(withdrawn).toMatchObject({
-    entries: [
-      expect.objectContaining({ entry_id: entryId('withdrawnRestore') }),
-    ],
+  expect(withdrawn).toEqual({
+    event: 'security_journal_withdrawn_after_restore_point',
+    entries: [],
   });
 });
 

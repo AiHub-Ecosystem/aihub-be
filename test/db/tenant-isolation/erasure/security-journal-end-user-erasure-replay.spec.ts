@@ -157,8 +157,8 @@ it('recreates a fenced workflow, leaves preview untouched, and marks the second 
     status: 'in_progress',
     requested_by: actorUsername,
   });
-  expect(workflowRows[0]?.reason).toContain(
-    'Recreated from security journal entry',
+  expect(workflowRows[0]?.reason).toBe(
+    `Recreated from security journal entry ${(JSON.parse(payload) as { id: string }).id} recorded at 2026-12-20T09:00:00.000001Z`,
   );
   const steps = await pool.query<{ count: string }>(
     'SELECT count(*)::text AS count FROM end_user_erasure_steps WHERE operation_id = $1',

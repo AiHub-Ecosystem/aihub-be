@@ -7,7 +7,7 @@ import {
 } from '@/modules/persistence/persistence.module';
 
 export type ErasureSqlClient = PrismaClient | OrganizationTransactionClient;
-/** Non-terminal workflows fence the subject in both tiers; action_required keeps the fence (#2259 D2). */
+/** A non-terminal workflow is the subject's admission fence in both tiers (#2259 D2); action_required keeps it mid-erasure. */
 export const FENCED_STATUSES = "('in_progress', 'action_required')";
 
 export async function queryRows<T extends object = Record<string, unknown>>(

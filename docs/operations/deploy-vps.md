@@ -2024,7 +2024,7 @@ these guarded commands through the ordinary app one-offs during a restore.
    export AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence
    # The deployment directory holding the held fence marker, mounted
    # read-only; the one-off sets APP_DIR and AIHUB_RESTORE_FENCE_MARKER to it.
-   set -e; export AIHUB_DEPLOY_DIR=$PWD
+   export AIHUB_DEPLOY_DIR=$PWD
    # Compose creates a missing bind source as root, but the one-off runs as
    # 10001, so the directory must exist and belong to it first.
    sudo install -d -o 10001 -g 10001 -m 0700 "$AIHUB_EVIDENCE_HOST_DIR"
@@ -2283,11 +2283,13 @@ these guarded commands through the ordinary app one-offs during a restore.
      counts only when its output ends with the `security_journal_reapply`
      summary line. A non-zero exit with that summary can mean some entries
      remain unresolved while resolved entries were applied. Without that final
-     summary line, find the error and assume nothing was completed:
+     summary line, find the error and assume nothing was completed. The first
+     completed preview is the complete contacts and withdrawn list, including
+     if the SSH connection drops during apply:
 
      ```sh
      remote_command="set -e; export AIHUB_DEPLOY_DIR=\$HOME/aihub-be AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence; cd \$AIHUB_DEPLOY_DIR; ./scripts/ops/backups/restore-fence.sh evidence-run $service scripts/cli/cli.mjs restore:reapply --target $target --actor '<username>' --since '<Restore point ISO>' ${allow_empty_args[*]}"
-     preview_output="$work_dir/preview.out"
+     preview_output="$(mktemp "$work_dir/preview-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
      if ssh -T '<user>@<host>' "$remote_command" <"$plaintext" >"$preview_output"; then
        preview_status=0
      else
@@ -2336,7 +2338,7 @@ these guarded commands through the ordinary app one-offs during a restore.
 
      ```sh
      remote_command="set -e; export AIHUB_DEPLOY_DIR=\$HOME/aihub-be AIHUB_EVIDENCE_HOST_DIR=/srv/aihub/restore-evidence; cd \$AIHUB_DEPLOY_DIR; ./scripts/ops/backups/restore-fence.sh evidence-run $service scripts/cli/cli.mjs restore:reapply --target $target --actor '<username>' --since '<Restore point ISO>' ${allow_empty_args[*]} --apply true"
-     apply_output="$work_dir/apply.out"
+     apply_output="$(mktemp "$work_dir/apply-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
      if ssh -T '<user>@<host>' "$remote_command" <"$plaintext" >"$apply_output"; then
        apply_status=0
      else
@@ -2350,6 +2352,19 @@ these guarded commands through the ordinary app one-offs during a restore.
      if [[ "$apply_status" -ne 0 ]]; then
        printf 'Apply summary reports unresolved entries; keep the files for a rerun.\n' >&2
      fi
+     ```
+
+     Before cleanup, preserve the contacts and withdrawn lines from every
+     preview and apply outside the work directory; the resulting file contains
+     only ids and commands and is not deleted with the work directory:
+
+     ```sh
+     review_file="$(mktemp "./restore-journal-review-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
+     for output in "$work_dir"/preview-* "$work_dir"/apply-*; do
+       [[ -f "$output" ]] || continue
+       grep -E '"event":"security_journal_(contacts|withdrawn_after_restore_point)"' "$output" >>"$review_file" || true
+     done
+     printf 'Contact and withdrawn lines saved to %s\n' "$review_file"
      ```
 
      The journal does not include platform operation suspensions or revoked

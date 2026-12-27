@@ -16,6 +16,7 @@ import {
   auditStamp,
   recordOrganizationAuditEvent,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
+import { LOCK_ORGANIZATION_FOR_MUTATION_SQL } from '@/modules/identity/shared/infrastructure/postgres/organization-mutation-sql';
 import {
   type IdentityRepositoryClient,
   identityRows,
@@ -75,9 +76,6 @@ export type OrganizationMembershipReplayOutcome =
   | 'new_owner_unavailable'
   | 'last_owner';
 
-const REPLAY_LOCK_ORGANIZATION_SQL = `
-  SELECT id FROM organizations WHERE id = $1 FOR UPDATE
-`;
 const REPLAY_MEMBERSHIP_SQL = `
   SELECT role, status FROM organization_members
   WHERE organization_id = $1 AND user_account_id = $2 FOR UPDATE
@@ -110,7 +108,7 @@ export async function replayOrganizationMembershipInTransaction(
 ): Promise<OrganizationMembershipReplayOutcome> {
   const organizations = await identityRows(
     transaction,
-    REPLAY_LOCK_ORGANIZATION_SQL,
+    LOCK_ORGANIZATION_FOR_MUTATION_SQL,
     [input.organizationId],
   );
   if (!isRecord(organizations[0])) return 'absent';
