@@ -14,14 +14,13 @@ import type { FastifyReply } from 'fastify';
 import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestParams } from '@/common/http/parsing/parse-request-params';
-import {
-  RateLimitGuard,
-  SANDBOX_EMBED_RATE_LIMIT,
-} from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { WritingEmbedChartImage } from '@/modules/writing/grading/application/embed-session/writing-embed-chart-image';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
-import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
+import {
+  WRITING_EMBED_SESSION_IMAGE_RATE_LIMIT,
+  WritingEmbedSessionGuard,
+} from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 
 const QuestionImageParamsSchema = Type.Object(
   { question_no: Type.String({ pattern: '^[1-9]\\d{0,8}$' }) },
@@ -29,7 +28,7 @@ const QuestionImageParamsSchema = Type.Object(
 );
 
 @Controller()
-@UseGuards(WritingEmbedSessionGuard, RateLimitGuard)
+@UseGuards(WritingEmbedSessionGuard)
 export class WritingEmbedSessionImageController {
   constructor(
     @Inject(WritingEmbedSessions)
@@ -39,7 +38,7 @@ export class WritingEmbedSessionImageController {
   ) {}
 
   @Get(WRITING_EMBED_SESSION_ROUTES.questionImage.path)
-  @SetMetadata(SANDBOX_EMBED_RATE_LIMIT, true)
+  @SetMetadata(WRITING_EMBED_SESSION_IMAGE_RATE_LIMIT, true)
   async questionImage(
     @Req() request: AuthenticatedRequest,
     @Param() params: unknown,

@@ -31,6 +31,18 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+
+/**
+ * Only question-image reads declare this metadata; they spend a dedicated
+ * per-session limit instead of the session's 30 RPM, the Organization's
+ * `rate_limit_rpm`, or the Sandbox embed bucket.
+ */
+export const WRITING_EMBED_SESSION_IMAGE_RATE_LIMIT =
+  'aihub:writing-embed-session-image-rate-limit';
+
+const SESSION_RATE_LIMIT_RPM = 30;
+const SESSION_IMAGE_RATE_LIMIT_RPM = 120;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -52,6 +64,8 @@ export class WritingEmbedSessionGuard implements CanActivate {
     @Inject(RATE_LIMITER) private readonly limiter: RateLimiterPort,
     @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly config: RequestEnvironmentConfig,
+    @Inject(Reflector)
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -115,10 +129,19 @@ export class WritingEmbedSessionGuard implements CanActivate {
       );
     }
 
+    const imageRoute = this.reflector.getAllAndOverride<boolean>(
+      WRITING_EMBED_SESSION_IMAGE_RATE_LIMIT,
+      [context.getHandler(), context.getClass()],
+    );
+    const bucket = imageRoute
+      ? `writing-embed-session-image:${session.tokenHash}`
+      : `writing-embed-session:${session.tokenHash}`;
     const sessionLimit = await this.limiter.consume({
-      organizationId: `writing-embed-session:${session.tokenHash}`,
-      apiKeyId: `writing-embed-session:${session.tokenHash}`,
-      rateLimitRpm: 30,
+      organizationId: bucket,
+      apiKeyId: bucket,
+      rateLimitRpm: imageRoute
+        ? SESSION_IMAGE_RATE_LIMIT_RPM
+        : SESSION_RATE_LIMIT_RPM,
     });
     if (!sessionLimit.allowed) {
       recordRejected('rate_limit');

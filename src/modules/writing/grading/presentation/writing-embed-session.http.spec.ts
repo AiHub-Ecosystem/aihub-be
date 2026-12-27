@@ -112,6 +112,8 @@ function contextFor(request: Record<string, unknown>): ExecutionContext {
       getRequest: () => request,
       getResponse: () => ({ header: jest.fn() }),
     }),
+    getHandler: () => ({}),
+    getClass: () => ({}),
   } as unknown as ExecutionContext;
 }
 
@@ -183,6 +185,7 @@ function guardHarness(
     fence,
     limiter,
     httpConfig(overrides.enabled ?? true),
+    new Reflector(),
   );
   const request = {
     headers: { authorization: `Bearer ${token}` },
@@ -581,14 +584,8 @@ describe('Writing embed session route and guard', () => {
         expect.any(AbortSignal),
       );
       expect(bundle.open).not.toHaveBeenCalled();
-      expect(guardOrder).toEqual(['session', 'organization']);
-      expect(organizationLimiter.consume).toHaveBeenCalledWith({
-        organizationId: session.organizationId,
-        apiKeyId: key.apiKeyId,
-        rateLimitRpm: key.rateLimitRpm,
-        sandboxRateLimitRpm: 120,
-        sandboxBucket: 'embed',
-      });
+      expect(guardOrder).toEqual(['session']);
+      expect(organizationLimiter.consume).not.toHaveBeenCalled();
     } finally {
       await app?.close();
     }
