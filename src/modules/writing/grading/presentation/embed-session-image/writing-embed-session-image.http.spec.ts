@@ -55,6 +55,7 @@ const PUBLISHED_KEY = `writing-charts/${ASSET_ID}/published`;
 const REVOKED_KEY = `writing-charts/${REVOKED_ASSET_ID}/published`;
 const SANDBOX_CHART_URL = `https://s3.wispace.app/aihub-sandbox-writing-charts/${PUBLISHED_KEY}`;
 const REVOKED_CHART_URL = `https://s3.wispace.app/aihub-sandbox-writing-charts/${REVOKED_KEY}`;
+const SHARED_TASK1_KEY = 'ca95bd4ab522946d';
 const PROD_CHART_URL = `https://s3.wispace.app/aihub-writing-charts/${PUBLISHED_KEY}`;
 
 const token = 'a'.repeat(43);
@@ -118,6 +119,21 @@ async function tinyPng(): Promise<Buffer> {
     .toBuffer();
 }
 
+function expectServedPng(
+  response: {
+    readonly statusCode: number;
+    readonly headers: Readonly<Record<string, unknown>>;
+    readonly rawPayload: Buffer;
+  },
+  expected: Buffer,
+): void {
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['content-type']).toBe('image/png');
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.headers['x-content-type-options']).toBe('nosniff');
+  expect(response.rawPayload.equals(expected)).toBe(true);
+}
+
 describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () => {
   async function createHarness(options?: {
     readonly captureLogs?: string[];
@@ -134,7 +150,7 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
       exerciseId: session.exerciseId,
       sessionId: '33333333-3333-4333-8333-333333333333',
       exerciseIndex: 1,
-      meta: { type: 'gap_filling', number_of_questions: 8 },
+      meta: { type: 'gap_filling', number_of_questions: 13 },
       exercise: [
         {
           questions_no: 1,
@@ -172,6 +188,32 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
           question_text: 'Revoked',
           question_image: REVOKED_CHART_URL,
         },
+        {
+          questions_no: 9,
+          question_text: 'NestedShared',
+          question_image:
+            'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/a.webm',
+        },
+        {
+          questions_no: 10,
+          question_text: 'LongShared',
+          question_image: `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}a`,
+        },
+        {
+          questions_no: 11,
+          question_text: 'ShortShared',
+          question_image: `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY.slice(0, 15)}`,
+        },
+        {
+          questions_no: 12,
+          question_text: 'UpperShared',
+          question_image: `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY.toUpperCase()}`,
+        },
+        {
+          questions_no: 13,
+          question_text: 'OtherBucket',
+          question_image: `https://s3.wispace.app/other-bucket/${SHARED_TASK1_KEY}`,
+        },
       ],
       plannedTypes: ['gap_filling'],
     });
@@ -179,20 +221,40 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
     const readPublishedObject = jest.fn(
       options?.readPublishedObject ??
         (async (ref: WritingEmbedChartImageRef) =>
-          ref.key === PUBLISHED_KEY
+          (ref.kind === 'uploaded_chart' && ref.key === PUBLISHED_KEY) ||
+          (ref.kind === 'shared_task1' && ref.key === SHARED_TASK1_KEY)
             ? { contentType: 'image/png' as const, bytes: png }
             : undefined),
     );
     const storage: WritingEmbedChartImageStoragePort = {
       resolveReference(imageUrl, environment) {
         if (environment !== 'sandbox') return undefined;
+        const sharedPrefix = 'https://s3.wispace.app/ielts-task1/';
+        if (imageUrl.startsWith(sharedPrefix)) {
+          const key = imageUrl.slice(sharedPrefix.length);
+          return /^[0-9a-f]{16}$/u.test(key)
+            ? { kind: 'shared_task1', environment: 'sandbox', key }
+            : undefined;
+        }
         const prefix = 'https://s3.wispace.app/aihub-sandbox-writing-charts/';
         if (!imageUrl.startsWith(prefix)) return undefined;
         const key = imageUrl.slice(prefix.length);
-        if (key === PUBLISHED_KEY)
-          return { environment: 'sandbox', key, assetId: ASSET_ID };
-        if (key === REVOKED_KEY)
-          return { environment: 'sandbox', key, assetId: REVOKED_ASSET_ID };
+        if (key === PUBLISHED_KEY) {
+          return {
+            kind: 'uploaded_chart',
+            environment: 'sandbox',
+            key,
+            assetId: ASSET_ID,
+          };
+        }
+        if (key === REVOKED_KEY) {
+          return {
+            kind: 'uploaded_chart',
+            environment: 'sandbox',
+            key,
+            assetId: REVOKED_ASSET_ID,
+          };
+        }
         return undefined;
       },
       readPublishedObject,
@@ -320,12 +382,9 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
         url: `/embed/writing-micro/v1/session/questions/1/image?url=https://evil.example/ignored&exercise_id=${otherSession.exerciseId}`,
         headers: { authorization: `Bearer ${token}` },
       });
-      expect(response.statusCode).toBe(200);
-      expect(response.headers['content-type']).toBe('image/png');
-      expect(response.headers['cache-control']).toBe('no-store');
-      expect(response.headers['x-content-type-options']).toBe('nosniff');
-      expect(response.rawPayload.equals(harness.png)).toBe(true);
+      expectServedPng(response, harness.png);
       expect(harness.bundle.open).not.toHaveBeenCalled();
+      expect(harness.isRevoked).toHaveBeenCalledWith(ASSET_ID);
       expect(harness.limiterCalls).toEqual([
         {
           organizationId: session.organizationId,
@@ -342,7 +401,30 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
     }
   });
 
-  it('returns 404 for missing, invalid, non-bucket, look-alike, traversal, wrong-env, and revoked images, and 401 for another owner', async () => {
+  it('serves the documented shared ielts-task1 sample without a revocation lookup', async () => {
+    const harness = await createHarness();
+    try {
+      const response = await harness.app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/questions/3/image',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expectServedPng(response, harness.png);
+      expect(harness.isRevoked).not.toHaveBeenCalled();
+      expect(harness.readPublishedObject).toHaveBeenCalledWith(
+        {
+          kind: 'shared_task1',
+          environment: 'sandbox',
+          key: SHARED_TASK1_KEY,
+        },
+        expect.any(AbortSignal),
+      );
+    } finally {
+      await harness.app.close();
+    }
+  });
+
+  it('returns 404 for missing, invalid, non-bucket, look-alike, traversal, wrong-env, invalid shared keys, and revoked images, and 401 for another owner', async () => {
     const harness = await createHarness();
     try {
       for (const questionNo of [
@@ -351,12 +433,16 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
         '-1',
         'abc',
         '2',
-        '3',
         '4',
         '5',
         '6',
         '7',
         '8',
+        '9',
+        '10',
+        '11',
+        '12',
+        '13',
         '99',
       ]) {
         const res = await harness.app.inject({

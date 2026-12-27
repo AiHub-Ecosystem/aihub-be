@@ -26,7 +26,12 @@ import type {
 } from '@/modules/writing/grading/application/embed-session/writing-embed-image.port';
 import { WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH } from '@/modules/writing/grading/domain/writing-policy-vocabulary';
 import { isChartKey, validBaseUrl } from './s3-writing-chart-upload.support';
-import { WRITING_CHART_BUCKETS } from './writing-chart-storage.policy';
+import {
+  SHARED_TASK1_CHART_BUCKET,
+  WRITING_CHART_BUCKETS,
+} from './writing-chart-storage.policy';
+
+const SHARED_TASK1_CHART_KEY_PATTERN = /^[0-9a-f]{16}$/u;
 
 type S3ClientPort = Pick<S3Client, 'send'>;
 
@@ -128,36 +133,47 @@ export class S3WritingChartImageReader
     ) {
       return undefined;
     }
-    const bucket = WRITING_CHART_BUCKETS[environment].public;
-    const bucketPrefix = `${this.publicBaseUrl.pathname}${bucket}/`;
     const pathStart = imageUrl.indexOf('/', 'https://'.length);
     if (pathStart < 0) return undefined;
     const rawPath = imageUrl.slice(pathStart);
-    if (rawPath !== parsed.pathname || !rawPath.startsWith(bucketPrefix)) {
-      return undefined;
+    if (rawPath !== parsed.pathname) return undefined;
+
+    const sharedPrefix = `${this.publicBaseUrl.pathname}${SHARED_TASK1_CHART_BUCKET}/`;
+    if (rawPath.startsWith(sharedPrefix)) {
+      const key = rawPath.slice(sharedPrefix.length);
+      return SHARED_TASK1_CHART_KEY_PATTERN.test(key)
+        ? { kind: 'shared_task1', environment, key }
+        : undefined;
     }
+
+    const bucket = WRITING_CHART_BUCKETS[environment].public;
+    const bucketPrefix = `${this.publicBaseUrl.pathname}${bucket}/`;
+    if (!rawPath.startsWith(bucketPrefix)) return undefined;
     const key = rawPath.slice(bucketPrefix.length);
     if (!isChartKey(key, 'published')) return undefined;
     const assetId = key.split('/')[1];
     if (assetId === undefined || !isWritingChartAssetId(assetId)) {
       return undefined;
     }
-    return { environment, key, assetId };
+    return { kind: 'uploaded_chart', environment, key, assetId };
   }
 
   async readPublishedObject(
     ref: WritingEmbedChartImageRef,
     signal: AbortSignal = objectStorageSignal(),
   ): Promise<WritingEmbedChartImageObject | undefined> {
-    if (
-      ref.environment !== this.environment ||
-      !isChartKey(ref.key, 'published') ||
-      !isWritingChartAssetId(ref.assetId)
-    ) {
-      return undefined;
-    }
+    if (ref.environment !== this.environment) return undefined;
+    const validKey =
+      ref.kind === 'shared_task1'
+        ? SHARED_TASK1_CHART_KEY_PATTERN.test(ref.key)
+        : isChartKey(ref.key, 'published') &&
+          isWritingChartAssetId(ref.assetId);
+    if (!validKey) return undefined;
     const client = this.client;
-    const bucket = this.publicBucket;
+    const bucket =
+      ref.kind === 'shared_task1'
+        ? SHARED_TASK1_CHART_BUCKET
+        : this.publicBucket;
     if (
       client === undefined ||
       bucket === undefined ||

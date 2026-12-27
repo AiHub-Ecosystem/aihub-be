@@ -3,11 +3,18 @@ import type {
   WritingChartEnvironment,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 
-export interface WritingEmbedChartImageRef {
-  readonly environment: WritingChartEnvironment;
-  readonly key: string;
-  readonly assetId: string;
-}
+export type WritingEmbedChartImageRef =
+  | {
+      readonly kind: 'uploaded_chart';
+      readonly environment: WritingChartEnvironment;
+      readonly key: string;
+      readonly assetId: string;
+    }
+  | {
+      readonly kind: 'shared_task1';
+      readonly environment: WritingChartEnvironment;
+      readonly key: string;
+    };
 
 export interface WritingEmbedChartImageObject {
   readonly contentType: WritingChartContentType;

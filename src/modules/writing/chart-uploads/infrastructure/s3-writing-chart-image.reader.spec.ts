@@ -101,32 +101,53 @@ function stubGetAndHead(
   });
 }
 
+const PUBLISHED_REF = {
+  kind: 'uploaded_chart' as const,
+  environment: 'sandbox' as const,
+  key: PUBLISHED_KEY,
+  assetId: ASSET_ID,
+};
+const SHARED_TASK1_KEY = 'ca95bd4ab522946d';
+
 describe('S3WritingChartImageReader', () => {
-  it('resolves only published chart URLs matching the configured origin and environment bucket', () => {
+  it('resolves published chart URLs for the matching environment and single-segment ielts-task1 keys in both environments', () => {
     const sandbox = createReader();
-    expect(sandbox.resolveReference(SANDBOX_URL, 'sandbox')).toEqual({
-      environment: 'sandbox',
-      key: PUBLISHED_KEY,
-      assetId: ASSET_ID,
-    });
+    expect(sandbox.resolveReference(SANDBOX_URL, 'sandbox')).toEqual(
+      PUBLISHED_REF,
+    );
     expect(
       sandbox.resolveReference(`${SANDBOX_URL}/gen-1_a`, 'sandbox'),
     ).toEqual({
+      kind: 'uploaded_chart',
       environment: 'sandbox',
       key: `${PUBLISHED_KEY}/gen-1_a`,
       assetId: ASSET_ID,
     });
+    expect(sandbox.resolveReference(TASK1_SAMPLE_IMAGE_URL, 'sandbox')).toEqual(
+      {
+        kind: 'shared_task1',
+        environment: 'sandbox',
+        key: SHARED_TASK1_KEY,
+      },
+    );
 
     const prod = createReader(jest.fn(), { environment: 'production' });
     expect(prod.resolveReference(PROD_URL, 'production')).toEqual({
+      kind: 'uploaded_chart',
       environment: 'production',
       key: PUBLISHED_KEY,
       assetId: ASSET_ID,
     });
     expect(prod.resolveReference(SANDBOX_URL, 'production')).toBeUndefined();
+    expect(prod.resolveReference(TASK1_SAMPLE_IMAGE_URL, 'production')).toEqual(
+      {
+        kind: 'shared_task1',
+        environment: 'production',
+        key: SHARED_TASK1_KEY,
+      },
+    );
 
     const rejected = [
-      TASK1_SAMPLE_IMAGE_URL,
       PROD_URL,
       'https://images.example/aihub-sandbox-writing-charts/' + PUBLISHED_KEY,
       'https://s3.wispace.app.evil.example/aihub-sandbox-writing-charts/' +
@@ -146,6 +167,21 @@ describe('S3WritingChartImageReader', () => {
       `https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts/%2e%2e/${PUBLISHED_KEY}`,
       `https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts\\${ASSET_ID}\\published`,
       `https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts/${ASSET_ID}/staging`,
+      'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/sample.webm',
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}/nested`,
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}a`,
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY.slice(0, 15)}`,
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY.toUpperCase()}`,
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY.slice(0, 15)}g`,
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}?x=1`,
+      `https://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}#x`,
+      `https://s3.wispace.app/ielts-task1/../aihub-sandbox-writing-charts/${PUBLISHED_KEY}`,
+      `https://s3.wispace.app/ielts-task1/%63${SHARED_TASK1_KEY.slice(1)}`,
+      `https://s3.wispace.app/other-bucket/${SHARED_TASK1_KEY}`,
+      `https://s3.wispace.app.evil.example/ielts-task1/${SHARED_TASK1_KEY}`,
+      `https://user:pass@s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}`,
+      `https://s3.wispace.app:443/ielts-task1/${SHARED_TASK1_KEY}`,
+      `http://s3.wispace.app/ielts-task1/${SHARED_TASK1_KEY}`,
       ` ${SANDBOX_URL}`,
       '',
     ];
@@ -159,6 +195,38 @@ describe('S3WritingChartImageReader', () => {
         'sandbox',
       ),
     ).toBeUndefined();
+    expect(
+      createReader(jest.fn(), { publicBaseUrl: undefined }).resolveReference(
+        TASK1_SAMPLE_IMAGE_URL,
+        'sandbox',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('reads single-segment ielts-task1 images from the shared bucket in both environments', async () => {
+    const bytes = await validImage('png');
+    for (const environment of ['sandbox', 'production'] as const) {
+      const send = stubGetAndHead('image/png', bytes);
+      const reader = createReader(send, { environment });
+      const result = await reader.readPublishedObject({
+        kind: 'shared_task1',
+        environment,
+        key: SHARED_TASK1_KEY,
+      });
+      expect(result).toEqual({ contentType: 'image/png', bytes });
+      const commands = send.mock.calls.map(
+        ([raw]) => raw as { readonly input: Record<string, unknown> },
+      );
+      expect(commands).toHaveLength(2);
+      expect(commands[0]?.input).toMatchObject({
+        Bucket: 'ielts-task1',
+        Key: SHARED_TASK1_KEY,
+      });
+      expect(commands[1]?.input).toMatchObject({
+        Bucket: 'ielts-task1',
+        Key: SHARED_TASK1_KEY,
+      });
+    }
   });
 
   it.each([
@@ -171,11 +239,7 @@ describe('S3WritingChartImageReader', () => {
       const bytes = await validImage(format);
       const send = stubGetAndHead(contentType, bytes);
       const reader = createReader(send);
-      const result = await reader.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      });
+      const result = await reader.readPublishedObject(PUBLISHED_REF);
       expect(result).toEqual({ contentType, bytes });
       expect(send).toHaveBeenCalledTimes(2);
     },
@@ -189,11 +253,7 @@ describe('S3WritingChartImageReader', () => {
     });
     const before = createReader(headOnly);
     await expect(
-      before.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      before.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
     expect(headOnly).toHaveBeenCalledTimes(1);
 
@@ -206,11 +266,7 @@ describe('S3WritingChartImageReader', () => {
     });
     const whileReading = createReader(overflowingSend);
     await expect(
-      whileReading.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      whileReading.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
     expect(destroyed).toHaveBeenCalled();
   });
@@ -225,41 +281,25 @@ describe('S3WritingChartImageReader', () => {
       }),
     );
     await expect(
-      disallowed.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      disallowed.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
 
     const changedOnGet = createReader(
       stubGetAndHead('image/png', png, { getContentType: 'image/jpeg' }),
     );
     await expect(
-      changedOnGet.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      changedOnGet.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
 
     const spoofedPngAsJpeg = createReader(stubGetAndHead('image/jpeg', png));
     await expect(
-      spoofedPngAsJpeg.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      spoofedPngAsJpeg.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
 
     const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     const spoofedSvgAsPng = createReader(stubGetAndHead('image/png', svgBytes));
     await expect(
-      spoofedSvgAsPng.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      spoofedSvgAsPng.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
   });
 
@@ -270,22 +310,14 @@ describe('S3WritingChartImageReader', () => {
     });
     const missing = createReader(jest.fn().mockRejectedValue(notFoundError));
     await expect(
-      missing.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      missing.readPublishedObject(PUBLISHED_REF),
     ).resolves.toBeUndefined();
 
     const outage = createReader(
       jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
     );
     await expect(
-      outage.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      outage.readPublishedObject(PUBLISHED_REF),
     ).rejects.toMatchObject({
       code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
       httpStatus: 503,
@@ -295,11 +327,7 @@ describe('S3WritingChartImageReader', () => {
       publicBucket: 'aihub-writing-charts',
     });
     await expect(
-      wrongBucket.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      wrongBucket.readPublishedObject(PUBLISHED_REF),
     ).rejects.toMatchObject({
       code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
       httpStatus: 503,
@@ -307,11 +335,7 @@ describe('S3WritingChartImageReader', () => {
 
     const unconfigured = createReader(jest.fn(), { noClient: true });
     await expect(
-      unconfigured.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      unconfigured.readPublishedObject(PUBLISHED_REF),
     ).rejects.toMatchObject({
       code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
       httpStatus: 503,
@@ -337,11 +361,7 @@ describe('S3WritingChartImageReader', () => {
         }),
     );
     await expect(
-      reader.readPublishedObject({
-        environment: 'sandbox',
-        key: PUBLISHED_KEY,
-        assetId: ASSET_ID,
-      }),
+      reader.readPublishedObject(PUBLISHED_REF),
     ).rejects.toMatchObject({ code: 'WRITING_CHART_STORAGE_UNAVAILABLE' });
     expect(body.destroyed).toBe(true);
   });
@@ -371,7 +391,7 @@ describe('S3WritingChartImageReader', () => {
     });
     const reader = createReader(send);
     const pending = reader.readPublishedObject(
-      { environment: 'sandbox', key: PUBLISHED_KEY, assetId: ASSET_ID },
+      PUBLISHED_REF,
       controller.signal,
     );
     controller.abort(
