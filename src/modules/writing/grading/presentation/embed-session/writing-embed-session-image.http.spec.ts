@@ -6,7 +6,7 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import sharp from 'sharp';
 
 import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operations/operation-catalog';
@@ -15,11 +15,12 @@ import { createAppFastifyErrorOptions } from '@/common/http/transport/framework-
 import { createRequestLogging } from '@/common/observability/logging/request-logger';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { hashOpaqueToken } from '@/common/security/opaque-token-issuer';
+import type { RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
 import {
   RATE_LIMITER,
+  type RateLimitDecision,
   type RateLimitRequest,
 } from '@/modules/gateway/admission/application/rate-limiter.port';
-import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { API_KEY_AUTHENTICATOR } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
@@ -40,9 +41,11 @@ import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/appli
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
+import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
+import { fixtureJson } from '../../../../../../test/support/fixtures/json-fixtures';
 import {
   bootTestHttpApplication,
   registerTestHttpApplication,
@@ -97,13 +100,76 @@ const apiKey = {
   allowedEnvironments: ['sandbox' as const],
 };
 
-function httpConfig() {
+function httpConfig(environment: 'sandbox' | 'production' = 'sandbox') {
   return useTestRuntimeConfiguration({
     NODE_ENV: 'test',
-    AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+    AIHUB_RUNTIME_DATABASE_SCOPE: environment,
     AIHUB_SANDBOX_HOST: 'sandbox.test',
     AIHUB_WRITING_EMBED_SESSIONS_ENABLED: 'true',
   });
+}
+
+function createFakeRateLimiter() {
+  const counts = new Map<string, number>();
+  const calls: RateLimitRequest[] = [];
+  const consume = jest.fn(
+    async (request: RateLimitRequest): Promise<RateLimitDecision> => {
+      calls.push(request);
+      const orgCount = (counts.get(request.organizationId) ?? 0) + 1;
+      counts.set(request.organizationId, orgCount);
+      let blocked = orgCount > request.rateLimitRpm;
+      if (request.sandboxRateLimitRpm !== undefined) {
+        const sandboxKey =
+          request.sandboxBucket === 'embed'
+            ? `${request.apiKeyId}:embed`
+            : `${request.apiKeyId}:api`;
+        const sandboxCount = (counts.get(sandboxKey) ?? 0) + 1;
+        counts.set(sandboxKey, sandboxCount);
+        if (sandboxCount > request.sandboxRateLimitRpm) blocked = true;
+      }
+      const standing = {
+        limit: request.rateLimitRpm,
+        remaining: Math.max(0, request.rateLimitRpm - orgCount),
+        resetInMs: 60_000,
+      };
+      return blocked
+        ? { allowed: false, retryAfterMs: 60_000, standing }
+        : { allowed: true, standing };
+    },
+  );
+  return { counts, calls, limiter: { consume } };
+}
+
+function task1Fixture(): RetainedWritingExerciseResponse {
+  const body = fixtureJson('ai-writing', 'micro-task1-image.response.json');
+  if (typeof body !== 'object' || body === null || !('data' in body)) {
+    throw new Error('bad fixture');
+  }
+  return structuredClone(body.data) as RetainedWritingExerciseResponse;
+}
+
+async function bootImageTestApp(
+  moduleRef: TestingModule,
+  captureLogs?: string[],
+): Promise<NestFastifyApplication> {
+  if (captureLogs === undefined) {
+    return bootTestHttpApplication(moduleRef);
+  }
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(
+    new FastifyAdapter({
+      ...createRequestLogging(
+        { write: (line) => captureLogs.push(line) },
+        'info',
+      ),
+      ...createAppFastifyErrorOptions(writeRequestCompletion),
+      genReqId: () => generateRequestId(),
+    }),
+    { bufferLogs: true },
+  );
+  registerTestHttpApplication(app);
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+  return app;
 }
 
 async function tinyPng(): Promise<Buffer> {
@@ -323,7 +389,6 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
         },
         { provide: APP_FILTER, useClass: HttpExceptionFilter },
         Reflector,
-        RateLimitGuard,
       ],
     });
     if (options?.useRealGuard !== true) {
@@ -351,29 +416,11 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
       });
     }
     const moduleRef = await builder.compile();
-    const app =
-      options?.captureLogs === undefined
-        ? await bootTestHttpApplication(moduleRef)
-        : moduleRef.createNestApplication<NestFastifyApplication>(
-            new FastifyAdapter({
-              ...createRequestLogging(
-                { write: (line) => options.captureLogs?.push(line) },
-                'info',
-              ),
-              ...createAppFastifyErrorOptions(writeRequestCompletion),
-              genReqId: () => generateRequestId(),
-            }),
-            { bufferLogs: true },
-          );
-    if (options?.captureLogs !== undefined) {
-      registerTestHttpApplication(app);
-      await app.init();
-      await app.getHttpAdapter().getInstance().ready();
-    }
+    const app = await bootImageTestApp(moduleRef, options?.captureLogs);
     return { app, png, bundle, readPublishedObject, isRevoked, limiterCalls };
   }
 
-  it('serves the session exercise chart before the wildcard route with Sandbox embed rate-limit metadata and no token in logs', async () => {
+  it('serves the session exercise chart before the wildcard route without RateLimitGuard and with no token or hash in logs', async () => {
     const written: string[] = [];
     const harness = await createHarness({ captureLogs: written });
     try {
@@ -385,16 +432,9 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
       expectServedPng(response, harness.png);
       expect(harness.bundle.open).not.toHaveBeenCalled();
       expect(harness.isRevoked).toHaveBeenCalledWith(ASSET_ID);
-      expect(harness.limiterCalls).toEqual([
-        {
-          organizationId: session.organizationId,
-          apiKeyId: apiKey.apiKeyId,
-          rateLimitRpm: apiKey.rateLimitRpm,
-          sandboxRateLimitRpm: 120,
-          sandboxBucket: 'embed',
-        },
-      ]);
+      expect(harness.limiterCalls).toEqual([]);
       expect(written.join('')).not.toContain(token);
+      expect(written.join('')).not.toContain(session.tokenHash);
       expect(written.join('')).not.toContain(SANDBOX_CHART_URL);
     } finally {
       await harness.app.close();
@@ -493,7 +533,7 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
     }
   });
 
-  it('enforces the 30 RPM per-session limit before the 120 RPM Sandbox embed limit via the real guard', async () => {
+  it('enforces only the 120 RPM per-session image limit via the real guard', async () => {
     const harness = await createHarness({ useRealGuard: true });
     try {
       const res = await harness.app.inject({
@@ -504,20 +544,389 @@ describe('GET /embed/writing-micro/v1/session/questions/:question_no/image', () 
       expect(res.statusCode).toBe(200);
       expect(harness.limiterCalls).toEqual([
         {
-          organizationId: `writing-embed-session:${session.tokenHash}`,
-          apiKeyId: `writing-embed-session:${session.tokenHash}`,
-          rateLimitRpm: 30,
-        },
-        {
-          organizationId: session.organizationId,
-          apiKeyId: apiKey.apiKeyId,
-          rateLimitRpm: apiKey.rateLimitRpm,
-          sandboxRateLimitRpm: 120,
-          sandboxBucket: 'embed',
+          organizationId: `writing-embed-session-image:${session.tokenHash}`,
+          apiKeyId: `writing-embed-session-image:${session.tokenHash}`,
+          rateLimitRpm: 120,
         },
       ]);
     } finally {
       await harness.app.close();
     }
   });
+
+  async function createRateLimitHarness(options?: {
+    readonly environment?: 'sandbox' | 'production';
+    readonly rateLimitRpm?: number;
+    readonly sandboxRateLimitRpm?: number;
+    readonly keyError?: AppError;
+    readonly fenced?: boolean;
+    readonly origins?: readonly string[];
+    readonly expired?: boolean;
+    readonly captureLogs?: string[];
+  }) {
+    const environment = options?.environment ?? 'sandbox';
+    const secondToken = 'c'.repeat(43);
+    const firstSession: WritingEmbedSession = {
+      ...session,
+      environment,
+      ...(options?.expired === true ? { expiresAt: new Date(0) } : {}),
+    };
+    const secondSession: WritingEmbedSession = {
+      ...session,
+      environment,
+      tokenHash: hashOpaqueToken(secondToken),
+    };
+    const keyForEnv = {
+      ...apiKey,
+      environment,
+      allowedEnvironments: [environment],
+      rateLimitRpm: options?.rateLimitRpm ?? 100,
+      ...(environment === 'sandbox'
+        ? { sandboxRateLimitRpm: options?.sandboxRateLimitRpm ?? 5 }
+        : { sandboxRateLimitRpm: undefined }),
+    };
+    const envEmbed: WritingEmbedConfig = {
+      ...embed,
+      environment,
+      origins: options?.origins ?? embed.origins,
+    };
+    const fixture = task1Fixture();
+    const png = await tinyPng();
+    const exercises = new InMemoryWritingPracticeExerciseRepository();
+    exercises.insert({
+      environment,
+      organizationId: firstSession.organizationId,
+      endUserId: firstSession.endUserId,
+      exerciseId: firstSession.exerciseId,
+      sessionId: '33333333-3333-4333-8333-333333333333',
+      exerciseIndex: 1,
+      meta: fixture.meta,
+      exercise: fixture.exercise,
+      plannedTypes: ['multiple_choice_single'],
+    });
+    const snapshots = new WritingPracticeExerciseSnapshots(exercises);
+    const storage: WritingEmbedChartImageStoragePort = {
+      resolveReference(imageUrl, refEnv) {
+        const sharedPrefix = 'https://s3.wispace.app/ielts-task1/';
+        if (refEnv !== environment || !imageUrl.startsWith(sharedPrefix)) {
+          return undefined;
+        }
+        const key = imageUrl.slice(sharedPrefix.length);
+        return /^[0-9a-f]{16}$/u.test(key)
+          ? { kind: 'shared_task1', environment: refEnv, key }
+          : undefined;
+      },
+      readPublishedObject: jest.fn(async () => ({
+        contentType: 'image/png' as const,
+        bytes: png,
+      })),
+    };
+    const images = new WritingEmbedChartImage(snapshots, storage, {
+      isRevoked: jest.fn(async () => false),
+    });
+    const sessions = {
+      requireEnabled: jest.fn(),
+      isEnabled: () => true,
+      find: jest.fn(async (rawToken: string) => {
+        if (rawToken === token) return firstSession;
+        if (rawToken === secondToken) return secondSession;
+        return undefined;
+      }),
+      learnerView: jest.fn(async () => ({
+        exercise: { meta: fixture.meta, exercise: [] },
+        attempts: [],
+      })),
+      submitAttempt: jest.fn(async () => ({
+        attempt_id: 'attempt-limit',
+        exercise_id: firstSession.exerciseId,
+        completed_at: null,
+        server_receipt_time: '2026-12-27T02:00:00.000Z',
+        status: 'verified' as const,
+        score: { correct_count: 1, total: 1 },
+      })),
+      unauthorizedSession: () =>
+        new AppError({
+          code: 'UNAUTHORIZED',
+          message: 'Writing embed session is unavailable',
+          retryable: false,
+        }),
+    };
+    const fakeLimiter = createFakeRateLimiter();
+    const moduleRef = await Test.createTestingModule({
+      controllers: [
+        WritingEmbedSessionController,
+        WritingEmbedSessionImageController,
+      ],
+      providers: [
+        {
+          provide: REQUEST_ENVIRONMENT_CONFIG,
+          useValue: httpConfig(environment),
+        },
+        {
+          provide: WRITING_EMBED_CONFIG_REPOSITORY,
+          useValue: { findByEmbedId: jest.fn(async () => envEmbed) },
+        },
+        { provide: WritingEmbedSessions, useValue: sessions },
+        { provide: WritingEmbedChartImage, useValue: images },
+        {
+          provide: API_KEY_AUTHENTICATOR,
+          useValue: {
+            authenticateByHash: jest.fn(async () => {
+              if (options?.keyError !== undefined) throw options.keyError;
+              return keyForEnv;
+            }),
+          },
+        },
+        {
+          provide: END_USER_ERASURE_FENCE,
+          useValue: { isFenced: jest.fn(async () => options?.fenced ?? false) },
+        },
+        { provide: RATE_LIMITER, useValue: fakeLimiter.limiter },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
+        { provide: APP_FILTER, useClass: HttpExceptionFilter },
+        Reflector,
+      ],
+    }).compile();
+    const app = await bootImageTestApp(moduleRef, options?.captureLogs);
+    return {
+      app,
+      png,
+      firstSession,
+      secondSession,
+      secondToken,
+      keyForEnv,
+      fakeLimiter,
+    };
+  }
+
+  it('serves all ten images from the captured Task 1 fixture when rate_limit_rpm is 5 and counts only the exercise read', async () => {
+    const harness = await createRateLimitHarness({
+      environment: 'sandbox',
+      rateLimitRpm: 5,
+      sandboxRateLimitRpm: 5,
+    });
+    try {
+      const exercise = await harness.app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(exercise.statusCode).toBe(200);
+
+      for (let questionNo = 1; questionNo <= 10; questionNo += 1) {
+        const res = await harness.app.inject({
+          method: 'GET',
+          url: `/embed/writing-micro/v1/session/questions/${questionNo}/image`,
+          headers: { authorization: `Bearer ${token}` },
+        });
+        expectServedPng(res, harness.png);
+      }
+
+      expect(harness.fakeLimiter.counts.get(session.organizationId)).toBe(1);
+      expect(harness.fakeLimiter.counts.get(`${apiKey.apiKeyId}:embed`)).toBe(
+        1,
+      );
+      expect(
+        harness.fakeLimiter.counts.get(`${apiKey.apiKeyId}:api`),
+      ).toBeUndefined();
+      expect(
+        harness.fakeLimiter.counts.get(
+          `writing-embed-session:${session.tokenHash}`,
+        ),
+      ).toBe(1);
+      expect(
+        harness.fakeLimiter.counts.get(
+          `writing-embed-session-image:${session.tokenHash}`,
+        ),
+      ).toBe(10);
+    } finally {
+      await harness.app.close();
+    }
+  });
+
+  it('keeps image requests from consuming the session, Organization, or API-key limits', async () => {
+    const harness = await createRateLimitHarness({
+      environment: 'sandbox',
+      rateLimitRpm: 35,
+      sandboxRateLimitRpm: 5,
+    });
+    try {
+      for (let index = 0; index < 120; index += 1) {
+        const res = await harness.app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/questions/1/image',
+          headers: { authorization: `Bearer ${token}` },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+
+      expect(
+        harness.fakeLimiter.counts.get(session.organizationId),
+      ).toBeUndefined();
+      expect(
+        harness.fakeLimiter.counts.get(`${apiKey.apiKeyId}:embed`),
+      ).toBeUndefined();
+      expect(
+        harness.fakeLimiter.counts.get(`${apiKey.apiKeyId}:api`),
+      ).toBeUndefined();
+      expect(
+        harness.fakeLimiter.counts.get(
+          `writing-embed-session:${session.tokenHash}`,
+        ),
+      ).toBeUndefined();
+
+      for (let index = 0; index < 15; index += 1) {
+        const read = await harness.app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/exercise',
+          headers: { authorization: `Bearer ${token}` },
+        });
+        expect(read.statusCode).toBe(200);
+      }
+      for (let index = 0; index < 15; index += 1) {
+        const submit = await harness.app.inject({
+          method: 'POST',
+          url: '/embed/writing-micro/v1/session/attempts',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'idempotency-key': `attempt-${index}`,
+          },
+          payload: { answers: { '1': 'A' } },
+        });
+        expect(submit.statusCode).toBe(200);
+      }
+      const thirtyFirstSessionCall = await harness.app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(thirtyFirstSessionCall.statusCode).toBe(429);
+
+      const apiCalls = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          harness.fakeLimiter.limiter.consume({
+            organizationId: harness.keyForEnv.organizationId,
+            apiKeyId: harness.keyForEnv.apiKeyId,
+            rateLimitRpm: harness.keyForEnv.rateLimitRpm,
+            sandboxRateLimitRpm: 5,
+          }),
+        ),
+      );
+      expect(apiCalls.map(({ allowed }) => allowed)).toEqual([
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+      ]);
+    } finally {
+      await harness.app.close();
+    }
+  });
+
+  it.each(['sandbox', 'production'] as const)(
+    'limits each session to 120 image requests per minute in %s with 429 Retry-After and gives a second session its own bound',
+    async (environment) => {
+      const written: string[] = [];
+      const harness = await createRateLimitHarness({
+        environment,
+        rateLimitRpm: 5,
+        sandboxRateLimitRpm: 5,
+        captureLogs: written,
+      });
+      try {
+        for (let index = 0; index < 120; index += 1) {
+          const res = await harness.app.inject({
+            method: 'GET',
+            url: '/embed/writing-micro/v1/session/questions/1/image',
+            headers: { authorization: `Bearer ${token}` },
+          });
+          expect(res.statusCode).toBe(200);
+        }
+
+        const limited = await harness.app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/questions/1/image',
+          headers: { authorization: `Bearer ${token}` },
+        });
+        expect(limited.statusCode).toBe(429);
+        expect(limited.headers['retry-after']).toBe('60');
+        expect(limited.json<{ error: { code: string } }>().error.code).toBe(
+          'RATE_LIMITED',
+        );
+
+        const second = await harness.app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/questions/1/image',
+          headers: { authorization: `Bearer ${harness.secondToken}` },
+        });
+        expectServedPng(second, harness.png);
+
+        expect(
+          harness.fakeLimiter.counts.get(session.organizationId),
+        ).toBeUndefined();
+        expect(written.join('')).not.toContain(token);
+        expect(written.join('')).not.toContain(harness.firstSession.tokenHash);
+        expect(written.join('')).not.toContain(harness.secondToken);
+        expect(written.join('')).not.toContain(harness.secondSession.tokenHash);
+      } finally {
+        await harness.app.close();
+      }
+    },
+  );
+
+  it.each([
+    ['unknown session', { authToken: 'z'.repeat(43) }, {}],
+    ['expired session', { authToken: token }, { expired: true }],
+    [
+      'revoked creating key',
+      { authToken: token },
+      {
+        keyError: new AppError({
+          code: 'UNAUTHORIZED',
+          message: 'Authentication is required',
+          retryable: false,
+        }),
+      },
+    ],
+    [
+      'suspended Organization',
+      { authToken: token },
+      {
+        keyError: new AppError({
+          code: 'FORBIDDEN',
+          message: 'Organization is not active',
+          retryable: false,
+        }),
+      },
+    ],
+    ['removed origin', { authToken: token }, { origins: [] }],
+    ['erasure fence', { authToken: token }, { fenced: true }],
+  ])(
+    'returns 401 before spending any image limit for %s',
+    async (_case, req, options) => {
+      const harness = await createRateLimitHarness(options);
+      try {
+        const res = await harness.app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/questions/1/image',
+          headers: { authorization: `Bearer ${req.authToken}` },
+        });
+        expect(res.statusCode).toBe(401);
+        expect(res.json<{ error: { code: string } }>().error.code).toBe(
+          'UNAUTHORIZED',
+        );
+        expect(harness.fakeLimiter.calls).toEqual([]);
+      } finally {
+        await harness.app.close();
+      }
+    },
+  );
 });

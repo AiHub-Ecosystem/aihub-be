@@ -1953,23 +1953,27 @@ session responses return `{ correct_count, total }` for objective exercises,
 `null` for unverified writing attempts.
 
 In Sandbox, creating an iframe session with your API key remains limited to 5
-requests per minute per key. The iframe's exercise-read, attempt-submit, and
-question-image calls use the session token and share a separate limit of 120
-requests per minute per creating API key across all its sessions; each session
-is also limited to 30 requests per minute. Session grading calls keep the
-creating API key's 5-request-per-minute Sandbox cap because they reach an AI
-provider. Both kinds of calls still use the Organization's `rate_limit_rpm`. A
-refused request returns `429 RATE_LIMITED` with `Retry-After`. Production limits
-are unchanged.
+requests per minute per key. The iframe's exercise-read and attempt-submit
+calls use the session token and share a separate limit of 120 requests per
+minute per creating API key across all its sessions; each session is also
+limited to 30 requests per minute across exercise-read, attempt-submit, and
+grade calls. Session grading calls keep the creating API key's
+5-request-per-minute Sandbox cap because they reach an AI provider. These three
+routes still use the Organization's `rate_limit_rpm`. Question-image calls do
+not count against the session's 30 requests per minute, the Organization's
+`rate_limit_rpm`, or the Sandbox 120-request-per-minute per-key counter; they
+have a dedicated limit of 120 requests per minute per session in both Production
+and Sandbox. A refused request returns `429 RATE_LIMITED` with `Retry-After`.
+Production limits for exercise reads, attempts, and grades are unchanged.
 
 In session mode, the learner view reports `has_image` instead of exposing the
 stored `question_image` URL. The iframe loads question images from
 `GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
-session token; AIHUB reads only by object key (no external host fetch), serving
-non-revoked charts from its own chart bucket for that Environment and
-single-segment 16-character lowercase hex chart keys from the shared public
-`ielts-task1` bucket (including the documented sample chart), and returning
-`404` for everything else.
+session token (limited to 120 requests per minute per session); AIHUB reads only
+by object key (no external host fetch), serving non-revoked charts from its own
+chart bucket for that Environment and single-segment 16-character lowercase hex
+chart keys from the shared public `ielts-task1` bucket (including the documented
+sample chart), and returning `404` for everything else.
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that

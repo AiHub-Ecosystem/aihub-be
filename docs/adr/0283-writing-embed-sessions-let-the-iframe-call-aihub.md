@@ -22,6 +22,7 @@
   grade, and verify inside session mode; decision 11 records the leased
   reservation table that bounds grading without blocking learners after a crash.
 - Amended 2026-12-27 for [#2597](https://github.com/AiHub-Ecosystem/aihub-be/issues/2597): the owner allowed the iframe image route to read single-segment 16-character lowercase hex chart keys from the shared public `ielts-task1` bucket in both Environments (decision 14).
+- Amended 2026-12-27 for [#2647](https://github.com/AiHub-Ecosystem/aihub-be/issues/2647): question-image reads leave the 30-RPM session limit, the Organization's `rate_limit_rpm`, and the shared 120-RPM Sandbox embed counter; they use a dedicated 120-RPM per-session limit in both Environments (decisions 12 and 14).
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
 - Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
@@ -127,18 +128,24 @@ token. The second remains true, so this record limits what the credential can do
     `429` with `Retry-After`. AIHUB records internally which attempts came from a session;
     the public history does not show it. The API-key grading and attempt routes
     are not limited by these rules.
-12. **Quota and rate.** Session calls use the creating Organization's quota,
-    metering and `rate_limit_rpm`. Each session is first limited to 30 requests
-    per minute, so one learner cannot use up the Organization's allowance. In
-    Sandbox, calls that do not reach an AI provider (reading the exercise,
-    submitting an attempt, and reading a question image) share a separate
-    120-request-per-minute counter per creating API key across all its sessions;
-    they do not spend that key's 5-per-minute Sandbox cap. Only those three
-    routes use this bound. The session grade route
+12. **Quota and rate.** Exercise-read, attempt-submit, and grade session calls
+    use the creating Organization's quota, metering and `rate_limit_rpm`. Each
+    session is first limited to 30 requests per minute on those routes, so one
+    learner cannot use up the Organization's allowance. In Sandbox, the two
+    non-image calls that do not reach an AI provider (reading the exercise and
+    submitting an attempt) share a separate 120-request-per-minute counter per
+    creating API key across all its sessions; they do not spend that key's
+    5-per-minute Sandbox cap. Only those two routes use this bound.
+    Question-image reads
+    (`GET /embed/writing-micro/v1/session/questions/{question_no}/image`) reach
+    no AI provider and spend no quota; they use a dedicated
+    120-request-per-minute limit per session in both Production and Sandbox, and
+    do not count against the session's 30 per minute, the Organization's
+    `rate_limit_rpm`, or the Sandbox embed counter. The session grade route
     (`POST /embed/writing-micro/v1/session/grades`) and any new session route
     that reaches a provider keep the 5-per-minute cap unless explicitly marked
     otherwise. Creating a session with the API key also keeps that cap.
-    Production behavior is unchanged.
+    Production behavior is unchanged for exercise reads, attempts, and grades.
 13. **Idempotency.** The iframe creates one key per learner action. AIHUB stores it
     under the exercise, so a browser-chosen key cannot match a key the customer
     backend used.
@@ -157,7 +164,10 @@ token. The second remains true, so this record limits what the credential can do
     Everything else (including other keys in `ielts-task1` such as
     `speaking-answers/...`) answers `404` and shows a placeholder, and the form
     that generates an exercise refuses a `reference.image_url` outside the chart
-    host.
+    host. Image requests use their own 120-request-per-minute per-session limit
+    in both Production and Sandbox and do not spend the session's 30 per minute,
+    the Organization's `rate_limit_rpm`, or the Sandbox embed counter (decision
+    12).
 
 ### When a session stops
 
