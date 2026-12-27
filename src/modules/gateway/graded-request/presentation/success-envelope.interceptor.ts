@@ -10,20 +10,13 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { type Observable, mergeMap } from 'rxjs';
 
-import { isOperationId } from '@/catalog/operations/operation-id';
-import { requestDurationMs } from '@/common/http/hooks/request-timing.hook';
 import {
   type SuccessEnvelope,
   buildSuccessEnvelope,
 } from '@/common/http/success-envelope';
 import { isRequestId } from '@/common/request-context/request-id';
-import { dispatchResultEvidence } from '@/modules/gateway/graded-request/application/dispatch-result-evidence';
+import { completeGradedResponse } from '@/modules/gateway/graded-request/presentation/complete-graded-response';
 import { completeGradedPipelineResponse } from '@/modules/gateway/public/graded-pipeline';
-import { completeRequestMetering } from '@/modules/metering/public/metering-completion';
-import {
-  addMeteringEvidence,
-  getMeteringEvidence,
-} from '@/modules/metering/public/metering-evidence';
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
@@ -79,42 +72,18 @@ export class SuccessEnvelopeInterceptor implements NestInterceptor {
             );
           }
 
-          const evidence = dispatchResultEvidence(value);
-          const downstreamMs = evidence.downstreamMs;
-          if (
-            getMeteringEvidence(request) !== undefined &&
-            isOperationId(value.operation)
-          ) {
-            addMeteringEvidence(request, evidence);
-          }
-
-          const totalMs = requestDurationMs(
-            request.raw,
-            performance.now() - startedAt,
-          );
+          const { downstreamMs, totalMs } = await completeGradedResponse({
+            request,
+            reply,
+            result: value,
+            metering: this.metering,
+            httpStatus: 200,
+            startedAt,
+          });
           const requestId = isRequestId(request.id)
             ? request.id
             : String(request.id);
           const correlation = correlationId(request);
-          if (value.idempotentReplay === true) {
-            reply.header('Idempotent-Replay', 'true');
-          }
-
-          // A request whose id never validated cannot be identified, so there is
-          // nothing to write a record against; the envelope below still carries
-          // the raw id exactly as it did before.
-          if (isRequestId(request.id)) {
-            await completeRequestMetering(
-              getMeteringEvidence(request),
-              this.metering,
-              {
-                requestId: request.id,
-                outcome: 'success',
-                httpStatus: 200,
-                totalMs,
-              },
-            );
-          }
 
           return buildSuccessEnvelope({
             data: value.data,

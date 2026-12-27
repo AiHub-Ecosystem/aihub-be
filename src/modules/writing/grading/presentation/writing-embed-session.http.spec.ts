@@ -235,6 +235,13 @@ describe('Writing embed session route and guard', () => {
           useValue: { hooksFor: jest.fn() },
         },
         { provide: RATE_LIMITER, useValue: rateLimiter },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
       ],
     })
       .overrideGuard(ApiKeyGuard)

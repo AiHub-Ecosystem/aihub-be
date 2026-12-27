@@ -7,6 +7,7 @@ export {
   completeGradedPipelineResponse,
 } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
 export { dispatchResultEvidence } from '@/modules/gateway/graded-request/application/dispatch-result-evidence';
+export { completeGradedResponse } from '@/modules/gateway/graded-request/presentation/complete-graded-response';
 export { createGradedPipelineContext } from '@/modules/gateway/graded-request/presentation/graded-pipeline-context';
 export {
   admitGradedRequest,

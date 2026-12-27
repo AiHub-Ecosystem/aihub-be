@@ -17,7 +17,10 @@ import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { getAuthenticatedApiKey } from '@/common/security/authenticated-request';
-import type { CreatePracticeSessionExerciseInput } from '@/contracts/writing/v2/exercises';
+import type {
+  CreatePracticeSessionExerciseInput,
+  PracticeSessionExerciseResponse,
+} from '@/contracts/writing/v2/exercises';
 import {
   type CreateWritingEmbedSessionRequest,
   CreateWritingEmbedSessionRequestSchema,
@@ -29,8 +32,12 @@ import {
 } from '@/modules/gateway/admission/application/rate-limiter.port';
 import {
   GRADED_PIPELINE_ENGINE,
+  type GradedPipelineDispatchResult,
   type GradedPipelineEnginePort,
+  completeGradedPipelineResponse,
+  completeGradedResponse,
   createGradedPipelineContext,
+  dispatchResultEvidence,
 } from '@/modules/gateway/public/graded-pipeline';
 import {
   rateLimitedError,
@@ -41,6 +48,11 @@ import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
+import { addMeteringEvidence } from '@/modules/metering/public/metering-evidence';
+import {
+  METERING_FINALIZER,
+  type MeteringFinalizerPort,
+} from '@/modules/metering/public/metering-finalizer';
 import { deriveEmbedSessionUuid } from '@/modules/writing/grading/application/embed-session/writing-embed-session-uuid';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import {
@@ -73,6 +85,8 @@ export class CreateWritingEmbedSessionController {
     private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
     @Inject(RATE_LIMITER)
     private readonly rateLimiter: RateLimiterPort,
+    @Inject(METERING_FINALIZER)
+    private readonly metering: MeteringFinalizerPort,
   ) {}
 
   @Post(compatibleRoutePaths('writing.embedSessions.create'))
@@ -235,31 +249,51 @@ export class CreateWritingEmbedSessionController {
       ...(reference === undefined ? {} : { reference }),
     };
 
-    const result = await this.gradedRequest.execute(
-      createGradedPipelineContext(
+    const startedAt = performance.now();
+    let result:
+      | GradedPipelineDispatchResult<PracticeSessionExerciseResponse>
+      | undefined;
+    try {
+      result = await this.gradedRequest.execute(
+        createGradedPipelineContext(
+          request,
+          reply,
+          SESSION_EXERCISE_CREATE,
+          () => ({ input }),
+          undefined,
+          (preparedInput) =>
+            this.practiceSnapshots.hooksFor(owner, preparedInput),
+        ),
+      );
+      // Record dispatch evidence before issuing the session so a failure in
+      // issueForExercise still leaves the right billing/replay evidence for
+      // HttpExceptionFilter.
+      addMeteringEvidence(request, dispatchResultEvidence(result));
+
+      // Issue the token only after the pipeline commits the exercise result, so
+      // a token is never stored in the idempotency record.
+      const exercise = result.data;
+      const exerciseId = exercise.meta['exercise_id'];
+      if (typeof exerciseId !== 'string') {
+        throw internalError('practice session result is missing exercise_id');
+      }
+      const data = await this.sessions.issueForExercise({
+        owner,
+        apiKeyHash,
+        exerciseId,
+        target,
+      });
+      await completeGradedResponse({
         request,
         reply,
-        SESSION_EXERCISE_CREATE,
-        () => ({ input }),
-        undefined,
-        (preparedInput) =>
-          this.practiceSnapshots.hooksFor(owner, preparedInput),
-      ),
-    );
-
-    // Issue the token only after the pipeline commits the exercise result, so
-    // a token is never stored in the idempotency record.
-    const exercise = result.data;
-    const exerciseId = exercise.meta['exercise_id'];
-    if (typeof exerciseId !== 'string') {
-      throw internalError('practice session result is missing exercise_id');
+        result,
+        metering: this.metering,
+        httpStatus: PUBLIC_ROUTES['writing.embedSessions.create'].successStatus,
+        startedAt,
+      });
+      return { data, meta: { request_id: String(request.id) } };
+    } finally {
+      await completeGradedPipelineResponse(result);
     }
-    const data = await this.sessions.issueForExercise({
-      owner,
-      apiKeyHash,
-      exerciseId,
-      target,
-    });
-    return { data, meta: { request_id: String(request.id) } };
   }
 }

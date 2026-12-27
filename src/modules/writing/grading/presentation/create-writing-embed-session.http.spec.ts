@@ -114,6 +114,8 @@ interface HarnessOptions {
   readonly rateDecision?: GradedAdmissionDecision;
   readonly response?: () => PracticeSessionExerciseResponse;
   readonly dispatchError?: () => AppError;
+  readonly issueError?: () => Error;
+  readonly onSend?: (activePermits: number) => void;
 }
 
 async function createHarness(options: HarnessOptions = {}) {
@@ -123,6 +125,9 @@ async function createHarness(options: HarnessOptions = {}) {
   const idempotencyRepository = new InMemoryIdempotencyRepository();
   const idempotency = new IdempotencyService(idempotencyRepository);
   const usageRepository = new InMemoryUsageRepository();
+  let acquiredPermits = 0;
+  let releasedPermits = 0;
+  let issueError = options.issueError;
   const metering = new MeteringService(usageRepository, undefined, {
     increment: async () => 'counted',
     release: async () => undefined,
@@ -139,6 +144,7 @@ async function createHarness(options: HarnessOptions = {}) {
     snapshots,
     {
       insert: jest.fn(async (row: WritingEmbedSession) => {
+        if (issueError !== undefined) throw issueError();
         insertedSessions.push(row);
       }),
       find: jest.fn(async (hash: string) =>
@@ -177,82 +183,83 @@ async function createHarness(options: HarnessOptions = {}) {
         command.onAiServiceResultAvailable?.(replayResult);
         return replayResult;
       }
-      return (
-        await idempotency.execute(
-          {
-            organizationId: command.organizationId,
-            operation: command.operation,
-            environment: 'sandbox',
-            actorId: command.userId,
-            requestId: command.requestId,
-            requestBody: command.input,
-            ...(command.idempotencyKey === undefined
-              ? {}
-              : { idempotencyKey: command.idempotencyKey }),
-            signal: command.signal,
-            deadlineAt: new Date(Date.now() + 45_000),
-            timeoutMs: 45_000,
-            ...(command.completionWrite === undefined
-              ? {}
-              : { completionWrite: command.completionWrite }),
-            ...(command.storeMeteringEvidence === undefined
-              ? {}
-              : {
-                  storeMeteringEvidence: (
-                    result: unknown,
-                    completion: 'foreground' | 'background_completion',
-                    completedAt: Date,
-                  ) => {
-                    const candidate = result as {
-                      readonly downstreamMs: number;
-                      readonly usage?: {
-                        readonly inputTokens?: number;
-                        readonly outputTokens?: number;
-                        readonly totalTokens?: number;
-                      };
+      const execution = await idempotency.execute(
+        {
+          organizationId: command.organizationId,
+          operation: command.operation,
+          environment: 'sandbox',
+          actorId: command.userId,
+          requestId: command.requestId,
+          requestBody: command.input,
+          ...(command.idempotencyKey === undefined
+            ? {}
+            : { idempotencyKey: command.idempotencyKey }),
+          signal: command.signal,
+          deadlineAt: new Date(Date.now() + 45_000),
+          timeoutMs: 45_000,
+          ...(command.completionWrite === undefined
+            ? {}
+            : { completionWrite: command.completionWrite }),
+          ...(command.storeMeteringEvidence === undefined
+            ? {}
+            : {
+                storeMeteringEvidence: (
+                  result: unknown,
+                  completion: 'foreground' | 'background_completion',
+                  completedAt: Date,
+                ) => {
+                  const candidate = result as {
+                    readonly downstreamMs: number;
+                    readonly usage?: {
+                      readonly inputTokens?: number;
+                      readonly outputTokens?: number;
+                      readonly totalTokens?: number;
                     };
-                    return command.storeMeteringEvidence?.({
-                      downstreamMs: candidate.downstreamMs,
-                      ...(candidate.usage === undefined
-                        ? {}
-                        : { usage: candidate.usage }),
-                      completion,
-                      completedAt,
-                    });
-                  },
-                }),
-          },
-          async () => {
-            command.onDispatchStart?.();
-            dispatchCalls.push({
-              session_id: command.input.session_id,
-              exercise_index: command.input.exercise_index,
-              topic: command.input.topic,
-            });
-            if (options.dispatchError !== undefined) {
-              throw options.dispatchError();
-            }
-            const data = options.response?.() ?? {
-              ...exerciseFixture('micro-session-v3-gap-filling.response.json'),
-              planned_types: ['gap_filling', 'annotation', 'choose_from_list'],
-            };
-            const dispatchResult = {
-              operation: command.operation,
-              data,
-              downstreamMs: 12,
-              usage: {
-                inputTokens: 120,
-                outputTokens: 240,
-                totalTokens: 360,
-              },
-            };
-            command.onAiServiceResultAvailable?.(dispatchResult);
-            await command.beforeResultStored?.(dispatchResult);
-            return dispatchResult;
-          },
-          (raw) => raw as never,
-        )
-      ).result;
+                  };
+                  return command.storeMeteringEvidence?.({
+                    downstreamMs: candidate.downstreamMs,
+                    ...(candidate.usage === undefined
+                      ? {}
+                      : { usage: candidate.usage }),
+                    completion,
+                    completedAt,
+                  });
+                },
+              }),
+        },
+        async () => {
+          command.onDispatchStart?.();
+          dispatchCalls.push({
+            session_id: command.input.session_id,
+            exercise_index: command.input.exercise_index,
+            topic: command.input.topic,
+          });
+          if (options.dispatchError !== undefined) {
+            throw options.dispatchError();
+          }
+          const data = options.response?.() ?? {
+            ...exerciseFixture('micro-session-v3-gap-filling.response.json'),
+            planned_types: ['gap_filling', 'annotation', 'choose_from_list'],
+          };
+          const dispatchResult = {
+            operation: command.operation,
+            data,
+            downstreamMs: 12,
+            usage: {
+              inputTokens: 120,
+              outputTokens: 240,
+              totalTokens: 360,
+            },
+          };
+          command.onAiServiceResultAvailable?.(dispatchResult);
+          await command.beforeResultStored?.(dispatchResult);
+          return dispatchResult;
+        },
+        (raw) => raw as never,
+      );
+      return execution.replay
+        ? { ...execution.result, downstreamMs: 0, idempotentReplay: true }
+        : execution.result;
     },
   } as GradingOrchestratorPort;
 
@@ -273,10 +280,21 @@ async function createHarness(options: HarnessOptions = {}) {
       ),
     },
     concurrencyLimiter: {
-      acquire: jest.fn(async () => ({
-        allowed: true as const,
-        lease: { release: async () => undefined },
-      })),
+      acquire: jest.fn(async () => {
+        acquiredPermits += 1;
+        let released = false;
+        return {
+          allowed: true as const,
+          lease: {
+            release: async () => {
+              if (!released) {
+                released = true;
+                releasedPermits += 1;
+              }
+            },
+          },
+        };
+      }),
     },
     operationSuspension: {
       isSuspended: jest.fn(async () => false),
@@ -354,6 +372,16 @@ async function createHarness(options: HarnessOptions = {}) {
     { bufferLogs: true },
   );
   registerTestHttpApplication(app);
+  if (options.onSend !== undefined) {
+    const onSend = options.onSend;
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onSend', async (_req, _reply, payload) => {
+        onSend(acquiredPermits - releasedPermits);
+        return payload;
+      });
+  }
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 
@@ -368,6 +396,14 @@ async function createHarness(options: HarnessOptions = {}) {
     setQuotaExhausted: (next: boolean) => {
       quotaExhausted = next;
     },
+    setIssueError: (fn: (() => Error) | undefined) => {
+      issueError = fn;
+    },
+    permits: () => ({
+      acquired: acquiredPermits,
+      released: releasedPermits,
+      active: acquiredPermits - releasedPermits,
+    }),
   };
 }
 
@@ -672,6 +708,99 @@ describe('POST /v2/ielts/writing/embed-sessions new-exercise form', () => {
       }
     },
   );
+
+  it('meters new-exercise creation and replay with 201 and tokens, sets Idempotent-Replay, releases permits before finish on success/replay/failure, and leaves exercise_id unmetered', async () => {
+    const activeBeforeFinish: number[] = [];
+    const harness = await createHarness({
+      onSend: (active) => activeBeforeFinish.push(active),
+    });
+    try {
+      const first = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/embed-sessions',
+        headers: { 'idempotency-key': 'meter-and-permit-key' },
+        payload: validNewExerciseBody,
+      });
+      expect(first.statusCode).toBe(201);
+      expect(first.headers['idempotent-replay']).toBeUndefined();
+      const exerciseId = first.json<{ data: { exercise_id: string } }>().data
+        .exercise_id;
+      expect(harness.permits()).toEqual({
+        acquired: 1,
+        released: 1,
+        active: 0,
+      });
+      expect(harness.usageRepository.records).toHaveLength(1);
+      expect(harness.usageRepository.records[0]).toMatchObject({
+        organizationId: owner.organizationId,
+        operation: SESSION_EXERCISE_CREATE,
+        outcome: 'success',
+        httpStatus: 201,
+        billableRequests: 1,
+        usage: {
+          inputTokens: 120,
+          outputTokens: 240,
+          totalTokens: 360,
+        },
+      });
+
+      const replay = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/embed-sessions',
+        headers: { 'idempotency-key': 'meter-and-permit-key' },
+        payload: validNewExerciseBody,
+      });
+      expect(replay.statusCode).toBe(201);
+      expect(replay.headers['idempotent-replay']).toBe('true');
+      expect(harness.usageRepository.records).toHaveLength(2);
+      expect(harness.usageRepository.records[1]).toMatchObject({
+        organizationId: owner.organizationId,
+        operation: SESSION_EXERCISE_CREATE,
+        outcome: 'success',
+        httpStatus: 201,
+        billableRequests: 0,
+      });
+      expect(harness.permits()).toEqual({
+        acquired: 2,
+        released: 2,
+        active: 0,
+      });
+
+      // The exercise_id form stays unmetered and acquires no permit.
+      const reopen = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/embed-sessions',
+        payload: { exercise_id: exerciseId },
+      });
+      expect(reopen.statusCode).toBe(201);
+      expect(harness.usageRepository.records).toHaveLength(2);
+      expect(harness.permits()).toEqual({
+        acquired: 2,
+        released: 2,
+        active: 0,
+      });
+
+      // Failure in issueForExercise after gradedRequest.execute() still releases the permit.
+      harness.setIssueError(() => new Error('session insert failed'));
+      const failedAfterExecute = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/embed-sessions',
+        headers: { 'idempotency-key': 'issue-fails-after-execute' },
+        payload: validNewExerciseBody,
+      });
+      expect(failedAfterExecute.statusCode).toBe(500);
+      expect(harness.permits()).toEqual({
+        acquired: 3,
+        released: 3,
+        active: 0,
+      });
+      // Every response (201 success, 201 replay, 201 reopen, 500 failure after execute)
+      // released its permit before reply.raw emitted 'finish'.
+      expect(activeBeforeFinish).toEqual([0, 0, 0, 0]);
+    } finally {
+      await harness.app.close();
+    }
+  });
 
   it('preserves provider errors, timeouts and Retry-After without creating a session', async () => {
     const providerRefused = await createHarness({

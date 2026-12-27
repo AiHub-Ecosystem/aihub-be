@@ -11,9 +11,7 @@ import {
 import type { FastifyReply } from 'fastify';
 
 import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
-import { requestDurationMs } from '@/common/http/hooks/request-timing.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
-import { isRequestId } from '@/common/request-context/request-id';
 import { getAuthenticatedApiKey } from '@/common/security/authenticated-request';
 import {
   StoredExerciseGradeRequestSchema,
@@ -25,16 +23,11 @@ import {
   type GradedPipelineDispatchResult,
   type GradedPipelineEnginePort,
   completeGradedPipelineResponse,
+  completeGradedResponse,
   createGradedPipelineContext,
-  dispatchResultEvidence,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
-import { completeRequestMetering } from '@/modules/metering/public/metering-completion';
-import {
-  addMeteringEvidence,
-  getMeteringEvidence,
-  openMeteringEvidence,
-} from '@/modules/metering/public/metering-evidence';
+import { openMeteringEvidence } from '@/modules/metering/public/metering-evidence';
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
@@ -119,25 +112,14 @@ export class WritingEmbedSessionGradeController {
             ),
           ),
       );
-      addMeteringEvidence(request, dispatchResultEvidence(result));
-      if (result.idempotentReplay === true) {
-        reply.header('Idempotent-Replay', 'true');
-      }
-      if (isRequestId(request.id)) {
-        await completeRequestMetering(
-          getMeteringEvidence(request),
-          this.metering,
-          {
-            requestId: request.id,
-            outcome: 'success',
-            httpStatus: 200,
-            totalMs: requestDurationMs(
-              request.raw,
-              performance.now() - startedAt,
-            ),
-          },
-        );
-      }
+      await completeGradedResponse({
+        request,
+        reply,
+        result,
+        metering: this.metering,
+        httpStatus: 200,
+        startedAt,
+      });
       return {
         data: {
           grade_id: result.data.grade_id,
