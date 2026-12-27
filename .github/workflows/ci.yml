@@ -50,7 +50,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push cancels a stale pull request run, never a main run: a burst of
+  # merges used to cancel every run but the last, leaving no green commit
+  # to release. On main the newest push waits for the run in progress.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   secret-scan:
@@ -1030,12 +1033,19 @@ jobs:
           retention-days: 14
 
   database:
-    name: Database lane
+    name: Database lane (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: affected-jobs
     if: ${{ needs.affected-jobs.outputs.database != 'false' }}
+    # One spec is about 220 s of a 530 s lane, so it gets its own runner.
+    # `jest.config.db.cjs` reads the shard; the two halves are the whole lane.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [rest, email-wal]
     env:
+      DB_LANE_SHARD: ${{ matrix.shard }}
       REDIS_URL: redis://localhost:6379/14
       AIHUB_PGBOUNCER_TEST_URL: postgres://aihub:change-me@localhost:6432/aihub_db_lane
       # The object-store erasure spec runs against the SeaweedFS step below;
@@ -1180,7 +1190,7 @@ jobs:
       - name: Upload the database lane coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: db-coverage
+          name: db-coverage-${{ matrix.shard }}
           path: coverage/db/coverage-final.json
           if-no-files-found: error
           retention-days: 1
@@ -1190,6 +1200,7 @@ jobs:
       # Prisma would change anything to reach the schema, so the two cannot
       # drift apart silently.
       - name: Check the Prisma schema against the migration history
+        if: ${{ matrix.shard == 'rest' }}
         run: bun run check:prisma-drift
 
   tenant-isolation:
@@ -1320,8 +1331,14 @@ jobs:
       - name: Download the database lane coverage report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: db-coverage
+          name: db-coverage-rest
           path: coverage/db
+
+      - name: Download the email WAL shard coverage report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: db-coverage-email-wal
+          path: coverage/db/email-wal
 
       - name: Download the tenant-isolation lane coverage report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

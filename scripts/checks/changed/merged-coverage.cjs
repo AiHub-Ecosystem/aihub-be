@@ -49,7 +49,12 @@ const HIGH_CONSEQUENCE =
 
 const LANES = [
   { name: 'unit', report: 'coverage/unit/coverage-final.json' },
-  { name: 'db', report: 'coverage/db/coverage-final.json' },
+  {
+    name: 'db',
+    report: 'coverage/db/coverage-final.json',
+    // CI runs the lane in two shards; a local run writes only the first file.
+    shardReport: 'coverage/db/email-wal/coverage-final.json',
+  },
   {
     name: 'tenant-isolation',
     report: 'coverage/tenant-isolation/coverage-final.json',
@@ -152,7 +157,7 @@ function compareCoverage(
   };
 }
 
-/** @param {string} root @param {{name: string, report: string}} lane @returns {CoverageLane} */
+/** @param {string} root @param {{name: string, report: string, shardReport?: string}} lane @returns {CoverageLane} */
 function loadLane(root, lane) {
   const reportPath = path.join(root, lane.report);
   if (!existsSync(reportPath)) {
@@ -166,14 +171,15 @@ function loadLane(root, lane) {
   if (Object.keys(parsed).length === 0) {
     return { ...lane, missing: true };
   }
-  return {
-    ...lane,
-    missing: false,
-    // Istanbul validates each file coverage record while constructing the map.
-    map: coverageLibrary.createCoverageMap(
-      /** @type {import('istanbul-lib-coverage').CoverageMapData} */ (parsed),
-    ),
-  };
+  // Istanbul validates each file coverage record while constructing the map.
+  const map = coverageLibrary.createCoverageMap(
+    /** @type {import('istanbul-lib-coverage').CoverageMapData} */ (parsed),
+  );
+  if (lane.shardReport !== undefined) {
+    const shard = loadLane(root, { name: lane.name, report: lane.shardReport });
+    if (!shard.missing) map.merge(shard.map);
+  }
+  return { ...lane, missing: false, map };
 }
 
 /** @param {number | null} value */
