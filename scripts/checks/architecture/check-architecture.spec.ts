@@ -119,10 +119,20 @@ const archCheckScript = join(
   'check-architecture.mjs',
 );
 let workspace: string | undefined;
+let minimalWorkspace: string | undefined;
+
+const workspaceConfigFiles = [
+  '.dependency-cruiser.cjs',
+  'tsconfig.json',
+  'package.json',
+  'bun.lock',
+];
 
 /**
- * A throwaway copy of the files `check-architecture.mjs` reads, built once per
- * spec file. Every fixture is written here and the script runs with this
+ * A throwaway copy of the production files `check-architecture.mjs` reads, built
+ * once per spec file. It leaves out the specs, `test/` and `scripts/`, so a run
+ * here also reports imports of those as unresolvable: assert on the rule and the
+ * fixture, never on a clean exit. Every fixture is written here and the script runs with this
  * directory as its root, so a probe file never exists in the real `src/` tree:
  * a killed run cannot leave one behind, and a gate that reads `src/` while this
  * spec runs never sees it (#1636). The copy sits under `temp/` so module
@@ -134,25 +144,61 @@ function workspaceRoot(): string {
   const temp = join(repoRoot, 'temp');
   mkdirSync(temp, { recursive: true });
   const root = mkdtempSync(join(temp, 'arch-spec-'));
-  cpSync(join(repoRoot, 'src'), join(root, 'src'), { recursive: true });
+  cpSync(join(repoRoot, 'src'), join(root, 'src'), {
+    recursive: true,
+    filter: (source) => !source.endsWith('.spec.ts'),
+  });
   // `tsconfig.json` maps the generated clients to `dist/generated`.
   const generated = join(repoRoot, 'dist', 'generated');
   if (existsSync(generated)) {
     cpSync(generated, join(root, 'dist', 'generated'), { recursive: true });
   }
-  for (const name of [
-    '.dependency-cruiser.cjs',
-    'tsconfig.json',
-    'package.json',
-    'bun.lock',
-  ]) {
+  for (const name of workspaceConfigFiles) {
     copyFileSync(join(repoRoot, name), join(root, name));
   }
-  // The script scans these roots too, and specs under `src/` import from them.
-  for (const name of ['scripts', 'test']) {
-    cpSync(join(repoRoot, name), join(root, name), { recursive: true });
-  }
+  // The script scans these roots too.
+  for (const name of ['scripts', 'test']) mkdirSync(join(root, name));
   workspace = root;
+  return root;
+}
+
+/**
+ * The smallest root the CLI accepts: its config files and the operation catalog
+ * the source-text rules always read. A test about the CLI itself rather than
+ * about the real tree runs here in about a second instead of scanning and
+ * cruising a copy of the repository. The catalog loses its imports, because
+ * their targets are not copied and an unresolvable import fails the cruise.
+ */
+function minimalWorkspaceRoot(): string {
+  if (minimalWorkspace !== undefined) return minimalWorkspace;
+
+  const temp = join(repoRoot, 'temp');
+  mkdirSync(temp, { recursive: true });
+  const root = mkdtempSync(join(temp, 'arch-spec-minimal-'));
+  minimalWorkspace = root;
+  for (const name of workspaceConfigFiles) {
+    copyFileSync(join(repoRoot, name), join(root, name));
+  }
+  const catalog = join('src', 'catalog', 'operations');
+  for (const directory of [
+    catalog,
+    join('src', 'modules', 'identity'),
+    'scripts',
+    'test',
+  ]) {
+    mkdirSync(join(root, directory), { recursive: true });
+  }
+  for (const name of [
+    'operation-catalog.ts',
+    'operation-catalog-writing.ts',
+    'operation-catalog-speaking.ts',
+  ]) {
+    const source = readFileSync(join(repoRoot, catalog, name), 'utf8');
+    writeFileSync(
+      join(root, catalog, name),
+      source.replace(/^(?:import|export)\b[^;]*?\bfrom '[^']+';$/gmu, ''),
+    );
+  }
   return root;
 }
 
@@ -193,8 +239,10 @@ function checkFixtures(fixtures: ReadonlyArray<readonly [string, string]>): {
 }
 
 afterAll(() => {
-  if (workspace !== undefined && workspace !== '')
-    rmSync(workspace, { recursive: true, force: true });
+  for (const root of [workspace, minimalWorkspace]) {
+    if (root !== undefined && root !== '')
+      rmSync(root, { recursive: true, force: true });
+  }
   try {
     // Only an empty `temp/` goes; another run's directory keeps it.
     rmdirSync(join(repoRoot, 'temp'));
@@ -584,7 +632,7 @@ describe('restricted-edge import rules', () => {
 
 describe('dependency-cruiser cache policy', () => {
   it('rechecks imports when the rules file changes', () => {
-    const projectRoot = workspaceRoot();
+    const projectRoot = minimalWorkspaceRoot();
     const configPath = join(projectRoot, '.dependency-cruiser.cjs');
     const fixtureRoot = mkdtempSync(
       join(projectRoot, 'src', 'modules', 'identity', '.tmp-policy-cache-'),
@@ -626,8 +674,6 @@ describe('dependency-cruiser cache policy', () => {
       writeFileSync(configPath, originalConfig);
       rmSync(fixtureRoot, { recursive: true, force: true });
     }
-    // Two cruises of the whole tree: the isolated workspace has no
-    // dependency-cruiser cache of its own, so the first one starts cold.
   }, 120_000);
 });
 
@@ -838,6 +884,28 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
   })),
 ];
 
+/** Probes outside `src/modules`, for the Auth boundary rule. */
+const authBoundaryProbes: Readonly<Record<string, readonly string[]>> = {
+  'openapi/auth-public-probe.ts': [
+    'auth.module',
+    'public/email-outbox',
+    'email-delivery/application/ports/email-outbox.port',
+    'web-sessions/presentation/guards/user-access-jwt.guard',
+    'web-sessions/presentation/guards/web-session-client.guard',
+  ],
+  'openapi/auth-private-probe.ts': ['web-sessions/presentation/refresh-cookie'],
+  'cli/auth-cli-public-probe.ts': [
+    'auth.module',
+    'public/email-outbox',
+    'email-delivery/application/ports/email-outbox.port',
+    'public/pending-registration-expiry',
+    'public/user-account-status',
+  ],
+  'cli/auth-cli-private-probe.ts': [
+    'shared/infrastructure/persistence/postgres-user-account-status.repository',
+  ],
+};
+
 let dependencyRuleRun: { status: number | null; lines: string[] } | undefined;
 
 function runDependencyRuleCases() {
@@ -858,6 +926,16 @@ function runDependencyRuleCases() {
         writeFileSync(target, source);
       }
     }
+    for (const [file, targets] of Object.entries(authBoundaryProbes)) {
+      writeFileSync(
+        join(workspaceRoot(), 'src', file),
+        [
+          ...targets.map((target) => `import '@/modules/auth/${target}';`),
+          'export const probe = true;',
+          '',
+        ].join('\n'),
+      );
+    }
     const result = spawnArchCheck();
     dependencyRuleRun = {
       status: result.status,
@@ -869,6 +947,9 @@ function runDependencyRuleCases() {
         recursive: true,
         force: true,
       });
+    }
+    for (const file of Object.keys(authBoundaryProbes)) {
+      rmSync(join(workspaceRoot(), 'src', file), { force: true });
     }
   }
   return dependencyRuleRun;
@@ -1611,116 +1692,23 @@ describe('external Auth import boundary fixtures', () => {
   });
 
   it('rejects private Auth imports while allowing published seams', () => {
-    const root = workspaceRoot();
-    const publicProbe = join(root, 'src', 'openapi', 'auth-public-probe.ts');
-    const privateProbe = join(root, 'src', 'openapi', 'auth-private-probe.ts');
-    const cliPublicProbe = join(root, 'src', 'cli', 'auth-cli-public-probe.ts');
-    const cliPrivateProbe = join(
-      root,
-      'src',
-      'cli',
-      'auth-cli-private-probe.ts',
+    const lines = runDependencyRuleCases().lines.filter((line) =>
+      line.includes('no-auth-internal-import-outside-auth'),
     );
-    const dependencyCruiserPath = join(
-      repoRoot,
-      'node_modules',
-      'dependency-cruiser',
-      'bin',
-      'dependency-cruiser.mjs',
-    );
-    writeFileSync(
-      publicProbe,
-      [
-        "import '@/modules/auth/auth.module';",
-        "import '@/modules/auth/public/email-outbox';",
-        "import '@/modules/auth/email-delivery/application/ports/email-outbox.port';",
-        "import '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';",
-        "import '@/modules/auth/web-sessions/presentation/guards/web-session-client.guard';",
-        'export const probe = true;',
-        '',
-      ].join('\n'),
-    );
-    writeFileSync(
-      privateProbe,
-      [
-        "import '@/modules/auth/web-sessions/presentation/refresh-cookie';",
-        'export const probe = true;',
-        '',
-      ].join('\n'),
-    );
-    writeFileSync(
-      cliPublicProbe,
-      [
-        "import '@/modules/auth/auth.module';",
-        "import '@/modules/auth/public/email-outbox';",
-        "import '@/modules/auth/email-delivery/application/ports/email-outbox.port';",
-        "import '@/modules/auth/public/pending-registration-expiry';",
-        "import '@/modules/auth/public/user-account-status';",
-        'export const probe = true;',
-        '',
-      ].join('\n'),
-    );
-    writeFileSync(
-      cliPrivateProbe,
-      [
-        "import '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';",
-        'export const probe = true;',
-        '',
-      ].join('\n'),
-    );
+    const linesFrom = (probe: string) =>
+      lines.filter((line) => line.includes(`/${probe}.ts `));
 
-    try {
-      const result = spawnSync(
-        process.execPath,
-        [
-          dependencyCruiserPath,
-          '--config',
-          '.dependency-cruiser.cjs',
-          '--output-type',
-          'json',
-          'src',
-        ],
-        {
-          cwd: root,
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-        },
-      );
-      const violations = parseDependencyCruiserViolations(
-        JSON.parse(result.stdout),
-      ).filter(
-        ({ rule }) => rule.name === 'no-auth-internal-import-outside-auth',
-      );
-      const publicProbeViolations = violations.filter(({ from }) =>
-        from.endsWith('/auth-public-probe.ts'),
-      );
-      const privateProbeViolations = violations.filter(({ from }) =>
-        from.endsWith('/auth-private-probe.ts'),
-      );
-      const cliPublicProbeViolations = violations.filter(({ from }) =>
-        from.endsWith('/auth-cli-public-probe.ts'),
-      );
-      const cliPrivateProbeViolations = violations.filter(({ from }) =>
-        from.endsWith('/auth-cli-private-probe.ts'),
-      );
-
-      expect(publicProbeViolations).toEqual([]);
-      expect(privateProbeViolations).toHaveLength(1);
-      expect(privateProbeViolations[0]?.to).toContain(
-        '/auth/web-sessions/presentation/refresh-cookie',
-      );
-      expect(cliPublicProbeViolations).toEqual([]);
-      expect(cliPrivateProbeViolations).toHaveLength(1);
-      expect(cliPrivateProbeViolations[0]?.to).toContain(
-        '/auth/shared/infrastructure/persistence/postgres-user-account-status.repository',
-      );
-    } finally {
-      rmSync(publicProbe, { force: true });
-      rmSync(privateProbe, { force: true });
-      rmSync(cliPublicProbe, { force: true });
-      rmSync(cliPrivateProbe, { force: true });
-    }
-  });
+    expect(linesFrom('auth-public-probe')).toEqual([]);
+    expect(linesFrom('auth-private-probe')).toHaveLength(1);
+    expect(linesFrom('auth-private-probe')[0]).toContain(
+      '/auth/web-sessions/presentation/refresh-cookie',
+    );
+    expect(linesFrom('auth-cli-public-probe')).toEqual([]);
+    expect(linesFrom('auth-cli-private-probe')).toHaveLength(1);
+    expect(linesFrom('auth-cli-private-probe')[0]).toContain(
+      '/auth/shared/infrastructure/persistence/postgres-user-account-status.repository',
+    );
+  }, 120_000);
 });
 
 /** Source with comments removed, so prose that mentions the variable does not count as a read. */
@@ -2984,7 +2972,7 @@ describe('collectSourceTextFailures and the CLI agree (#1484)', () => {
 
   it('exits 1 with the message and skips dependency-cruiser on a failure', () => {
     const fixtureRoot = join(
-      workspaceRoot(),
+      minimalWorkspaceRoot(),
       'src',
       'modules',
       'identity',
@@ -2997,7 +2985,7 @@ describe('collectSourceTextFailures and the CLI agree (#1484)', () => {
         'export const isRecord = () => true;\n',
       );
 
-      const result = spawnArchCheck();
+      const result = spawnArchCheck(minimalWorkspaceRoot());
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Architecture check failed: ');
