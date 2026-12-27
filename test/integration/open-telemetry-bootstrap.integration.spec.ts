@@ -129,6 +129,9 @@ describe('outbound trace context', () => {
   const processor = new SimpleSpanProcessor({ exporter });
   const sdk = new NodeSDK({
     spanProcessors: [processor],
+    // Without readers the SDK exports metrics to a default OTLP collector, and
+    // `shutdown` then retries for seconds because none is listening.
+    metricReaders: [],
     instrumentations: [
       new UndiciInstrumentation({
         requireParentforSpans: true,
