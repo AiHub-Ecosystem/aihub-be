@@ -612,14 +612,59 @@ The Writing iframe bundle is built in `AiHub-Frontend` and stored at
 `embed/writing-micro/<version>/` in `SEAWEEDFS_WRITING_EMBED_BUCKET`. A published
 version is immutable: publish a change under a new version, never over an old
 one ([ADR-0254](../adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md)
-decision 26).
+decision 26). From bundle `1.1.0` onward, `index.html` sits at the root of that
+directory and every other asset sits under `<version>/`; `index.html` is served
+with `Cache-Control: no-store` (`no-store, no-transform` in session mode) and
+versioned assets are served with `Cache-Control: public, max-age=31536000, immutable`.
 
 `AIHUB_WRITING_EMBED_BUNDLE_VERSION` in `.env.production` pins both tiers. To try
 a version in Sandbox first, set `AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION` and
 leave the shared pin alone. After Sandbox acceptance, move the shared pin to that
 version and empty the Sandbox one, so Sandbox follows Production again. A changed
-pin applies when the app container is recreated. Roll back by restoring the
-previous value.
+pin applies when the app container is recreated.
+
+#### Rolling back the bundle
+
+1. Restore the previous version string in `AIHUB_WRITING_EMBED_BUNDLE_VERSION`
+   (both tiers) or `AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION` (Sandbox only;
+   leaving it empty returns Sandbox to the shared pin). No rebuild and no
+   re-upload are needed because published directories stay in
+   `SEAWEEDFS_WRITING_EMBED_BUCKET`.
+2. Recreate the active app container(s) for that tier (`app` / `app-slot-b` for
+   Production, `app-sandbox` / `app-sandbox-slot-b` for Sandbox, with the
+   matching Compose profile) or run a blue-green deploy so the new pin is read.
+   Rolling back the bundle never changes the protocol version (`v1` stays `v1`).
+
+**Effect on open iframes and sessions.**
+
+- An iframe that is already open keeps running the JS and CSS files it already
+  loaded in memory.
+- Reloading the iframe fetches `index.html` again from the newly pinned version,
+  which references that version's `./<version>/` assets.
+- Active sessions are stored in PostgreSQL (`writing_embed_sessions` in the
+  tier's runtime database), and grade limits are tracked in
+  `writing_embed_grade_reservations`. Repinning or rolling back the bundle does
+  not delete, expire, or invalidate any open session or reservation.
+
+**Rolling back to a bundle before `1.2.0` (or `1.1.0`).**
+
+- Bundles before `1.2.0` (`1.0.0`, `1.1.0`, `1.1.1`, `1.1.2`) have no session
+  mode: `main.ts` ignores `mode=session` and `#token=...`. A session URL opened
+  or reloaded against one of those bundles sends `ready` to its parent and waits
+  indefinitely on `"Waiting for the practice item…"` because nothing sends
+  `init`; the fragment token is never read or sent.
+- Before pinning a tier back to a bundle older than `1.2.0`, set
+  `AIHUB_WRITING_EMBED_SESSIONS_ENABLED=false` (Production) or
+  `AIHUB_SANDBOX_WRITING_EMBED_SESSIONS_ENABLED=false` (Sandbox) and recreate
+  the container so `POST /v2/ielts/writing/embed-sessions` stops issuing session
+  URLs (`403 FORBIDDEN`) and the entry route serves `connect-src 'none'`.
+- Bundle `1.2.0` supports session loading and objective attempt submission only;
+  in-iframe writing grading (`short_writing` / `long_writing`) and question
+  image fetching require `1.3.0` or later.
+- Bundles before `1.1.0` lack the `./<version>/` asset layout and standalone
+  Long Writing support. Because assets under `/embed/writing-micro/v1/` are
+  served with `immutable` caching, browsers or CDNs can keep serving cached
+  pre-`1.1.0` files after a repin.
 
 ### Sweeping Speaking Audio upload orphans
 
@@ -3095,7 +3140,10 @@ captured verdict fixture and no provider call. The app sets
 
 Each AIHUB server block also refuses per-address request floods at the edge
 (#455): a general zone well above the in-application per-user budgets, a
-stricter zone for the `/v1/auth/` prefix, 429 refusals in the application
+stricter zone for the `/v1/auth/` prefix, dedicated zones for the `/embed/`
+prefix (7200/min, burst 1200, 400 concurrent requests; ADR-0283, #2598) sized
+for 400 cold-cache learners behind one address so iframe traffic neither hits
+nor spends the shared API allowance, 429 refusals in the application
 error envelope, and upstream keepalive to the app. The zones, values, and
 reasoning live in `ops/nginx/aihub-api.conf` (mirrored in `sandbox.conf`) and
 are summarized in `ops/nginx/README.md`; refusals are visible as 429s in
