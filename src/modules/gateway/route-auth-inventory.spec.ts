@@ -76,6 +76,13 @@ const INFRASTRUCTURE_ROUTES = [
       'Iframe session route authenticated by WritingEmbedSessionGuard and RateLimitGuard.',
   },
   {
+    id: 'writing.embed.session.questions.image',
+    method: 'GET',
+    path: '/embed/writing-micro/v1/session/questions/:question_no/image',
+    reason:
+      'Iframe session route authenticated by WritingEmbedSessionGuard and RateLimitGuard.',
+  },
+  {
     id: 'auth.resend-webhook',
     method: 'POST',
     path: '/internal/webhooks/resend',

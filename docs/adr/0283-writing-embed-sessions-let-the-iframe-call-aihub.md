@@ -4,7 +4,8 @@
 - Date: 2026-12-26
 - Approval: The AIHUB owner accepted this record on 2026-12-26, including the
   four-hour lifetime, the limit of five grades per question in 24 hours, no
-  explanations in the iframe, and images from the AIHUB chart bucket only.
+  explanations in the iframe, and images from the AIHUB chart bucket (extended
+  on 2026-12-27 to single-segment keys in `ielts-task1`).
 - Amended 2026-12-26 after the owner's design review for
   [#2594](https://github.com/AiHub-Ecosystem/aihub-be/issues/2594), before any
   implementation: an attempt limit (decision 11), totals only in results
@@ -15,6 +16,7 @@
   idempotency reservation (decision 2), and the rollout note records how a
   generated `short_writing` or `long_writing` exercise is handled until #2596.
 - Amended 2026-12-27 for [#2624](https://github.com/AiHub-Ecosystem/aihub-be/issues/2624): Sandbox session calls that do not reach a provider use a shared 120-RPM per-creating-key bound instead of spending the API-key's 5-RPM cap.
+- Amended 2026-12-27 for [#2597](https://github.com/AiHub-Ecosystem/aihub-be/issues/2597): the owner allowed the iframe image route to read single-segment 16-character lowercase hex chart keys from the shared public `ielts-task1` bucket in both Environments (decision 14).
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
 - Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
@@ -115,22 +117,33 @@ token. The second remains true, so this record limits what the credential can do
 12. **Quota and rate.** Session calls use the creating Organization's quota,
     metering and `rate_limit_rpm`. Each session is first limited to 30 requests
     per minute, so one learner cannot use up the Organization's allowance. In
-    Sandbox, calls that do not reach an AI provider (reading the exercise and
-    submitting an attempt) share a separate 120-request-per-minute counter per
-    creating API key across all its sessions; they do not spend that key's
-    5-per-minute Sandbox cap. Only the exercise-read and attempt-submit routes
-    use this bound. Any new session route, including one that reaches a provider,
-    keeps the 5-per-minute cap unless explicitly marked otherwise. Creating a session with the API key also
-    keeps that cap. Production behavior is unchanged.
+    Sandbox, calls that do not reach an AI provider (reading the exercise,
+    submitting an attempt, and reading a question image) share a separate
+    120-request-per-minute counter per creating API key across all its sessions;
+    they do not spend that key's 5-per-minute Sandbox cap. Only those three
+    routes use this bound. Any new session route, including one that reaches a
+    provider, keeps the 5-per-minute cap unless explicitly marked otherwise.
+    Creating a session with the API key also keeps that cap. Production behavior
+    is unchanged.
 13. **Idempotency.** The iframe creates one key per learner action. AIHUB stores it
     under the exercise, so a browser-chosen key cannot match a key the customer
     backend used.
-14. **Images.** The bundle fetches the image with its token and shows it as a
-    `data:` URL, which the current `img-src` already permits. AIHUB serves only
-    charts from its own chart bucket, read by object key. It never fetches
-    another host, so this adds no server-side request risk. Any other image shows
-    a placeholder, and the form that generates an exercise refuses a
-    `reference.image_url` outside the chart host.
+14. **Images.** The learner view reports `has_image` (boolean) and never sends
+    the stored `question_image` URL. The bundle fetches
+    `GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
+    token and shows it as a `data:` URL, which the current `img-src` already
+    permits. AIHUB reads only by object key through its S3 client: either a
+    non-revoked published chart from its own chart bucket for this Environment,
+    or a single-segment 16-character lowercase hex key (`^[0-9a-f]{16}$`) from
+    the shared public `ielts-task1` bucket in either Environment (no AIHUB asset
+    id or revocation lookup). Both match `AIHUB_CHART_PUBLIC_BASE_URL` with no
+    credentials, port, query, fragment, escapes, or traversal, and are checked
+    for size (before and while reading), content type, and container signature.
+    AIHUB never fetches another host, so this adds no server-side request risk.
+    Everything else (including other keys in `ielts-task1` such as
+    `speaking-answers/...`) answers `404` and shows a placeholder, and the form
+    that generates an exercise refuses a `reference.image_url` outside the chart
+    host.
 
 ### When a session stops
 
