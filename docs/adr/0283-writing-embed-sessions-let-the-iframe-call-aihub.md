@@ -204,9 +204,9 @@ token. The second remains true, so this record limits what the credential can do
 
 - **Off by default.** Runtime configuration enables embed sessions per tier.
   Sandbox is enabled first. Production is enabled only after the owner authorizes
-  it and its pinned bundle supports session mode (#2598). The route is published
-  in the `/v2` document as Sandbox-only until then, and answers `403` on a tier
-  where it is off.
+  it and its pinned bundle supports session mode (#2598). The `/v2` document
+  stops marking the route as Sandbox-only from contract 2.40.2, and the route
+  still answers `403` on a tier where it is off.
 - **Safety ships with the token.** The first release that can issue a token also
   contains every check in decision 15, learner erasure of session rows, and the
   deletion of expired ones.
