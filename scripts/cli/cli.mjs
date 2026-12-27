@@ -278,9 +278,9 @@ const closeUserAccountDescriptor = cliRunnerDescriptor(
   'runCloseUserAccountCommand',
   'close user account command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-closure').userAccountErasureScope>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-erasure-scope').userAccountErasureScope>} */
 const erasureScopeDescriptor = cliRunnerDescriptor(
-  'commands/users/user-account-closure',
+  'commands/users/user-account-erasure-scope',
   'userAccountErasureScope',
   'account erasure scope validation is unavailable',
 );

@@ -54,7 +54,7 @@ module.exports = {
     '<rootDir>/test/cli/pgbouncer/.+\\.spec\\.ts',
     '<rootDir>/scripts/runtime/dev-runner\\.spec\\.ts',
     '<rootDir>/scripts/ops/capacity-benchmark/.+\\.spec\\.ts',
-    '<rootDir>/scripts/checks/architecture/check-architecture\\.spec\\.ts',
+    '<rootDir>/scripts/checks/architecture/check-architecture[^/]*\\.spec\\.ts',
   ],
   // NestJS 12 and @nestjs/config ship ESM packages. Node loads them through
   // own module loader does not, so SWC compiles it to CommonJS here. The two

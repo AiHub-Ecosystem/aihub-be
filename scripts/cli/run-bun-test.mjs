@@ -26,8 +26,9 @@ const BASE_ARGS = [
 ];
 
 const CHANGED = '--changed=';
-const BYTES_PER_WORKER = 1024 ** 3;
-const MAX_WORKERS = 4;
+// Six workers peaked at 2.9 GB together on Bun 1.5.0, about 0.5 GB each.
+const BYTES_PER_WORKER = 0.6 * 1024 ** 3;
+const MAX_WORKERS = 6;
 const LANE_PORT = 47_613;
 const LANE_WAIT_MS = 15 * 60_000;
 

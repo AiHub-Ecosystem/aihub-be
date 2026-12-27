@@ -1044,8 +1044,8 @@ await test('a second broad unit run waits until the first one releases the lane'
 await test('the unit lane adds workers only when memory allows, and never in CI', () => {
   const GiB = 1024 ** 3;
   assert.equal(testWorkers({ env: {}, freeBytes: 0.5 * GiB }), 1);
-  assert.equal(testWorkers({ env: {}, freeBytes: 3.5 * GiB }), 3);
-  assert.equal(testWorkers({ env: {}, freeBytes: 64 * GiB }), 4);
+  assert.equal(testWorkers({ env: {}, freeBytes: 2 * GiB }), 3);
+  assert.equal(testWorkers({ env: {}, freeBytes: 64 * GiB }), 6);
   assert.equal(testWorkers({ env: { CI: 'true' }, freeBytes: 64 * GiB }), 1);
   assert.ok(buildBunTestArgs([], 3).includes('--parallel=3'));
   assert.ok(!buildBunTestArgs([], 1).some((arg) => arg.startsWith('--par')));
