@@ -171,7 +171,7 @@ describe('public edge health probe', () => {
     expect(workflow).toContain('.aihub-host-jobs-sync-candidate');
     expect(workflow).toContain('scripts/ops/backups/backup-postgres.sh');
     expect(workflow).toContain(
-      'scripts/ops/backups/restore-postgres-rehearsal.sh',
+      'scripts/ops/backups/record-restore-rehearsal.sh',
     );
     expect(workflow).toContain('"$target:$VPS_APP_DIR/scripts/ops/backups/"');
     expect(workflow).toContain(

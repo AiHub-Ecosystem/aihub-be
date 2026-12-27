@@ -678,6 +678,12 @@ jobs:
       - name: Exercise the Postgres restore rehearsal with stubs
         run: bash scripts/ops/backups/restore-postgres-rehearsal.spec.sh
 
+      - name: Exercise the forced-command rehearsal result recorder
+        run: bash scripts/ops/backups/record-restore-rehearsal.spec.sh
+
+      - name: Test rehearsal tier rotation and R2 bucket-rule drift check
+        run: node --test scripts/ops/backups/rehearsal-tier.spec.mjs scripts/ops/backups/check-r2-bucket-rules.spec.mjs
+
       - name: Exercise the Postgres restore rehearsal against real PostgreSQL
         env:
           RESTORE_REHEARSAL_REQUIRE_RUNTIME: "1"

@@ -1949,10 +1949,12 @@ be missing, and `~/aihub-restore.log` records the failure.
 | `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                 |
 | `journal/<db>/` | every minute when rows are unshipped | 400 days                 |
 
-Retention is enforced by the four lifecycle rules on the bucket, not by the
-script. The `journal/` prefix has its own 400-day lifecycle rule and an R2
-object-lock rule that prevents overwrites. The **backup RPO is about one
-hour**; Security journal shipping runs every minute.
+Retention is enforced by the four lifecycle rules on the bucket (plus the
+7-day multipart abort rule), not by the script. Today only `journal/` has an
+R2 object-lock rule (400 days); lock rules for `hourly/` (2 days), `daily/`
+(30 days), and `monthly/` (365 days) are the target in
+`ops/backups/r2-bucket-rules.json` and remain open under `#2450`. The **backup
+RPO is about one hour**; Security journal shipping runs every minute.
 
 Host setup, once:
 
@@ -2029,6 +2031,119 @@ The log line appends `tier`, `result=ok|mismatch` (or `failed reason=...`),
 `object`, `restore_point`, `loss_window_seconds`, table/mismatch counts
 (naming at most five tables per category on mismatch, never row data), and
 elapsed `seconds`. Exit `0` occurs only for `result=ok`.
+
+##### Scheduled workflow, drift check, and alerting (#2454, #2450)
+
+`.github/workflows/restore-rehearsal.yml` runs on GitHub-hosted runners off
+`main` using the dedicated `restore-rehearsal` Environment (no approval gate,
+because a schedule cannot wait for ADR-0267 approval):
+
+- **Weekly rehearsal:** Mondays at `03:37` UTC (`37 3 * * 1`), running
+  `restore-postgres-rehearsal.sh` for `aihub` and then `aihub_sandbox` (the
+  second runs even when the first fails). `scripts/ops/backups/rehearsal-tier.mjs`
+  rotates whole UTC weeks since Monday `2026-12-28` modulo `4` — `hourly`,
+  `daily`, `monthly`, `random-daily` — so the sequence never jumps at a year
+  boundary. A single `report` job runs on a separate runner with `if: always()`
+  whenever `rehearse` or `bucket-rules` is not skipped, prepares SSH once, and
+  attempts every non-skipped task even if an earlier report fails; failures,
+  timeouts, and cancellations report `failure` over forced-command SSH, and the
+  job fails if any report fails.
+- **Daily bucket-rule drift check:** daily at `04:43` UTC (`43 4 * * *`),
+  running `scripts/ops/backups/check-r2-bucket-rules.mjs` against
+  `ops/backups/r2-bucket-rules.json`. Because the `hourly/`, `daily/`, and
+  `monthly/` object-lock rules do not exist yet (`#2450` is open), this check
+  is **expected to fail until the owner creates those three lock rules**.
+  `report` records `backup-bucket-rules success|failure` over forced-command
+  SSH.
+- **Recorder and alert windows:** CD installs
+  `scripts/ops/backups/record-restore-rehearsal.sh` on the host and removes
+  the retired `restore-postgres-rehearsal.sh` after sync succeeds. The
+  recorder accepts only `restore-rehearsal success|failure`,
+  `backup-bucket-rules success|failure`, and `true` (the tunnel-proof no-op
+  from `scripts/ci/deploy/route-ssh-through-tunnel.sh`), rejecting everything
+  else with exit `2`. It writes textfile metrics for `AIHUBScheduledJobFailed`,
+  `AIHUBScheduledJobStale` (critical after 24 hours of continuing failure), and
+  `AIHUBScheduledJobMissed` with `max_age` **8 days** (`691200` s) for
+  `restore-rehearsal` and **2 days** (`172800` s) for `backup-bucket-rules`
+  (GitHub can start scheduled workflows hours late). One line per result is
+  appended to `~/aihub-restore-rehearsal-record.log`. Until the
+  `restore-rehearsal` Environment exists, scheduled runs fail with a
+  missing-secret error and send no alert.
+
+**Running by hand:** trigger `Restore rehearsal and backup bucket rules` via
+`workflow_dispatch` on `main` (or
+`gh workflow run restore-rehearsal.yml --ref main -f job=rehearsal -f tier=hourly`).
+Choose `job` (`all`, `rehearsal`, or `bucket-rules`) and, for rehearsals,
+`tier` (`rotation`, `hourly`, `daily`, `monthly`, or `random-daily`).
+
+**When a run fails:** open the failed workflow run to read the per-database
+`rehearsal ... reason=...` or `bucket-rules failed reason=...` output (never
+logged with secrets or row data). Fix the underlying cause (stale/missing dump,
+manifest/digest mismatch, incomplete restore, Cloudflare API error/timeout, or
+rule drift), then re-run `workflow_dispatch` so a fresh `success` clears
+`AIHUBScheduledJobFailed` / `AIHUBScheduledJobStale` and resets the 8-day (or
+2-day) missed window. If
+reporting itself fails, check the forced-command SSH key, `authorized_keys`,
+host reachability/tunnel, and `~/aihub-restore-rehearsal-record.log`.
+
+**Human setup (roles only, no values):**
+
+1. **GitHub Environment `restore-rehearsal`:** create with no required
+   reviewers and restrict deployment branches to `main`.
+2. **Rehearsal `age` key:** generate a dedicated keypair (separate from
+   custodian keys), store the private key as `RESTORE_REHEARSAL_AGE_IDENTITY`,
+   and keep its public `age1...` key ready for `AGE_RECIPIENT`.
+3. **Read-only R2 token:** create an R2 token scoped to **Object Read only**
+   on this backup bucket; store `R2_ACCOUNT_ID`, `R2_BUCKET`,
+   `R2_REHEARSAL_ACCESS_KEY_ID`, and `R2_REHEARSAL_SECRET_ACCESS_KEY`.
+4. **Read-only Cloudflare API token:** create a token with the account-level
+   `Workers R2 Storage Read` permission and store it as
+   `CLOUDFLARE_R2_READ_TOKEN`. Cloudflare's REST API does not offer a
+   configuration-only permission (bucket-scoped object permissions apply only
+   to the S3 API), so this token can list buckets, view bucket configuration,
+   and read and list objects in every bucket of the account. Backups stay
+   encrypted with `age`, the token cannot write or delete, and only the
+   `bucket-rules` job receives it.
+5. **Forced-command SSH key:** generate a dedicated SSH keypair, store the
+   private key as `VPS_SSH_PRIVATE_KEY`, and add its public key on the host
+   with:
+
+   ```text
+   command="<app-dir>/scripts/ops/backups/record-restore-rehearsal.sh",restrict ssh-ed25519 <public-key>
+   ```
+
+   If installed on a user other than the backup user, prefix
+   `AIHUB_HOST_JOB_METRICS_DIR=<node-exporter-textfile-dir>` inside
+   `command=`.
+
+6. **Host and tunnel values:** store `VPS_HOST`, `VPS_USER`, `VPS_SSH_PORT`
+   (optional, defaults to `22`), `VPS_SSH_KNOWN_HOSTS`, and (when using the
+   Cloudflare Tunnel) `VPS_TUNNEL_HOSTNAME`, `VPS_TUNNEL_CLIENT_ID`, and
+   `VPS_TUNNEL_CLIENT_SECRET`.
+
+**Setup order:** (1) deploy `main` so `record-restore-rehearsal.sh` is
+installed and `restore-postgres-rehearsal.sh` is removed from the host,
+(2) create the three `#2450` object-lock rules (`hourly/`, `daily/`,
+`monthly/`) in Cloudflare R2 so `backup-bucket-rules` does not immediately fail
+and escalate to critical `AIHUBScheduledJobStale` after 24 hours, (3) create
+the `restore-rehearsal` Environment, secrets, and `authorized_keys` entry,
+(4) append the rehearsal public key to `AGE_RECIPIENT` in
+`~/.aihub-backup.env`, (5) wait for a backup pair written with that recipient,
+and (6) run the first rehearsal and bucket-rule check by hand with
+`workflow_dispatch`.
+
+**Known setup limits:**
+
+- A task that has never reported has no metric series and cannot alert as
+  missed, so the first manual run is part of setup.
+- Only dump/manifest pairs written after the rehearsal recipient was added can
+  be decrypted by it, so the `monthly` rotation week fails until a monthly
+  pair encrypted to that recipient exists (and escalates to critical
+  `AIHUBScheduledJobStale` after 24 hours). Open an issue naming the cause and
+  owner and silence `AIHUBScheduledJobFailed` / `AIHUBScheduledJobStale` for
+  `restore-rehearsal` with a link to it until the next 00 UTC day-01 monthly
+  pair is written (a manual `tier=daily` or `tier=hourly` run only proves that
+  tier, not monthly).
 
 ##### Real restore: fence, replace, validate, lift (#2436)
 

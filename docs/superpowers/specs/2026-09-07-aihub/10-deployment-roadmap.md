@@ -112,7 +112,7 @@ rclone copy /tmp/aihub-*.age r2:aihub-backups/
 
 **Hourly rather than daily**, because losing 24 hours of `usage_records` wipes out 24 hours of verifiable billing ledger. Control plane database volume is minimal (hundreds of megabytes), making hourly dumps virtually free.
 
-**Quarterly restoration rehearsals, tracked by calendar.** An unverified backup that has never undergone successful restoration is not a backup — it is merely blind hope. This is the only recommendation across this specification suite proposed for a **calendar schedule** rather than codebase automation.
+**Weekly off-host restoration rehearsals, automated.** An unverified backup that has never undergone successful restoration is not a backup — it is merely blind hope. `.github/workflows/restore-rehearsal.yml` runs `scripts/ops/backups/restore-postgres-rehearsal.sh` off-host every week for both databases (rotating `hourly`, `daily`, `monthly`, and `random-daily` by whole UTC weeks) and reports results to monitoring with an **8-day** missed-job alert window (`#2454`, [ADR-0286](../../../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
 
 <a id="n5-trigger-rời-khỏi-kiến-trúc-này"></a>
 <a id="n5-triggers-to-exit-this-architecture"></a>

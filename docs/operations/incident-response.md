@@ -493,15 +493,18 @@ Postmortems so far:
 
 ## Drills
 
-| Drill                                                                                                                                  | Cadence                                         | Owner                              | Next due   |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------- | ---------- |
-| Postgres restore rehearsal, both databases (`scripts/ops/backups/restore-postgres-rehearsal.sh`)                                       | Monthly, and after any change to the backup job | The operator who holds the age key | 2026-11-18 |
-| Game day: fault scenarios (#328), a rollback (#289), a restore, a reboot drill (#396), compared with the previous run's recovery times | Quarterly                                       | Responder                          | 2027-01-18 |
-| Tabletop of this process against a past incident, including one security scenario                                                      | With each game day                              | Responder                          | 2027-01-18 |
+| Drill                                                                                                                                  | Cadence                                                                                                                                                                   | Owner                                     | Next due   |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------- |
+| Postgres restore rehearsal, both databases (`.github/workflows/restore-rehearsal.yml`)                                                 | Weekly (Monday 03:37 UTC), rotating `hourly`, `daily`, `monthly`, `random-daily`; 8-day alert window; and after any change to the backup job (start the workflow by hand) | `restore-rehearsal` workflow / Operations | Automated  |
+| Game day: fault scenarios (#328), a rollback (#289), a restore, a reboot drill (#396), compared with the previous run's recovery times | Quarterly                                                                                                                                                                 | Responder                                 | 2027-01-18 |
+| Tabletop of this process against a past incident, including one security scenario                                                      | With each game day                                                                                                                                                        | Responder                                 | 2027-01-18 |
 
 A regression in a measured recovery time becomes an issue. The restore
-rehearsal cannot run unattended because the age private key is kept off the
-host ([Postgres backups](deploy-vps.md#postgres-backups)).
+rehearsal runs unattended **off-host** on an ephemeral GitHub-hosted runner
+using a dedicated rehearsal `age` key in the `restore-rehearsal` Environment;
+the private key never reaches the Production host
+([Postgres backups](deploy-vps.md#postgres-backups),
+[ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
 
 ## Tabletop record, 2026-10-19
 
