@@ -124,9 +124,10 @@ Generate it with
 Each Deployment secret realm has its own `web-session` value
 ([ADR-0273](../../docs/adr/0273-sandbox-web-session-client-secret-is-tier-specific.md),
 amending ADR-0244 decision 6). The Sandbox value must differ from Production's
-and is also configured in the separate `frontend-sandbox` service's host secret
-file. The helper already writes the `web-session` bundle for the selected
-environment, so #2375 is a data cutover: provision the distinct Sandbox KV
+and is also configured in the host secret files of the separate
+`frontend-sandbox` service and, for the demo pages, of the Production `frontend`
+service. A rotation updates Vault and both files. The helper already writes the
+`web-session` bundle for the selected environment, so #2375 is a data cutover: provision the distinct Sandbox KV
 value and the matching BFF host secret in one window.
 
 Every value in a bundle file is a string. In `email-outbox.json` that includes

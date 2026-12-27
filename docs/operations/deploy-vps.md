@@ -2918,7 +2918,19 @@ with its own `AIHUB_WEB_SESSION_CLIENT_SECRET` read at runtime from a host
 secret file; it is not part of the image or the browser bundle. Production
 keeps its existing `frontend` service and value. The Sandbox nginx host and
 `CUSTOMER_WEB_SANDBOX_BASE_URL` are the separate runtime boundary on the AIHUB
-side; neither BFF reaches the other tier's host.
+side. Sign-in on each BFF reaches only its own tier's host.
+
+The demo pages are the exception (AiHub-Frontend#159). The Production
+`frontend` service also calls the Sandbox host when a visitor uses a Sandbox
+key, so it holds the Sandbox value as `AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET`,
+in a host secret file of its own. The Sandbox value therefore has three holders:
+Vault, `frontend-sandbox` and `frontend`. **Every rotation of the Sandbox value
+must update all three.** Otherwise the Sandbox answers `UNAUTHORIZED` to every
+demo call from the Production site, whatever key the visitor uses. In a
+reader-first rotation
+([ADR-0282](../adr/0282-bound-web-session-client-secret-attempts-and-rotate-within-a-tier.md)),
+switch and check both BFF services before removing the previous value. Only
+Vault and `frontend` hold the Production value.
 
 The cutover is one maintenance window with no dual-secret acceptance period:
 

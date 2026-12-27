@@ -5,6 +5,7 @@
 - Approval: The owner accepted the Q1–Q29 recommendations in issue #2375's design grilling on 2026-12-20.
 - Related issue: [#2375](https://github.com/AiHub-Ecosystem/aihub-be/issues/2375)
 - Amends: [ADR-0244](0244-sandbox-is-its-own-deployment-secret-realm.md), decision 6.
+- Amended 2026-12-27 ([AiHub-Frontend#159](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/159)): the Production Customer Web also holds the Sandbox value, under its own variable name, because its demo pages call the Sandbox host. A rotation updates Vault and both BFF services. Each tier still accepts only its own value.
 
 ## Context
 
