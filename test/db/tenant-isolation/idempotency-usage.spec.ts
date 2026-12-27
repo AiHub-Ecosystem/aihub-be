@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import { parseBillingMonth } from '@/modules/metering/billing/application/billing-statement';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
@@ -88,7 +89,10 @@ beforeAll(async () => {
   idempotency = new PostgresIdempotencyRepository(idempotencyClient);
   meteringClient = createPostgresMeteringClient(testDatabaseUrl());
   usage = new PostgresUsageRepository(meteringClient);
-  billingStatement = new PostgresBillingStatementRepository(meteringClient);
+  billingStatement = new PostgresBillingStatementRepository(
+    meteringClient,
+    listInternalApiKeyIds,
+  );
 });
 
 beforeEach(async () => {

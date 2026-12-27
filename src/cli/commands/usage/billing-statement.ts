@@ -6,6 +6,7 @@ import {
   refuseOnMissingBaselineRows,
   restoreGuardRequired,
 } from '@/cli/commands/restore/restore-guard';
+import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import {
   type BillingAdjustmentTarget,
@@ -62,6 +63,7 @@ async function openRepository(
   }
   return new PostgresBillingStatementRepository(
     await createOperatorMeteringClient(databaseUrl),
+    listInternalApiKeyIds,
   );
 }
 

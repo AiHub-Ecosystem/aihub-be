@@ -57,7 +57,10 @@ describe('PostgresBillingStatementRepository actor provenance', () => {
           work({ $queryRawUnsafe: query }),
       ),
     } as unknown as PrismaMeteringClient;
-    const repository = new PostgresBillingStatementRepository(client);
+    const repository = new PostgresBillingStatementRepository(
+      client,
+      async () => [],
+    );
     const month = parseBillingMonth('2026-10');
 
     const snapshot = await repository.snapshot(month, undefined);
@@ -93,7 +96,10 @@ describe('PostgresBillingStatementRepository actor provenance', () => {
         work(transaction),
       ),
     } as unknown as PrismaMeteringClient;
-    const repository = new PostgresBillingStatementRepository(client);
+    const repository = new PostgresBillingStatementRepository(
+      client,
+      async () => [],
+    );
     const month = parseBillingMonth('2026-10');
 
     await repository.closeMonth(month, 'org_acme', 'ops-alice', () => [line]);
@@ -162,9 +168,10 @@ describe('PostgresBillingStatementRepository month lock and snapshot (#999)', ()
     );
     return {
       $transaction,
-      repository: new PostgresBillingStatementRepository({
-        $transaction,
-      } as unknown as PrismaMeteringClient),
+      repository: new PostgresBillingStatementRepository(
+        { $transaction } as unknown as PrismaMeteringClient,
+        async () => [],
+      ),
     };
   }
 

@@ -13,6 +13,7 @@ import {
   RUNTIME_TIER_REPORT,
 } from '@/health/readiness-probes';
 import { ReadinessTerminusModule } from '@/health/readiness-terminus.module';
+import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import {
@@ -164,6 +165,7 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
               month: '2026-11',
               repository: new PostgresBillingStatementRepository(
                 operator.prisma,
+                listInternalApiKeyIds,
               ),
               emit: (line) => output.push(line),
             }),
@@ -206,7 +208,10 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
           const recovered = await runBillingStatementCommand({
             databaseUrl: url,
             month: '2026-11',
-            repository: new PostgresBillingStatementRepository(operator.prisma),
+            repository: new PostgresBillingStatementRepository(
+              operator.prisma,
+              listInternalApiKeyIds,
+            ),
             emit: () => undefined,
           });
           expect(recovered.month.label).toBe('2026-11');

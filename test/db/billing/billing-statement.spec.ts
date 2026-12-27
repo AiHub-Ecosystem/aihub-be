@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { runBillingAdjustCommand } from '@/cli/commands/usage/billing-statement';
+import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import {
   BillingStatementService,
   parseBillingMonth,
@@ -46,7 +47,10 @@ let monthlyUsage: PostgresMonthlyBillableUsage;
 beforeAll(() => {
   pool = createTestPool();
   client = createPostgresMeteringClient(testDatabaseUrl());
-  repository = new PostgresBillingStatementRepository(client);
+  repository = new PostgresBillingStatementRepository(
+    client,
+    listInternalApiKeyIds,
+  );
   service = new BillingStatementService(repository);
   monthlyUsage = new PostgresMonthlyBillableUsage(client);
 });
@@ -140,6 +144,7 @@ async function runAdjustmentCli(
     ...adjustmentCliInput,
     repository: new PostgresBillingStatementRepository(
       createPostgresMeteringClient(testDatabaseUrl()),
+      listInternalApiKeyIds,
     ),
     emit: (line) => output.push(line),
     ...overrides,

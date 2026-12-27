@@ -19,6 +19,7 @@ import {
   type ScopedBillingIdentities,
   parseBillingMonth,
 } from '@/modules/metering/billing/application/billing-statement';
+import type { ListInternalApiKeyIds } from '@/modules/metering/billing/application/internal-api-keys.port';
 import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
@@ -26,7 +27,8 @@ import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/
 import type { Prisma } from '@prisma-client/client';
 
 // Both month bounds, and every reason a request is not billed counted beside
-// what is. A key that no longer exists is not internal.
+// what is. Internal is resolved at statement time from the ids bound as $4:
+// a key that no longer exists is not internal (#899).
 export const BILLING_USAGE_SQL = `
   WITH scoped AS (
     SELECT
@@ -37,10 +39,9 @@ export const BILLING_USAGE_SQL = `
       u.environment,
       u.metering_status,
       u.billing_basis,
-      COALESCE(k.internal, false) AS internal,
+      (u.api_key_id = ANY($4::text[])) AS internal,
       d.request_id AS undelivered_request_id
     FROM usage_records AS u
-    LEFT JOIN api_keys AS k ON k.id = u.api_key_id
     LEFT JOIN undelivered_responses AS d ON d.request_id = u.request_id
     WHERE u.created_at >= $1
       AND u.created_at < $2
@@ -237,12 +238,14 @@ async function readUsage(
   reader: Reader,
   month: BillingMonth,
   organizationId: string | undefined,
+  internalApiKeyIds: readonly string[],
 ): Promise<readonly BillingUsageRow[]> {
   const rows = await reader.$queryRawUnsafe<readonly Record<string, unknown>[]>(
     BILLING_USAGE_SQL,
     month.from,
     month.to,
     organizationId ?? null,
+    [...internalApiKeyIds],
   );
   return rows.map((row) => ({
     organizationId: text(row['organization_id'], 'organization_id'),
@@ -343,8 +346,14 @@ async function readSnapshot(
   reader: Reader,
   month: BillingMonth,
   organizationId: string | undefined,
+  internalApiKeyIds: readonly string[],
 ): Promise<BillingSnapshot> {
-  const usage = await readUsage(reader, month, organizationId);
+  const usage = await readUsage(
+    reader,
+    month,
+    organizationId,
+    internalApiKeyIds,
+  );
   const adjustments = await readAdjustments(reader, month, organizationId);
   const closures = await readClosures(reader, month, organizationId);
   const organizations = await readOrganizationTerms(reader, organizationId);
@@ -354,16 +363,24 @@ async function readSnapshot(
 export class PostgresBillingStatementRepository
   implements BillingStatementRepositoryPort
 {
-  constructor(private readonly client: PrismaMeteringClient) {}
+  constructor(
+    private readonly client: PrismaMeteringClient,
+    private readonly listInternalApiKeyIds: ListInternalApiKeyIds<Prisma.TransactionClient>,
+  ) {}
 
   async snapshot(
     month: BillingMonth,
     organizationId: string | undefined,
   ): Promise<BillingSnapshot> {
-    return this.client.$transaction(
-      async (transaction) => readSnapshot(transaction, month, organizationId),
-      SNAPSHOT_TRANSACTION_OPTIONS,
-    );
+    return this.client.$transaction(async (transaction) => {
+      const internalApiKeyIds = await this.listInternalApiKeyIds(transaction);
+      return readSnapshot(
+        transaction,
+        month,
+        organizationId,
+        internalApiKeyIds,
+      );
+    }, SNAPSHOT_TRANSACTION_OPTIONS);
   }
 
   async closeMonth(
@@ -391,8 +408,14 @@ export class PostgresBillingStatementRepository
           scope: { organizationId, month: month.label },
         });
       }
+      const internalApiKeyIds = await this.listInternalApiKeyIds(transaction);
       const lines = decide(
-        await readSnapshot(transaction, month, organizationId),
+        await readSnapshot(
+          transaction,
+          month,
+          organizationId,
+          internalApiKeyIds,
+        ),
       );
       if (lines.length === 0) {
         return;
