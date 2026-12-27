@@ -237,9 +237,12 @@ scope, the lifetime and the two limits are the protection.
   quota.
 - Rotating an API key interrupts learners in open sessions. The customer creates a
   new session.
-- Learner browsers now call AIHUB directly. A school behind one address shares the
-  edge limits of 600 requests per minute and 20 concurrent requests, so
-  `/embed/` needs its own edge limit before Production.
+- Learner browsers now call AIHUB directly. Dedicated `/embed/` edge zones
+  (`7200r/m`, `burst=1200 nodelay`, `400` concurrent requests per tier and
+  client address; `ops/nginx/aihub-api.conf` and `ops/nginx/sandbox.conf`,
+  #2598) replace the shared `600r/m` and `20`-connection limits for that prefix
+  so a school behind one address opening a cold-cache exercise neither hits nor
+  spends the shared API allowance.
 - Session rows are personal data. The inventory and the erasure workflow must
   cover them.
 
