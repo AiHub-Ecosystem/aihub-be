@@ -1,6 +1,6 @@
 # ADR-0266: Postgres backups are copied to a second off-host location under another provider account
 
-- Status: Accepted
+- Status: Accepted; single recipient and monthly host-run rehearsal amended by [ADR-0286](0286-backups-write-once-multi-recipient-off-host-rehearsal.md)
 - Date: 2026-12-14
 - Approval: The AIHUB owner confirmed the design-session recommendations
   (round 1 Q1-Q9 and round 2 Q1-Q3) for #1748.

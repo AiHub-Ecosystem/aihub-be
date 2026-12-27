@@ -34,8 +34,12 @@ printf '%s\n' "${FAKE_CONFIG_MODE:-600}"
 STUB
 cat >"$bin/age" <<'STUB'
 #!/usr/bin/env bash
-while [[ "$1" != -o ]]; do shift; done
+recipients=()
+while [[ "$1" != -o ]]; do
+  if [[ "$1" == -r ]]; then recipients+=("$2"); shift 2; else shift; fi
+done
 shift
+[[ -z "${FAKE_AGE_CALLS:-}" ]] || printf '%s\n' "${recipients[*]}" >>"$FAKE_AGE_CALLS"
 if awk '/PLAIN_ROW_SENTINEL/ { found = 1 } END { exit !found }'; then
   : >"$FAKE_AGE_SAW_PLAINTEXT"
 fi
@@ -97,9 +101,9 @@ STUB
 chmod 755 "$bin"/*
 age="$bin/age"
 reset() {
-  rm -f "$FAKE_STATE"/* "$FAKE_RCLONE_CALLS" "$FAKE_SQL_CALLS" "$FAKE_MARK_CALLS" "$FAKE_PRUNE_CALLS" "$FAKE_LOG" "$FAKE_AGE_SAW_PLAINTEXT" "$FAKE_FLOCK_CALLS" "$FAKE_FLUSH_LOCK_WAITED" "$FAKE_TMP_PATH" "$FAKE_UPLOAD_TEMP_OK" "$FAKE_PLAINTEXT_TEMP_FAILURE" 2>/dev/null || true
+  rm -f "$FAKE_STATE"/* "$FAKE_RCLONE_CALLS" "$FAKE_SQL_CALLS" "$FAKE_MARK_CALLS" "$FAKE_PRUNE_CALLS" "$FAKE_LOG" "$FAKE_AGE_SAW_PLAINTEXT" "$FAKE_AGE_CALLS" "$FAKE_FLOCK_CALLS" "$FAKE_FLUSH_LOCK_WAITED" "$FAKE_TMP_PATH" "$FAKE_UPLOAD_TEMP_OK" "$FAKE_PLAINTEXT_TEMP_FAILURE" 2>/dev/null || true
   mkdir -p "$FAKE_STATE"
-  : >"$FAKE_RCLONE_CALLS"; : >"$FAKE_SQL_CALLS"; : >"$FAKE_MARK_CALLS"; : >"$FAKE_PRUNE_CALLS"; : >"$FAKE_LOG"
+  : >"$FAKE_RCLONE_CALLS"; : >"$FAKE_SQL_CALLS"; : >"$FAKE_MARK_CALLS"; : >"$FAKE_PRUNE_CALLS"; : >"$FAKE_LOG"; : >"$FAKE_AGE_CALLS"
 }
 run() {
   PATH="$bin:$PATH" HOME="$home" TMPDIR="$test_root" AIHUB_BACKUP_CONFIG="$config" \
@@ -112,7 +116,7 @@ run() {
     FAKE_FLOCK_CALLS="$FAKE_FLOCK_CALLS" FAKE_FLUSH_LOCK_WAITED="$FAKE_FLUSH_LOCK_WAITED" \
     FAKE_TMP_PATH="$FAKE_TMP_PATH" FAKE_UPLOAD_TEMP_OK="$FAKE_UPLOAD_TEMP_OK" \
     FAKE_PLAINTEXT_TEMP_FAILURE="$FAKE_PLAINTEXT_TEMP_FAILURE" \
-    FAKE_AGE_SAW_PLAINTEXT="$FAKE_AGE_SAW_PLAINTEXT" "$@"
+    FAKE_AGE_SAW_PLAINTEXT="$FAKE_AGE_SAW_PLAINTEXT" FAKE_AGE_CALLS="$FAKE_AGE_CALLS" "$@"
 }
 FAKE_STATE="$test_root/state"; FAKE_RCLONE_CALLS="$test_root/rclone.calls"
 FAKE_SQL_CALLS="$test_root/sql.calls"; FAKE_MARK_CALLS="$test_root/mark.calls"
@@ -121,6 +125,7 @@ FAKE_FLOCK_CALLS="$test_root/flock.calls"; FAKE_FLUSH_LOCK_WAITED="$test_root/fl
 FAKE_TMP_PATH="$test_root/tmp-path"; FAKE_UPLOAD_TEMP_OK="$test_root/upload-temp-ok"
 FAKE_PLAINTEXT_TEMP_FAILURE="$test_root/plaintext-temp-failure"
 FAKE_AGE_SAW_PLAINTEXT="$test_root/age-saw-plaintext"
+FAKE_AGE_CALLS="$test_root/age.calls"
 
 reset
 run env FAKE_BATCHES= bash "$script" >/dev/null
@@ -240,4 +245,31 @@ if run env FAKE_CONFIG_MODE=644 FAKE_BATCHES= bash "$script" >/dev/null 2>&1; th
 mv "$config" "$config.away"
 if run env FAKE_BATCHES= bash "$script" >/dev/null 2>&1; then echo 'missing config accepted' >&2; exit 1; fi
 mv "$config.away" "$config"
-printf 'Security journal shipper spec passed: batching, upload/mark order, isolation, lock, fence, privacy, config, pruning\n'
+
+# Multiple recipients (#2454, ADR-0286):
+# - Two recipients are both passed to age. Fails if ship-security-journal.sh
+#   passes -r "$AGE_RECIPIENT" instead of "${age_recipient_args[@]}".
+printf 'R2_ACCOUNT_ID=test\nR2_ACCESS_KEY_ID=credential\nR2_SECRET_ACCESS_KEY=secret\nR2_BUCKET=bucket\nAGE_RECIPIENT="age1first age1second"\nAIHUB_POSTGRES_CONTAINER=test-db\n' >"$config"
+chmod 600 "$config"
+reset
+run env FAKE_BATCHES="$id1" bash "$script" >/dev/null
+[[ "$(wc -l <"$FAKE_AGE_CALLS")" == 2 ]] || { echo 'expected one age call per database' >&2; exit 1; }
+grep -Fxq 'age1first age1second' "$FAKE_AGE_CALLS" || { echo 'age did not receive both recipients' >&2; exit 1; }
+
+# - Invalid second recipient fails before any SQL query or upload. Fails if
+#   parse_age_recipients checks only the prefix of AGE_RECIPIENT.
+printf 'R2_ACCOUNT_ID=test\nR2_ACCESS_KEY_ID=credential\nR2_SECRET_ACCESS_KEY=secret\nR2_BUCKET=bucket\nAGE_RECIPIENT="age1first invalid-second"\nAIHUB_POSTGRES_CONTAINER=test-db\n' >"$config"
+chmod 600 "$config"
+reset
+if run env FAKE_BATCHES="$id1" bash "$script" >/dev/null 2>&1; then echo 'invalid second recipient accepted' >&2; exit 1; fi
+[[ ! -s "$FAKE_SQL_CALLS" && ! -s "$FAKE_RCLONE_CALLS" && ! -s "$FAKE_MARK_CALLS" ]] || { echo 'invalid second recipient ran SQL or uploaded' >&2; exit 1; }
+
+# - Duplicate recipient fails before any SQL query or upload. Fails if
+#   parse_age_recipients drops duplicate detection.
+printf 'R2_ACCOUNT_ID=test\nR2_ACCESS_KEY_ID=credential\nR2_SECRET_ACCESS_KEY=secret\nR2_BUCKET=bucket\nAGE_RECIPIENT="age1first age1first"\nAIHUB_POSTGRES_CONTAINER=test-db\n' >"$config"
+chmod 600 "$config"
+reset
+if run env FAKE_BATCHES="$id1" bash "$script" >/dev/null 2>&1; then echo 'duplicate recipient accepted' >&2; exit 1; fi
+[[ ! -s "$FAKE_SQL_CALLS" && ! -s "$FAKE_RCLONE_CALLS" && ! -s "$FAKE_MARK_CALLS" ]] || { echo 'duplicate recipient ran SQL or uploaded' >&2; exit 1; }
+
+printf 'Security journal shipper spec passed: batching, upload/mark order, isolation, lock, fence, privacy, config, multi-recipient, pruning\n'

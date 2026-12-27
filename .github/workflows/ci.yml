@@ -675,6 +675,14 @@ jobs:
       - name: Exercise the restore fence with stubs
         run: bash scripts/ops/backups/restore-fence.spec.sh
 
+      - name: Exercise the Postgres restore rehearsal with stubs
+        run: bash scripts/ops/backups/restore-postgres-rehearsal.spec.sh
+
+      - name: Exercise the Postgres restore rehearsal against real PostgreSQL
+        env:
+          RESTORE_REHEARSAL_REQUIRE_RUNTIME: "1"
+        run: bash test/ops/backups/restore-postgres-rehearsal-postgres.spec.sh
+
       - name: Exercise the external port probe with stubs
         run: bash scripts/ops/monitoring/probe-public-ports.spec.sh
 

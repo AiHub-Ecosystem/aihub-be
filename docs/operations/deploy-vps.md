@@ -1869,8 +1869,8 @@ of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
 `AIHUB_POSTGRES_CONTAINER` in `~/.aihub-backup.env` (default `aihub-db`
 until the cutover sets it to `aihub-production-aihub-postgres-1`; the
 CD-managed crontab cannot carry it, because CD rewrites that file),
-encrypts the dump on the host with `age` to a
-public key, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
+encrypts the dump on the host with `age` to one or more configured public
+keys, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
 exits non-zero when any database fails. It takes its own lock, not the
 host-wide job lock, so a long sweep cannot make it skip an hour. It reports to
@@ -1962,34 +1962,73 @@ Host setup, once:
 
 - `~/.aihub-backup.env`, mode `0600`, holds `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (an R2 token limited to Object
-  Read & Write on the bucket), `R2_BUCKET`, and `AGE_RECIPIENT` (the public
-  key). The script refuses to run with any other file mode.
+  Read & Write on the bucket), `R2_BUCKET`, and `AGE_RECIPIENT` (one or more
+  space-separated `age1...` public keys, quoted when listing more than one,
+  such as `AGE_RECIPIENT="age1custodian... age1rehearsal..."`). The script
+  refuses to run with any other file mode, or when `AGE_RECIPIENT` is empty,
+  contains an entry that is not `age1...`, or repeats a recipient.
+  - **Adding a recipient:** append the new `age1...` public key separated by a
+    space in `~/.aihub-backup.env`, keeping mode `0600` and avoiding
+    world-readable temp files. Only subsequent dumps, manifests, and Security
+    journal batches are encrypted to the added key; already-uploaded objects
+    keep the recipients they were written with.
+  - **Removing a recipient:** delete that `age1...` entry from `AGE_RECIPIENT`
+    in `~/.aihub-backup.env` (mode `0600`). Subsequent dumps, manifests, and
+    journal batches stop encrypting to it immediately; objects written earlier
+    remain readable by the removed key until R2 lifecycle expires them (up to
+    365 days for `monthly/`, 400 days for `journal/`).
 - The script downloads the `age` release on its first run into
   `~/.aihub-backup-tools/` and refuses it unless the tarball's SHA-256 matches
   the one pinned in the script.
 
-The **age private key never goes on the host**. It lives in the operator's
-password manager; without it no backup can be read. Losing it makes every
-backup useless, the same failure that cost the shared Vault on 2026-10-18.
+The **age private key never goes on the Production host** — neither for a
+restore rehearsal nor for a real restore. Custodian keys live in the operators'
+password managers; losing every key makes every backup useless, the same
+failure that cost the shared Vault on 2026-10-18.
 
 #### Restore rehearsal and restore
 
-The rehearsal restores the newest hourly dump into a disposable Postgres
-container with no network and compares per-table row counts with the live
-database. The private key travels on stdin and is held only in memory:
+The rehearsal runs **off-host** with
+`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>`
+(the old SSH rehearsal command on the Production host is removed;
+[ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
+The `age` identity arrives on stdin, travels through a pipe, and is never
+written to disk or placed in arguments, container environment variables, or
+logs. The rehearsal reads only R2 settings from a mode-`0600` config file and
+requires neither `AGE_RECIPIENT` nor a database container on the caller.
 
-```sh
-ssh <user>@<host> '~/aihub-be/scripts/ops/backups/restore-postgres-rehearsal.sh aihub' \
-  < AIHUB-BACKUP-AGE-KEY.txt
-```
+It checks:
 
-It appends `result=ok|mismatch`, the selected dump's Restore point (the
-timestamp in its object name) with the measured loss window in seconds, the
-table count, the rows each table is behind the live database (the backup is
-up to an hour old), and the elapsed seconds to
-`~/aihub-postgres-restore-rehearsal.log`. The elapsed time is the measured
-restore time for that database. Run it for both databases at least monthly and
-after any change to the backup job.
+- **Pair selection and freshness:** only complete `.dump.age`/`.manifest.age`
+  pairs are eligible (`hourly`, `daily`, `monthly` take the newest complete
+  pair; `random-daily` takes a random complete pair from `daily/`). No dump
+  fails with `reason=no_dump`; a dump without a matching manifest fails with
+  `reason=manifest_missing`. Freshness against the pair's Restore point is
+  bounded to `8400` s (hourly), `93600` s (daily), and `2764800` s (monthly);
+  exceeding the bound fails with `reason=stale_dump`. For `random-daily`, the
+  pair must lie in the past and within the 30-day retention plus one day
+  (`2678400` s).
+- **Manifest and ciphertext integrity (before restoring):** decrypts the
+  manifest, requires `schema_version` `1`, checks `database`, `dump_object`,
+  and `restore_point` against the selected object, and verifies the encrypted
+  dump's byte size and SHA-256 digest.
+- **Isolated restore and completeness:** restores into a disposable Postgres
+  container with `--network none` and resource limits using the exact
+  digest-pinned image from `docker-compose.production.yml` (no environment
+  override). It then runs `scripts/ops/backups/backup-snapshot.sql` and
+  requires exact equality with the manifest on the schema-qualified table
+  inventory, every table's row count, and the newest applied
+  `schema_migrations` entry (`applied_at DESC, filename DESC`). The live
+  database is never queried or compared.
+- **Bounds and cleanup:** every R2 operation, decryption, restore, and count
+  query is bounded by timeout, and `EXIT`/`INT`/`TERM` traps remove the
+  disposable container and scratch directory even when signalled during a child
+  command.
+
+The log line appends `tier`, `result=ok|mismatch` (or `failed reason=...`),
+`object`, `restore_point`, `loss_window_seconds`, table/mismatch counts
+(naming at most five tables per category on mismatch, never row data), and
+elapsed `seconds`. Exit `0` occurs only for `result=ok`.
 
 ##### Real restore: fence, replace, validate, lift (#2436)
 
@@ -2101,45 +2140,66 @@ these guarded commands through the ordinary app one-offs during a restore.
      "SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname IN ('aihub', 'aihub_sandbox');"
    ```
 
-   Download the chosen hourly object with the same pinned `rclone` image and
-   env file `backup-postgres.sh` uses to upload it, then decrypt with `age`:
-   the age identity is read from stdin and never written to the host. Set
-   `DUMP_OBJECT` to the selected `<db>-YYYYMMDDTHHMMSSZ.dump.age` name;
-   its timestamp is the Restore point, taken before `pg_dump` started.
+   Download and decrypt the chosen dump on the **operator's own workstation**,
+   never on the Production host. The `age` private key never reaches the host,
+   and no plaintext dump file is written to it. Set `DUMP_OBJECT` to the
+   selected `<db>-YYYYMMDDTHHMMSSZ.dump.age` name; its timestamp is the Restore
+   point, taken before `pg_dump` started. On the workstation, using a temporary
+   mode-`0700` directory, download with the pinned `rclone` image and decrypt
+   with `age`:
 
    ```sh
-   set -a; source ~/.aihub-backup.env; set +a
-   mkdir -p ~/aihub-restore-work && cd ~/aihub-restore-work
-   printf 'RCLONE_CONFIG_R2_TYPE=s3\nRCLONE_CONFIG_R2_PROVIDER=Cloudflare\n' >rclone.env
-   printf 'RCLONE_CONFIG_R2_ACCESS_KEY_ID=%s\n' "$R2_ACCESS_KEY_ID" >>rclone.env
-   printf 'RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=%s\n' "$R2_SECRET_ACCESS_KEY" >>rclone.env
-   printf 'RCLONE_CONFIG_R2_ENDPOINT=https://%s.r2.cloudflarestorage.com\n' "$R2_ACCOUNT_ID" >>rclone.env
-   sudo -n docker run --rm --env-file rclone.env -v "$PWD:/data" \
+   work_dir="$(mktemp -d)" && chmod 700 "$work_dir"
+   trap 'rm -rf -- "$work_dir"' EXIT
+   # Populate "$work_dir/rclone.env" on the workstation with read-only R2 credentials.
+   docker run --rm --env-file "$work_dir/rclone.env" -v "$work_dir:/data" \
      rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5 \
      copyto "r2:$R2_BUCKET/hourly/aihub/$DUMP_OBJECT" "/data/backup.dump.age"
-   age -d -i <key-file> -o backup.dump backup.dump.age
+   age -d -i <workstation-key-file> -o "$work_dir/backup.dump" "$work_dir/backup.dump.age"
    ```
 
-   Create the restore database owned by
-   the tier owner, copy the dump in, filter the table of contents with the
-   proven cutover recipe from step 3 of the cluster cutover above (drop
-   the `pg_stat_statements` extension entries and every
-   `aihub_monitoring` entry), and restore as the tier owner:
+   Create the restore database on the host owned by the tier owner, then stream
+   the restore over SSH into the database container with no plaintext dump file
+   on the host:
 
    ```sh
-   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" psql -U postgres -d postgres -c \
-     "CREATE DATABASE aihub_restore OWNER aihub_production_owner;"
-   sudo -n docker cp backup.dump "$AIHUB_POSTGRES_CONTAINER:/tmp/backup.dump"
-   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" pg_restore -l /tmp/backup.dump > toc.txt
-   grep -v 'EXTENSION pg_stat_statements' toc.txt | grep -v 'aihub_monitoring' > toc.filtered
-   sudo -n docker cp toc.filtered "$AIHUB_POSTGRES_CONTAINER:/tmp/toc.filtered"
-   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" pg_restore --no-owner --no-acl \
-     --role=aihub_production_owner -L /tmp/toc.filtered -d aihub_restore /tmp/backup.dump
+   ssh <user>@<host> \
+     'sudo -n docker exec aihub-production-aihub-postgres-1 psql -U postgres -d postgres -c "CREATE DATABASE aihub_restore OWNER aihub_production_owner;"'
    ```
 
-   For Sandbox use `aihub_sandbox`, `aihub_sandbox_restore` and
-   `aihub_sandbox_owner`. A clean `pg_restore` exit is part of validation;
-   the live database stays untouched until the swap.
+   When no `pg_stat_statements`/`aihub_monitoring` entries need filtering,
+   stream the custom-format dump directly over SSH into `pg_restore` reading
+   stdin:
+
+   ```sh
+   ssh -T <user>@<host> \
+     'sudo -n docker exec -i aihub-production-aihub-postgres-1 pg_restore --no-owner --no-acl --role=aihub_production_owner -d aihub_restore' \
+     <"$work_dir/backup.dump"
+   ```
+
+   When filtering the table of contents with the cutover recipe from step 3 of
+   the cluster cutover above (drop the `pg_stat_statements` extension entries
+   and every `aihub_monitoring` entry), run `pg_restore -l` and
+   `pg_restore -L ... -f -` on the **workstation** (`-L` requires a seekable
+   file, so filtering happens locally) and stream the resulting SQL over SSH
+   into `psql` inside the database container:
+
+   ```sh
+   pg_restore -l "$work_dir/backup.dump" >"$work_dir/toc.txt"
+   grep -v 'EXTENSION pg_stat_statements' "$work_dir/toc.txt" \
+     | grep -v 'aihub_monitoring' >"$work_dir/toc.filtered"
+   {
+     printf 'SET ROLE aihub_production_owner;\n'
+     pg_restore --no-owner --no-acl -L "$work_dir/toc.filtered" -f - "$work_dir/backup.dump"
+   } | ssh -T <user>@<host> \
+     'sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -U postgres -d aihub_restore -v ON_ERROR_STOP=1'
+   ```
+
+   Replace `aihub-production-aihub-postgres-1` with the host's
+   `AIHUB_POSTGRES_CONTAINER` if it differs. For Sandbox use `aihub_sandbox`,
+   `aihub_sandbox_restore` and `aihub_sandbox_owner`. A clean exit is part of
+   validation; the live database stays untouched until the swap, and removing
+   `$work_dir` clears the decrypted dump from the workstation.
 
 4. **Swap by rename.** On the still-live database, drop its replication
    slot so WAL cannot accumulate against an orphaned slot, then create the
