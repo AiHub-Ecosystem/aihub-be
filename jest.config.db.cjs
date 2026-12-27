@@ -1,4 +1,16 @@
 /**
+ * This one spec waits on real PostgreSQL timeouts for about 220 s of a 530 s
+ * lane, so CI runs it on a runner of its own. `DB_LANE_SHARD` picks the half;
+ * unset runs the whole lane, which is what a developer gets.
+ */
+const EMAIL_WAL_SPEC =
+  '<rootDir>/test/db/auth/email-delivery/outbox/email-outbox-wal-consumer.spec.ts';
+const shard = process.env.DB_LANE_SHARD?.trim() ?? '';
+if (!['', 'email-wal', 'rest'].includes(shard)) {
+  throw new Error(`Unknown DB_LANE_SHARD: ${shard}`);
+}
+
+/**
  * The database-backed lane. Kept separate from the default unit-test config so
  * the fast lane stays fast and still runs with no database present.
  *
@@ -16,12 +28,15 @@ module.exports = {
   transform: {
     '^.+.(t|j)s?$': ['@swc/jest'],
   },
-  testMatch: ['<rootDir>/test/db/**/*.spec.ts'],
+  testMatch: [
+    shard === 'email-wal' ? EMAIL_WAL_SPEC : '<rootDir>/test/db/**/*.spec.ts',
+  ],
   testPathIgnorePatterns: [
     '/node_modules/',
     '<rootDir>/test/db/tenant-isolation/',
     // Crash workers run only as children of the spec that kills them.
     '\\.worker\\.spec\\.ts$',
+    ...(shard === 'rest' ? [EMAIL_WAL_SPEC] : []),
   ],
   // Same reason as the unit lane: NestJS 12 is ESM only (ADR-0047), and
   // @fastify/middie 9.4 requires the ESM-only path-to-regexp 9.

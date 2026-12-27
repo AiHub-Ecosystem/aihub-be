@@ -1,3 +1,13 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
 import mergedCoverage from './merged-coverage.cjs';
 
 const {
@@ -5,6 +15,7 @@ const {
   branchPercent,
   compareCoverage,
   isProductionCode,
+  main,
   parseCoverageReport,
 } = mergedCoverage;
 
@@ -136,5 +147,52 @@ describe('parseCoverageReport', () => {
     expect(() => parseCoverageReport({ branches: '70' })).toThrow(
       'coverage baseline branches must be a finite number',
     );
+  });
+});
+
+describe('main', () => {
+  it('counts what only the second database shard covered', () => {
+    const root = mkdtempSync(join(tmpdir(), 'aihub-merged-coverage-'));
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const source = join(root, 'src/covered.ts');
+    const span = (line: number) => ({
+      start: { line, column: 0 },
+      end: { line, column: 1 },
+    });
+    const writeReport = (report: string, hits: [number, number]) => {
+      mkdirSync(dirname(join(root, report)), { recursive: true });
+      writeFileSync(
+        join(root, report),
+        JSON.stringify({
+          [source]: {
+            path: source,
+            statementMap: { 0: span(1), 1: span(2) },
+            fnMap: {},
+            branchMap: {},
+            s: { 0: hits[0], 1: hits[1] },
+            f: {},
+            b: {},
+          },
+        }),
+      );
+    };
+
+    try {
+      writeReport('coverage/db/coverage-final.json', [1, 0]);
+      writeReport('coverage/db/email-wal/coverage-final.json', [0, 1]);
+
+      expect(main([], root)).toBe(0);
+      expect(
+        JSON.parse(
+          readFileSync(
+            join(root, 'coverage/merged/coverage-summary.json'),
+            'utf8',
+          ),
+        ),
+      ).toMatchObject({ statements: { total: 2, covered: 2 } });
+    } finally {
+      log.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
