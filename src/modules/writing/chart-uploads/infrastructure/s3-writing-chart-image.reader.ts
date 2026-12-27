@@ -237,6 +237,7 @@ export class S3WritingChartImageReader
       response.ETag !== etag ||
       !isAsyncIterable(response.Body)
     ) {
+      destroyStream(response.Body);
       throw objectStorageUnavailable(
         'WRITING_CHART_STORAGE_UNAVAILABLE',
         'Writing chart storage is unavailable',

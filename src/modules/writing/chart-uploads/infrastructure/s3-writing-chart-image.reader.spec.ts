@@ -318,6 +318,34 @@ describe('S3WritingChartImageReader', () => {
     });
   });
 
+  it('closes the stream when storage ignores the requested range', async () => {
+    const png = await validImage('png');
+    const body = Readable.from([png]);
+    const reader = createReader(
+      jest
+        .fn()
+        .mockResolvedValueOnce({
+          ContentType: 'image/png',
+          ContentLength: png.byteLength,
+          ETag: '"chart-etag"',
+        })
+        .mockResolvedValueOnce({
+          ContentType: 'image/png',
+          ContentLength: png.byteLength,
+          ETag: '"chart-etag"',
+          Body: body,
+        }),
+    );
+    await expect(
+      reader.readPublishedObject({
+        environment: 'sandbox',
+        key: PUBLISHED_KEY,
+        assetId: ASSET_ID,
+      }),
+    ).rejects.toMatchObject({ code: 'WRITING_CHART_STORAGE_UNAVAILABLE' });
+    expect(body.destroyed).toBe(true);
+  });
+
   it('aborts a stalled body read when the caller signal times out', async () => {
     const png = await validImage('png');
     const controller = new AbortController();
