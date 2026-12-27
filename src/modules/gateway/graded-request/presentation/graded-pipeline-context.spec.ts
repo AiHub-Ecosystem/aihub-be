@@ -80,6 +80,71 @@ describe('createGradedPipelineContext', () => {
     ).toThrow('Graded admission is not wired for this route');
   });
 
+  it('accepts the embed-sessions route hosting the practice-session create operation', () => {
+    const request = {
+      routeOptions: { url: '/v2/ielts/writing/embed-sessions' },
+    } as unknown as AuthenticatedRequest;
+    openMeteringEvidence(request, {
+      operation: 'writing.v2.practice-sessions.micro-exercises.create',
+      organizationId: 'org_acme',
+      apiKeyId: 'ak_acme',
+      environment: 'sandbox',
+    });
+
+    // The pair is accepted, but the context also requires a request lifecycle.
+    // This test proves the pair check passes; the lifecycle check is separate.
+    expect(() =>
+      createGradedPipelineContext(
+        request,
+        {} as FastifyReply,
+        'writing.v2.practice-sessions.micro-exercises.create',
+        async () => ({ input: {} as never }),
+      ),
+    ).toThrow('request lifecycle state is missing');
+  });
+
+  it('refuses the embed-sessions route hosting another operation', () => {
+    const request = {
+      routeOptions: { url: '/v2/ielts/writing/embed-sessions' },
+    } as unknown as AuthenticatedRequest;
+    openMeteringEvidence(request, {
+      operation: 'writing.task1.grade',
+      organizationId: 'org_acme',
+      apiKeyId: 'ak_acme',
+      environment: 'sandbox',
+    });
+
+    expect(() =>
+      createGradedPipelineContext(
+        request,
+        {} as FastifyReply,
+        'writing.task1.grade',
+        async () => ({ input: {} as never }),
+      ),
+    ).toThrow('Graded admission is not wired for this route');
+  });
+
+  it('refuses another route hosting the practice-session create operation', () => {
+    const request = {
+      routeOptions: { url: '/v1/unrelated' },
+    } as unknown as AuthenticatedRequest;
+    openMeteringEvidence(request, {
+      operation: 'writing.v2.practice-sessions.micro-exercises.create',
+      organizationId: 'org_acme',
+      apiKeyId: 'ak_acme',
+      environment: 'sandbox',
+    });
+
+    expect(() =>
+      createGradedPipelineContext(
+        request,
+        {} as FastifyReply,
+        'writing.v2.practice-sessions.micro-exercises.create',
+        async () => ({ input: {} as never }),
+      ),
+    ).toThrow('Graded admission is not wired for this route');
+  });
+
   it('fails closed when the route has no graded metering evidence', () => {
     const request = {
       routeOptions: { url: '/v1/ielts/writing/task1/grade' },

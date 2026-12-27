@@ -3,6 +3,7 @@ import type { FastifyReply } from 'fastify';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
@@ -25,6 +26,18 @@ import {
   getMeteringEvidence,
 } from '@/modules/metering/public/metering-evidence';
 
+/**
+ * One explicit pair: the embed-sessions route may host the practice-session
+ * create operation for its new-exercise form (#2595). The pair is read from
+ * the catalog, not a new literal, so the two cannot drift.
+ */
+const GRADED_ROUTE_OPERATION_PAIRS: ReadonlyMap<string, OperationId> = new Map([
+  [
+    PUBLIC_ROUTES['writing.embedSessions.create'].path,
+    'writing.v2.practice-sessions.micro-exercises.create' as const,
+  ],
+]);
+
 export function createGradedPipelineContext<K extends OperationId>(
   request: AuthenticatedRequest,
   reply: FastifyReply,
@@ -33,12 +46,11 @@ export function createGradedPipelineContext<K extends OperationId>(
   onDispatchResult?: GradedPipelineContext<K>['onDispatchResult'],
   resultHooksFor?: GradedPipelineContext<K>['resultHooksFor'],
 ): GradedPipelineContext<K> {
-  if (
-    !matchesPathTemplate(
-      OPERATION_CATALOG[operation].path,
-      routeTemplate(request),
-    )
-  ) {
+  const route = routeTemplate(request);
+  const operationPath = OPERATION_CATALOG[operation].path;
+  const pathMatches = matchesPathTemplate(operationPath, route);
+  const explicitPair = GRADED_ROUTE_OPERATION_PAIRS.get(route) === operation;
+  if (!pathMatches && !explicitPair) {
     throw new AppError({
       code: 'INTERNAL_ERROR',
       message: 'Graded admission is not wired for this route',
