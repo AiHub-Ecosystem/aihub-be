@@ -55,6 +55,8 @@ const task2Input: GradeTask2Request = {
   topic: 'education',
   essay: 'A short essay.',
 };
+// A stored-result read must name the response it was asked for (#2173).
+const SPEAKING_RESPONSE_ID = 'response-1';
 const speakingResult = (() => {
   const body = fixtureJson('ai-speaking', 'grading-v2-question-post.200.json');
   const priorities = fixtureJson(
@@ -67,6 +69,9 @@ const speakingResult = (() => {
     !('data' in body) ||
     typeof body.data !== 'object' ||
     body.data === null ||
+    !('meta' in body.data) ||
+    typeof body.data.meta !== 'object' ||
+    body.data.meta === null ||
     typeof priorities !== 'object' ||
     priorities === null ||
     !('question_result' in priorities)
@@ -75,7 +80,11 @@ const speakingResult = (() => {
   }
   return {
     ...body,
-    data: { ...body.data, error_priority: priorities.question_result },
+    data: {
+      ...body.data,
+      meta: { ...body.data.meta, response_id: SPEAKING_RESPONSE_ID },
+      error_priority: priorities.question_result,
+    },
   };
 })();
 const writingPhases: readonly AiServiceRecoveryPhase[] = [
@@ -802,7 +811,7 @@ describe('Shared AI Service recovery ramp through the real transport path', () =
       const getResult = () =>
         activeSlot.dispatcher.dispatch(
           'speaking.v2.response-get',
-          { response_id: 'response-1' },
+          { response_id: SPEAKING_RESPONSE_ID },
           requestContext('req_get', 'production'),
         );
       await expect(getResult()).rejects.toMatchObject({

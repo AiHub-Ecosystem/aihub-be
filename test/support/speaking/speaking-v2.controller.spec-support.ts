@@ -36,10 +36,7 @@ import {
 import { aiSpeakingFixture } from '../fixtures/json-fixtures';
 import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
-import {
-  resultWithId,
-  currentSpeakingV2Fixture,
-} from './speaking-v2-fixtures';
+import { currentSpeakingV2Fixture, resultWithId } from './speaking-v2-fixtures';
 
 export const PROVIDER = 'https://ai-speaking.test';
 export const PROVIDER_AUTH = {
