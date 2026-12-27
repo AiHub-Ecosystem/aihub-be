@@ -2166,6 +2166,13 @@ message as proof of a score or completed attempt.
 | Sandbox   | Backend calls work on `https://api.aihubproduction.com` with your Sandbox key. Because iframe calls carry no API key, Sandbox `iframe_url` values use `https://sandbox.aihubproduction.com` (Production will use `https://api.aihubproduction.com`). In Sandbox, session creation and grading keep the **5 req/min per API key** cap; exercise loads and attempt submits share a separate **120 req/min per creating API key** bucket across its sessions.                                             |
 | Same-host | Session mode only runs on AIHUB's host. If you reverse-proxy the iframe under your own domain, use [relay mode](#advanced-postmessage-relay-mode).                                                                                                                                                                                                                                                                                                                                                     |
 
+In Sandbox, creating a new exercise and grading from the iframe each use one
+dispatch of your
+[shared Sandbox allowance](#shared-sandbox-allowance) instead of the monthly
+quota. The default allowance is small, so ask AIHUB to raise it before you test
+with a class. When it runs out, these calls return `429 QUOTA_EXCEEDED`; opening
+stored exercises and submitting attempts still work.
+
 The iframe never receives answer keys or grading rubrics. In session mode,
 AIHUB returns only display fields: `meta` (`type`, `exercise_id`, and optional
 `id`, `topic`, `instruction`, `difficulty`, `number_of_questions`) and each
