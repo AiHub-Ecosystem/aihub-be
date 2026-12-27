@@ -21,6 +21,21 @@ function collectTypeScriptFiles(directory) {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
+/**
+ * Whether a rule keyed on one of these names can match this source. Parsing is
+ * most of this check's time, and a rule cannot match a name the text does not
+ * contain. An escape sequence can spell a name without containing it, so a file
+ * with one is always parsed.
+ *
+ * @param {string} source @param {string[]} names @returns {boolean}
+ */
+function mayName(source, ...names) {
+  return (
+    names.some((name) => source.includes(name)) ||
+    /\\(?:[ux]|\r?\n)/.test(source)
+  );
+}
+
 /** @param {string} moduleUrl @param {string | undefined} argv1 @returns {boolean} */
 function isEntryPoint(moduleUrl, argv1) {
   return (
@@ -75,9 +90,11 @@ export function collectSourceTextFailures(options) {
 
   for (const file of specFiles) {
     const source = sourceText(file);
+    // Every timer name below derives from `setTimeout`, so a spec that never
+    // mentions it has no timer to find; only the text rules read it.
     const sourceFile = ts.createSourceFile(
       file,
-      source,
+      mayName(source, 'setTimeout') ? source : '',
       ts.ScriptTarget.Latest,
       true,
     );
@@ -1137,7 +1154,8 @@ export function collectSourceTextFailures(options) {
     if (
       !relativePath.startsWith('src/') ||
       file.endsWith('.spec.ts') ||
-      file === join(srcDirectory, 'config', 'runtime-configuration.ts')
+      file === join(srcDirectory, 'config', 'runtime-configuration.ts') ||
+      !mayName(sourceText(file), 'runtime-configuration', RUNTIME_REPLACEMENT)
     ) {
       continue;
     }
@@ -1503,6 +1521,7 @@ export function collectSourceTextFailures(options) {
     if (file.endsWith('.spec.ts')) continue;
 
     const source = sourceText(file);
+    if (!mayName(source, ...RAW_SQL_METHODS)) continue;
     const sourceFile = ts.createSourceFile(
       file,
       source,
@@ -1907,7 +1926,11 @@ export function collectSourceTextFailures(options) {
   const REDIS_MARKER = /arch-check:[^\S\r\n]*\S/;
 
   for (const file of sourceFiles) {
-    if (file.endsWith('.spec.ts') || file === REDIS_CONSTRUCTOR_OWNER) {
+    if (
+      file.endsWith('.spec.ts') ||
+      file === REDIS_CONSTRUCTOR_OWNER ||
+      !mayName(sourceText(file), 'ioredis')
+    ) {
       continue;
     }
 
@@ -2221,7 +2244,13 @@ export function collectSourceTextFailures(options) {
   )) {
     const from = relative(root, file).replace(/\\/g, '/');
     const owner = /^src\/modules\/([^/]+)\//.exec(from)?.[1];
-    if (owner === undefined) continue;
+    // Only these two spellings can leave the file's own module.
+    if (
+      owner === undefined ||
+      !mayName(sourceText(file), '@/modules/', '../')
+    ) {
+      continue;
+    }
     const sourceFile = ts.createSourceFile(
       file,
       sourceText(file),
