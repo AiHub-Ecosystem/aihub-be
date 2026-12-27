@@ -355,7 +355,7 @@ env "${common_env[@]}" AIHUB_BACKUP_CONFIG="$backup_config" AIHUB_BACKUP_NOW="$l
   bash "$backup_script"
 newer_dump="$(ls -1 "$hourly_dir" | grep -E '\.dump\.age$' | sort | tail -n 1)"
 "$real_docker" exec "$source_container" psql -U postgres -d aihub -v ON_ERROR_STOP=1 \
-  -c "DELETE FROM schema_migrations WHERE filename = '0001_backfill.sql';" >/dev/null
+  -c "UPDATE schema_migrations SET applied_at = '2000-01-01T00:00:00Z' WHERE filename = '0001_backfill.sql';" >/dev/null
 replace_dump_keep_manifest_evidence "$hourly_dir" "$newer_dump"
 now_iso="$later_iso"
 run_rehearsal aihub hourly 1
