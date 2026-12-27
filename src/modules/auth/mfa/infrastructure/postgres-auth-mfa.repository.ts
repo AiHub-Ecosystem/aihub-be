@@ -8,7 +8,10 @@ import type {
   AuthMfaRepositoryPort,
   RecoveryCodeStatus,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
-import { recoveryCodesVersion } from '@/modules/auth/mfa/application/mfa-policy';
+import {
+  isTotpStepAccepted,
+  recoveryCodesVersion,
+} from '@/modules/auth/mfa/application/mfa-policy';
 import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { claimTotpStep } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
@@ -18,6 +21,7 @@ import {
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
+  authDatabaseNow,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
@@ -209,6 +213,12 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         select: { canonicalEmail: true },
       });
       if (identity?.canonicalEmail !== input.email) return false;
+      // The code was matched before the locks above, which may have waited.
+      if (
+        !isTotpStepAccepted(input.totpStep, await authDatabaseNow(transaction))
+      ) {
+        return false;
+      }
 
       await transaction.userMfaFactor.updateMany({
         where: { userAccountId: input.userId },

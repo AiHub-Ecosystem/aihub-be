@@ -38,8 +38,6 @@ import {
 } from './web-session-service.port';
 import { type WebSessionTokenIssuerPort } from './web-session-token.port';
 
-const HOUR_MS = 60 * 60 * 1000;
-
 export interface WebSessionIssuers {
   readonly sessionTokens: WebSessionTokenIssuerPort;
   readonly accessTokens: UserAccessTokenIssuerPort;
@@ -253,7 +251,9 @@ export class WebSessionService implements WebSessionServicePort {
       await this.enforceExchangeFailureLimits(tokenHash, endUserIp);
       throw invalidWebSession();
     }
-    if (issued.proofKeyJkt !== undefined) {
+    // A bound key never changes and was just checked, so only an unbound session
+    // pays for the locking claim.
+    if (sessionProofKeyJkt === undefined && issued.proofKeyJkt !== undefined) {
       try {
         await this.webSessions.bindWebSessionProofKey({
           tokenHash,
@@ -334,9 +334,9 @@ export class WebSessionService implements WebSessionServicePort {
     try {
       await this.webSessions.renewWebSession({
         tokenHash,
-        expiresAt: new Date(now.getTime() + WEB_SESSION_POLICY.ttlMs),
-        renewedAt: now,
-        renewedAtBefore: new Date(now.getTime() - HOUR_MS),
+        now,
+        ttlMs: WEB_SESSION_POLICY.ttlMs,
+        renewalIntervalMs: WEB_SESSION_POLICY.renewalIntervalMs,
       });
     } catch (error) {
       throw webSessionUnavailable(error);

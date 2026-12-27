@@ -38,6 +38,11 @@ export function matchingTotpStep(
   return matches === 1 ? matchedStep : undefined;
 }
 
+/** Whether a step matched earlier is still inside the accepted window at `now`. */
+export function isTotpStepAccepted(step: number, now: Date): boolean {
+  return Math.abs(Math.floor(now.getTime() / TOTP_STEP_MS) - step) <= 1;
+}
+
 export function generateMfaRecoveryCodes(): readonly string[] {
   return Array.from({ length: RECOVERY_CODE_COUNT }, () => {
     const encoded = encodeBase32(randomBytes(10));

@@ -29,6 +29,7 @@ import {
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 import { issueRefreshToken } from '../refresh-token-fixture';
 
@@ -69,7 +70,10 @@ let tokenRevocations: PostgresUserAccessTokenRevocationRepository;
 
 beforeAll(async () => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => NOW,
+  );
   statusRepository = new PostgresUserAccountStatusRepository(
     client,
     invalidateAllInvitations,

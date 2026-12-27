@@ -15,6 +15,7 @@ import {
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
+  authDatabaseNow,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
@@ -188,7 +189,8 @@ export class PostgresPasswordResetTokenRepository
         LOCK_PASSWORD_RESET_SQL,
         [input.tokenHash],
       );
-      const inspection = inspectPasswordResetToken(rows[0], input.now);
+      const admittedAt = await authDatabaseNow(transaction);
+      const inspection = inspectPasswordResetToken(rows[0], admittedAt);
       if (inspection.kind === 'invalid') {
         return inspection;
       }
@@ -197,7 +199,7 @@ export class PostgresPasswordResetTokenRepository
       // spent after it was read answers as consumed with nothing written.
       const consumed = await transaction.passwordResetToken.updateMany({
         where: { id: inspection.id, consumedAt: null },
-        data: { consumedAt: input.now },
+        data: { consumedAt: admittedAt },
       });
       if (consumed.count === 0) {
         return { kind: 'invalid', reason: 'consumed' };
@@ -205,20 +207,20 @@ export class PostgresPasswordResetTokenRepository
 
       const identity = await transaction.authIdentity.updateMany({
         where: { userAccountId: inspection.userId, provider: 'password' },
-        data: { passwordHash: input.passwordHash, updatedAt: input.now },
+        data: { passwordHash: input.passwordHash, updatedAt: admittedAt },
       });
       if (identity.count === 0) {
         throw internalError('local password identity is missing');
       }
       await transaction.passwordResetToken.updateMany({
         where: { userAccountId: inspection.userId, consumedAt: null },
-        data: { consumedAt: input.now },
+        data: { consumedAt: admittedAt },
       });
       await transaction.refreshToken.updateMany({
         where: { userAccountId: inspection.userId, revokedAt: null },
-        data: { revokedAt: input.now },
+        data: { revokedAt: admittedAt },
       });
-      await revokeUserWebSessions(transaction, inspection.userId, input.now);
+      await revokeUserWebSessions(transaction, inspection.userId, admittedAt);
       // A reset closes every way into the account it was meant to close. An
       // open verification token is superseded, and a verified token that has
       // not signed in yet loses its one claim by recording signedInAt
@@ -226,9 +228,13 @@ export class PostgresPasswordResetTokenRepository
       // a binding is left as verification alone.
       await transaction.emailVerificationToken.updateMany({
         where: { userAccountId: inspection.userId, consumedAt: null },
-        data: { consumedAt: input.now, consumedReason: 'superseded' },
+        data: { consumedAt: admittedAt, consumedReason: 'superseded' },
       });
-      await cancelVerificationSignIn(transaction, inspection.userId, input.now);
+      await cancelVerificationSignIn(
+        transaction,
+        inspection.userId,
+        admittedAt,
+      );
       await recordSecurityJournalEntry(transaction, {
         act: 'password.reset',
         userAccountId: inspection.userId,

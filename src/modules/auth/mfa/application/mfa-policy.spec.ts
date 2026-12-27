@@ -5,6 +5,7 @@ import {
   generateMfaRecoveryCodes,
   generateTotpSecret,
   hashMfaRecoveryCode,
+  isTotpStepAccepted,
   recoveryCodesVersion,
   verifyTotp,
 } from './mfa-policy';
@@ -30,7 +31,22 @@ describe('MFA policy', () => {
       true,
     );
     expect(generated.some((value) => value[0] !== 'A')).toBe(true);
+    // The second character carries bits of the first byte; without them it stays in A-D.
+    expect(generated.some((value) => /^.[^A-D]/u.test(value))).toBe(true);
   });
+
+  it.each([
+    [-1, false],
+    [0, true],
+    [1, true],
+    [2, true],
+    [3, false],
+  ])(
+    'answers whether step %i is still accepted during step 1',
+    (step, accepted) => {
+      expect(isTotpStepAccepted(step, new Date(59_000))).toBe(accepted);
+    },
+  );
 
   it.each([' 287082', '287082 ', '0287082', '28708', 'abcdef'])(
     'refuses %j, which is not exactly six digits',

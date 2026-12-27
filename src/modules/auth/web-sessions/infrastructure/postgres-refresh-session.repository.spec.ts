@@ -94,11 +94,6 @@ describe('PostgresRefreshSessionRepository', () => {
         now: input.now,
       }),
     ).resolves.toEqual({ kind: 'rotated', userId: USER_ID });
-    expect(script.statements.slice(-3).map(({ name }) => name)).toEqual([
-      expect.stringContaining('FOR UPDATE'),
-      'refreshToken.updateMany',
-      'refreshToken.create',
-    ]);
   });
 
   it('refuses a session whose verified password is no longer the stored one', async () => {

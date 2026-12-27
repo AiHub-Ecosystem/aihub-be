@@ -8,7 +8,10 @@ import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/applicatio
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
 import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+import {
+  createPostgresAuthClient,
+  withAuthDatabaseClock,
+} from '../postgres-auth.client';
 
 import {
   createTestPool,
@@ -109,7 +112,10 @@ async function beginLockHolder(accountId: string) {
 
 beforeAll(() => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => FIRST_AT,
+  );
   accounts = new PostgresUserAccountRepository(client, UNUSED_EMAIL_OUTBOX);
   verificationTokens = new PostgresVerificationTokenRepository(
     client,

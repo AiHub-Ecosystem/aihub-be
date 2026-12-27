@@ -19,6 +19,11 @@ Codes at confirmation. Recovery values are stored as SHA-256 hashes and are
 consumed in the same database transaction that creates a Refresh Session or
 Web Session, so a concurrent replay can create at most one session.
 
+For a matched TOTP used by a durable action, PostgreSQL `clock_timestamp()`
+after account-lock acquisition is authoritative. The matched step must still
+be within the accepted adjacent-step window at that admission point before the
+replay counter is consumed.
+
 Enrollment requires a fresh password and returns the generated secret once.
 Confirmation requires a valid TOTP and returns the Recovery Codes once. Factor
 removal requires a fresh password or TOTP, deletes the factor and hashes,

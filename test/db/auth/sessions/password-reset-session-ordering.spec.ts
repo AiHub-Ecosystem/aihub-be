@@ -20,6 +20,7 @@ import { pauseAtStatement, racePausedFirst } from '../pause-before-commit';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 const NOW = new Date('2026-10-01T00:00:00.000Z');
@@ -38,7 +39,10 @@ let secondPasswordHash: string;
 
 beforeAll(async () => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => NOW,
+  );
   refreshSessions = new PostgresRefreshSessionRepository(client);
   passwordResets = new PostgresPasswordResetTokenRepository(
     client,

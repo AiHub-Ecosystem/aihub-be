@@ -36,6 +36,7 @@ import {
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 const EMAIL = 'alice@example.test';
@@ -52,7 +53,10 @@ let client: PostgresAuthClient;
 
 beforeAll(() => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => new Date(),
+  );
 });
 
 afterAll(async () => {
@@ -272,7 +276,7 @@ describe('Self-closure transaction', () => {
         mfaProof:
           kind === 'recovery'
             ? { kind, codeHash }
-            : { kind, factorId, step: 42 },
+            : { kind, factorId, step: Math.floor(now.getTime() / 30_000) },
       } as const;
 
       await expect(closure.closeOwnAccount(withProof, outbox)).resolves.toEqual(
