@@ -147,6 +147,14 @@ export function payloadJson(response: { readonly payload: string }): unknown {
   return body;
 }
 
+/** The ID a provider fault puts in a result meant for another resource. */
+export const FOREIGN_RESULT_ID = 'other-organization-result';
+
+interface SentResponse {
+  readonly statusCode: number;
+  readonly payload: string;
+}
+
 export class SpeakingV2Harness {
   app!: NestFastifyApplication;
   mockAgent!: MockAgent;
@@ -215,6 +223,31 @@ export class SpeakingV2Harness {
     this.provider('GET', `/api/v2/speaking/${collection}/${id}`, 200, () =>
       resultWithId(fixture, idField, this.resultIdOverride ?? id),
     );
+  }
+
+  /**
+   * Sends a request while the provider answers for another resource, and
+   * checks that nothing of that result is returned or recorded as owned.
+   */
+  async expectForeignResultRefused(
+    send: () => Promise<SentResponse>,
+  ): Promise<void> {
+    this.resultIdOverride = FOREIGN_RESULT_ID;
+    const record = jest.spyOn(this.ownership, 'record');
+    try {
+      const response = await send();
+
+      expect(response.statusCode).toBe(502);
+      expect(payloadJson(response)).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+      expect(response.payload).not.toContain(FOREIGN_RESULT_ID);
+      expect(response.payload).not.toContain('overall_feedback');
+      expect(this.providerCalls).toBe(1);
+      expect(record).not.toHaveBeenCalled();
+    } finally {
+      record.mockRestore();
+    }
   }
 
   async init(

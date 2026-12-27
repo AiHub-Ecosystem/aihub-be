@@ -1,5 +1,6 @@
 import { SpeakingV2WorkflowEngine } from '@/modules/speaking/grading/application/speaking-v2-workflow-engine';
 import {
+  FOREIGN_RESULT_ID,
   SpeakingV2Harness,
   multipartPayload,
   payloadJson,
@@ -77,21 +78,9 @@ describe('Speaking v2 HTTP flow', () => {
       });
 
       it('refuses a result for another resource and records no ownership', async () => {
-        harness.resultIdOverride = 'other-organization-result';
-        const record = jest.spyOn(harness.ownership, 'record');
+        await harness.expectForeignResultRefused(() => read(ownedId));
 
-        const response = await read(ownedId);
-
-        expect(response.statusCode).toBe(502);
-        expect(payloadJson(response)).toMatchObject({
-          error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
-        });
-        expect(response.payload).not.toContain('other-organization-result');
-        expect(response.payload).not.toContain('overall_feedback');
-        expect(harness.providerCalls).toBe(1);
-        expect(record).not.toHaveBeenCalled();
-        const held = harness.ownership.holds(kind, 'other-organization-result');
-        expect(held).toBe(false);
+        expect(harness.ownership.holds(kind, FOREIGN_RESULT_ID)).toBe(false);
         expect(harness.meteringFinalized).toEqual([
           expect.objectContaining({
             operation,
@@ -100,7 +89,6 @@ describe('Speaking v2 HTTP flow', () => {
             errorCode: 'AI_SERVICE_CONTRACT_VIOLATION',
           }),
         ]);
-        record.mockRestore();
       });
 
       it('refuses an unowned ID before asking the provider', async () => {
