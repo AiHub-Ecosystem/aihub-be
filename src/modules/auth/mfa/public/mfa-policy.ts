@@ -1,1 +1,1 @@
-export { matchingTotpStep } from '@/modules/auth/mfa/application/mfa-policy';
+export { isTotpStepAccepted } from '@/modules/auth/mfa/application/mfa-policy';

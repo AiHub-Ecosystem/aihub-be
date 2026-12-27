@@ -1,13 +1,12 @@
 import { internalError } from '@/common/errors/app-error';
 import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import { isTotpStepAccepted } from '@/modules/auth/mfa/public/mfa-policy';
 import {
   type AuthSqlClient,
   authDatabaseNow,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
-
-const TOTP_STEP_MS = 30_000;
 
 declare const admitted: unique symbol;
 
@@ -128,8 +127,7 @@ export async function claimTotpStep(
     [factorId, userId],
   );
   if (factors.length === 0) return false;
-  const now = await authDatabaseNow(transaction);
-  if (Math.abs(Math.floor(now.getTime() / TOTP_STEP_MS) - step) > 1) {
+  if (!isTotpStepAccepted(step, await authDatabaseNow(transaction))) {
     return false;
   }
   const counter = BigInt(step);

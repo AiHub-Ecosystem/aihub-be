@@ -30,7 +30,10 @@ export interface BindWebSessionProofKeyInput {
 
 export interface RenewWebSessionInput {
   readonly tokenHash: string;
-  /** Request-time sample for in-memory adapters; durable adapters sample after locking. */
+  /**
+   * Request-time sample. A durable adapter uses it only to skip a renewal that
+   * is not due; it decides the renewal from a clock sampled after locking.
+   */
   readonly now: Date;
   readonly ttlMs: number;
   readonly renewalIntervalMs: number;
@@ -47,10 +50,11 @@ export interface RevokeWebSessionInput {
  * `findExchangeableWebSession` answers only for a row that is neither revoked
  * nor expired, so an exchange never decides expiry for itself.
  *
- * `renewWebSession` locks the session before sampling database time, then
- * applies the forward-only sliding expiry and hourly throttle. A row that is
- * revoked, expired, renewed inside the throttle, or already expires later is
- * reported as not renewed.
+ * `renewWebSession` leaves a session renewed inside the throttle unlocked.
+ * Otherwise it locks the session before sampling database time, then applies the
+ * forward-only sliding expiry and hourly throttle. A row that is revoked,
+ * expired, renewed inside the throttle, or already expires later is reported as
+ * not renewed.
  *
  * Per-session revocation is idempotent. Account-wide revocation belongs to
  * the password-reset transaction, not to this port.

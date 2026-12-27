@@ -48,7 +48,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
         factorId: FACTOR_ID,
         userId: USER_ID,
         email: EMAIL,
-        totpStep: 100,
+        totpStep: TOTP_STEP,
         recoveryCodeHashes: ['b'.repeat(64)],
         emailDelivery: notification(),
         now: NOW,
@@ -63,6 +63,32 @@ describe('PostgresAuthMfaRepository Security journal', () => {
         state: {},
       }),
     ]);
+  });
+
+  it('does not enable a factor when the code leaves its window before the locks are held', async () => {
+    const prisma = new ScriptedPrisma();
+    prisma.inside = [
+      [{ status: 'active' }],
+      [{ factor_id: FACTOR_ID }],
+      { canonicalEmail: EMAIL },
+    ];
+
+    await expect(
+      repositoryOver(prisma.client()).confirmFactor({
+        factorId: FACTOR_ID,
+        userId: USER_ID,
+        email: EMAIL,
+        totpStep: TOTP_STEP - 2,
+        recoveryCodeHashes: ['b'.repeat(64)],
+        emailDelivery: notification(),
+        now: NOW,
+      }),
+    ).resolves.toBe(false);
+
+    expect(
+      prisma.statements.some(({ name }) => name === 'userMfaFactor.updateMany'),
+    ).toBe(false);
+    expect(securityJournalWrites(prisma)).toHaveLength(0);
   });
 
   it('writes mfa.factor_removed with only the User Account id', async () => {
@@ -162,7 +188,7 @@ describe('PostgresAuthMfaRepository Security journal', () => {
         factorId: FACTOR_ID,
         userId: USER_ID,
         email: EMAIL,
-        totpStep: 100,
+        totpStep: TOTP_STEP,
         recoveryCodeHashes: ['b'.repeat(64)],
         emailDelivery: notification(),
         now: NOW,

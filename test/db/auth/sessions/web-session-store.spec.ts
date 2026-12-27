@@ -441,6 +441,28 @@ describe('renewing one Web Session concurrently on PostgreSQL', () => {
     }
   });
 
+  it('answers a throttled renewal without waiting for the row lock', async () => {
+    const userId = await seedAccount();
+    const now = new Date();
+    const hash = await createWebSession(userId, {
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + DAY),
+    });
+    const { connection: holder } = await beginLockHolderTransaction();
+    try {
+      await holder.query(
+        'SELECT id FROM web_sessions WHERE token_hash = $1 FOR UPDATE',
+        [hash],
+      );
+
+      await expect(
+        webSessions.renewWebSession(renewalInput(hash, now)),
+      ).resolves.toBe(false);
+    } finally {
+      holder.release(true);
+    }
+  });
+
   it('refuses renewal when the locked session has expired before the row lock is released', async () => {
     const userId = await seedAccount();
     const expiresAt = new Date(Date.now() + 500);

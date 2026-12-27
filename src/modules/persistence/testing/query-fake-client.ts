@@ -225,7 +225,7 @@ export class ScriptedPrisma {
             return async (text: string, ...values: unknown[]) => {
               if (
                 property === '$queryRawUnsafe' &&
-                text.includes('clock_timestamp()')
+                text === 'SELECT clock_timestamp() AS now'
               ) {
                 this.statements.push({
                   name: text,

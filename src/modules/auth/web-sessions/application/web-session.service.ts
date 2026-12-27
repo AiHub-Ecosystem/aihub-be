@@ -251,7 +251,9 @@ export class WebSessionService implements WebSessionServicePort {
       await this.enforceExchangeFailureLimits(tokenHash, endUserIp);
       throw invalidWebSession();
     }
-    if (issued.proofKeyJkt !== undefined) {
+    // A bound key never changes and was just checked, so only an unbound session
+    // pays for the locking claim.
+    if (sessionProofKeyJkt === undefined && issued.proofKeyJkt !== undefined) {
       try {
         await this.webSessions.bindWebSessionProofKey({
           tokenHash,

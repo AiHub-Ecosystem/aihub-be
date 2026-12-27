@@ -101,8 +101,24 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
   /**
    * Samples the database clock after locking the row, then applies the
    * forward-only sliding expiry and hourly write throttle in the transaction.
+   *
+   * Nearly every exchange falls inside the throttle, so one plain read skips the
+   * lock for it. The read decides nothing else: `last_renewed_at` only moves
+   * forward, so a skipped renewal is at worst left to the next exchange.
    */
   async renewWebSession(input: RenewWebSessionInput): Promise<boolean> {
+    const due = await this.client.webSession.findFirst({
+      where: {
+        tokenHash: input.tokenHash,
+        revokedAt: null,
+        lastRenewedAt: {
+          lte: new Date(input.now.getTime() - input.renewalIntervalMs),
+        },
+      },
+      select: { id: true },
+    });
+    if (due === null) return false;
+
     return authTransaction(this.client, async (transaction) => {
       const rows = await authQueryRows<{ id: string }>(
         transaction,

@@ -347,7 +347,7 @@ describe('MFA session persistence on PostgreSQL', () => {
         factorId,
         userId,
         email: EMAIL,
-        totpStep: 100,
+        totpStep: Math.floor(Date.now() / 30_000),
         recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
         emailDelivery: notice,
         now: NOW,

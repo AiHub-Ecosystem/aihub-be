@@ -1,5 +1,5 @@
 import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
-import { matchingTotpStep } from '@/modules/auth/mfa/public/mfa-policy';
+import { matchingTotpStep } from '@/modules/auth/mfa/application/mfa-policy';
 import type { Prisma } from '@prisma-client/client';
 import { authorizeMfaSession } from './auth-mfa-session.guard';
 
