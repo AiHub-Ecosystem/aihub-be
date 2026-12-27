@@ -148,15 +148,8 @@ describe('runtime entrypoint failure reporting', () => {
     }
   });
 
-  // #2440: a dump capture reads a restored scratch copy, not a live tier, so
-  // only that exact CLI invocation skips the tier check. Everything else,
-  // including a dump check, keeps it.
-  it.each([
-    [['restore:evidence', '--capture', 'true', '--source', 'dump'], false],
-    [['restore:evidence', '--source', 'dump'], true],
-    [['restore:evidence', '--capture', 'true'], true],
-    [['quota:reconcile'], true],
-  ])('runs %j with the tier check skipped=%s', (args, tierCheckRuns) => {
+  /** Runs the entrypoint against stand-ins for the build, so no build is needed. */
+  function runCliTarget(args: readonly string[], mountsConfigured: string) {
     const directory = mkdtempSync(join(tmpdir(), 'aihub-entrypoint-tier-'));
     try {
       const entrypointDirectory = join(directory, 'scripts', 'runtime');
@@ -201,38 +194,42 @@ describe('runtime entrypoint failure reporting', () => {
           encoding: 'utf8',
           env: {
             ...process.env,
-            AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: 'true',
-            AIHUB_DEPLOY_DIR_CONFIGURED: 'true',
+            AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: mountsConfigured,
+            AIHUB_DEPLOY_DIR_CONFIGURED: mountsConfigured,
           },
         },
       );
 
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain('cli-target-ran');
-      expect(existsSync(tierLog)).toBe(tierCheckRuns);
+      return { ...result, tierChecked: existsSync(tierLog) };
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  }
+
+  // #2440: a dump capture reads a restored scratch copy, not a live tier, so
+  // only that exact CLI invocation skips the tier check. Everything else,
+  // including a dump check, keeps it.
+  it.each([
+    [['restore:evidence', '--capture', 'true', '--source', 'dump'], false],
+    [['restore:evidence', '--source', 'dump'], true],
+    [['restore:evidence', '--capture', 'true'], true],
+    [['quota:reconcile'], true],
+  ])('runs %j with the tier check skipped=%s', (args, tierCheckRuns) => {
+    const result = runCliTarget(args, 'true');
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('cli-target-ran');
+    expect(result.tierChecked).toBe(tierCheckRuns);
   });
 
   it('fails closed when an evidence service lacks its host mounts', () => {
-    const result = spawnSync(
-      process.execPath,
-      [ENTRYPOINT, 'scripts/cli/cli.mjs', 'quota:reconcile'],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          AIHUB_EVIDENCE_HOST_DIR_CONFIGURED: '',
-          AIHUB_DEPLOY_DIR_CONFIGURED: '',
-        },
-      },
-    );
+    const result = runCliTarget(['quota:reconcile'], '');
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(
       'restore:evidence requires AIHUB_EVIDENCE_HOST_DIR and AIHUB_DEPLOY_DIR',
     );
+    expect(result.stdout).not.toContain('cli-target-ran');
   });
 });
 
