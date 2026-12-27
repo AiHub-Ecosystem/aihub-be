@@ -1,3 +1,4 @@
+import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
 import { AppError } from '@/common/errors/app-error';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
@@ -33,6 +34,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { releaseWritingEmbedPermit } from './embed-session/writing-embed-concurrency-gate';
 
 /**
  * Only question-image reads declare this metadata; they spend a dedicated
@@ -71,6 +73,21 @@ export class WritingEmbedSessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const isGradeRoute =
+      request.routeOptions.url === WRITING_EMBED_SESSION_ROUTES.grades.path;
+    let authorized = false;
+    try {
+      authorized = await this.authorize(context, request);
+      return authorized;
+    } finally {
+      if (isGradeRoute && !authorized) releaseWritingEmbedPermit(request.raw);
+    }
+  }
+
+  private async authorize(
+    context: ExecutionContext,
+    request: AuthenticatedRequest,
+  ): Promise<boolean> {
     this.sessions.requireEnabled();
     const token = this.token(request.headers.authorization);
     const session =

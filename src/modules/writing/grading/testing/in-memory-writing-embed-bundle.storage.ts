@@ -1,5 +1,3 @@
-import { Readable } from 'node:stream';
-
 import type {
   WritingEmbedBundleObject,
   WritingEmbedBundleStoragePort,
@@ -32,7 +30,7 @@ export class InMemoryWritingEmbedBundleStorage
     const file = this.files.get(key);
     if (file === undefined) return Promise.resolve(undefined);
     return Promise.resolve({
-      body: Readable.from([file.body]),
+      body: Buffer.from(file.body, 'utf8'),
       ...(file.contentType === undefined
         ? {}
         : { contentType: file.contentType }),

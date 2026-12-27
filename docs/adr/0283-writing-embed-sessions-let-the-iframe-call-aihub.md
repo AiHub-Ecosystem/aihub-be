@@ -23,9 +23,10 @@
   reservation table that bounds grading without blocking learners after a crash.
 - Amended 2026-12-27 for [#2597](https://github.com/AiHub-Ecosystem/aihub-be/issues/2597): the owner allowed the iframe image route to read single-segment 16-character lowercase hex chart keys from the shared public `ielts-task1` bucket in both Environments (decision 14).
 - Amended 2026-12-27 for [#2647](https://github.com/AiHub-Ecosystem/aihub-be/issues/2647): question-image reads leave the 30-RPM session limit, the Organization's `rate_limit_rpm`, and the shared 120-RPM Sandbox embed counter; they use a dedicated 120-RPM per-session limit in both Environments (decisions 12 and 14).
+- Amended 2026-12-27 for [#2653](https://github.com/AiHub-Ecosystem/aihub-be/issues/2653): each process caches immutable pinned bundle files (including `index.html`) in memory and places a bounded FIFO concurrency gate in front of `/embed/` requests while keeping ADR-0149's shared-client bulkheads fail-fast (decision 19).
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
-- Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
+- Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0149](0149-process-local-bulkheads-for-ai-and-object-storage.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
 
 ## Context
 
@@ -202,6 +203,71 @@ token. The second remains true, so this record limits what the credential can do
 18. **The relay mode stays supported.** A partner that serves the iframe under its
     own domain (ADR-0254 decision 30) uses the relay mode; session URLs name the
     AIHUB host only.
+
+### Burst protection for classroom opens
+
+19. **Bundle cache and `/embed/` FIFO gate (#2653).** A classroom opening the
+    iframe together creates a short, legitimate spike that exceeds the runtime
+    PostgreSQL pool (10 connections per process) and the
+    shared SeaweedFS S3 bulkhead (16 commands per process, ADR-0149). Those
+    shared clients stay fail-fast and keep their existing limits so a stalled
+    dependency cannot take down the process and other API routes keep their
+    share. Two process-local protections sit above them for `/embed/` traffic:
+
+    - **Bundle memory cache.** Because `AIHUB_WRITING_EMBED_BUNDLE_VERSION` is
+      pinned per process and published files under
+      `embed/writing-micro/<version>/` are immutable (ADR-0254 decision 26),
+      `S3WritingEmbedBundleStorage` caches complete file bytes (including
+      `index.html`) in a bounded LRU map (`maxEntries: 64`,
+      `maxFileBytes: 4 MiB`, `maxTotalBytes: 16 MiB`). Concurrent first reads
+      of the same key share one `Singleflight` request with its own `10 s`
+      deadline, so one caller's disconnect neither cancels nor poisons the
+      shared read. Missing objects (`NoSuchKey`, `NoSuchBucket`, or missing
+      response body) and failed or truncated reads are never cached. Files whose
+      `Content-Length` exceeds `maxFileBytes` are returned as bytes without
+      entering the cache.
+    - **Bounded FIFO gate.** Unlike ADR-0149's fail-fast shared-client
+      bulkheads, waiting briefly at the `/embed/` boundary is right because a
+      classroom open is short-lived, self-limiting traffic that finishes inside
+      a few seconds once smoothed. Sandbox measurements at six concurrent
+      requests (including about `48 ms` client round trip) gave p50 `129 ms` and
+      `39/s` for the entry page, `108 ms` and `54/s` for exercise reads, and
+      `213 ms` and `25/s` for question images (`165 ms` server time). Each
+      process allows `8` concurrent gated requests (leaving `2` of `10`
+      PostgreSQL connections and `8` of `16` S3 commands free for other API
+      routes), queues at most `392` waiters in FIFO order, and waits at most
+      `7 s`. The `8 + 392` in-flight bound matches nginx's `/embed/`
+      `limit_conn 400`; a 40-learner class uses 480 gated requests across its
+      entry, exercise, and image phases, with 400 images in the largest phase.
+      The 7-second wait is under the iframe's `15 s` client timeout and leaves
+      about `3 s` of the `10 s` `attempts` and `questionImage` route deadlines;
+      it also exceeds PostgreSQL's `4 s` `statement_timeout` and accounts for
+      the S3 client's `5 s` response-header bound.
+    - **Where the gate runs.** A Fastify `onRequest` hook acquires the place
+      before body parsing, `WritingEmbedSessionGuard`, and controller database
+      reads on the entry page (including trailing-slash and traversal paths that
+      fall through to `serveEntry`), exercise read, attempt submit, and question
+      image routes. Bundle asset files skip the gate and serve bytes straight
+      from memory. `POST /embed/writing-micro/v1/session/grades` acquires in
+      `onRequest`; the place covers the guard and the short pre-dispatch
+      snapshot/idempotency/reservation reads. The grade controller releases it
+      in the pipeline's `beforeDispatch` hook, immediately before the AI Service
+      call (up to `20 s`), and in its `finally` path for replays or earlier
+      errors. Post-AI completion writes remain bounded by the Organization's
+      rate/concurrency limits and `GradedPipelineEngine`.
+    - **Refusal, release, shedding, and drain.** A full queue, expired wait,
+      or shutdown drain returns retryable `503 SERVICE_OVERLOADED` with
+      `Retry-After` and jittered `retry_after_ms` (`outageRetryAfterMs()`) in
+      the standard error envelope, recorded with `localRefusal: true`; no new
+      error code is added. A waiting caller leaves the queue immediately on
+      client disconnect, and a held place is released exactly once across
+      normal response, error, guard refusal, abort, socket close, and lifecycle
+      timeout. Because `/embed/` routes resolve to tier `critical` in
+      `requestTierOf`, process-pressure and load-shedding hooks do not refuse
+      them; this gate bounds their concurrency instead. During graceful drain
+      (`preClose` and `isShuttingDown()`), queued waiters reject immediately
+      with `503 SERVICE_OVERLOADED` and new arrivals fail fast so the draining
+      slot exits promptly.
 
 ## Rollout
 

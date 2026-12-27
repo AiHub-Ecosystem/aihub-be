@@ -190,6 +190,7 @@ function guardHarness(
   const request = {
     headers: { authorization: `Bearer ${token}` },
     ip: '127.0.0.1',
+    routeOptions: { url: '/embed/writing-micro/v1/session/exercise' },
   };
   return { guard, request, sessions, authenticator, configs, fence, limiter };
 }
@@ -784,7 +785,11 @@ describe('Writing embed session route and guard', () => {
     const queryOnly = guardHarness();
     await expect(
       queryOnly.guard.canActivate(
-        contextFor({ headers: {}, query: { token } }),
+        contextFor({
+          headers: {},
+          query: { token },
+          routeOptions: { url: '/embed/writing-micro/v1/session/exercise' },
+        }),
       ),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(queryOnly.sessions.find).not.toHaveBeenCalled();
