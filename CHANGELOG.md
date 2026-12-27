@@ -9,6 +9,14 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.40.2] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/embed-sessions` is no longer marked as Sandbox-only.
+  Request and response shapes are unchanged. The description also states that
+  the `exercise_id` form ignores `Idempotency-Key` (#2598, ADR-0283).
+
 ## [2.40.1] - Unreleased
 
 ### Changed

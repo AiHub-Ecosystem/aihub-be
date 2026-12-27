@@ -2000,7 +2000,7 @@ page. That flow is called **session mode**. If you serve the iframe under your
 own domain or want every browser call to pass through your backend, use the
 [advanced `postMessage` relay mode](#advanced-postmessage-relay-mode).
 
-Session mode is available in Sandbox only for now.
+Session mode is available in Sandbox and in Production.
 
 ### Writing embed quick start
 
@@ -2163,7 +2163,7 @@ message as proof of a score or completed attempt.
 | Limits    | Max **20** registered origins per Organization and Environment. Session calls: **30 req/min per session** across exercise load, attempt submit, and grade; **120 req/min per session** dedicated to question images (both Environments, separate from the 30 req/min limit, Organization `rate_limit_rpm`, and Sandbox 120 req/min key bucket). Per exercise across all sessions: **5 provider grades per question per rolling 24 hours** and **20 attempts per rolling 24 hours** (replays excluded). |
 | Content   | Iframe load returns up to the **20** newest attempt summaries (history route supports up to 200 per page). Answer limits: **1,500** chars (`short_writing`), **4,000** chars (`long_writing`), **2,000** chars (objective). Request bodies: max **256 KiB**. Question images: JPEG, PNG, or WebP, max **10 MiB**. `reference.image_url` (Task 1 only): max **2,048** chars, HTTPS port 443 on `https://s3.wispace.app` only.                                                                           |
 | Timeouts  | Backend `POST /v2/ielts/writing/embed-sessions`: **45 s** (use at least 60 s client timeout). Iframe client timeouts: **15 s** for exercise load, attempt submit (backend **10 s**), and question images; **25 s** for writing grading (backend **20 s**).                                                                                                                                                                                                                                             |
-| Sandbox   | Backend calls work on `https://api.aihubproduction.com` with your Sandbox key. Because iframe calls carry no API key, Sandbox `iframe_url` values use `https://sandbox.aihubproduction.com` (Production will use `https://api.aihubproduction.com`). In Sandbox, session creation and grading keep the **5 req/min per API key** cap; exercise loads and attempt submits share a separate **120 req/min per creating API key** bucket across its sessions.                                             |
+| Sandbox   | Backend calls work on `https://api.aihubproduction.com` with your Sandbox key. Because iframe calls carry no API key, Sandbox `iframe_url` values use `https://sandbox.aihubproduction.com` (Production uses `https://api.aihubproduction.com`). In Sandbox, session creation and grading keep the **5 req/min per API key** cap; exercise loads and attempt submits share a separate **120 req/min per creating API key** bucket across its sessions.                                                 |
 | Same-host | Session mode only runs on AIHUB's host. If you reverse-proxy the iframe under your own domain, use [relay mode](#advanced-postmessage-relay-mode).                                                                                                                                                                                                                                                                                                                                                     |
 
 In Sandbox, creating a new exercise and grading from the iframe each use one
