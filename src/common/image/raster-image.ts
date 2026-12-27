@@ -126,7 +126,11 @@ function withinPixelLimit(
   );
 }
 
-function hasCompleteContainer(
+/**
+ * Checks container framing and format signature for JPEG, PNG, and WebP without
+ * decoding pixels. Shared by upload sanitization and embed-session image reads.
+ */
+export function hasCompleteRasterImageContainer(
   contentType: RasterImageContentType,
   bytes: Uint8Array,
 ): boolean {
@@ -187,7 +191,7 @@ export async function sanitizeRasterImage(input: {
   if (
     input.bytes.byteLength < 1 ||
     input.bytes.byteLength > input.maxBytes ||
-    !hasCompleteContainer(input.contentType, input.bytes)
+    !hasCompleteRasterImageContainer(input.contentType, input.bytes)
   ) {
     return undefined;
   }

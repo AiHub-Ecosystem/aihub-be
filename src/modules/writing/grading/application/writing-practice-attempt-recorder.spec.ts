@@ -683,16 +683,21 @@ describe('WritingPracticeAttemptRecorder', () => {
     expect(attempts.attemptCount).toBe(22);
   });
 
-  it('rejects non-objective and vanished exercises for embed sessions without storing', async () => {
+  it('accepts writing exercises and rejects vanished exercises for embed sessions', async () => {
     const writing = setup('short_writing');
-    await expect(
-      writing.service.execute({
-        ...submission({ answers: { '1': 'text' } }),
-        idempotencyKey: 'short-writing-session',
-        embedSession: true,
-      }),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(writing.attempts.attemptCount).toBe(0);
+    const recorded = await writing.service.execute({
+      ...submission({ answers: { '1': 'text' } }),
+      idempotencyKey: 'short-writing-session',
+      embedSession: true,
+    });
+    expect(recorded).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+    });
+    expect(
+      writing.attempts.attemptById(recorded.attempt_id)?.fromEmbedSession,
+    ).toBe(true);
 
     const vanished = setup();
     vanished.attempts.markSessionExerciseMissing(EXERCISE_ID);

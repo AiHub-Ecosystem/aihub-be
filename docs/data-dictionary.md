@@ -52,11 +52,12 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 18      |
 | WritingChartRevocationAudit         | writing     | 10      |
-| WritingPracticeExercise             | writing     | 13      |
+| WritingPracticeExercise             | writing     | 14      |
 | WritingPracticeAttempt              | writing     | 17      |
 | WritingPracticeGrade                | writing     | 14      |
 | WritingEmbedConfig                  | writing     | 6       |
 | WritingEmbedSession                 | writing     | 11      |
+| WritingEmbedGradeReservation        | writing     | 11      |
 | UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
 | UserAccount                         | auth        | 28      |
@@ -844,21 +845,22 @@ Owner: `writing`
 
 Owner: `writing`
 
-| Column         | Type                     | Attributes                                            |
-| -------------- | ------------------------ | ----------------------------------------------------- |
-| exerciseId     | String                   | @id @map("exercise_id")                               |
-| environment    | String                   |                                                       |
-| organizationId | String                   | @map("organization_id")                               |
-| endUserId      | String                   | @map("end_user_id")                                   |
-| sessionId      | String?                  | @map("session_id")                                    |
-| exerciseIndex  | Int?                     | @map("exercise_index")                                |
-| meta           | Json                     |                                                       |
-| exercise       | Json                     |                                                       |
-| plannedTypes   | Json                     | @map("planned_types")                                 |
-| createdAt      | DateTime                 | @default(now()) @map("created_at") @db.Timestamptz(6) |
-| attempts       | WritingPracticeAttempt[] |                                                       |
-| grades         | WritingPracticeGrade[]   |                                                       |
-| embedSessions  | WritingEmbedSession[]    |                                                       |
+| Column                 | Type                           | Attributes                                            |
+| ---------------------- | ------------------------------ | ----------------------------------------------------- |
+| exerciseId             | String                         | @id @map("exercise_id")                               |
+| environment            | String                         |                                                       |
+| organizationId         | String                         | @map("organization_id")                               |
+| endUserId              | String                         | @map("end_user_id")                                   |
+| sessionId              | String?                        | @map("session_id")                                    |
+| exerciseIndex          | Int?                           | @map("exercise_index")                                |
+| meta                   | Json                           |                                                       |
+| exercise               | Json                           |                                                       |
+| plannedTypes           | Json                           | @map("planned_types")                                 |
+| createdAt              | DateTime                       | @default(now()) @map("created_at") @db.Timestamptz(6) |
+| attempts               | WritingPracticeAttempt[]       |                                                       |
+| grades                 | WritingPracticeGrade[]         |                                                       |
+| embedSessions          | WritingEmbedSession[]          |                                                       |
+| embedGradeReservations | WritingEmbedGradeReservation[] |                                                       |
 
 ## WritingPracticeAttempt
 
@@ -935,6 +937,24 @@ Owner: `writing`
 | parentOrigin   | String                  | @map("parent_origin")                                                                            |
 | expiresAt      | DateTime                | @map("expires_at") @db.Timestamptz(6)                                                            |
 | createdAt      | DateTime                | @default(now()) @map("created_at") @db.Timestamptz(6)                                            |
+
+## WritingEmbedGradeReservation
+
+Owner: `writing`
+
+| Column         | Type                    | Attributes                                                                                       |
+| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| reservationId  | String                  | @id @map("reservation_id")                                                                       |
+| exerciseId     | String                  | @map("exercise_id")                                                                              |
+| exercise       | WritingPracticeExercise | @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction) |
+| environment    | String                  |                                                                                                  |
+| organizationId | String                  | @map("organization_id")                                                                          |
+| endUserId      | String                  | @map("end_user_id")                                                                              |
+| questionNo     | Int                     | @map("question_no")                                                                              |
+| state          | String                  |                                                                                                  |
+| reservedAt     | DateTime                | @map("reserved_at") @db.Timestamptz(6)                                                           |
+| expiresAt      | DateTime                | @map("expires_at") @db.Timestamptz(6)                                                            |
+| consumedAt     | DateTime?               | @map("consumed_at") @db.Timestamptz(6)                                                           |
 
 ## UsageRecord
 

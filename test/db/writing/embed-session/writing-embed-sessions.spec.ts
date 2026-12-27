@@ -6,7 +6,7 @@ import {
   createEmbedSessionDbHarness,
   rawEmbedToken,
   seedGapFillingExercise,
-} from '../../support/writing/writing-embed-sessions-db.spec-support';
+} from '../../../support/writing/writing-embed-sessions-db.spec-support';
 
 const OWNERS = {
   production: {

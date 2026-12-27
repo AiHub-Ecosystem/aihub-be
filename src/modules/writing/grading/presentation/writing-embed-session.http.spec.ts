@@ -24,6 +24,7 @@ import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-fi
 import { writeRequestCompletion } from '@/modules/metering/public/http-hooks';
 import { METERING_FINALIZER } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { END_USER_ERASURE_FENCE } from '@/modules/privacy/public/end-user-erasure-fence';
+import { WritingEmbedChartImage } from '@/modules/writing/grading/application/embed-session/writing-embed-chart-image';
 import type { WritingEmbedSession } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
@@ -36,6 +37,7 @@ import {
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
+import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
@@ -235,6 +237,13 @@ describe('Writing embed session route and guard', () => {
           useValue: { hooksFor: jest.fn() },
         },
         { provide: RATE_LIMITER, useValue: rateLimiter },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
       ],
     })
       .overrideGuard(ApiKeyGuard)
@@ -500,8 +509,24 @@ describe('Writing embed session route and guard', () => {
         return true;
       },
     };
+    const images = {
+      getQuestionImage: jest.fn(async () => ({
+        contentType: 'image/png' as const,
+        bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      })),
+      notFound: () =>
+        new AppError({
+          code: 'NOT_FOUND',
+          message: 'Writing embed question image was not found',
+          retryable: false,
+        }),
+    };
     const moduleBuilder = Test.createTestingModule({
-      controllers: [WritingEmbedController, WritingEmbedSessionController],
+      controllers: [
+        WritingEmbedController,
+        WritingEmbedSessionController,
+        WritingEmbedSessionImageController,
+      ],
       providers: [
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: configuration },
         { provide: WRITING_EMBED_BUNDLE_STORAGE, useValue: bundle },
@@ -513,6 +538,7 @@ describe('Writing embed session route and guard', () => {
           useValue: { findByEmbedId: jest.fn(async () => embed) },
         },
         { provide: WritingEmbedSessions, useValue: service },
+        { provide: WritingEmbedChartImage, useValue: images },
       ],
     })
       .overrideGuard(WritingEmbedSessionGuard)
@@ -530,6 +556,30 @@ describe('Writing embed session route and guard', () => {
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.body).toContain(`"exercise_id":"${session.exerciseId}"`);
       expect(service.learnerView).toHaveBeenCalledWith(session);
+      expect(bundle.open).not.toHaveBeenCalled();
+      expect(guardOrder).toEqual(['session', 'organization']);
+      expect(organizationLimiter.consume).toHaveBeenCalledWith({
+        organizationId: session.organizationId,
+        apiKeyId: key.apiKeyId,
+        rateLimitRpm: key.rateLimitRpm,
+        sandboxRateLimitRpm: 120,
+        sandboxBucket: 'embed',
+      });
+      guardOrder.length = 0;
+      organizationLimiter.consume.mockClear();
+      const imageResponse = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/questions/1/image',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(imageResponse.statusCode).toBe(200);
+      expect(imageResponse.headers['cache-control']).toBe('no-store');
+      expect(imageResponse.headers['content-type']).toBe('image/png');
+      expect(images.getQuestionImage).toHaveBeenCalledWith(
+        session,
+        1,
+        expect.any(AbortSignal),
+      );
       expect(bundle.open).not.toHaveBeenCalled();
       expect(guardOrder).toEqual(['session', 'organization']);
       expect(organizationLimiter.consume).toHaveBeenCalledWith({

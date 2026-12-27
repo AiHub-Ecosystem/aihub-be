@@ -1936,19 +1936,40 @@ only for the initial rollout, off by default), call
 `POST /v2/ielts/writing/embed-sessions` with either a retained `exercise_id` or
 new-exercise inputs (`topic`, `writing_task`, `criterion`, `error_code`, and
 optional `reference` with `image_url` limited to `https://s3.wispace.app`) and
-an `Idempotency-Key` (required for new exercises, optional for `exercise_id`);
-because the provider chooses the exercise type and AIHUB cannot limit it, the
-new-exercise form can generate, meter, and retain a `short_writing` or
-`long_writing` exercise whose session is refused until writing grading in the
-iframe ships (#2596), so Production stays off until then.
+an `Idempotency-Key` (required for new exercises, optional for `exercise_id`).
+Both forms support objective, `short_writing`, and `long_writing` exercises;
+`sample_answer`, `ai_grading_rubric`, `correct`, `explanation`, and `note` are
+never sent to the browser.
+
+In session mode, learners grade `short_writing` and `long_writing` questions
+through `POST /embed/writing-micro/v1/session/grades` with an `Idempotency-Key`
+and `{ "question_no", "user_answer" }`. Owner and exercise always come from
+the session token. Grading uses the creating Organization's quota, billing, and
+rate limits; across all sessions for one exercise, at most five provider grades
+per question are accepted in any rolling 24 hours (`429 RATE_LIMITED` with
+`Retry-After`), excluding replays and unbilled failures. Attempt summaries in
+session responses return `{ correct_count, total }` for objective exercises,
+`{ aggregate }` (1 to 10, one decimal) for verified writing attempts, and
+`null` for unverified writing attempts.
 
 In Sandbox, creating an iframe session with your API key remains limited to 5
-requests per minute per key. The iframe's exercise-read and attempt-submit
-calls use the session token and share a separate limit of 120 requests per
-minute per creating API key across all its sessions; each session is also
-limited to 30 requests per minute. Both kinds of calls still use the
-Organization's `rate_limit_rpm`. A refused request returns `429 RATE_LIMITED`
-with `Retry-After`. Production limits are unchanged.
+requests per minute per key. The iframe's exercise-read, attempt-submit, and
+question-image calls use the session token and share a separate limit of 120
+requests per minute per creating API key across all its sessions; each session
+is also limited to 30 requests per minute. Session grading calls keep the
+creating API key's 5-request-per-minute Sandbox cap because they reach an AI
+provider. Both kinds of calls still use the Organization's `rate_limit_rpm`. A
+refused request returns `429 RATE_LIMITED` with `Retry-After`. Production limits
+are unchanged.
+
+In session mode, the learner view reports `has_image` instead of exposing the
+stored `question_image` URL. The iframe loads question images from
+`GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
+session token; AIHUB reads only by object key (no external host fetch), serving
+non-revoked charts from its own chart bucket for that Environment and
+single-segment 16-character lowercase hex chart keys from the shared public
+`ielts-task1` bucket (including the documented sample chart), and returning
+`404` for everything else.
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that

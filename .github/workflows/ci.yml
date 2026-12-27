@@ -425,7 +425,7 @@ jobs:
 
       - name: Check public API compatibility
         if: steps.base.outputs.bootstrap != 'true'
-        run: bun run check:api-compatibility -- base-contract . CHANGELOG.md
+        run: bun run check:api-compatibility -- --released-baseline base-contract . CHANGELOG.md
 
   test:
     name: Unit tests
