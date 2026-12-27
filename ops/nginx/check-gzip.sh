@@ -39,12 +39,48 @@ for config in aihub-api.conf sandbox.conf; do
       exit 1
     fi
   done
-  for zone in 'rate=600r/m;' 'rate=30r/m;'; do
+  for zone in 'rate=600r/m;' 'rate=30r/m;' 'rate=7200r/m;'; do
     if ! grep -Fq "$zone" "$repo_root/ops/nginx/$config"; then
-      printf '%s must define its %s edge zone (#455).\n' "$config" "$zone" >&2
+      printf '%s must define its %s edge zone (#455, #2598).\n' "$config" "$zone" >&2
       exit 1
     fi
   done
+  # /embed/ must use its own request-rate and connection zones instead of the
+  # shared API or auth ones (ADR-0283, #2598).
+  expected_req_zone='aihub_embed_by_tier'
+  expected_conn_zone='aihub_embed_conn_by_tier'
+  expected_zone_key='$aihub_api_tier$binary_remote_addr'
+  if [[ "$config" == sandbox.conf ]]; then
+    expected_req_zone='aihub_sandbox_embed'
+    expected_conn_zone='aihub_sandbox_embed_conn'
+    expected_zone_key='$binary_remote_addr'
+  fi
+  if ! grep -Fq "limit_req_zone $expected_zone_key zone=${expected_req_zone}:10m rate=7200r/m;" "$repo_root/ops/nginx/$config"; then
+    printf '%s must key %s by %s at rate=7200r/m (#2598).\n' "$config" "$expected_req_zone" "$expected_zone_key" >&2
+    exit 1
+  fi
+  if ! grep -Fq "limit_conn_zone $expected_zone_key zone=${expected_conn_zone}:10m;" "$repo_root/ops/nginx/$config"; then
+    printf '%s must key %s by %s (#2598).\n' "$config" "$expected_conn_zone" "$expected_zone_key" >&2
+    exit 1
+  fi
+  embed_block="$(awk '
+    /^[[:space:]]*location \^~ \/embed\/ \{[[:space:]]*$/ { in_block = 1; found = 1; next }
+    in_block && /^[[:space:]]*\}[[:space:]]*$/ { in_block = 0; next }
+    in_block { print }
+    END { if (!found || in_block) exit 1 }
+  ' "$repo_root/ops/nginx/$config")" || {
+    printf '%s must define location ^~ /embed/ (#2598).\n' "$config" >&2
+    exit 1
+  }
+  if ! grep -Fq "limit_req zone=$expected_req_zone burst=1200 nodelay;" <<<"$embed_block" ||
+     ! grep -Fq "limit_conn $expected_conn_zone 400;" <<<"$embed_block"; then
+    printf '%s /embed/ location must set its own limit_req and limit_conn zones (#2598).\n' "$config" >&2
+    exit 1
+  fi
+  if grep -Eq 'add_header|error_page' <<<"$embed_block"; then
+    printf '%s /embed/ location must inherit add_header and error_page (#2598).\n' "$config" >&2
+    exit 1
+  fi
 done
 
 sed "s#/var/log/aihub-access.log#$tmp/aihub-access.log#g" \
@@ -145,6 +181,7 @@ node -e '
         realIp: headers["x-real-ip"] ?? null,
         forwardedFor: headers["x-forwarded-for"] ?? null,
         forwardedProto: headers["x-forwarded-proto"] ?? null,
+        hasAuthorization: Boolean(headers.authorization),
         bodyLength: total - headerEnd - 4,
       })}\n`);
       if (url === "/v1/%E0%A4%A") {
@@ -578,3 +615,119 @@ node -e '
     throw new Error(`flood reached the upstream ${reachedUpstream.length} times; the second address was not served`);
   }
 ' "$tmp/upstream-headers.jsonl" "$tmp/aihub-access.log"
+
+# Dedicated /embed/ edge limits (#2598): send 160 rapid requests (> shared API
+# burst of 120) from one client address on both virtual hosts; every request
+# must succeed, HSTS and proxy headers must inherit/match, /health from the
+# same address must still succeed (proving the shared API zone was not spent),
+# and the Authorization token must be forwarded without reaching the access log.
+node - "$tmp" <<'NODE'
+const { request } = require('node:http');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+const tmp = process.argv[2];
+
+function send(port, path, headers) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: '127.0.0.1', port, path, method: 'GET', headers: { Connection: 'close', ...headers } },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
+      },
+    );
+    req.setTimeout(10000, () => req.destroy(new Error(`timeout on ${port}${path}`)));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function burst(port, path, headers, count) {
+  const results = [];
+  const batchSize = 15; // keep client+upstream sockets under worker_connections 64
+  for (let i = 0; i < count; i += batchSize) {
+    const batch = Array.from({ length: Math.min(batchSize, count - i) }, () => send(port, path, headers));
+    results.push(...(await Promise.all(batch)));
+  }
+  return results;
+}
+
+(async () => {
+  const sandboxToken = 'embed-sandbox-token-do-not-log';
+  const apiToken = 'embed-api-token-do-not-log';
+  const embedPath = '/embed/writing-micro/v1/session/exercise';
+
+  const sandboxResults = await burst(
+    18086,
+    embedPath,
+    {
+      Host: 'sandbox.aihubproduction.com',
+      'CF-Connecting-IP': '198.51.100.23',
+      Authorization: `Bearer ${sandboxToken}`,
+    },
+    160,
+  );
+  if (sandboxResults.some((res) => res.status !== 200)) {
+    throw new Error(`sandbox /embed/ burst failed: statuses=${JSON.stringify(sandboxResults.map((r) => r.status).filter((s) => s !== 200))}`);
+  }
+  if (sandboxResults[0].headers['strict-transport-security'] !== 'max-age=15552000') {
+    throw new Error('sandbox /embed/ response lost inherited HSTS header');
+  }
+  const sandboxHealth = await send(18086, '/health', {
+    Host: 'sandbox.aihubproduction.com',
+    'CF-Connecting-IP': '198.51.100.23',
+  });
+  if (sandboxHealth.status !== 200) {
+    throw new Error(`sandbox /health after /embed/ burst returned ${sandboxHealth.status}`);
+  }
+
+  const apiResults = await burst(
+    18080,
+    embedPath,
+    {
+      Host: 'api.aihubproduction.com',
+      'X-Forwarded-Host': 'sandbox.aihubproduction.com',
+      'Accept-Encoding': 'gzip',
+      Authorization: `Bearer ${apiToken}`,
+    },
+    160,
+  );
+  if (apiResults.some((res) => res.status !== 200)) {
+    throw new Error(`api /embed/ burst failed: statuses=${JSON.stringify(apiResults.map((r) => r.status).filter((s) => s !== 200))}`);
+  }
+  if (apiResults[0].headers['strict-transport-security'] !== 'max-age=15552000') {
+    throw new Error('api /embed/ response lost inherited HSTS header');
+  }
+  if (/gzip/i.test(apiResults[0].headers['content-encoding'] ?? '')) {
+    throw new Error('api /embed/ response unexpectedly enabled gzip');
+  }
+  const apiHealth = await send(18080, '/health', { Host: 'api.aihubproduction.com' });
+  if (apiHealth.status !== 200) {
+    throw new Error(`api /health after /embed/ burst returned ${apiHealth.status}`);
+  }
+
+  const upstream = readFileSync(join(tmp, 'upstream-headers.jsonl'), 'utf8')
+    .trim().split('\n').map((line) => JSON.parse(line));
+  const embedUpstream = upstream.filter((record) => record.url === embedPath);
+  if (embedUpstream.length !== 320 || embedUpstream.some((record) => !record.hasAuthorization)) {
+    throw new Error(`expected 320 /embed/ upstream requests carrying Authorization, got ${embedUpstream.length}`);
+  }
+  const apiEmbedUpstream = embedUpstream.filter((record) => record.host === 'api.aihubproduction.com');
+  if (apiEmbedUpstream.length !== 160 || apiEmbedUpstream.some((record) => record.forwardedHost !== 'api.aihubproduction.com')) {
+    throw new Error('api /embed/ requests did not keep server-level Host/X-Forwarded-Host headers');
+  }
+
+  const accessRaw = readFileSync(join(tmp, 'aihub-access.log'), 'utf8');
+  if (accessRaw.includes(sandboxToken) || accessRaw.includes(apiToken)) {
+    throw new Error('embed Authorization token reached the AIHUB access log');
+  }
+  const access = accessRaw.trim().split('\n').map((line) => JSON.parse(line));
+  if (access.filter((record) => record.path === embedPath && record.status === 200).length !== 320) {
+    throw new Error('expected 320 /embed/ 200 records in the AIHUB access log');
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+NODE

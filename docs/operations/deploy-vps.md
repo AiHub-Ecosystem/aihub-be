@@ -3140,7 +3140,10 @@ captured verdict fixture and no provider call. The app sets
 
 Each AIHUB server block also refuses per-address request floods at the edge
 (#455): a general zone well above the in-application per-user budgets, a
-stricter zone for the `/v1/auth/` prefix, 429 refusals in the application
+stricter zone for the `/v1/auth/` prefix, dedicated zones for the `/embed/`
+prefix (7200/min, burst 1200, 400 concurrent requests; ADR-0283, #2598) sized
+for 400 cold-cache learners behind one address so iframe traffic neither hits
+nor spends the shared API allowance, 429 refusals in the application
 error envelope, and upstream keepalive to the app. The zones, values, and
 reasoning live in `ops/nginx/aihub-api.conf` (mirrored in `sandbox.conf`) and
 are summarized in `ops/nginx/README.md`; refusals are visible as 429s in

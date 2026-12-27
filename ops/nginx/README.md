@@ -91,7 +91,12 @@ context — and the Sandbox values mirror the API values exactly. The API zone
 allows 600 requests/min sustained per address (burst 120, 20 concurrent
 connections); the `/v1/auth/` prefix, which carries the unauthenticated login,
 registration, verification, and password-recovery routes, takes the stricter
-auth zone (30/min, burst 20, 10 connections). The values sit well above the
+auth zone (30/min, burst 20, 10 connections); and the `/embed/` prefix, which
+serves the Writing iframe entry, bundle assets, and session routes (ADR-0283,
+#2598), takes its own zones (7200/min, burst 1200, 400 concurrent requests)
+sized for 400 cold-cache learners behind one school address opening an exercise
+within about two minutes with a class of 40 opening at once, so `/embed/` neither
+hits nor spends the shared API zones. The values sit well above the
 in-application budgets (120/min for one Bearer user; at most 20 login attempts
 per 5 minutes per address) because a customer's whole backend may sit behind
 one address; `aihub-api.conf` records the reasoning next to the zones. The API
