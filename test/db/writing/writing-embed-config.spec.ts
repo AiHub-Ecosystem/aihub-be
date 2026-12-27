@@ -372,10 +372,13 @@ describe('writing embed configurations (real Postgres)', () => {
   });
 
   it('records the signed-in manager as the audit actor', async () => {
+    // The journal is append-only and survives the cleanup between tests, so
+    // this test reads back its own origin only.
+    const origin = 'https://manager.example.com';
     await addManagerMembership('owner');
 
     const result = await repository.addOrigin({
-      ...mutation(ORIGIN),
+      ...mutation(origin),
       actorUserId: ACTOR_ID,
     });
 
@@ -399,13 +402,14 @@ describe('writing embed configurations (real Postgres)', () => {
       state: Record<string, unknown>;
     }>(
       `SELECT act, state FROM security_journal
-       WHERE organization_id = $1 AND act = 'writing_embed_origin.added'`,
-      [ORGANIZATION_ID],
+       WHERE organization_id = $1 AND act = 'writing_embed_origin.added'
+         AND state->>'origin' = $2`,
+      [ORGANIZATION_ID, origin],
     );
     expect(journal.rows).toHaveLength(1);
     expect(journal.rows[0]?.state).toMatchObject({
       environment: 'production',
-      origin: ORIGIN,
+      origin,
     });
   });
 
@@ -434,6 +438,9 @@ describe('writing embed configurations (real Postgres)', () => {
   );
 
   it('refuses an add that queues behind a committed manager demotion', async () => {
+    // The journal is append-only and survives the cleanup between tests, so
+    // this test reads back its own origin only.
+    const origin = 'https://demoted.example.com';
     await addManagerMembership('admin');
     const holder = await pool.connect();
     try {
@@ -451,7 +458,7 @@ describe('writing embed configurations (real Postgres)', () => {
         [ORGANIZATION_ID, ACTOR_ID],
       );
       const pending = repository.addOrigin({
-        ...mutation(ORIGIN),
+        ...mutation(origin),
         actorUserId: ACTOR_ID,
       });
       if (holderPid === undefined) throw new Error('missing PostgreSQL pid');
@@ -470,8 +477,9 @@ describe('writing embed configurations (real Postgres)', () => {
       expect(audits.rows).toHaveLength(0);
       const journal = await pool.query(
         `SELECT id FROM security_journal
-         WHERE organization_id = $1 AND act = 'writing_embed_origin.added'`,
-        [ORGANIZATION_ID],
+         WHERE organization_id = $1 AND act = 'writing_embed_origin.added'
+         AND state->>'origin' = $2`,
+        [ORGANIZATION_ID, origin],
       );
       expect(journal.rows).toHaveLength(0);
     } finally {
