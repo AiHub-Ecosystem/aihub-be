@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { FastifyReply } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
@@ -40,7 +41,7 @@ export async function resolveRequestUserIdentity(
         : { failureBudgetLimit: rateLimitRpm }),
     });
   }
-  if (start === undefined || environment !== 'production') {
+  if (start === undefined || environment !== AIHUB_ENVIRONMENT.production) {
     recordRejected('auth');
     throw userIdentityRequired();
   }

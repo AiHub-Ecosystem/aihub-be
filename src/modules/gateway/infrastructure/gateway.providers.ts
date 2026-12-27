@@ -41,6 +41,10 @@ import {
   type OperationDispatcherPort,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { INTERNAL_TOKEN_ISSUER } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
+import {
+  AI_SERVICE_RECOVERY_GATE,
+  type AiServiceRecoveryGatePort,
+} from '@/modules/gateway/dispatch/application/policy/ai-service-recovery-gate.port';
 import { DOWNSTREAM_RETRY_BUDGET } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import {
   WRITING_PRACTICE_ROUTING,
@@ -50,7 +54,9 @@ import { ConfiguredTokenIssuer } from '@/modules/gateway/dispatch/infrastructure
 import { createGuardedOperationDispatcher } from '@/modules/gateway/dispatch/infrastructure/gateway-operation-dispatcher.provider';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
+import { setBreakerRecoveryCoordinatorSource } from '@/modules/gateway/dispatch/infrastructure/protection/breaker-recovery-metrics';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
+import { RedisAiServiceRecoveryGate } from '@/modules/gateway/dispatch/infrastructure/protection/redis-ai-service-recovery-gate';
 import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/protection/redis-downstream-retry-budget';
 import {
   ADMISSION_GATE,
@@ -151,10 +157,27 @@ export const GATEWAY_PROVIDERS: Provider[] = [
     useValue: recordOperationSuspensionRefusal,
   },
   {
+    provide: AI_SERVICE_RECOVERY_GATE,
+    inject: [RUNTIME_CONNECTION_CONFIGURATION],
+    useFactory: (
+      connections: RuntimeConnectionConfigurationPort,
+    ): AiServiceRecoveryGatePort => {
+      const gate = new RedisAiServiceRecoveryGate(
+        connections.breakerRecoveryRedisUrl ?? '',
+        connections.aiServiceRecoveryPhases,
+      );
+      setBreakerRecoveryCoordinatorSource(async () =>
+        gate.readCoordinatorSnapshot(),
+      );
+      return gate;
+    },
+  },
+  {
     provide: DownstreamHttpClient,
     useFactory: (
       secretProvider: RuntimeSecretProvider,
       configuration: ConfigType<typeof appConfig>,
+      recoveryGate: AiServiceRecoveryGatePort,
     ): DownstreamHttpClient => {
       const secrets = secretProvider.getSnapshot();
       return new DownstreamHttpClient(
@@ -171,9 +194,12 @@ export const GATEWAY_PROVIDERS: Provider[] = [
             'x-secret-key': secrets.aiSpeaking.secretKey,
           },
         },
+        undefined,
+        undefined,
+        recoveryGate,
       );
     },
-    inject: [RUNTIME_SECRET_PROVIDER, appConfig.KEY],
+    inject: [RUNTIME_SECRET_PROVIDER, appConfig.KEY, AI_SERVICE_RECOVERY_GATE],
   },
   {
     provide: INTERNAL_TOKEN_ISSUER,
@@ -242,6 +268,7 @@ export const GATEWAY_PROVIDERS: Provider[] = [
           holdMs: configuration.AIHUB_PROCESS_PRESSURE_HOLD_MS,
         },
         configuration.AIHUB_PROCESS_PRESSURE_SAMPLE_MS,
+        configuration.AIHUB_PROCESS_PRESSURE_COUNT_ONLY,
       ),
     inject: [appConfig.KEY],
   },
@@ -251,8 +278,11 @@ export const GATEWAY_PROVIDERS: Provider[] = [
   },
   {
     provide: DownstreamCircuitBreakers,
-    useFactory: (): DownstreamCircuitBreakers =>
-      new DownstreamCircuitBreakers(),
+    useFactory: (
+      recoveryGate: AiServiceRecoveryGatePort,
+    ): DownstreamCircuitBreakers =>
+      new DownstreamCircuitBreakers(undefined, recoveryGate),
+    inject: [AI_SERVICE_RECOVERY_GATE],
   },
   {
     provide: WRITING_PRACTICE_ROUTING,

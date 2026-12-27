@@ -1,13 +1,13 @@
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import {
-  disableDecision,
   reopenVerificationDecision,
   restoreDecision,
 } from '@/modules/auth/shared/application/user-account-status.policy';
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
+  InvalidateAllInvitations,
   InvalidateAllOneTimeTokensInput,
   InvalidateAllOneTimeTokensResult,
   ReopenVerificationInput,
@@ -22,15 +22,16 @@ import type {
 import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
+  type AuthTransactionClient,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import {
   cancelVerificationSignIn,
+  disableUserAccountInTransaction,
   findActiveActorId,
   recordStatusAudit,
   rethrowDatabaseFailure,
-  revokeAccountSessions,
   withLockedActorAndTarget,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
@@ -50,6 +51,7 @@ export class PostgresUserAccountStatusRepository
     private readonly client: AuthRepositoryClient & {
       close?(): Promise<void>;
     },
+    private readonly invalidateInvitations: InvalidateAllInvitations<AuthTransactionClient>,
   ) {}
 
   async disableUserAccount(
@@ -59,47 +61,14 @@ export class PostgresUserAccountStatusRepository
       this.client,
       input,
       async (transaction, { actorId, target }) => {
-        const decision = disableDecision(target.status);
-        if (decision !== 'apply') {
-          return {
-            kind: decision === 'refuse' ? 'account_closed' : 'unchanged',
-            userId: target.id,
-            username: target.username,
-          };
-        }
-
-        await transaction.userAccount.update({
-          where: { id: target.id },
-          data: { status: 'disabled', updatedAt: input.occurredAt },
-        });
-
-        const revokedSessions = await revokeAccountSessions(
-          transaction,
-          target.id,
-          input.occurredAt,
-        );
-
-        await recordStatusAudit(transaction, {
-          userAccountId: target.id,
-          actorUserAccountId: actorId,
-          action: 'user_account.disabled',
-          fromStatus: target.status,
-          toStatus: 'disabled',
+        return await disableUserAccountInTransaction(transaction, {
+          userId: target.id,
+          username: target.username,
+          status: target.status,
+          actorId,
           requestId: input.requestId,
           occurredAt: input.occurredAt,
         });
-        await recordSecurityJournalEntry(transaction, {
-          act: 'user.disabled',
-          userAccountId: target.id,
-          state: {},
-        });
-
-        return {
-          kind: 'disabled',
-          userId: target.id,
-          username: target.username,
-          revokedSessions,
-        };
       },
     );
   }
@@ -385,9 +354,7 @@ export class PostgresUserAccountStatusRepository
   /**
    * ADR-0263 decision 5 blanket reset: every token still open in the restored
    * database may have been consumed in the lost window, so consume them all.
-   * Invitations live in the Identity-owned table; this operator act is the
-   * one cross-module write, mirroring the single-invitation revoke's
-   * `consumedAt` close.
+   * Identity closes invitations in the same transaction as the audit entry.
    */
   async invalidateAllOneTimeTokens(
     input: InvalidateAllOneTimeTokensInput,
@@ -415,11 +382,10 @@ export class PostgresUserAccountStatusRepository
               consumedReason: 'superseded',
             },
           });
-        const invitationResult =
-          await transaction.organizationInvitation.updateMany({
-            where: { consumedAt: null },
-            data: { consumedAt: input.occurredAt },
-          });
+        const invitations = await this.invalidateInvitations(
+          transaction,
+          input.occurredAt,
+        );
 
         await recordStatusAudit(transaction, {
           userAccountId: null,
@@ -433,7 +399,7 @@ export class PostgresUserAccountStatusRepository
           kind: 'invalidated',
           passwordResetTokens: passwordResetResult.count,
           verificationTokens: verificationResult.count,
-          invitations: invitationResult.count,
+          invitations,
         };
       });
     } catch (error) {

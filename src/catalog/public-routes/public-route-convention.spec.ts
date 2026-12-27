@@ -67,6 +67,11 @@ const EXCEPTIONS: RouteExceptions = {
       'Published as a noun before the convention; renaming a route is breaking in /v1 (ADR-0127). The JSON-URL variant of the Speaking proxy (ADR-0015).',
     permits: LEGACY_SPEAKING_GRADING,
   },
+  'organizations.writingEmbedOrigins.remove': {
+    reason:
+      'Issue #2625 requires the saved environment configuration as the DELETE response.',
+    permits: ['delete-answer'],
+  },
 };
 
 /** Whether a JSON Schema object lists `name` as a required property. */

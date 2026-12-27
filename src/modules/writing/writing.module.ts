@@ -14,21 +14,16 @@ import {
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
 import {
-  ORGANIZATION_AUDIT_RECORDER,
-  type OrganizationAuditRecorderPort,
-} from '@/modules/identity/public/organization-audit';
-import {
   REQUEST_ENVIRONMENT_CONFIG,
   type RequestEnvironmentConfig,
 } from '@/modules/identity/shared/application/request-environment-config.port';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
-  CONTROL_PLANE_PRISMA_CLIENT,
-  CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
 } from '@/modules/persistence/persistence.module';
+import { PrivacyModule } from '@/modules/privacy/privacy.module';
 import { SEAWEEDFS_S3_CLIENT } from '@/modules/secrets/application/seaweedfs-s3-client.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import {
@@ -61,9 +56,28 @@ import {
   type WritingChartContentType,
   type WritingChartEnvironment,
 } from './chart-uploads/domain/writing-chart-upload';
+import { PostgresWritingChartRevocationCheck } from './chart-uploads/infrastructure/postgres-writing-chart-revocation-check';
 import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
+import { S3WritingChartImageReader } from './chart-uploads/infrastructure/s3-writing-chart-image.reader';
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
+import { WritingEmbedChartImage } from './grading/application/embed-session/writing-embed-chart-image';
+import {
+  WRITING_EMBED_GRADE_RESERVATION_REPOSITORY,
+  type WritingEmbedGradeReservationRepositoryPort,
+} from './grading/application/embed-session/writing-embed-grade-reservation.port';
+import {
+  WRITING_EMBED_CHART_IMAGE_STORAGE,
+  WRITING_EMBED_CHART_REVOCATION,
+  type WritingEmbedChartImageStoragePort,
+  type WritingEmbedChartRevocationPort,
+} from './grading/application/embed-session/writing-embed-image.port';
+import { WritingEmbedSessionGrades } from './grading/application/embed-session/writing-embed-session-grades';
+import {
+  WRITING_EMBED_SESSION_REPOSITORY,
+  type WritingEmbedSessionRepositoryPort,
+} from './grading/application/embed-session/writing-embed-session.port';
+import { WritingEmbedSessions } from './grading/application/embed-session/writing-embed-sessions';
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
 import { ListWritingPracticeAttempts } from './grading/application/list-writing-practice-attempts';
 import { RecordWritingPracticeGrade } from './grading/application/record-writing-practice-grade';
@@ -92,12 +106,20 @@ import {
   WRITING_PRACTICE_GRADE_REPOSITORY,
   type WritingPracticeGradeRepositoryPort,
 } from './grading/application/writing-practice-grade.port';
-import { PostgresWritingEmbedConfigRepository } from './grading/infrastructure/postgres-writing-embed-config.repository';
+import { PostgresWritingEmbedGradeReservationRepository } from './grading/infrastructure/postgres-writing-embed-grade-reservation.repository';
+import { PostgresWritingEmbedSessionRepository } from './grading/infrastructure/postgres-writing-embed-session.repository';
 import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
-import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
+import { writingEmbedConfigRepositoryProvider } from './grading/infrastructure/writing-embed-config.provider';
+import { CreateWritingEmbedSessionController } from './grading/presentation/create-writing-embed-session.controller';
+import { WritingEmbedSessionGradeController } from './grading/presentation/embed-session/writing-embed-session-grade.controller';
+import { WritingEmbedSessionImageController } from './grading/presentation/embed-session/writing-embed-session-image.controller';
+import { WritingEmbedOriginController } from './grading/presentation/origins/writing-embed-origin.controller';
+import { WritingEmbedController } from './grading/presentation/origins/writing-embed.controller';
+import { WritingEmbedSessionController } from './grading/presentation/writing-embed-session.controller';
+import { WritingEmbedSessionGuard } from './grading/presentation/writing-embed-session.guard';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
 import { WritingGradingController } from './grading/presentation/writing-grading.controller';
 import { WritingPracticeExerciseController } from './grading/presentation/writing-practice-exercise.controller';
@@ -111,6 +133,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     IdempotencyModule,
     MeteringModule,
     PersistenceModule,
+    PrivacyModule,
     SecretsModule,
     UploadsModule,
   ],
@@ -120,6 +143,11 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingExerciseController,
     WritingPracticeExerciseController,
     WritingEmbedController,
+    WritingEmbedOriginController,
+    CreateWritingEmbedSessionController,
+    WritingEmbedSessionController,
+    WritingEmbedSessionGradeController,
+    WritingEmbedSessionImageController,
     WritingChartUploadController,
   ],
   providers: [
@@ -144,6 +172,111 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
       inject: [WRITING_PRACTICE_EXERCISE_REPOSITORY],
       useFactory: (repository: WritingPracticeExerciseRepositoryPort) =>
         new WritingPracticeExerciseSnapshots(repository),
+    },
+    {
+      provide: WRITING_EMBED_SESSION_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingEmbedSessionRepositoryPort =>
+        new PostgresWritingEmbedSessionRepository(runtime.prisma),
+    },
+    {
+      provide: WritingEmbedSessions,
+      inject: [
+        WRITING_EMBED_CONFIG_REPOSITORY,
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+        WRITING_EMBED_SESSION_REPOSITORY,
+        WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+        appConfig.KEY,
+        WritingPracticeAttemptRecorder,
+      ],
+      useFactory: (
+        configs: WritingEmbedConfigRepositoryPort,
+        snapshots: WritingPracticeExerciseSnapshots,
+        sessions: WritingEmbedSessionRepositoryPort,
+        attempts: WritingPracticeAttemptRepositoryPort,
+        configuration: ConfigType<typeof appConfig>,
+        attemptRecorder: WritingPracticeAttemptRecorder,
+      ) =>
+        new WritingEmbedSessions(
+          configs,
+          snapshots,
+          sessions,
+          attempts,
+          {
+            enabled: configuration.AIHUB_WRITING_EMBED_SESSIONS_ENABLED,
+          },
+          attemptRecorder,
+        ),
+    },
+    {
+      provide: WRITING_EMBED_GRADE_RESERVATION_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingEmbedGradeReservationRepositoryPort =>
+        new PostgresWritingEmbedGradeReservationRepository(runtime.prisma),
+    },
+    {
+      provide: WritingEmbedSessionGrades,
+      inject: [
+        WritingEmbedSessions,
+        RecordWritingPracticeGrade,
+        WRITING_EMBED_GRADE_RESERVATION_REPOSITORY,
+      ],
+      useFactory: (
+        sessions: WritingEmbedSessions,
+        practiceGradeRecords: RecordWritingPracticeGrade,
+        reservations: WritingEmbedGradeReservationRepositoryPort,
+      ) =>
+        new WritingEmbedSessionGrades(
+          sessions,
+          practiceGradeRecords,
+          reservations,
+        ),
+    },
+    WritingEmbedSessionGuard,
+    {
+      provide: WRITING_EMBED_CHART_IMAGE_STORAGE,
+      inject: [SEAWEEDFS_S3_CLIENT, appConfig.KEY],
+      useFactory: (
+        client: S3Client | undefined,
+        configuration: ConfigType<typeof appConfig>,
+      ): WritingEmbedChartImageStoragePort =>
+        new S3WritingChartImageReader(client, {
+          environment:
+            configuration.AIHUB_RUNTIME_DATABASE_SCOPE === 'sandbox'
+              ? 'sandbox'
+              : 'production',
+          ...(configuration.SEAWEEDFS_CHART_PUBLIC_BUCKET === undefined
+            ? {}
+            : { publicBucket: configuration.SEAWEEDFS_CHART_PUBLIC_BUCKET }),
+          ...(configuration.AIHUB_CHART_PUBLIC_BASE_URL === undefined
+            ? {}
+            : { publicBaseUrl: configuration.AIHUB_CHART_PUBLIC_BASE_URL }),
+        }),
+    },
+    {
+      provide: WRITING_EMBED_CHART_REVOCATION,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingEmbedChartRevocationPort =>
+        new PostgresWritingChartRevocationCheck(runtime.prisma),
+    },
+    {
+      provide: WritingEmbedChartImage,
+      inject: [
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+        WRITING_EMBED_CHART_IMAGE_STORAGE,
+        WRITING_EMBED_CHART_REVOCATION,
+      ],
+      useFactory: (
+        snapshots: WritingPracticeExerciseSnapshots,
+        storage: WritingEmbedChartImageStoragePort,
+        revocations: WritingEmbedChartRevocationPort,
+      ) => new WritingEmbedChartImage(snapshots, storage, revocations),
     },
     {
       provide: EraseWritingPracticeExercises,
@@ -179,24 +312,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
       ): RecordWritingPracticeGrade =>
         new RecordWritingPracticeGrade(grades, snapshots),
     },
-    {
-      provide: WRITING_EMBED_CONFIG_REPOSITORY,
-      inject: [
-        CONTROL_PLANE_PRISMA_CLIENT,
-        CONTROL_PLANE_READ_PRISMA_CLIENT,
-        ORGANIZATION_AUDIT_RECORDER,
-      ],
-      useFactory: (
-        controlPlane: PrismaClientHolder,
-        controlPlaneRead: PrismaClientHolder,
-        auditRecorder: OrganizationAuditRecorderPort,
-      ): WritingEmbedConfigRepositoryPort =>
-        new PostgresWritingEmbedConfigRepository(
-          controlPlane.prisma,
-          controlPlaneRead.prisma,
-          auditRecorder,
-        ),
-    },
+    writingEmbedConfigRepositoryProvider,
     {
       provide: WRITING_EMBED_BUNDLE_STORAGE,
       inject: [SEAWEEDFS_S3_CLIENT, appConfig.KEY],

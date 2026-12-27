@@ -11,7 +11,7 @@ const context = createRequestContext({
   receivedAt: new Date('2026-09-24T12:00:00.000Z'),
   deadlineMs: 5_000,
   userId: 'usr_01J00000000000000000000001',
-  environment: 'live',
+  environment: 'production' as const,
   organizationId: 'org_acme',
   scopes: [],
 });

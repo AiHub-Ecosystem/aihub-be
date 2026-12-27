@@ -25,6 +25,7 @@ import {
   RenameOrganizationRequestSchema,
   type RenameOrganizationResponse,
 } from '@/contracts/organization/organization';
+import { recordLegalAcceptanceOmitted } from '@/modules/auth/public/legal-acceptance-omitted-metric';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
 import {
   IDEMPOTENCY_SERVICE,
@@ -89,6 +90,8 @@ export class OrganizationController {
       request,
     );
     const name = requested.name.trim();
+    if (requested.terms_of_service_version === undefined)
+      recordLegalAcceptanceOmitted('organizations_create');
 
     const idempotencyKey = resolveIdempotencyKey(
       ORGANIZATION_CREATE_OPERATION,
@@ -102,7 +105,12 @@ export class OrganizationController {
         scope: 'management',
         actorId: userId,
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-        requestBody: { name },
+        requestBody: {
+          name,
+          ...(requested.terms_of_service_version === undefined
+            ? {}
+            : { terms_of_service_version: requested.terms_of_service_version }),
+        },
         requestId,
         timeoutMs: 5_000,
         responseStatus: 201,
@@ -118,6 +126,9 @@ export class OrganizationController {
           },
           userId,
           name,
+          ...(requested.terms_of_service_version === undefined
+            ? {}
+            : { termsOfServiceVersion: requested.terms_of_service_version }),
         }),
       decodeOrganizationReplay,
     );

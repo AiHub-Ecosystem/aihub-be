@@ -9,6 +9,38 @@ import {
   SubmitPracticeAttemptRequestSchema,
 } from '@/contracts/writing/v2/exercises';
 import { PracticeAttemptListResponseEnvelopeSchema } from '@/contracts/writing/v2/practice-attempt-history';
+import {
+  CreateWritingEmbedSessionRequestSchema,
+  WritingEmbedSessionResponseEnvelopeSchema,
+} from '@/contracts/writing/v2/writing-embed-session';
+
+export const WRITING_EMBED_SESSION_PUBLIC_ROUTES = {
+  'writing.embedSessions.create': {
+    cacheControl: {
+      value: 'no-store',
+      description: 'The response contains a short-lived bearer token.',
+    },
+    openApi: {
+      summary: 'Open a Writing exercise in an embed session',
+      description:
+        'Requires an API key with `writing.exercise` and a registered parent origin. An environment where embed sessions are off returns `403 FORBIDDEN`. Accepts either an owned retained `exercise_id` or new-exercise inputs (`topic`, `writing_task`, `criterion`, `error_code`, and optional `reference`), never both. `Idempotency-Key` is required for the new-exercise form and ignored for the `exercise_id` form; repeating the same call returns the same `exercise_id` with a new iframe URL and token without spending additional quota, including after the previous token expired. `reference.image_url` must use the AIHUB chart host (`https://s3.wispace.app`). Supports objective, `short_writing`, and `long_writing` exercises.',
+      successDescription:
+        'A short-lived iframe URL, retained exercise ID, and fixed expiration time.',
+    },
+    method: 'POST',
+    path: '/v2/ielts/writing/embed-sessions',
+    callerAuth: 'api-key',
+    requiredScope: 'writing.exercise',
+    organizationResolution: 'caller',
+    successStatus: 201,
+    publishedIdentityScope: 'user',
+    idempotency: 'optional',
+    requestSchema: CreateWritingEmbedSessionRequestSchema,
+    responseSchema: WritingEmbedSessionResponseEnvelopeSchema,
+    errorStatuses: [400, 401, 403, 404, 409, 429, 500, 502, 503, 504],
+    timeoutMs: 45_000,
+  },
+} as const;
 
 export const WRITING_PUBLIC_ROUTES = {
   'writing.chartUploads.create': {

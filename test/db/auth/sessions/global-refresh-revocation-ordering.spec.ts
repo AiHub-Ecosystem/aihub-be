@@ -7,6 +7,7 @@ import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/applicatio
 import { PostgresUserAccountStatusRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';
 import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import {
   createTestPool,
   resetIdentityTables,
@@ -45,7 +46,10 @@ beforeAll(async () => {
   pool = createTestPool();
   client = createPostgresAuthClient(testDatabaseUrl());
   refreshSessions = new PostgresRefreshSessionRepository(client);
-  statuses = new PostgresUserAccountStatusRepository(client);
+  statuses = new PostgresUserAccountStatusRepository(
+    client,
+    invalidateAllInvitations,
+  );
 });
 
 afterAll(async () => {
@@ -206,7 +210,12 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
       pool,
       client,
       (pausedClient) =>
-        revokeAll(new PostgresUserAccountStatusRepository(pausedClient)),
+        revokeAll(
+          new PostgresUserAccountStatusRepository(
+            pausedClient,
+            invalidateAllInvitations,
+          ),
+        ),
       () => rotate(refreshSessions, rotating.token),
     );
 
@@ -255,7 +264,12 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
       pool,
       client,
       (pausedClient) =>
-        revokeAll(new PostgresUserAccountStatusRepository(pausedClient)),
+        revokeAll(
+          new PostgresUserAccountStatusRepository(
+            pausedClient,
+            invalidateAllInvitations,
+          ),
+        ),
       () => login(refreshSessions, userId, token),
     );
 
@@ -323,7 +337,10 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
     try {
       await paused.locked;
       const failure = await revokeAll(
-        new PostgresUserAccountStatusRepository(operator),
+        new PostgresUserAccountStatusRepository(
+          operator,
+          invalidateAllInvitations,
+        ),
       ).then(
         () => undefined,
         (error: unknown) => error,

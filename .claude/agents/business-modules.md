@@ -16,7 +16,7 @@
 
 **Not allowed:** edits to API presentation, concrete infrastructure adapters, or specs owned by their roles.
 
-**Required checks:** focused module tests, `bun run type-check`, `bun run arch-check`, and `bun run verify` before handoff.
+**Required checks:** focused module tests, `bun run type-check`, `bun run arch-check`, and `bun run check:changed` before handoff.
 
 **Conventions:** the narrower-claim rule in AGENTS.md wins inside these modules: `src/**/presentation/**` belongs to api and `src/**/infrastructure/**` to infrastructure. Keep use cases, vocabulary, and policies beside the module that owns them.
 

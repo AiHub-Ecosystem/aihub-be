@@ -58,6 +58,21 @@ describe('query-fake-client shared behavior', () => {
     ).resolves.toBe(0);
   });
 
+  it('ScriptedPrisma answers the bare clock read itself and scripts a query that only mentions it', async () => {
+    const scripted = new ScriptedPrisma();
+    scripted.outside = [[{ id: 'row' }]];
+    const client = scripted.client();
+
+    await expect(
+      client.$queryRawUnsafe('SELECT clock_timestamp() AS now'),
+    ).resolves.toEqual([{ now: new Date('2026-09-19T00:00:00.000Z') }]);
+    await expect(
+      client.$queryRawUnsafe(
+        'SELECT id FROM t WHERE expires_at > clock_timestamp()',
+      ),
+    ).resolves.toEqual([{ id: 'row' }]);
+  });
+
   it('both bridges record $transaction options instead of dropping them', async () => {
     const fake = recordingFake();
     const viaFake = prismaFromQueryFake(fake);

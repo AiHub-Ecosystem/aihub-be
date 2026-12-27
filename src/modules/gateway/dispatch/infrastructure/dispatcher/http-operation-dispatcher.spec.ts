@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { SpeakingGradeJsonInput } from '@/contracts/speaking/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
@@ -234,8 +235,8 @@ describe('HttpOperationDispatcher', () => {
     );
     expect(attempts.starts).toHaveLength(2);
     expect(attempts.starts.map(({ environment }) => environment)).toEqual([
-      'sandbox',
-      'sandbox',
+      AIHUB_ENVIRONMENT.sandbox,
+      AIHUB_ENVIRONMENT.sandbox,
     ]);
     expect(sandboxBudget.reserveCalls).toHaveLength(1);
     expect(attempts.outcomes).toEqual([

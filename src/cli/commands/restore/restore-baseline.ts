@@ -223,7 +223,7 @@ export interface RestoreRequestInventoryRow {
   readonly requestId: string;
   readonly organizationId: string;
   readonly operation: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: string;
   readonly billableRequests: number;
   readonly createdAt: string;
@@ -235,7 +235,7 @@ export interface RestoreDispatchInventoryRow {
   readonly requestId: string;
   readonly organizationId: string;
   readonly operation: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: string | null;
   readonly createdAt: string;
 }
@@ -331,3 +331,4 @@ export class RestoreBaselineError extends Error {
     this.name = 'RestoreBaselineError';
   }
 }
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';

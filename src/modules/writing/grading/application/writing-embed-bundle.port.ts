@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream';
 
 export interface WritingEmbedBundleObject {
-  readonly body: Readable;
+  readonly body: Uint8Array | Readable;
   readonly contentType?: string;
 }
 

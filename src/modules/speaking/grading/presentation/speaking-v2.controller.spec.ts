@@ -187,7 +187,10 @@ describe('Speaking v2 HTTP flow', () => {
   it.each([
     ['another Organization', { ...LOCAL_OWNER, organizationId: 'other-org' }],
     ['another End-User', { ...LOCAL_OWNER, endUserId: 'other-user' }],
-    ['another environment', { ...LOCAL_OWNER, environment: 'sandbox' }],
+    [
+      'another environment',
+      { ...LOCAL_OWNER, environment: 'sandbox' as const },
+    ],
   ])('treats an id recorded for %s as not found', async (_label, other) => {
     harness.ownership.seed('response', 'foreign-resp', other);
     harness.ownership.seed('part', 'foreign-part', other);

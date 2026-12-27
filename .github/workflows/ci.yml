@@ -50,7 +50,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push cancels a stale pull request run, never a main run: a burst of
+  # merges used to cancel every run but the last, leaving no green commit
+  # to release. On main the newest push waits for the run in progress.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   secret-scan:
@@ -176,7 +179,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -203,7 +206,7 @@ jobs:
         run: bun run format:check
 
       - name: Type-check
-        run: bun run type-check
+        run: bun run type-check && bun run type-check:scripts
 
       - name: Check migrations
         run: bun run check:migrations
@@ -276,7 +279,7 @@ jobs:
       # #1786: these suites ran only inside the local check:batch loop, so a
       # regression in the checkers they pin stayed invisible in CI.
       - name: Check the hook, drift, and register suites CI owns
-        run: bun run test:issue-triage && bun run test:duplication && bun run test:duplication-register && bun run test:lint-staged && bun run test:check-staged && bun run test:doc-drift && bun run test:commit-message && bun run test:bun-toolchain && bun run test:mutation-targets
+        run: bun run test:issue-triage && bun run test:duplication && bun run test:duplication-register && bun run test:lint-staged && bun run test:check-staged && bun run test:doc-drift && bun run test:commit-message && bun run test:bun-toolchain && bun run test:mutation-targets && bun run test:capacity-benchmark && bun run test:provider-contract-refresh
 
       # #1786: the commit-message gate exists only at hook time, so a
       # --no-verify commit landed a non-Conventional header with nothing to
@@ -376,7 +379,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -425,7 +428,7 @@ jobs:
 
       - name: Check public API compatibility
         if: steps.base.outputs.bootstrap != 'true'
-        run: bun run check:api-compatibility -- base-contract . CHANGELOG.md
+        run: bun run check:api-compatibility -- --released-baseline base-contract . CHANGELOG.md
 
   test:
     name: Unit tests
@@ -444,7 +447,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -483,8 +486,8 @@ jobs:
           path: temp/flaky-tests
           github-token: ${{ github.token }}
 
-      # Bun owns assertions; Jest/SWC still emits the branch coverage report
-      # consumed by the merged-coverage gate.
+      # Bun owns assertions; Jest/SWC emits the branch coverage report in the
+      # `unit-coverage` job.
       - name: Generate the runtime Prisma client
         run: node scripts/generate/generate-prisma-client.mjs --runtime
 
@@ -498,18 +501,6 @@ jobs:
         env:
           AIHUB_FLAKY_TEST_RETRIES: 2
           AIHUB_FLAKY_RATE_THRESHOLD: 0.05
-
-      - name: Generate the unit coverage report with Jest
-        run: bun run coverage:unit
-
-      - name: Upload the unit lane coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unit-coverage
-          path: coverage/unit/coverage-final.json
-          if-no-files-found: error
-          # Consumed by the `coverage` job in this same run and never after.
-          retention-days: 1
 
       - name: Test monitoring config checker
         run: bun run test:monitoring-config
@@ -527,6 +518,55 @@ jobs:
             temp/flaky-tests/report.json
           if-no-files-found: ignore
           retention-days: 90
+
+  # Beside the unit job, not inside it: the two runners share no output, and one
+  # after the other they were 330 of that job's 361 s (2026-12-26).
+  unit-coverage:
+    name: Unit coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: affected-jobs
+    if: ${{ needs.affected-jobs.outputs.test != 'false' }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: ./.github/actions/install-bun
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # The startup require-graph suite skips silently without `dist/` (#2341).
+      - name: Build application for startup probes
+        run: bun run build
+
+      - name: Generate the unit coverage report with Jest
+        run: bun run coverage:unit
+
+      - name: Upload the unit lane coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage
+          path: coverage/unit/coverage-final.json
+          if-no-files-found: error
+          # Consumed by the `coverage` job in this same run and never after.
+          retention-days: 1
 
   unit-repeatability:
     name: Unit repeatability (${{ matrix.max-workers }} workers × 10)
@@ -547,7 +587,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -600,7 +640,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -714,7 +754,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -754,7 +794,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -775,7 +815,7 @@ jobs:
         run: bun run build
 
       - name: Check build output imports
-        run: bun run check:imports:dist
+        run: bun run check:imports:dist && bun run check:build-output
 
   customer-web-contract:
     name: Customer Web contract
@@ -834,7 +874,7 @@ jobs:
       # runtime without engine restrictions (AiHub-Frontend declares no
       # engines.node in package.json).
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -906,7 +946,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -943,7 +983,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -993,12 +1033,19 @@ jobs:
           retention-days: 14
 
   database:
-    name: Database lane
+    name: Database lane (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: affected-jobs
     if: ${{ needs.affected-jobs.outputs.database != 'false' }}
+    # One spec is about 220 s of a 530 s lane, so it gets its own runner.
+    # `jest.config.db.cjs` reads the shard; the two halves are the whole lane.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [rest, email-wal]
     env:
+      DB_LANE_SHARD: ${{ matrix.shard }}
       REDIS_URL: redis://localhost:6379/14
       AIHUB_PGBOUNCER_TEST_URL: postgres://aihub:change-me@localhost:6432/aihub_db_lane
       # The object-store erasure spec runs against the SeaweedFS step below;
@@ -1038,7 +1085,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -1143,7 +1190,7 @@ jobs:
       - name: Upload the database lane coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: db-coverage
+          name: db-coverage-${{ matrix.shard }}
           path: coverage/db/coverage-final.json
           if-no-files-found: error
           retention-days: 1
@@ -1153,6 +1200,7 @@ jobs:
       # Prisma would change anything to reach the schema, so the two cannot
       # drift apart silently.
       - name: Check the Prisma schema against the migration history
+        if: ${{ matrix.shard == 'rest' }}
         run: bun run check:prisma-drift
 
   tenant-isolation:
@@ -1197,7 +1245,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -1239,12 +1287,12 @@ jobs:
     if: >-
       !cancelled() &&
       needs.affected-jobs.outputs.coverage != 'false' &&
-      needs.test.result == 'success' &&
+      needs.unit-coverage.result == 'success' &&
       needs.database.result == 'success' &&
       needs.tenant-isolation.result == 'success'
     needs:
       - affected-jobs
-      - test
+      - unit-coverage
       - database
       - tenant-isolation
     runs-on: ubuntu-latest
@@ -1257,7 +1305,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -1283,8 +1331,14 @@ jobs:
       - name: Download the database lane coverage report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: db-coverage
+          name: db-coverage-rest
           path: coverage/db
+
+      - name: Download the email WAL shard coverage report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: db-coverage-email-wal
+          path: coverage/db/email-wal
 
       - name: Download the tenant-isolation lane coverage report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1505,7 +1559,7 @@ jobs:
       # Only for the boot configuration script, which needs Node's built-ins
       # and no dependencies.
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -1543,6 +1597,8 @@ jobs:
           AIHUB_EMAIL_SEND_RATE_LIMIT: "1"
           AIHUB_EMAIL_SEND_RATE_DURATION_MS: "1000"
           AIHUB_EMAIL_DAILY_SEND_BUDGET: "80"
+          SEAWEEDFS_USER_ASSET_STAGING_BUCKET: aihub-user-assets-staging
+          SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET: aihub-sandbox-user-assets-staging
           # Existing production env files may predate the optional pooler role ID.
           AIHUB_PGBOUNCER_VAULT_ROLE_ID_FILE: ""
         run: |
@@ -2029,6 +2085,7 @@ jobs:
       - static
       - api-compatibility-release
       - test
+      - unit-coverage
       - mutation-changed
       - unit-repeatability
       - shell-specs
@@ -2061,6 +2118,7 @@ jobs:
           STATIC_RESULT: ${{ needs.static.result }}
           API_COMPATIBILITY_RELEASE_RESULT: ${{ needs.api-compatibility-release.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          UNIT_COVERAGE_RESULT: ${{ needs.unit-coverage.result }}
           MUTATION_CHANGED_RESULT: ${{ needs.mutation-changed.result }}
           RUN_MUTATION_CHANGED: ${{ github.event_name == 'pull_request' }}
           UNIT_REPEATABILITY_RESULT: ${{ needs.unit-repeatability.result }}
@@ -2094,6 +2152,7 @@ jobs:
           test "$SECRET_SCAN_RESULT" = success
           require_lane "$STATIC_RESULT" "$AFFECTED_STATIC" static
           require_lane "$TEST_RESULT" "$AFFECTED_TEST" test
+          require_lane "$UNIT_COVERAGE_RESULT" "$AFFECTED_TEST" unit-coverage
           if [ "$RUN_MUTATION_CHANGED" = true ]; then
             test "$MUTATION_CHANGED_RESULT" = success
           else

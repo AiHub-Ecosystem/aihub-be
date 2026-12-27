@@ -272,24 +272,67 @@ function withoutVersion(document) {
   return copy;
 }
 
-/** @param {string} previous @param {string} candidate @param {boolean} contractChanged */
-function validateVersionBump(previous, candidate, contractChanged) {
+/**
+ * Against the live release (`releasedBaseline`), `main` may carry several
+ * reviewed contract versions that were not deployed one by one, so the step may
+ * be larger; `versionsSince` still requires a changelog entry for each minor.
+ * @param {string} previous @param {string} candidate
+ * @param {boolean} contractChanged @param {boolean} releasedBaseline
+ */
+function validateVersionBump(
+  previous,
+  candidate,
+  contractChanged,
+  releasedBaseline,
+) {
   const [previousMajor, previousMinor, previousPatch] = parseVersion(previous);
   const [candidateMajor, candidateMinor, candidatePatch] =
     parseVersion(candidate);
-  const valid = contractChanged
-    ? candidateMajor === previousMajor &&
-      candidateMinor === previousMinor + 1 &&
-      candidatePatch === 0
-    : candidateMajor === previousMajor &&
-      candidateMinor === previousMinor &&
-      candidatePatch === previousPatch + 1;
+  const nextMinor = releasedBaseline
+    ? candidateMinor > previousMinor
+    : candidateMinor === previousMinor + 1 && candidatePatch === 0;
+  const nextPatch =
+    candidateMinor === previousMinor &&
+    (releasedBaseline
+      ? candidatePatch > previousPatch
+      : candidatePatch === previousPatch + 1);
+  const valid =
+    candidateMajor === previousMajor &&
+    (contractChanged ? nextMinor : nextPatch);
   if (!valid) {
     const bump = contractChanged ? 'next minor' : 'next patch';
     throw new Error(
       `/v${previousMajor} contract ${candidate} must be the ${bump} after ${previous}`,
     );
   }
+}
+
+/**
+ * The contract versions a release ships: every minor after `previous`, plus any
+ * documented patch, up to `candidate`.
+ * @param {string} changelog @param {string} previous @param {string} candidate
+ * @returns {string[]}
+ */
+function versionsSince(changelog, previous, candidate) {
+  const [major, previousMinor, previousPatch] = parseVersion(previous);
+  const [, candidateMinor, candidatePatch] = parseVersion(candidate);
+  const versions = new Set([candidate]);
+  for (let minor = previousMinor + 1; minor <= candidateMinor; minor += 1) {
+    versions.add(`${major}.${minor}.0`);
+  }
+  for (const [, version] of changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)) {
+    const [entryMajor, minor, patch] = parseVersion(version);
+    const afterPrevious =
+      minor > previousMinor ||
+      (minor === previousMinor && patch > previousPatch);
+    const upToCandidate =
+      minor < candidateMinor ||
+      (minor === candidateMinor && patch <= candidatePatch);
+    if (entryMajor === major && afterPrevious && upToCandidate) {
+      versions.add(version);
+    }
+  }
+  return [...versions];
 }
 
 /** @param {string} changelog */
@@ -329,12 +372,13 @@ function requireMigrationNotice(changelog, previous, next, version) {
   }
 }
 
-/** @param {string} baseRoot @param {string} candidateRoot @param {string} changelogPath @param {Date} [today] @returns {void} */
+/** @param {string} baseRoot @param {string} candidateRoot @param {string} changelogPath @param {Date} [today] @param {boolean} [releasedBaseline] @returns {void} */
 export function checkRelease(
   baseRoot,
   candidateRoot,
   changelogPath,
   today = new Date(),
+  releasedBaseline = false,
 ) {
   const candidateSpecs = listVersionedSpecs(candidateRoot);
   if (candidateSpecs.size === 0) {
@@ -424,9 +468,18 @@ export function checkRelease(
         withoutVersion(baseDocument),
         withoutVersion(candidateDocument),
       );
+      let shipped = [candidateVersion];
       if (documentChanged || candidateVersion !== baseVersion) {
-        validateVersionBump(baseVersion, candidateVersion, contractChanged);
-        sectionFor(changelog, candidateVersion);
+        validateVersionBump(
+          baseVersion,
+          candidateVersion,
+          contractChanged,
+          releasedBaseline,
+        );
+        if (releasedBaseline) {
+          shipped = versionsSince(changelog, baseVersion, candidateVersion);
+        }
+        for (const version of shipped) sectionFor(changelog, version);
       }
       // A brand-new major has no baseline here: its Migration notice, checked
       // below, describes that contract as a whole.
@@ -436,6 +489,7 @@ export function checkRelease(
         changelog,
         major,
         candidateVersion,
+        shipped,
       );
     } else {
       sectionFor(changelog, candidateVersion);
@@ -506,13 +560,21 @@ if (
   try {
     const args = process.argv.slice(2);
     if (args[0] === '--') args.shift();
+    const releasedBaseline = args[0] === '--released-baseline';
+    if (releasedBaseline) args.shift();
     const [baseRoot, candidateRoot, changelogPath, ...extraArgs] = args;
     if (!baseRoot || !candidateRoot || !changelogPath || extraArgs.length > 0) {
       throw new Error(
-        'Usage: node scripts/ci/api-compatibility/check-release.mjs <base-repository> <candidate-repository> <candidate-changelog>',
+        'Usage: node scripts/ci/api-compatibility/check-release.mjs [--released-baseline] <base-repository> <candidate-repository> <candidate-changelog>',
       );
     }
-    checkRelease(baseRoot, candidateRoot, changelogPath);
+    checkRelease(
+      baseRoot,
+      candidateRoot,
+      changelogPath,
+      undefined,
+      releasedBaseline,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`${message}\n`);

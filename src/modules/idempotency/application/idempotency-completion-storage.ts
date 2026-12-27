@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -19,6 +20,22 @@ import type {
 } from './idempotency-storage-logger.port';
 import { withSubjectStamp, withoutSubjectStamp } from './subject-stamped-body';
 import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
+
+export function isClientError(error: unknown): boolean {
+  if (!(error instanceof AppError)) return false;
+  const downstreamStatus = error.downstreamStatus;
+  if (
+    downstreamStatus !== undefined &&
+    isDownstreamFault(downstreamStatus, error.code)
+  )
+    return false;
+  return (
+    (error.httpStatus >= 400 && error.httpStatus < 500) ||
+    (downstreamStatus !== undefined &&
+      downstreamStatus >= 400 &&
+      downstreamStatus < 500)
+  );
+}
 
 export class CompletionStorageError extends Error {
   constructor(readonly publicError: AppError) {
@@ -168,6 +185,12 @@ export class CompletionStorage {
       return stored === undefined
         ? result
         : decodeStored(withoutSubjectStamp(input.operation, stored));
+    }
+    // A 4xx refusal thrown inside the completion transaction must propagate
+    // untouched so IdempotencyService deletes the pending reservation instead
+    // of marking it failed and masking it as a 500 storage outage (#2594).
+    if (isClientError(lastError)) {
+      throw lastError;
     }
     if (input.scope !== 'management') {
       const reason: UnstoredResultReason = phase.background

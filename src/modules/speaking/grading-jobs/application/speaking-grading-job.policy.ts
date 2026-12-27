@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type { SpeakingGradingJobError } from './speaking-grading-job';
 import type {
@@ -51,7 +52,7 @@ export function speakingGradingJobOrganizationClass(
   environment: SpeakingAudioEnvironment,
   selfServeOrganization: boolean,
 ): SpeakingGradingJobOrganizationClass {
-  if (environment === 'sandbox') return 'sandbox';
+  if (environment === AIHUB_ENVIRONMENT.sandbox) return 'sandbox';
   return selfServeOrganization ? 'self_serve' : 'provisioned';
 }
 

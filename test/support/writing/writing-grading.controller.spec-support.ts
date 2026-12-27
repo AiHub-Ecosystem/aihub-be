@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -184,7 +185,7 @@ export class WritingGradingHarness {
       })
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue({
-        async authenticate({ environment }: { environment: string }) {
+        async authenticate({ environment }: { environment: AihubEnvironment }) {
           return {
             organizationId: 'org_quota_replay',
             apiKeyId: 'ak_quota_replay',

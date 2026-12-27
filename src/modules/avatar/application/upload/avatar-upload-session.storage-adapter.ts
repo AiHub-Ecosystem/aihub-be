@@ -27,6 +27,8 @@ export class AvatarCoreStorageAdapter
     | { readonly contentType: AvatarContentType; readonly byteSize: number }
     | undefined
   >();
+  /** Keys whose public PUT was sent and has no proven outcome yet. */
+  private readonly unresolvedWrites = new Set<string>();
 
   constructor(
     private readonly storage: AvatarStoragePort,
@@ -41,7 +43,12 @@ export class AvatarCoreStorageAdapter
     return this.publishedDescriptors.get(publishedKey);
   }
 
+  hasUnresolvedWrite(publishedKey: string): boolean {
+    return this.unresolvedWrites.has(publishedKey);
+  }
+
   takeSettledWrite(publishedKey: string): boolean {
+    this.unresolvedWrites.delete(publishedKey);
     return this.publishedDescriptors.delete(publishedKey);
   }
 
@@ -149,6 +156,7 @@ export class AvatarCoreStorageAdapter
       this.publishedDescriptors.set(input.publishedKey, undefined);
       throw storageUnavailable();
     }
+    this.unresolvedWrites.add(input.publishedKey);
     await this.storage.putFinalObject({
       objectKey: input.publishedKey,
       contentType: input.contentType,
@@ -156,6 +164,7 @@ export class AvatarCoreStorageAdapter
       ...(signal === undefined ? {} : { signal }),
     });
     // A rejected PUT may still finish at the origin after the lock ends.
+    this.unresolvedWrites.delete(input.publishedKey);
     this.publishedDescriptors.set(input.publishedKey, undefined);
     const published = await this.storage.describeFinalObject(
       input.publishedKey,

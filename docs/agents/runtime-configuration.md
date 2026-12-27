@@ -2,6 +2,12 @@
 
 Read this before changing `src/config`, an environment file, a Vault-held secret, or the SeaweedFS client.
 
+`AIHUB_TERMS_VERSION` and `AIHUB_PRIVACY_POLICY_VERSION` are non-secret legal
+document versions. Development and test default both to `2026-01-01-dev`;
+Production and Sandbox require valid values in `.env.production`, passed by
+Compose to both tiers and their slots. A version change is a deployment
+configuration change and the prior release ignores these new variables.
+
 - The Nest application has one TypeBox-backed environment schema under `src/config`. It owns names, types, defaults, requiredness, and secret metadata; validate one snapshot before pre-DI consumers such as OpenTelemetry, then expose typed configuration through `@nestjs/config` for DI. Direct `process.env` reads stay inside the configuration boundary; this rule does not cover independent CLI and operational scripts.
 - Keep Vault as the source for runtime secret values. The schema records sensitivity but never loads or prints secret values. Preserve existing `NODE_ENV` modes and `AIHUB_RUNTIME_DATABASE_SCOPE` conditions; staging follows production rules.
 - Check `.env.example`, `.env.production.example`, and the CI boot fixture against the schema. The CI fixture supplies fake values; it does not define configuration metadata.
@@ -36,16 +42,27 @@ accepted-job processing. Lowering limits does not cancel jobs. No database
 constraint prevents older writers from inserting. This describes release
 conditions and does not authorize deployment.
 
+## Writing embed sessions (#2594)
+
+Writing embed sessions use `AIHUB_WRITING_EMBED_SESSIONS_ENABLED` for
+Production and `AIHUB_SANDBOX_WRITING_EMBED_SESSIONS_ENABLED` for Sandbox in
+Compose. Both default to off; a disabled tier returns `403` for session
+creation and refuses token-authenticated session calls.
+
 ## Process-pressure refusal thresholds (#2424)
 
-Production refuses `best-effort` work when the event loop stalls for 200 ms and
-stops after 20 s below 120 ms (ADR-0280). `docker-compose.production.yml` sets
-these defaults on the Production app services only. In the application
-`AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
+Production refuses `best-effort` work from the second one-second sample of 200 ms
+or more within 60 s, and stops after 20 s below 120 ms (ADR-0280).
+`docker-compose.production.yml` sets these defaults on the Production app
+services only.
+
+In the application `AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
 `AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO` default to `0`, and a zero enter
 threshold disables its signal, so Sandbox and the heap signal stay off until
 they have a measured threshold. Set it to `0` in `.env.production` to switch the
-refusal off without a release; never guess another value. The exit
+refusal off without a release; never guess another value.
+`AIHUB_PROCESS_PRESSURE_COUNT_ONLY=true` counts starts and refuses nobody; it
+defaults to `false`, and Production no longer sets it. The exit
 thresholds must stay below their enter thresholds, and
 `AIHUB_PROCESS_PRESSURE_HOLD_MS` (default 20000) is how long a signal must stay
 below its exit threshold before recovering. `AIHUB_PROCESS_PRESSURE_SAMPLE_MS`
@@ -57,6 +74,8 @@ sample, never on scrape, so the `/metrics` histogram cannot be read as pressure
 state and one historical spike cannot hold p99 elevated forever. Refusals are
 counted as `aihub_capacity_refusals_total{kind="process_pressure",tier=...}`,
 and `aihub_process_pressure_active{signal=...}` reports the active signals.
+`aihub_process_pressure_starts_total{signal=...}` counts each start. The last two
+also move in count-only mode, when no request is refused.
 Health, metrics and critical auth routes are never refused.
 
 Operator response: a rising `aihub_capacity_refusals_total` with an active
@@ -66,4 +85,4 @@ host with headroom. `best-effort` refusals are the designed
 first response and need no operator action beyond watching goodput and p99.
 A refusal is counted once per request, in the hook or the dispatcher, never
 both: the dispatcher's counter also covers background work with no HTTP call. A
-queued Speaking job refused this way returns to its queue and runs later.
+Speaking job refused before it is sent returns to its queue (ADR-0159).

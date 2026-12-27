@@ -199,8 +199,9 @@ export class GradingOrchestrator<
     const dispatch = async (
       work?: IdempotencyWorkContext,
     ): Promise<DispatchResult<M[K]['output']>> => {
+      const release = await command.beforeDispatch?.();
       command.onDispatchStart?.();
-      return (async () => {
+      try {
         const result = await this.dispatcher.dispatch(
           command.operation,
           command.input,
@@ -212,7 +213,10 @@ export class GradingOrchestrator<
         command.onAiServiceResultAvailable?.(result);
         await command.beforeResultStored?.(result);
         return result;
-      })();
+      } catch (error) {
+        await release?.().catch(() => undefined);
+        throw error;
+      }
     };
 
     if (def.idempotency === 'none') {

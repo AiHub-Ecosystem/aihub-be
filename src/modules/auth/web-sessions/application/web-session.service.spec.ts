@@ -113,10 +113,17 @@ class VerificationTokenFake implements VerificationTokenPort {
 
 class UserAccessTokenIssuerFake implements UserAccessTokenIssuerPort {
   lastSession: UserAccessSession | undefined;
+  proofKeyJkt: string | undefined;
 
   async issue(_userId: string, session?: UserAccessSession) {
     this.lastSession = session;
-    return { token: 'user-access-token', expiresIn: 900 };
+    return {
+      token: 'user-access-token',
+      expiresIn: 900,
+      ...(this.proofKeyJkt === undefined
+        ? {}
+        : { proofKeyJkt: this.proofKeyJkt }),
+    };
   }
 }
 
@@ -131,6 +138,7 @@ function harness(
   const webSessions = new InMemoryWebSessionAdapter(state);
   const updatePasswordHash = jest.spyOn(userAccounts, 'updatePasswordHash');
   const createWebSession = jest.spyOn(webSessions, 'createWebSession');
+  const bindProofKey = jest.spyOn(webSessions, 'bindWebSessionProofKey');
   const passwordHasher = new PasswordHasherFake();
   const accessTokens = new UserAccessTokenIssuerFake();
   const securityEvents: AuthSecurityEvent[] = [];
@@ -162,6 +170,7 @@ function harness(
     passwordHasher,
     accessTokens,
     createWebSession,
+    bindProofKey,
     updatePasswordHash,
     securityEvents,
   };
@@ -369,5 +378,31 @@ describe('WebSessionService access token session identity', () => {
       id: sessionId,
     });
     expect(test.securityEvents).toEqual([]);
+  });
+
+  it('claims a proof key only on the first exchange of a session', async () => {
+    const test = harness();
+    test.accessTokens.proofKeyJkt = 'A'.repeat(43);
+    test.state.webSessions.set('hash:web-session-token', {
+      sessionId: 'wss_01J00000000000000000000000',
+      userId: USER_ID,
+      tokenHash: 'hash:web-session-token',
+      createdAt: NOW,
+      expiresAt: new Date(NOW.getTime() + 86_400_000),
+      lastRenewedAt: NOW,
+      revokedAt: undefined,
+    });
+    const exchange = async () =>
+      test.service.exchangeWebSession(
+        { token: 'web-session-token' },
+        '203.0.113.7',
+      );
+
+    await exchange();
+    await expect(exchange()).resolves.toMatchObject({
+      proofKeyJkt: 'A'.repeat(43),
+    });
+
+    expect(test.bindProofKey).toHaveBeenCalledTimes(1);
   });
 });

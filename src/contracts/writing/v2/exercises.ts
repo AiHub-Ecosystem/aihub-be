@@ -521,6 +521,7 @@ export const WritingEmbedEntryQuerySchema = Type.Object(
   {
     e: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
     parent: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+    mode: Type.Optional(Type.Unknown()),
   },
   { additionalProperties: true },
 );

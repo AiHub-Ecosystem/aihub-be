@@ -1,6 +1,7 @@
 import { isOperationId } from '@/catalog/operations/operation-id';
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { isRecord } from '@/common/is-record';
+import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
 import { backgroundCompletionRequestId } from '@/modules/metering/usage-recording/application/background-completion-billing';
 import type {
   MeteringEvidence,
@@ -195,7 +196,7 @@ export function parseStoredMeteringEvidence(
   const requestId = nonEmptyText(value['requestId']);
   const organizationId = nonEmptyText(value['organizationId']);
   const apiKeyId = nonEmptyText(value['apiKeyId']);
-  const environment = nonEmptyText(value['environment']);
+  const environment = value['environment'];
   const operationValue = value['operation'];
   const outcomeValue = value['outcome'];
   const billingBasisValue = value['billingBasis'];
@@ -206,7 +207,7 @@ export function parseStoredMeteringEvidence(
     requestId === undefined ||
     organizationId === undefined ||
     apiKeyId === undefined ||
-    environment === undefined ||
+    !isAihubEnvironment(environment) ||
     typeof operationValue !== 'string' ||
     !isOperationId(operationValue) ||
     !isMeteringOutcome(outcomeValue) ||

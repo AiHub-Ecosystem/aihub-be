@@ -577,6 +577,14 @@ A lost subscription cannot let a revoked token through: `isRevoked` always asks 
 
 `aihub_breaker_state` is labeled by operation: `0` is closed, `1` is open, and `2` is half-open. `AIHUBDownstreamCircuitBreakerOpen` fires when any Production or Sandbox instance keeps one operation open for two minutes. Check the alert's `job`, `environment`, and `operation` labels, then compare the operation's request errors and latency with the downstream service's health and recent changes. The breaker opens after at least 20 calls in its rolling 10-second window fail at or above the 50% threshold; it uses a 30-second reset timeout and closes after a successful half-open call. The Wispace Sandbox pilot reports its independent breaker as `writing.v2.practice-sessions.micro-exercises.create:preview`. Do not edit the gauge or restart an instance just to clear the alert. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy.
 
+### AI Service recovery ramp
+
+`aihub_breaker_recovery_admitted_total{downstream}` counts outbound starts this process admitted during a recovery phase through the shared ramp for a capacity pool (`ai-writing` or `ai-speaking`), including first attempts, probes, AIHUB retries and provider result reads. Steady-phase admissions are not counted. Local polling and stored replays spend no permit. The ramp is off unless `AIHUB_BREAKER_RECOVERY_PHASES` is configured; a Redis URL without phases is valid and leaves the gate off with no Redis connection opened, while phases without a URL fail startup.
+
+The coordinator gauges are read from the shared Redis state on every scrape, so they include admissions from overlapping slots and tiers: `aihub_breaker_recovery_coordinator_admitted_total{downstream}` is the cumulative shared count of recovery-phase admissions, `aihub_breaker_recovery_active{downstream}` is `1` while a recovery phase is active and `0` at steady admission, and `aihub_breaker_recovery_phase_rate_per_second{downstream}` and `aihub_breaker_recovery_phase_burst{downstream}` are the active phase's allowance. A breaker opening starts the lowest phase; the ramp advances one phase at a time after the minimum observation period has elapsed and a dispatch admitted in the current phase succeeded. A provider `5xx`, `408`, `429` or timeout during recovery returns the pool to the lowest phase. When the snapshot fails, no coordinator samples are exposed for that scrape.
+
+`AIHUBBreakerRecoveryAbovePhaseAllowance` fires when the shared recovery admission count over five minutes exceeds `max_over_time(rate_per_second[5m]) * 300 + max_over_time(burst[5m])` for an active phase, with a margin for `increase()` extrapolation. A normal burst within the allowance, a scrape gap and a drop to a lower phase stay quiet. The rule reads only the shared coordinator data; it cannot see traffic that bypasses the coordinator. Check that the phase gauges match the configured schedule and that every active, candidate and rollback slot participates in the gate. Refusals answer `503 AI_SERVICE_UNAVAILABLE` with aligned retry hints, and a Redis failure fails closed and increments `aihub_redis_unavailable_total{seam="breaker_recovery"}`. Activation still requires the capacity evidence in #273 and #327. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy.
+
 ### Downstream credential rejections
 
 `aihub_downstream_credential_failures_total` counts AI Service answers of 401 or 403, labeled by `operation` and `downstream` (#845). `AIHUBDownstreamCredentialRejected` fires when one operation in one tier sees at least three in five minutes, sustained for two minutes; a single stray rejection does not fire it. The pilot uses the `ai-writing-practice-preview` downstream label. First check the `downstream_credential_rejected` log lines for the alert's `operation` and `downstream`: each carries the request ID, the status, and the private path, and never a token. Then compare the time of the first rejection with the last change to the AI Service credential, the internal token issuer, or the AI Service itself. Customers receive a retryable `503 AI_SERVICE_UNAVAILABLE` meanwhile, and these answers also count toward the circuit breaker, so `AIHUBDownstreamCircuitBreakerOpen` usually follows. Fix the credential; do not restart an instance just to clear the alert. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy.
@@ -587,13 +595,13 @@ A lost subscription cannot let a revoked token through: `isRevoked` always asks 
 
 | `kind`             | What ran out                                                               | The caller sees              |
 | ------------------ | -------------------------------------------------------------------------- | ---------------------------- |
-| `process_pressure` | AIHUB itself: its event loop stalled past the enter threshold              | `503 SERVICE_OVERLOADED`     |
+| `process_pressure` | AIHUB itself: its event loop stalled twice within 60 s                     | `503 SERVICE_OVERLOADED`     |
 | `fair_share`       | The Organization's equal share of an AI Service                            | `429 CONCURRENCY_LIMIT`      |
 | `ai_service_full`  | The AI Service: an Organization within its share waited 2 s without a slot | `503 AI_SERVICE_UNAVAILABLE` |
 
 `aihub:capacity_refusal_ratio:rate5m` divides these refusals by all the work that asked for an AI Service, background Speaking jobs included, per `instance`. `AIHUBCapacityRefusalsSustained` fires when one process stays above 20% for ten minutes. Start with the `kind`:
 
-- `process_pressure`: compare `aihub_process_pressure_active` and `aihub_event_loop_lag_max_seconds` with the process's CPU. Refusals last at least 20 s after one long stall. Do not raise the threshold to silence it; find the stall or give the process more CPU.
+- `process_pressure`: compare `aihub_process_pressure_active` and `aihub_event_loop_lag_max_seconds` with the process's CPU. Refusals start at the second one-second sample of 200 ms or more within 60 s and last at least 20 s. Do not raise the threshold to silence it; find the stall or give the process more CPU.
 - `fair_share`: `aihub_dispatch_fair_queue_depth` shows the queue. One Organization sends more than its share while others are served. Nothing is broken.
 - `ai_service_full`: compare `aihub_downstream_concurrency_limit` with the AI Service's own latency and health. Ten minutes of it means demand exceeds what the AI Service can serve.
 
@@ -732,6 +740,11 @@ clears when attention is newer; infrastructure failures remain
 | `sandbox-mint-probe` (monitoring host, below)                                                                                             | 5 minutes                               |
 | `alert-rule-drift` (monitoring host, below)                                                                                               | 2 hours 20 minutes                      |
 
+`AIHUBScheduledJobStale` is the escalation: it is `critical` and fires when the
+condition of `AIHUBScheduledJobFailed` has held for 24 hours (#2132). By then,
+fix the job, or open an issue that names the cause and an owner and silence the
+alert for that `task` with a link to it.
+
 `AIHUBScheduledJobFailed` fires as soon as a run's failure is newer than its last success, and clears on the next success. `AIHUBScheduledJobMissed` fires when no success arrived inside the window, which covers a stopped cron, a schedule CD left suspended, a deferred run (`deferred reason=host_job_active` is not a failure), and a host that is down. Faster jobs get two cadences so one run skipped during a deploy does not page. CD also records an unresolved host-job suspension as `aihub_host_jobs_suspended{reason}`; `AIHUBHostJobsSuspended` alerts immediately and names the reason, before the next scheduled job can be missed. Follow [the deployment runbook](deploy-vps.md#scheduled-operator-jobs) to resolve and clear it.
 
 The Postgres backup also exports per-cadence evidence (`aihub_backup_cadence_*`, bounded to two databases and three cadences) from `~/.aihub-backup-state/`. `AIHUBPostgresBackupCadenceMissed` compares each cadence's oldest covered Restore point across both databases against its window (hourly 8400 s, daily 26 h, monthly 32 days), falling back to activation time for a task that never succeeded; an hourly success cannot clear a stale daily or monthly one. `AIHUBPostgresBackupMissingPeriod` follows the count of unresolved periods per database and cadence, so it clears only when each gap is repaired or acknowledged with a reason. The per-period detail stays in the state directory for the operator (`backup-postgres.sh repair|acknowledge`); the deploy runbook's [Postgres backups](deploy-vps.md#postgres-backups) section explains both.
@@ -768,25 +781,28 @@ CD deploys the application, not the monitoring stack. The AIHUB overlay in
 bind-mounted rule file is what Prometheus loads. Publishing a change in the
 monitoring configuration repository is a separate deployment authorization.
 After the source change is on `origin/main`, an operator copies the changed
-`ops/monitoring/alert.rules.yml` and `alert.rules.test.yml` (and any changed
+`ops/monitoring/alert.rules.yml`, `alert.rules.test.yml` and
+`alert.rules.long.test.yml` (and any changed
 Prometheus, Compose, or blackbox files) byte-for-byte into the monitoring
 repository's `aihub/` directory, commits that snapshot, and then performs these
 steps on the monitoring host. The hourly drift check compares the host file
 with this application repository's `main`, so a source-only or canonical-repo-only
 update leaves the drift alert firing until all three copies match:
 
-1. Copy `alert.rules.yml` and `alert.rules.test.yml` to a new staging directory
-   under `~/aihub-monitoring` on the monitoring host (mode `0755`, so the
+1. Copy `alert.rules.yml`, `alert.rules.test.yml` and
+   `alert.rules.long.test.yml` to a new staging directory under `~/aihub-monitoring` on the monitoring host (mode `0755`, so the
    `nobody` user of the Prometheus image can read it).
 2. Run `node scripts/ops/monitoring/update-alert-rules-fingerprint.mjs` before
    validation. This updates the recording-rule fingerprint for the source file;
    CI checks that it matches the expressions, labels, and annotations.
 3. Run `promtool check rules` and `promtool test rules` on the staged files with
    `prom/prometheus:v3.13.4`. Stop if either fails.
-4. Keep a dated backup of both files in `~/aihub-monitoring/ops/monitoring`.
+   A test that simulates a day or more and checks at whole hours belongs in
+   `alert.rules.long.test.yml`, which steps by the hour: `promtool` evaluates every rule at every step.
+4. Keep a dated backup of the three files in `~/aihub-monitoring/ops/monitoring`.
 5. Replace `alert.rules.yml` **in place** (`cat staged > alert.rules.yml`). It
    is bind-mounted on its own, so a new inode (`mv`, `cp` over a new file) is
-   not seen by the container. Keep the test file beside it for the next check.
+   not seen by the container. Keep the test files beside it for the next check.
 6. Reload with `docker kill -s HUP aihub-monitoring-exporters-prometheus-aihub-1`
    (the container has no lifecycle API).
 7. Read `http://127.0.0.1:9094/api/v1/rules` and confirm the alert names and

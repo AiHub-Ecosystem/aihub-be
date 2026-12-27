@@ -1,9 +1,23 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import ts from 'typescript';
 
 import {
   CliUsageError,
   booleanOption,
   environmentOption,
+  environmentValue,
   organizationTermsOptions,
   quotaOption,
 } from './cli-options.cjs';
@@ -120,6 +134,7 @@ describe('COMMAND_OPTIONS', () => {
       'identity:cache-purge',
       'restore:evidence',
       'email:restore-recover',
+      'restore:reapply',
     ];
     for (const command of routed) {
       expect(COMMAND_OPTIONS[command]).toBeDefined();
@@ -315,6 +330,42 @@ describe('operator CLI unknown options', () => {
     expect(result.stderr).toContain('Command failed');
   });
 
+  it.each([
+    ['operation:suspend', '--reason', 'incident response', '--dry-run', 'true'],
+    ['operation:suspend', '--reason', 'incident response'],
+    ['operation:resume', '--reason', 'provider recovered'],
+  ])('accepts %s with its required reason through main()', async (...args) => {
+    const result = await runCli([
+      ...args,
+      '--operation',
+      'writing.v2.micro-exercises.grade',
+      '--environment',
+      'sandbox',
+      '--actor',
+      'ops-alice',
+    ]);
+    expect(result.status).not.toBe(2);
+    expect(result.stderr).not.toContain('Invalid CLI arguments');
+    expect(result.stderr).toContain('operator database URL is required');
+  });
+
+  it.each(['operation:suspend', 'operation:resume'])(
+    'still refuses %s without --reason through main()',
+    async (command) => {
+      const result = await runCli([
+        command,
+        '--operation',
+        'writing.v2.micro-exercises.grade',
+        '--environment',
+        'sandbox',
+        '--actor',
+        'ops-alice',
+      ]);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('Invalid CLI arguments');
+    },
+  );
+
   it('still rejects an unknown option before any database work', async () => {
     const result = await runCli([
       'org:create',
@@ -486,6 +537,48 @@ describe('environmentOption', () => {
   ])('rejects %s', (value) => {
     expect(() => environmentOption(options({ envs: value }), 'envs')).toThrow(
       CliUsageError,
+    );
+  });
+});
+
+// The runtime image has dist/ and no src/ (#242).
+it('starts the CLI from the shipped files alone', () => {
+  const app = mkdtempSync(join(tmpdir(), 'aihub-cli-image-'));
+  try {
+    for (const file of [
+      'cli.mjs',
+      'cli-options.cjs',
+      'load-cli-runner.cjs',
+      'operator-safety.cjs',
+      'avatar-sweep-exit-code.cjs',
+    ]) {
+      cpSync(join('scripts/cli', file), join(app, 'scripts/cli', file));
+    }
+    const built = join(app, 'dist/common/request-context');
+    mkdirSync(built, { recursive: true });
+    writeFileSync(
+      join(built, 'aihub-environment.js'),
+      "exports.AIHUB_ENVIRONMENTS = ['production'];\n",
+    );
+
+    const result = spawnSync('node', ['scripts/cli/cli.mjs', 'unknown'], {
+      cwd: app,
+      encoding: 'utf8',
+    });
+
+    expect(result.stderr).toContain('Invalid CLI arguments');
+    expect(result.status).toBe(2);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+describe('environmentValue', () => {
+  it('uses the source name when rejecting an invalid runtime value', () => {
+    expect(() =>
+      environmentValue('invalid', 'AIHUB_RUNTIME_DATABASE_SCOPE'),
+    ).toThrow(
+      'AIHUB_RUNTIME_DATABASE_SCOPE must be one of: development, staging, production, sandbox',
     );
   });
 });
@@ -798,6 +891,7 @@ describe('operator CLI safety', () => {
         'quota:reconcile',
         'registrations:sweep',
         'restore:evidence',
+        'restore:reapply',
         'session:revoke-all-refresh',
         'speaking:audio-upload-sweep',
         'token:invalidate-all',
@@ -835,11 +929,161 @@ describe('operator CLI safety', () => {
     expect(
       isMutatingCommand('email:restore-recover', new Map([['apply', 'TRUE']])),
     ).toBe(true);
+    expect(isMutatingCommand('restore:reapply', new Map())).toBe(false);
+    expect(
+      isMutatingCommand('restore:reapply', new Map([['apply', 'true']])),
+    ).toBe(true);
+    expect([...CONTROL_PLANE_COMMANDS]).not.toContain('restore:reapply');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
     expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');
     // Only the Production tier starts an erasure; each tier sweeps its own
     // runtime database, so --target names that database (#2259).
     expect([...CONTROL_PLANE_COMMANDS]).toContain('end-user:erase');
     expect([...CONTROL_PLANE_COMMANDS]).not.toContain('end-user:erase-sweep');
+  });
+});
+
+// Derive required options from main() and the handlers it calls so this check
+// cannot drift from the CLI implementation.
+describe('required command options', () => {
+  it('accepts every requiredOption used by a routed command', () => {
+    const source = ts.createSourceFile(
+      'cli.mjs',
+      readFileSync(
+        fileURLToPath(new URL('./cli.mjs', import.meta.url)),
+        'utf8',
+      ),
+      ts.ScriptTarget.ES2022,
+      true,
+      ts.ScriptKind.JS,
+    );
+    const functions = new Map<string, ts.FunctionDeclaration>();
+    const visit = (node: ts.Node, action: (node: ts.Node) => void): void => {
+      action(node);
+      node.forEachChild((child) => visit(child, action));
+    };
+    visit(source, (node) => {
+      if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
+        functions.set(node.name.text, node);
+      }
+    });
+    const main = functions.get('main');
+    if (main?.body === undefined)
+      throw new Error('main() not found in cli.mjs');
+
+    const commandNames = (root: ts.Node): Set<string> => {
+      const commands = new Set<string>();
+      visit(root, (node) => {
+        if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+          ts.isIdentifier(node.left) &&
+          node.left.text === 'command' &&
+          ts.isStringLiteral(node.right)
+        )
+          commands.add(node.right.text);
+      });
+      return commands;
+    };
+    const routes = new Map<string, ts.Node>();
+    for (const statement of main.body.statements) {
+      if (!ts.isIfStatement(statement)) continue;
+      for (const command of commandNames(statement.expression))
+        routes.set(command, statement.thenStatement);
+    }
+    if (routes.size === 0) throw new Error('No command routes found in main()');
+
+    const requiredCalls = new Set<ts.CallExpression>();
+    visit(source, (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'requiredOption'
+      )
+        requiredCalls.add(node);
+    });
+    const reachedCalls = new Set<ts.CallExpression>();
+    const failures: string[] = [];
+    for (const [command, route] of routes) {
+      const required = new Set<string>();
+      let resolved = false;
+      const pending = [route];
+      const seen = new Set<ts.FunctionDeclaration>();
+      while (pending.length > 0) {
+        const current = pending.pop();
+        if (current === undefined) continue;
+        const returns = (node: ts.Statement): boolean => {
+          if (ts.isReturnStatement(node)) return true;
+          if (ts.isBlock(node)) {
+            const last = node.statements.at(-1);
+            return last !== undefined && returns(last);
+          }
+          return (
+            ts.isIfStatement(node) &&
+            commandNames(node.expression).has(command) &&
+            returns(node.thenStatement)
+          );
+        };
+        const inspect = (node: ts.Node): void => {
+          if (ts.isBlock(node)) {
+            for (const statement of node.statements) {
+              inspect(statement);
+              if (returns(statement)) return;
+            }
+            return;
+          }
+          if (ts.isIfStatement(node)) {
+            const guarded = commandNames(node.expression);
+            if (guarded.size > 0) {
+              const branch = guarded.has(command)
+                ? node.thenStatement
+                : node.elseStatement;
+              if (branch !== undefined) inspect(branch);
+              return;
+            }
+          }
+          if (
+            ts.isCallExpression(node) &&
+            ts.isIdentifier(node.expression) &&
+            node.expression.text === 'requiredOption' &&
+            node.arguments[1] !== undefined &&
+            ts.isStringLiteral(node.arguments[1])
+          ) {
+            reachedCalls.add(node);
+            required.add(node.arguments[1].text);
+          }
+          if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+            const handler = functions.get(node.expression.text);
+            if (handler?.body !== undefined && !seen.has(handler)) {
+              resolved = true;
+              seen.add(handler);
+              pending.push(handler.body);
+            }
+          }
+          node.forEachChild(inspect);
+        };
+        inspect(current);
+      }
+      if (!resolved && required.size === 0) {
+        throw new Error(`Could not resolve ${command}`);
+      }
+      const accepted = COMMAND_OPTIONS[command];
+      if (accepted === undefined)
+        throw new Error(`No options declared for ${command}`);
+      for (const option of required) {
+        if (option !== 'target' && !accepted.includes(option)) {
+          failures.push(`${command} requires --${option}`);
+        }
+      }
+    }
+    const unreached = [...requiredCalls].filter(
+      (call) => !reachedCalls.has(call),
+    );
+    if (unreached.length > 0) {
+      throw new Error(
+        `${unreached.length} requiredOption call(s) are not reached by a command route`,
+      );
+    }
+    expect(failures).toEqual([]);
   });
 });

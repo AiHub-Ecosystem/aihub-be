@@ -223,7 +223,8 @@ export const SPEAKING_V2_REQUESTS: readonly V2Request[] = [
   },
   {
     name: '9. List Speaking library topics',
-    description: 'Lists Speaking library topics with cursor pagination.',
+    description:
+      'Returns one uniformly random Speaking library topic, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored.',
     method: 'GET',
     path: '/v2/ielts/speaking/library',
     testScript: [assertStatus(200)],

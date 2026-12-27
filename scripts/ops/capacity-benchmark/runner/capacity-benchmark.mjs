@@ -358,7 +358,7 @@ async function runBaseline(appContainerId, dockerInfo) {
     }
   }
 
-  await controlArgon2Probe(appContainerId, '/reset');
+  await resetArgon2Probe(appContainerId);
   const idleArgon2Probe = await waitForIdleProbeSamples(appContainerId);
   /** @type {number | undefined} */
   let argon2BurstStartedAt;
@@ -380,20 +380,18 @@ async function runBaseline(appContainerId, dockerInfo) {
     },
     onLoadStarted: (startedAt) => {
       argon2BurstStartedAt = startedAt;
-      chartProbeStart = controlArgon2Probe(appContainerId, '/chart').catch(
-        (error) => {
-          chartProbeError =
-            error instanceof Error ? error.message : String(error);
-          return { accepted: false, queueWaitCount: 0, startedAt: '' };
-        },
-      );
+      chartProbeStart = startArgon2ChartProbe(appContainerId).catch((error) => {
+        chartProbeError =
+          error instanceof Error ? error.message : String(error);
+        return { accepted: false, queueWaitCount: 0, startedAt: '' };
+      });
     },
   });
   if (chartProbeStart === undefined) {
     throw new Error('Argon2 contention run did not start its chart probe');
   }
   const chartProbeAccepted = await chartProbeStart;
-  const argon2Probe = await controlArgon2Probe(appContainerId, '/stop');
+  const argon2Probe = await stopArgon2Probe(appContainerId);
   const login = argon2Burst.routes.login;
   const argon2QueueWaitCount = Math.max(
     0,
@@ -796,31 +794,11 @@ async function dockerCompose(args, options = {}) {
 }
 
 /**
- * @overload
  * @param {string} containerId
- * @param {'/reset'} pathName
- * @returns {Promise<{phase: string}>}
+ * @param {'/reset' | '/burst' | '/chart' | '/stop'} pathName
+ * @returns {Promise<Record<string, unknown>>}
  */
-/**
- * @overload
- * @param {string} containerId
- * @param {'/burst'} pathName
- * @returns {Promise<Argon2BurstResponse>}
- */
-/**
- * @overload
- * @param {string} containerId
- * @param {'/chart'} pathName
- * @returns {Promise<Argon2ChartResponse>}
- */
-/**
- * @overload
- * @param {string} containerId
- * @param {'/stop'} pathName
- * @returns {Promise<Argon2StopResponse>}
- */
-/** @param {string} containerId @param {'/reset' | '/burst' | '/chart' | '/stop'} pathName */
-async function controlArgon2Probe(containerId, pathName) {
+async function postArgon2Probe(containerId, pathName) {
   const url = `http://127.0.0.1:39117${pathName}`;
   const script = `fetch(${JSON.stringify(url)}, { method: 'POST' }).then(async (response) => { const body = await response.text(); if (!response.ok) throw new Error(body); process.stdout.write(body); }).catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });`;
   const result = await runProcess(
@@ -832,37 +810,51 @@ async function controlArgon2Probe(containerId, pathName) {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('Argon2 contention probe returned an invalid response');
   }
-  const body = /** @type {Record<string, unknown>} */ (parsed);
-  if (pathName === '/reset' && typeof body.phase === 'string') {
-    return { phase: body.phase };
+  return /** @type {Record<string, unknown>} */ (parsed);
+}
+
+/** @param {string} containerId */
+async function resetArgon2Probe(containerId) {
+  const { phase } = await postArgon2Probe(containerId, '/reset');
+  if (typeof phase !== 'string') {
+    throw new Error('Argon2 contention probe returned an invalid response');
   }
+}
+
+/** @param {string} containerId @returns {Promise<Argon2ChartResponse>} */
+async function startArgon2ChartProbe(containerId) {
+  const { accepted, queueWaitCount, startedAt } = await postArgon2Probe(
+    containerId,
+    '/chart',
+  );
   if (
-    pathName === '/chart' &&
-    body.accepted === true &&
-    typeof body.queueWaitCount === 'number' &&
-    typeof body.startedAt === 'string'
+    accepted !== true ||
+    typeof queueWaitCount !== 'number' ||
+    typeof startedAt !== 'string'
   ) {
-    return {
-      accepted: true,
-      queueWaitCount: body.queueWaitCount,
-      startedAt: body.startedAt,
-    };
+    throw new Error('Argon2 contention probe returned an invalid response');
   }
-  if (pathName === '/burst') {
-    return {
-      ...parseProbeSamples(body),
-      queueMetrics: parseQueueMetrics(body.queueMetrics),
-    };
-  }
-  if (pathName === '/stop') {
-    return {
-      idle: parseProbeSamples(body.idle),
-      burst: parseProbeSamples(body.burst),
-      chartVerification: parseChartVerification(body.chartVerification),
-      queueMetrics: parseQueueMetrics(body.queueMetrics),
-    };
-  }
-  throw new Error('Argon2 contention probe returned an invalid response');
+  return { accepted, queueWaitCount, startedAt };
+}
+
+/** @param {string} containerId @returns {Promise<Argon2BurstResponse>} */
+async function startArgon2BurstProbe(containerId) {
+  const body = await postArgon2Probe(containerId, '/burst');
+  return {
+    ...parseProbeSamples(body),
+    queueMetrics: parseQueueMetrics(body.queueMetrics),
+  };
+}
+
+/** @param {string} containerId @returns {Promise<Argon2StopResponse>} */
+async function stopArgon2Probe(containerId) {
+  const body = await postArgon2Probe(containerId, '/stop');
+  return {
+    idle: parseProbeSamples(body.idle),
+    burst: parseProbeSamples(body.burst),
+    chartVerification: parseChartVerification(body.chartVerification),
+    queueMetrics: parseQueueMetrics(body.queueMetrics),
+  };
 }
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -957,7 +949,7 @@ async function waitForIdleProbeSamples(containerId) {
   for (let attempt = 1; ; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
     try {
-      return await controlArgon2Probe(containerId, '/burst');
+      return await startArgon2BurstProbe(containerId);
     } catch (error) {
       if (
         attempt >= 6 ||

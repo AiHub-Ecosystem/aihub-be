@@ -61,7 +61,11 @@ function nowSeconds(): number {
 }
 
 function credential(value: string) {
-  return { value, environment: 'production', clientIp: '198.51.100.7' };
+  return {
+    value,
+    environment: 'production' as const,
+    clientIp: '198.51.100.7',
+  };
 }
 
 function redisIdentityClient(

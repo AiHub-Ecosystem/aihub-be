@@ -1,5 +1,11 @@
+import { internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { isRecord } from '@/common/is-record';
+import {
+  AIHUB_ENVIRONMENT,
+  isAihubEnvironment,
+} from '@/common/request-context/aihub-environment';
+import type { OrganizationManagerWriteAuthorityPort } from '@/modules/identity/membership/public/organization-admission';
 import type {
   OrganizationAuditRecorderPort,
   OrganizationAuditStampInput,
@@ -26,12 +32,108 @@ type EmbedConfigRow = {
 };
 
 function toConfig(row: EmbedConfigRow): WritingEmbedConfig {
+  if (!isAihubEnvironment(row.environment)) {
+    throw internalError('stored writing embed config environment is invalid');
+  }
   return {
     embedId: row.embedId,
     organizationId: row.organizationId,
-    environment: row.environment === 'sandbox' ? 'sandbox' : 'production',
+    environment:
+      row.environment === AIHUB_ENVIRONMENT.sandbox ? 'sandbox' : 'production',
     origins: row.origins,
   };
+}
+
+export async function removeWritingEmbedOriginInTransaction(
+  transaction: OrganizationTransactionClient,
+  auditRecorder: OrganizationAuditRecorderPort,
+  stamp: OrganizationAuditStampInput,
+  input: Pick<
+    WritingEmbedOriginMutationInput,
+    'organizationId' | 'environment' | 'origin'
+  >,
+  config: WritingEmbedConfig | undefined,
+): Promise<
+  Awaited<ReturnType<WritingEmbedConfigRepositoryPort['removeOrigin']>>
+> {
+  if (config === undefined) return { kind: 'config_not_found' };
+  if (!config.origins.includes(input.origin))
+    return { kind: 'not_present', config };
+  const origins = config.origins.filter((origin) => origin !== input.origin);
+  await transaction.$executeRawUnsafe(
+    'UPDATE writing_embed_configs SET origins = $4::text[], updated_at = now() WHERE embed_id = $1 AND environment = $2 AND organization_id = $3',
+    config.embedId,
+    input.environment,
+    input.organizationId,
+    origins,
+  );
+  const saved = { ...config, origins };
+  await auditRecorder.record(transaction, stamp, {
+    action: 'organization.writing_embed_origin_removed',
+    organizationId: input.organizationId,
+    embedId: saved.embedId,
+    environment: input.environment,
+    origin: input.origin,
+  });
+  await recordSecurityJournalEntry(transaction, {
+    act: 'writing_embed_origin.removed',
+    organizationId: input.organizationId,
+    state: {
+      embedId: saved.embedId,
+      environment: input.environment,
+      origin: input.origin,
+    },
+  });
+  return { kind: 'removed', config: saved };
+}
+
+export async function replayWritingEmbedOriginRemovalInTransaction(
+  transaction: OrganizationTransactionClient,
+  auditRecorder: OrganizationAuditRecorderPort,
+  input: {
+    readonly organizationId: string;
+    readonly embedId: string;
+    readonly environment: WritingEmbedConfig['environment'];
+    readonly origin: string;
+    readonly actorUserAccountId: string;
+    readonly entryId: string;
+    readonly recordedAt: string;
+  },
+): Promise<'absent' | 'subject_mismatch' | 'already_satisfied' | 'applied'> {
+  const organization = await transaction.$queryRawUnsafe<
+    Record<string, unknown>[]
+  >(
+    'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
+    input.organizationId,
+  );
+  if (!isRecord(organization[0])) return 'absent';
+  const row = await transaction.writingEmbedConfig.findFirst({
+    where: {
+      organizationId: input.organizationId,
+      environment: input.environment,
+    },
+  });
+  if (row === null) return 'absent';
+  const config = toConfig(row);
+  if (config.embedId !== input.embedId) return 'subject_mismatch';
+  const stamp = auditRecorder.stamp(
+    {
+      context: { requestId: `restore_${input.entryId}` },
+      organizationId: input.organizationId,
+    },
+    input.actorUserAccountId,
+    new Date(),
+    'self_declared_operator',
+    { entryId: input.entryId, recordedAt: input.recordedAt },
+  );
+  const result = await removeWritingEmbedOriginInTransaction(
+    transaction,
+    auditRecorder,
+    stamp,
+    input,
+    config,
+  );
+  return result.kind === 'removed' ? 'applied' : 'already_satisfied';
 }
 
 const nextEmbedId = prefixedIdGenerator('emb_');
@@ -54,6 +156,9 @@ export class PostgresWritingEmbedConfigRepository
     private readonly client: ClosableClient,
     private readonly readClient: PrismaClient,
     private readonly auditRecorder: OrganizationAuditRecorderPort,
+    private readonly managerAuthority: OrganizationManagerWriteAuthorityPort = {
+      isActiveManager: async () => false,
+    },
   ) {}
 
   async addOrigin(
@@ -120,39 +225,17 @@ export class PostgresWritingEmbedConfigRepository
   ): Promise<
     Awaited<ReturnType<WritingEmbedConfigRepositoryPort['removeOrigin']>>
   > {
-    return this.write(input, async (transaction, stamp, config) => {
-      if (config === undefined) return { kind: 'config_not_found' as const };
-      if (!config.origins.includes(input.origin)) {
-        return { kind: 'not_present' as const, config };
-      }
-      const origins = config.origins.filter(
-        (origin) => origin !== input.origin,
-      );
-      await transaction.$executeRawUnsafe(
-        'UPDATE writing_embed_configs SET origins = $3::text[], updated_at = now() WHERE embed_id = $1 AND environment = $2',
-        config.embedId,
-        input.environment,
-        origins,
-      );
-      const saved = { ...config, origins };
-      await this.auditRecorder.record(transaction, stamp, {
-        action: 'organization.writing_embed_origin_removed',
-        organizationId: input.organizationId,
-        embedId: saved.embedId,
-        environment: input.environment,
-        origin: input.origin,
-      });
-      await recordSecurityJournalEntry(transaction, {
-        act: 'writing_embed_origin.removed',
-        organizationId: input.organizationId,
-        state: {
-          embedId: saved.embedId,
-          environment: input.environment,
-          origin: input.origin,
-        },
-      });
-      return { kind: 'removed' as const, config: saved };
-    });
+    return this.write(
+      input,
+      async (transaction, stamp, config) =>
+        await removeWritingEmbedOriginInTransaction(
+          transaction,
+          this.auditRecorder,
+          stamp,
+          input,
+          config,
+        ),
+    );
   }
 
   async findConfig(
@@ -187,25 +270,51 @@ export class PostgresWritingEmbedConfigRepository
       stamp: OrganizationAuditStampInput,
       config: WritingEmbedConfig | undefined,
     ) => Promise<Result>,
-  ): Promise<Result | { kind: 'actor_invalid' | 'organization_not_found' }> {
+  ): Promise<
+    | Result
+    | {
+        kind:
+          | 'actor_invalid'
+          | 'caller_not_authorized'
+          | 'organization_not_found';
+      }
+  > {
     return organizationTransaction(
       this.client,
       input.organizationId,
       async (transaction) => {
-        const actorId = await this.auditRecorder.findActiveAccountId(
-          transaction,
-          input.actorUsername,
+        const organizationRows = await transaction.$queryRawUnsafe<
+          Record<string, unknown>[]
+        >(
+          'SELECT id, status FROM organizations WHERE id = $1 FOR UPDATE',
+          input.organizationId,
         );
-        if (actorId === undefined) return { kind: 'actor_invalid' as const };
-        const organization = (
-          await transaction.$queryRawUnsafe<Record<string, unknown>[]>(
-            'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
-            input.organizationId,
-          )
-        )[0];
-        if (!isRecord(organization)) {
+        const organization = organizationRows[0];
+        if (!isRecord(organization))
           return { kind: 'organization_not_found' as const };
+
+        if (
+          input.actorUserId !== undefined &&
+          (organization['status'] !== 'active' ||
+            !(await this.managerAuthority.isActiveManager(
+              transaction,
+              input.organizationId,
+              input.actorUserId,
+            )))
+        ) {
+          return { kind: 'caller_not_authorized' as const };
         }
+
+        let actorId = input.actorUserId;
+        if (actorId === undefined && input.actorUsername !== undefined) {
+          actorId = await this.auditRecorder.findActiveAccountId(
+            transaction,
+            input.actorUsername,
+          );
+          if (actorId === undefined) return { kind: 'actor_invalid' as const };
+        }
+        if (actorId === undefined) return { kind: 'actor_invalid' as const };
+
         const row = await transaction.writingEmbedConfig.findFirst({
           where: {
             organizationId: input.organizationId,
@@ -221,7 +330,9 @@ export class PostgresWritingEmbedConfigRepository
             },
             actorId,
             input.occurredAt,
-            'self_declared_operator',
+            input.actorUserId === undefined
+              ? 'self_declared_operator'
+              : 'authenticated_user',
           ),
           row === null ? undefined : toConfig(row),
         );

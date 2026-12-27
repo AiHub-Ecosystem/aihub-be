@@ -166,21 +166,23 @@ describe('dev runner graceful lifecycle', () => {
         });
       });
 
-      // Start an in-flight request
-      const requestPromise = fetch(`http://127.0.0.1:${port}`).then(async (r) =>
-        r.text(),
-      );
+      // Start an in-flight request. A kept-alive socket would hold the server
+      // open until `stopApp` gives up and kills the child.
+      const requestPromise = fetch(`http://127.0.0.1:${port}`, {
+        headers: { connection: 'close' },
+      }).then(async (r) => r.text());
 
       // Wait a moment for request to be in flight
       // real-timer-ok: the child process must finish its real shutdown sequence
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       // Stop app while request is in flight
-      await stopApp(child, 5000);
+      const result = await stopApp(child, 5000);
 
       // In-flight request must have succeeded
       const responseText = await requestPromise;
       expect(responseText).toBe('REQUEST_FINISHED');
+      expect(result).toEqual({ code: 0, signal: null });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

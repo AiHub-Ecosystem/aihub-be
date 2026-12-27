@@ -13,6 +13,7 @@ import {
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
+  authDatabaseNow,
   authQueryRows,
   authTransaction,
   isUniqueViolation,
@@ -161,8 +162,9 @@ export class PostgresVerificationTokenRepository
       `,
       [account.id, input.tokenHash],
     );
-    const token = readVerificationToken(tokenRows[0], input.now);
-    return token === undefined ? undefined : { account, token };
+    const admittedAt = await authDatabaseNow(transaction);
+    const token = readVerificationToken(tokenRows[0], admittedAt);
+    return token === undefined ? undefined : { account, token, admittedAt };
   }
 
   private async resolveVerificationDecision(
@@ -218,7 +220,7 @@ export class PostgresVerificationTokenRepository
           transaction,
           state.account.id,
           state.token.id,
-          input.now,
+          state.admittedAt,
         );
         return activated ? VERIFIED : INVALID;
       }
@@ -228,7 +230,7 @@ export class PostgresVerificationTokenRepository
             transaction,
             state.account.id,
             state.token.id,
-            input.now,
+            state.admittedAt,
           );
           if (!activated) return INVALID;
         }
@@ -237,6 +239,7 @@ export class PostgresVerificationTokenRepository
           input,
           state.account.id,
           state.token.id,
+          state.admittedAt,
         );
       }
     }
@@ -268,6 +271,7 @@ export class PostgresVerificationTokenRepository
     input: ConsumeVerificationTokenInput,
     accountId: string,
     tokenId: string,
+    admittedAt: Date,
   ): Promise<VerificationOutcome> {
     // The admission login needs no proof to offer. An enabled factor verifies
     // the email without claiming the token's one Verification Sign-in (ADR-0054).
@@ -275,7 +279,7 @@ export class PostgresVerificationTokenRepository
       transaction,
       accountId,
       undefined,
-      input.now,
+      admittedAt,
     );
     if (admission === undefined) return VERIFIED;
 
@@ -286,7 +290,7 @@ export class PostgresVerificationTokenRepository
         signedInAt: null,
         consumedReason: 'verified',
       },
-      data: { signedInAt: input.now },
+      data: { signedInAt: admittedAt },
     });
     if (claimed.count === 0) return VERIFIED;
 

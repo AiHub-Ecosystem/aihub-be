@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { Queue } from 'bullmq';
 import { ulid } from 'ulid';
 
@@ -54,7 +55,7 @@ describe('Speaking grading job BullMQ integration', () => {
     const redisUrl = testRedisUrl();
     const environment = 'production' as const;
     const jobId = 'sgj_' + ulid();
-    const processed: { environment: string }[] = [];
+    const processed: { environment: AihubEnvironment }[] = [];
     queue = new BullmqSpeakingGradingJobQueue(redisUrl);
     inspector = new Queue(SPEAKING_GRADING_JOB_QUEUE_NAMES.production, {
       connection: { url: redisUrl, maxRetriesPerRequest: null },

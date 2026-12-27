@@ -119,9 +119,11 @@ import { PostgresOrganizationInvitationAcceptRepository } from './invitations/in
 import { PostgresOrganizationInvitationCreateRepository } from './invitations/infrastructure/postgres-organization-invitation-create.repository';
 import { PostgresOrganizationInvitationReadRepository } from './invitations/infrastructure/postgres-organization-invitation-read.repository';
 import { PostgresOrganizationInvitationRevokeRepository } from './invitations/infrastructure/postgres-organization-invitation-revoke.repository';
+import { InvitationCredentialsModule } from './invitations/invitation-credentials.module';
 import { OrganizationInvitationController } from './invitations/presentation/organization-invitation.controller';
 import { ListOrganizationMemberships } from './membership/application/list-organization-memberships';
 import { ManageOrganizationMembership } from './membership/application/manage-organization-membership';
+import { ORGANIZATION_MANAGER_WRITE_AUTHORITY } from './membership/application/organization-manager-write-authority.port';
 import {
   ORGANIZATION_MEMBERSHIP_LIST,
   type OrganizationMembershipListPort,
@@ -134,6 +136,7 @@ import {
   ORGANIZATION_MEMBERSHIP,
   type OrganizationMembershipPort,
 } from './membership/application/organization-membership.port';
+import { PostgresOrganizationManagerWriteAuthority } from './membership/infrastructure/postgres-organization-manager-write-authority';
 import { PostgresOrganizationMembershipRepository } from './membership/infrastructure/postgres-organization-membership.repository';
 import { OrganizationMembershipController } from './membership/presentation/organization-membership.controller';
 import { PostgresApiKeyNearExpiryNotices } from './notifications/infrastructure/postgres-api-key-near-expiry-notices';
@@ -235,6 +238,7 @@ type IdentityTransactionClient = ReturnType<
     SecretsModule,
     AuthModule,
     GatewayModule,
+    InvitationCredentialsModule,
     SandboxTrialDispatchModule,
     IdempotencyModule,
     PrivacyModule,
@@ -350,6 +354,10 @@ type IdentityTransactionClient = ReturnType<
         new PostgresOrganizationMembershipRepository(client),
     },
     {
+      provide: ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+      useClass: PostgresOrganizationManagerWriteAuthority,
+    },
+    {
       provide: ORGANIZATION_MEMBERSHIP_LIST,
       useExisting: ORGANIZATION_MEMBERSHIP,
     },
@@ -377,9 +385,15 @@ type IdentityTransactionClient = ReturnType<
     },
     {
       provide: CREATE_ORGANIZATION,
-      inject: [ORGANIZATION_CREATION_RECORD],
-      useFactory: (organizations: OrganizationCreationRecordPort) =>
-        new CreateOrganization(organizations, selfServeOrganizationTerms()),
+      inject: [ORGANIZATION_CREATION_RECORD, appConfig.KEY],
+      useFactory: (
+        organizations: OrganizationCreationRecordPort,
+        configuration: ConfigType<typeof appConfig>,
+      ) =>
+        new CreateOrganization(organizations, selfServeOrganizationTerms(), {
+          termsOfService: configuration.AIHUB_TERMS_VERSION,
+          privacyPolicy: configuration.AIHUB_PRIVACY_POLICY_VERSION,
+        }),
     },
     {
       provide: ORGANIZATION_RENAME_RECORD,
@@ -746,6 +760,8 @@ type IdentityTransactionClient = ReturnType<
     ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
     ORGANIZATION_AUDIT_RECORDER,
     ORGANIZATION_MEMBERSHIP,
+    ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+    SandboxManagementGuard,
     USER_IDENTITY_RESOLVER,
     REQUEST_ENVIRONMENT_CONFIG,
   ],

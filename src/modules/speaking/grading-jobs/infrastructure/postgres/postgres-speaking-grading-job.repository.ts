@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type { StoredMeteringEvidence } from '@/modules/metering/public/metering-finalizer';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
@@ -334,7 +335,10 @@ export class PostgresSpeakingGradingJobRepository
   > {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string; readonly environment: string }[]
+        readonly {
+          readonly jobId: string;
+          readonly environment: AihubEnvironment;
+        }[]
       >(
         `SELECT job_id AS "jobId", environment FROM speaking_grading_jobs WHERE status = 'queued' AND created_at < $1 ORDER BY created_at ASC LIMIT $2`,
         input.createdBefore,
@@ -352,7 +356,10 @@ export class PostgresSpeakingGradingJobRepository
   > {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string; readonly environment: string }[]
+        readonly {
+          readonly jobId: string;
+          readonly environment: AihubEnvironment;
+        }[]
       >(
         `UPDATE speaking_grading_jobs SET status = 'queued', lease_expires_at = NULL WHERE status = 'running' AND dispatch_started_at IS NULL AND lease_expires_at <= $1 RETURNING job_id AS "jobId", environment`,
         now,

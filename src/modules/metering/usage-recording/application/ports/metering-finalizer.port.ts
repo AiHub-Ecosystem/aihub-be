@@ -1,4 +1,5 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { UndeliveredResponseRecord } from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
 
 export type MeteringOutcome =
@@ -46,7 +47,7 @@ export interface MeteringFinalizeInput {
   readonly apiKeyId: string;
   readonly actorId?: string;
   readonly operation: OperationId;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: MeteringOutcome;
   readonly httpStatus: number;
   readonly errorCode?: string;
@@ -131,7 +132,7 @@ export interface StoredMeteringEvidence {
   readonly apiKeyId: string;
   readonly actorId?: string;
   readonly operation: OperationId;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly outcome: MeteringOutcome;
   readonly httpStatus: number;
   readonly usage?: MeteringUsage;

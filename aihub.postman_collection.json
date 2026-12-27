@@ -1298,7 +1298,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"<string>\"\n}",
+          "raw": "{\n  \"name\": \"<string>\",\n  \"terms_of_service_version\": \"<string>\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -2728,7 +2728,7 @@
               "disabled": false,
               "key": "cursor",
               "value": "<string>",
-              "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected."
+              "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected."
             }
           ],
           "variable": [
@@ -2822,7 +2822,7 @@
               "disabled": false,
               "key": "cursor",
               "value": "<string>",
-              "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected."
+              "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected."
             }
           ],
           "variable": [
@@ -2832,6 +2832,252 @@
               "value": "<string>",
               "key": "organization_id",
               "description": "(Required) The organization whose audit trail is read."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          }
+        ],
+        "method": "HEAD",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "700aaf4c-e708-4cee-8489-6e4113e611ba",
+      "name": "List organization Writing iframe origins",
+      "request": {
+        "name": "List organization Writing iframe origins",
+        "description": {
+          "content": "Active owners and admins of an active Organization can read both environment configurations. Members, disabled memberships, non-members, and callers for a suspended Organization receive the same safe denial.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "8d06edb8-4a67-443c-9034-c09ef43171d1",
+      "name": "Add a Writing iframe origin",
+      "request": {
+        "name": "Add a Writing iframe origin",
+        "description": {
+          "content": "Active owners and admins of an active Organization can add an exact HTTPS origin with a lowercase ASCII DNS host or plain IPv4 host to one environment, or a localhost HTTP origin in Sandbox. Wildcards, IPv6, and directive separators are refused. An origin already present succeeds without changing the configuration or recording an audit event.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"environment\": \"<string>\",\n  \"origin\": \"<string>\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "6d1e32fc-f812-4a46-af57-54fb821104de",
+      "name": "Remove a Writing iframe origin",
+      "request": {
+        "name": "Remove a Writing iframe origin",
+        "description": {
+          "content": "Active owners and admins of an active Organization can remove one origin from the selected environment. Open iframe sessions on that origin stop working. Removal can withdraw a legacy origin that no longer passes current validation. Removing an origin that is not present succeeds without changing the configuration or recording an audit event.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [
+            {
+              "disabled": false,
+              "key": "environment",
+              "value": "<string>",
+              "description": "(Required) "
+            },
+            {
+              "disabled": false,
+              "key": "origin",
+              "value": "<string>",
+              "description": "(Required) "
+            }
+          ],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "DELETE",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "fecdc5aa-70d4-4159-92d2-1f09bdb914cb",
+      "name": "Retrieve response headers",
+      "request": {
+        "name": "Retrieve response headers",
+        "description": {
+          "content": "Returns the same status and headers as GET without a response body.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
             }
           ]
         },
@@ -3073,7 +3319,7 @@
         "auth": null,
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"email\": \"<string>\",\n  \"username\": \"<string>\",\n  \"password\": \"<string>\",\n  \"browser_binding\": \"<string>\"\n}",
+          "raw": "{\n  \"email\": \"<string>\",\n  \"username\": \"<string>\",\n  \"password\": \"<string>\",\n  \"browser_binding\": \"<string>\",\n  \"legal_acceptance\": {\n    \"terms_of_service_version\": \"<string>\",\n    \"privacy_policy_version\": \"<string>\"\n  }\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -3844,6 +4090,59 @@
       }
     },
     {
+      "id": "d7c11b0e-f7ca-40ff-a491-badca9bb9641",
+      "name": "Record current legal document acceptances",
+      "request": {
+        "name": "Record current legal document acceptances",
+        "description": {},
+        "url": {
+          "path": ["v1", "me", "legal-acceptances"],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": []
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"terms_of_service_version\": \"<string>\",\n  \"privacy_policy_version\": \"<string>\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
       "id": "93730afb-f7aa-43e9-8ea3-27cbb5a1b22b",
       "name": "Create a Web Session from an email and password",
       "request": {
@@ -4454,7 +4753,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/speaking/library",
-            "description": "Lists Speaking library topics with cursor pagination."
+            "description": "Returns one uniformly random Speaking library topic, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -4474,6 +4773,54 @@
       "name": "Public API /v2 (Writing)",
       "description": "Writing grading uses the v3 pipeline; exercises use the AI Writing exercise endpoints. Set `apiKey` with `writing.grade` for grading or `writing.exercise` for exercise routes, and set `baseUrl`. Grading calls can take up to 120 seconds: raise the request timeout in Postman to at least 160 seconds (Settings, General, Request timeout). An essay of more than 1,000 words is refused with `400 INVALID_REQUEST`. Task 1 takes its `image_url` from the compatible `/v2/ielts/writing/task1/chart-uploads` routes.",
       "item": [
+        {
+          "name": "Open a retained Writing exercise in an embed session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "X-User-Identity",
+                "value": "{{declaredUserId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"REPLACE_WITH_RETAINED_EXERCISE_ID\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/v2/ielts/writing/embed-sessions",
+            "description": "Sandbox-only initial rollout. Open an objective retained Writing exercise owned by this End-User. Embed sessions are disabled by default per tier; an off tier returns 403. Repeating the call returns the same exercise ID with a fresh iframe URL. Do not save the URL or token in collection variables."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('response contains a short-lived iframe URL', function () {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.iframe_url).to.include('/embed/writing-micro/v1/');",
+                  "  pm.expect(data.exercise_id).to.be.a('string');",
+                  "  pm.expect(data.expires_at).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "1. Grade a Task 1 essay",
           "request": {
@@ -4944,7 +5291,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/writing/task1/templates",
-            "description": "Lists Task 1 writing templates with cursor pagination."
+            "description": "Returns one uniformly random Task 1 writing template, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -4969,7 +5316,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/writing/task2/templates",
-            "description": "Lists Task 2 writing templates with cursor pagination."
+            "description": "Returns one uniformly random Task 2 writing template, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -4987,7 +5334,7 @@
     },
     {
       "name": "Public API /v2 (Practice content)",
-      "description": "Listening and Reading full-test lists and details, authenticated with an Organization API key (ADR-0220). Run each list before its detail request to capture the test id.",
+      "description": "Listening and Reading full-test lists (one random test per call) and details, authenticated with an Organization API key (ADR-0220, ADR-0284). Run each list before its detail request to capture the test id.",
       "item": [
         {
           "name": "1. List Listening tests",
@@ -5004,7 +5351,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/listening/tests",
-            "description": "Lists Listening practice tests with cursor pagination."
+            "description": "Returns one uniformly random full Listening practice test, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -5035,7 +5382,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/reading/tests",
-            "description": "Lists Reading practice tests with cursor pagination."
+            "description": "Returns one uniformly random full Reading practice test, or an empty array if none exist. next_cursor is always null; limit and cursor are accepted and ignored."
           },
           "event": [
             {
@@ -5066,7 +5413,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/listening/tests/{{v2ListeningTestId}}",
-            "description": "Opens the first full Listening test from step 1, with its audio array and question groups. Sanitize instruction and content HTML before rendering; gaps use {{q_N}} placeholders."
+            "description": "Opens the full Listening test returned by step 1, with its audio array and question groups. Sanitize instruction and content HTML before rendering; gaps use {{q_N}} placeholders."
           },
           "event": [
             {
@@ -5095,7 +5442,7 @@
               }
             ],
             "url": "{{baseUrl}}/v2/ielts/reading/tests/{{v2ReadingTestId}}",
-            "description": "Opens the first full Reading test from step 2, with stored passages embedded where available. Sanitize question-group and passage HTML before rendering; content gaps use {{q_N}} placeholders."
+            "description": "Opens the full Reading test returned by step 2, with stored passages embedded where available. Sanitize question-group and passage HTML before rendering; content gaps use {{q_N}} placeholders."
           },
           "event": [
             {
@@ -5696,6 +6043,66 @@
           ]
         },
         {
+          "name": "organizations.writingEmbedOrigins.list (GET /v2/organizations/{organization_id}/writing-embed-origins)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
+            "description": "Compatible successor for organizations.writingEmbedOrigins.list. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.writingEmbedOrigins.add (POST /v2/organizations/{organization_id}/writing-embed-origins)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
+            "description": "Compatible successor for organizations.writingEmbedOrigins.add. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.writingEmbedOrigins.remove (DELETE /v2/organizations/{organization_id}/writing-embed-origins)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
+            "description": "Compatible successor for organizations.writingEmbedOrigins.remove. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "auth.register (POST /v2/auth/register)",
           "request": {
             "method": "POST",
@@ -6022,6 +6429,26 @@
             "header": [],
             "url": "{{baseUrl}}/v2/me",
             "description": "Compatible successor for me.profile.read. The same handler serves /v1/me and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.legal-acceptances.create (POST /v2/me/legal-acceptances)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me/legal-acceptances",
+            "description": "Compatible successor for me.legal-acceptances.create. The same handler serves /v1/me/legal-acceptances and this path."
           },
           "event": [
             {
@@ -7511,6 +7938,6 @@
     "name": "AIHUB Writing API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Generated by `bun run generate:postman` from openapi.json — do not hand-edit. The \"D1 handover test cases\" folder is the D2 handover artifact described in docs/history/aihub-deliverable-1-historical-contract.md §G; it is not a CI regression suite.",
-    "version": "1.33.0"
+    "version": "1.35.0"
   }
 }

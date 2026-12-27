@@ -4,6 +4,7 @@ import {
 } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
+import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 
 import type {
   GradedAdmissionDecision,
@@ -71,7 +72,8 @@ export function gradedAdmissionPolicy(
     ? input.idempotencyKey
     : undefined;
   const quota =
-    input.environment === 'sandbox' || !isModelOperation(input.operation)
+    input.environment === AIHUB_ENVIRONMENT.sandbox ||
+    !isModelOperation(input.operation)
       ? null
       : input.monthlyRequestQuota;
   return {
@@ -137,7 +139,10 @@ export function hasNoProductionAccess(input: {
   readonly environment: 'production' | 'sandbox';
   readonly monthlyRequestQuota: number | null;
 }): boolean {
-  return input.environment === 'production' && input.monthlyRequestQuota === 0;
+  return (
+    input.environment === AIHUB_ENVIRONMENT.production &&
+    input.monthlyRequestQuota === 0
+  );
 }
 
 /** The one mapping from a refusal stage to its public error. */

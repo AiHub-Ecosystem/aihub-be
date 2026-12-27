@@ -27,6 +27,14 @@ A Web Session is not a Refresh Session. It has no Refresh Token Family, its toke
 - A password reset ends every Web Session of the account inside the transaction that already ends every Refresh Token Family.
 - A disabled account cannot exchange its session and its sessions stay in place, so disabling takes effect quickly without destroying audit state.
 
+Exchange expiry is decided against PostgreSQL `clock_timestamp()` at each
+durable admission point, after any row-lock wait. Transaction-start time and the
+application request-entry time cannot authorize renewal or key binding. The
+renewal transaction checks that the old expiry is still in the future and sets
+the new expiry to the sampled admission time plus the sliding lifetime; the
+final exchangeability read also checks the database clock before the signed JWT
+is returned.
+
 ## The server-to-server boundary
 
 The four Web Session routes are for the Customer Web BFF only, authenticated by one static client secret in a dedicated header, compared in constant time and checked by a presentation guard before body validation or any credential or session lookup. The Web Session token travels in the request body only; offered in a cookie, an `Authorization` header, or a query parameter it is refused. A stolen Web Session token alone is therefore not usable against AIHUB.

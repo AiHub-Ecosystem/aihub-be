@@ -1,7 +1,7 @@
-import process from 'node:process';
 import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { createCliAvatarStorage } from '@/cli/clients/storage/avatar-storage';
+import { userAccountErasureScope } from '@/cli/commands/users/user-account-erasure-scope';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { internalError } from '@/common/errors/app-error';
 import {
@@ -20,10 +20,7 @@ import type {
   UserAccountErasureStatusReader,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
-import {
-  avatarBucketFor,
-  createOperatorAvatarErasure,
-} from '@/modules/avatar/public/avatar-erasure';
+import { createOperatorAvatarErasure } from '@/modules/avatar/public/avatar-erasure';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   eraseAccountInvitations,
@@ -49,40 +46,21 @@ export type CloseUserAccountCliOutcome =
   | CloseUserAccountResult['kind']
   | 'erasure_incomplete';
 
-interface EraseUserAccountCliInput {
+export interface ErasureCreationInput {
   readonly databaseUrl: string;
   readonly runtimeScope?: string;
+  readonly client?: Awaited<ReturnType<typeof createOperatorAuthClient>>;
+}
+
+export interface EraseUserAccountCliInput extends ErasureCreationInput {
   readonly userAccountId: string;
   readonly erasureRepository?: EraseUserAccountPort;
   readonly emit?: (line: string) => void;
 }
 
-export function userAccountErasureScope(runtimeScope: string): {
-  runtime_scope: 'production' | 'sandbox';
-  bucket: string;
-} {
-  if (
-    (runtimeScope !== 'production' && runtimeScope !== 'sandbox') ||
-    process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() !== runtimeScope
-  ) {
-    throw internalError(
-      'Account erasure requires a matching explicit runtime scope',
-    );
-  }
-  const bucket = avatarBucketFor(
-    runtimeScope,
-    process.env['SEAWEEDFS_USER_ASSET_BUCKET'],
-  );
-  if (bucket === undefined) {
-    throw internalError(
-      'Account erasure Avatar bucket does not match runtime scope',
-    );
-  }
-  return { runtime_scope: runtimeScope, bucket };
-}
-
-async function createErasure(input: EraseUserAccountCliInput): Promise<{
+export async function createErasure(input: ErasureCreationInput): Promise<{
   repository: EraseUserAccountPort;
+  statusReader: UserAccountErasureStatusReader;
   storage: ReturnType<typeof createCliAvatarStorage>;
 }> {
   userAccountErasureScope(input.runtimeScope ?? '');
@@ -92,7 +70,9 @@ async function createErasure(input: EraseUserAccountCliInput): Promise<{
   }
   const storage = createCliAvatarStorage();
   try {
-    const client = await createOperatorAuthClient(input.databaseUrl, 'runtime');
+    const client =
+      input.client ??
+      (await createOperatorAuthClient(input.databaseUrl, 'runtime'));
     const repository = createUserAccountErasure(
       client,
       () => secrets.emailOutbox,
@@ -105,7 +85,11 @@ async function createErasure(input: EraseUserAccountCliInput): Promise<{
       async (userId) =>
         createOperatorAvatarErasure(client, storage).erase(userId),
     );
-    return { repository, storage };
+    return {
+      repository,
+      statusReader: createUserAccountErasureStatusReader(client),
+      storage,
+    };
   } catch (error) {
     await storage.close();
     throw error;

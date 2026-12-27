@@ -1,6 +1,6 @@
 # ADR-0142: A released contract defect is corrected through an accepted-change entry
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-01 in [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374).
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-01 in [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374); amended by [ADR-0284](0284-practice-content-lists-return-one-random-item.md) (one explicit exception for the deliberate `/v2` 2.37.0 Practice Content behavior break).
 - Date: 2026-11-01
 - Amends: [ADR-0127](0127-public-api-uri-major-versioning.md)
 - Related: [ADR-0134](0134-bounding-an-existing-collection-is-a-breaking-change-accepted-once-under-v1.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374)
@@ -63,6 +63,16 @@ has no way to accept a change. It also refuses to drop `openapi/v2.json`, so the
   drawn from captures that all held speech but never exercised these cases, so
   a fourth use should not happen without first running the schemas against a
   wider set of real recordings.
+
+- **Several versions in one release (2026-12-27, #2595).** `main` may hold more
+  than one reviewed contract version that Production has not received. The
+  release job on `main` compares with the live contract, so it accepts a larger
+  step (`--released-baseline`) when the changelog has an entry for every minor
+  in between. A pull request still moves the version by exactly one. An accepted
+  change still needs an entry for the exact version pair, so `/v2` 2.38.0 to
+  2.40.0 repeats the entry of 2.39.0 to 2.40.0: the request body of
+  `POST /v2/ielts/writing/embed-sessions` became a choice of two forms, the old
+  form is still accepted, and the gate reports its properties as removed.
 
 ## Consequences
 

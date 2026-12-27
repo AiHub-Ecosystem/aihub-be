@@ -1,12 +1,19 @@
 import {
   type RedisRateLimitClient,
   RedisRateLimiter,
+  sandboxApiKeyRateLimitKey,
 } from './redis-rate-limiter';
 
 const productionRequest = {
   organizationId: 'org_backend',
   apiKeyId: 'ak_backend',
   rateLimitRpm: 2,
+} as const;
+
+const sandboxEmbedRequest = {
+  ...productionRequest,
+  sandboxRateLimitRpm: 120,
+  sandboxBucket: 'embed',
 } as const;
 
 function redisReply(
@@ -158,5 +165,25 @@ describe('RedisRateLimiter result boundary', () => {
       retryAfterMs: 20_501,
       standing: { limit: 60, remaining: 58, resetInMs: 12_001 },
     });
+  });
+
+  it('spends every session call of one key against the same embed bucket', async () => {
+    const sandboxKeys: string[] = [];
+    const client: RedisRateLimitClient = {
+      evalNumbers: async (_script, _keyCount, ...args) => {
+        sandboxKeys.push(String(args[1]));
+        return redisReply(1, 12_001, 1, 12_001);
+      },
+    };
+    const limiter = new RedisRateLimiter('', client, undefined, () => 0.5);
+
+    await limiter.consume(sandboxEmbedRequest);
+    await limiter.consume(sandboxEmbedRequest);
+
+    expect(sandboxKeys).toEqual([
+      'aihub:v2:rl:embed:ak_backend',
+      'aihub:v2:rl:embed:ak_backend',
+    ]);
+    expect(sandboxKeys[0]).not.toBe(sandboxApiKeyRateLimitKey('ak_backend'));
   });
 });

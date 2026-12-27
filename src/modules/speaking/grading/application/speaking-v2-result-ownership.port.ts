@@ -2,7 +2,7 @@ export type SpeakingV2ResultKind = 'response' | 'part' | 'test';
 
 export interface SpeakingV2ResultOwner {
   readonly organizationId: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly endUserId: string;
 }
 
@@ -34,3 +34,4 @@ export interface SpeakingV2ResultOwnershipPort {
 export const SPEAKING_V2_RESULT_OWNERSHIP = Symbol(
   'SPEAKING_V2_RESULT_OWNERSHIP',
 );
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';

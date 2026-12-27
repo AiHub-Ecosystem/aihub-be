@@ -8,7 +8,10 @@ import type {
   AuthMfaRepositoryPort,
   RecoveryCodeStatus,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
-import { recoveryCodesVersion } from '@/modules/auth/mfa/application/mfa-policy';
+import {
+  isTotpStepAccepted,
+  recoveryCodesVersion,
+} from '@/modules/auth/mfa/application/mfa-policy';
 import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { claimTotpStep } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
@@ -18,6 +21,7 @@ import {
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
+  authDatabaseNow,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
@@ -186,12 +190,13 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     readonly factorId: string;
     readonly userId: string;
     readonly email: string;
+    readonly totpStep: number;
     readonly recoveryCodeHashes: readonly string[];
     readonly emailDelivery: QueueEmailDeliveryRequestInput;
     readonly now: Date;
   }): Promise<boolean> {
     return authTransaction(this.client, async (transaction) => {
-      // Lock order: account, then MFA factor (ADR-0107).
+      // Lock order: account, MFA factor, then sessions (ADR-0107).
       const accounts = await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [
         input.userId,
       ]);
@@ -208,12 +213,23 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         select: { canonicalEmail: true },
       });
       if (identity?.canonicalEmail !== input.email) return false;
+      // The code was matched before the locks above, which may have waited.
+      if (
+        !isTotpStepAccepted(input.totpStep, await authDatabaseNow(transaction))
+      ) {
+        return false;
+      }
 
       await transaction.userMfaFactor.updateMany({
         where: { userAccountId: input.userId },
-        data: { status: 'enabled', updatedAt: input.now },
+        data: {
+          status: 'enabled',
+          lastTotpStep: BigInt(input.totpStep),
+          updatedAt: input.now,
+        },
       });
       await this.writeRecoveryCodes(transaction, input);
+      await this.revokeSessions(transaction, input.userId, input.now);
       await this.insertEmailDelivery(
         transaction,
         input.emailDelivery,
@@ -276,11 +292,7 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       await transaction.userMfaRecoveryCode.deleteMany({
         where: { userAccountId: input.userId },
       });
-      await transaction.refreshToken.updateMany({
-        where: { userAccountId: input.userId, revokedAt: null },
-        data: { revokedAt: input.now },
-      });
-      await revokeUserWebSessions(transaction, input.userId, input.now);
+      await this.revokeSessions(transaction, input.userId, input.now);
       if (input.emailDelivery !== undefined) {
         await this.insertEmailDelivery(
           transaction,
@@ -297,6 +309,17 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     });
   }
 
+  private async revokeSessions(
+    transaction: AuthTransactionClient,
+    userId: string,
+    now: Date,
+  ): Promise<void> {
+    await transaction.refreshToken.updateMany({
+      where: { userAccountId: userId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    await revokeUserWebSessions(transaction, userId, now);
+  }
   private async findFactor(
     userId: string,
     status: 'pending' | 'enabled',

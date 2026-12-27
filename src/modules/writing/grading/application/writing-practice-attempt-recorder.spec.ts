@@ -1,7 +1,11 @@
 import { createIdempotencyFingerprint } from '@/modules/idempotency/application/idempotency-fingerprint';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
-import { PRACTICE_ATTEMPT_CREATE_OPERATION } from '@/modules/idempotency/public/idempotency-operation';
+import {
+  EMBED_SESSION_ATTEMPT_CREATE_OPERATION,
+  PRACTICE_ATTEMPT_CREATE_OPERATION,
+} from '@/modules/idempotency/public/idempotency-operation';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
+import { rejectedRateLimitCount } from '../../../../../test/support/identity/api-key-authenticator.spec-support';
 
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
@@ -86,7 +90,7 @@ function setup(
     attempts,
     grades,
   );
-  return { attempts, exercises, grades, service };
+  return { attempts, exercises, grades, idempotency, service };
 }
 
 function submission(overrides: Record<string, unknown> = {}) {
@@ -540,5 +544,170 @@ describe('WritingPracticeAttemptRecorder', () => {
     await expect(
       service.execute({ ...submission(), idempotencyKey: undefined }),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+  });
+
+  it('isolates embed session keys from API-key and other-exercise keys up to 255 UTF-8 bytes', async () => {
+    const secondExerciseId = '77777777-7777-4777-8777-777777777777';
+    const idempotency = new InMemoryIdempotencyRepository();
+    const { attempts, exercises, service } = setup(
+      'gap_filling',
+      undefined,
+      idempotency,
+    );
+    exercises.insert({
+      ...owner,
+      exerciseId: secondExerciseId,
+      sessionId: '22222222-2222-4222-8222-222222222222',
+      exerciseIndex: 1,
+      meta: { id: 'provider-2', type: 'gap_filling', instruction: 'Fill.' },
+      exercise: [
+        { questions_no: 1, correct: ['increases'] },
+        { questions_no: 2, correct: ['organise', 'organize'] },
+      ],
+      plannedTypes: ['gap_filling'],
+    });
+    const maxKey = 'k'.repeat(255);
+    const apiAttempt = await service.execute({
+      ...submission(),
+      idempotencyKey: maxKey,
+    });
+    const sessionAttempt = await service.execute({
+      ...submission(),
+      idempotencyKey: maxKey,
+      embedSession: true,
+    });
+    const secondExerciseAttempt = await service.execute({
+      ...submission(),
+      exerciseId: secondExerciseId,
+      idempotencyKey: maxKey,
+      embedSession: true,
+    });
+    const replay = await service.execute({
+      ...submission(),
+      idempotencyKey: maxKey,
+      embedSession: true,
+    });
+
+    expect(attempts.attemptById(apiAttempt.attempt_id)?.fromEmbedSession).toBe(
+      false,
+    );
+    expect(
+      attempts.attemptById(sessionAttempt.attempt_id)?.fromEmbedSession,
+    ).toBe(true);
+    expect(sessionAttempt.attempt_id).not.toBe(apiAttempt.attempt_id);
+    expect(secondExerciseAttempt.attempt_id).not.toBe(
+      sessionAttempt.attempt_id,
+    );
+    expect(replay.attempt_id).toBe(sessionAttempt.attempt_id);
+    expect(attempts.attemptCount).toBe(3);
+
+    await expect(
+      service.execute({
+        ...submission(),
+        idempotencyKey: 'k'.repeat(256),
+        embedSession: true,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(
+      new IdempotencyService(idempotency).findCompletedReplay({
+        organizationId: owner.organizationId,
+        operation: EMBED_SESSION_ATTEMPT_CREATE_OPERATION,
+        environment: 'sandbox',
+        actorId: owner.endUserId,
+        idempotencyKey: maxKey,
+        requestBody: { exercise_id: EXERCISE_ID, ...submission().body },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('enforces 20 session attempts per 24 hours, records rate_limit once, and releases refused keys', async () => {
+    const { attempts, service } = setup();
+    const baseTime = new Date('2026-12-15T06:00:00.000Z');
+    for (let index = 0; index < 20; index += 1) {
+      attempts.setNow(new Date(baseTime.getTime() + index * 1_000));
+      await service.execute({
+        ...submission(),
+        idempotencyKey: `session-key-${index}`,
+        embedSession: true,
+      });
+    }
+
+    // Replays and API-key attempts do not count or get blocked.
+    attempts.setNow(new Date(baseTime.getTime() + 60_000));
+    const replayed = await service.execute({
+      ...submission(),
+      idempotencyKey: 'session-key-0',
+      embedSession: true,
+    });
+    expect(replayed.server_receipt_time).toBe(baseTime.toISOString());
+    const apiAttempt = await service.execute({
+      ...submission(),
+      idempotencyKey: 'api-after-limit',
+    });
+    expect(attempts.attemptById(apiAttempt.attempt_id)?.fromEmbedSession).toBe(
+      false,
+    );
+
+    const before = await rejectedRateLimitCount();
+    await expect(
+      service.execute({
+        ...submission(),
+        idempotencyKey: 'session-key-20',
+        embedSession: true,
+      }),
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryAfterMs: 24 * 60 * 60 * 1_000 - 60_000,
+    });
+    expect(await rejectedRateLimitCount()).toBe(before + 1);
+    expect(attempts.attemptCount).toBe(21);
+
+    // Invalid answers do not count and release their key.
+    await expect(
+      service.execute({
+        ...submission({ answers: { '99': 'bad' } }),
+        idempotencyKey: 'invalid-session-key',
+        embedSession: true,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+
+    // Once the oldest session attempt turns 24 hours old, the refused key works.
+    attempts.setNow(new Date(baseTime.getTime() + 24 * 60 * 60 * 1_000));
+    const reopened = await service.execute({
+      ...submission(),
+      idempotencyKey: 'session-key-20',
+      embedSession: true,
+    });
+    expect(reopened.status).toBe('verified');
+    expect(attempts.attemptCount).toBe(22);
+  });
+
+  it('accepts writing exercises and rejects vanished exercises for embed sessions', async () => {
+    const writing = setup('short_writing');
+    const recorded = await writing.service.execute({
+      ...submission({ answers: { '1': 'text' } }),
+      idempotencyKey: 'short-writing-session',
+      embedSession: true,
+    });
+    expect(recorded).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+    });
+    expect(
+      writing.attempts.attemptById(recorded.attempt_id)?.fromEmbedSession,
+    ).toBe(true);
+
+    const vanished = setup();
+    vanished.attempts.markSessionExerciseMissing(EXERCISE_ID);
+    await expect(
+      vanished.service.execute({
+        ...submission(),
+        idempotencyKey: 'vanished-session',
+        embedSession: true,
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(vanished.attempts.attemptCount).toBe(0);
   });
 });

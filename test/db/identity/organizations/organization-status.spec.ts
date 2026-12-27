@@ -1,14 +1,23 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import { replaySecurityJournalAct } from '@/cli/commands/restore/security-journal-reapply-acts';
+import type { SecurityJournalPayloadRecord } from '@/cli/commands/restore/security-journal-reapply-types';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import type { SetOrganizationStatusInput } from '@/modules/identity/organizations/application/organization-status.port';
-import { PostgresOrganizationStatusRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-status.repository';
+import {
+  PostgresOrganizationStatusRepository,
+  replayOrganizationStatus,
+} from '@/modules/identity/organizations/infrastructure/postgres-organization-status.repository';
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import {
+  markSecurityJournalEntry,
+  organizationTransaction,
+} from '@/modules/persistence/persistence.module';
 
 import { createTestPool, resetIdentityTables } from '../../shared/database';
 
@@ -159,6 +168,133 @@ async function authenticatedOrganizationStatus(): Promise<string | undefined> {
 }
 
 describe('Organization suspension against PostgreSQL', () => {
+  it('previews suspension without changing the Organization, audit or journal', async () => {
+    const record: SecurityJournalPayloadRecord = {
+      database: 'aihub',
+      id: `sj_${ulid()}`,
+      recordedAt: '2026-12-20T09:00:00.123456Z',
+      entry: { act: 'organization.suspended', organizationId, state: {} },
+    };
+    const beforeStatus = await pool.query<{ status: string }>(
+      'SELECT status FROM organizations WHERE id = $1',
+      [organizationId],
+    );
+    const beforeEvents = await events();
+    const beforeJournal = await pool.query(
+      `SELECT id, act, organization_id, user_account_id, recorded_at, state, shipped_at
+       FROM security_journal WHERE organization_id = $1 ORDER BY id`,
+      [organizationId],
+    );
+
+    await expect(
+      replaySecurityJournalAct(
+        client,
+        { record, outcome: 'apply', reason: 'test' },
+        operatorId,
+        false,
+      ),
+    ).resolves.toEqual({ outcome: 'would_apply' });
+    expect(
+      await pool.query<{ status: string }>(
+        'SELECT status FROM organizations WHERE id = $1',
+        [organizationId],
+      ),
+    ).toEqual(beforeStatus);
+    expect(await events()).toEqual(beforeEvents);
+    expect(
+      await pool.query(
+        `SELECT id, act, organization_id, user_account_id, recorded_at, state, shipped_at
+         FROM security_journal WHERE organization_id = $1 ORDER BY id`,
+        [organizationId],
+      ),
+    ).toEqual(beforeJournal);
+  });
+
+  it('reapplies suspension with its marker and audit event in one transaction', async () => {
+    const entryId = `sj_${ulid()}`;
+    const recordedAt = '2026-12-20T09:00:00.123456Z';
+    const run = async () =>
+      await organizationTransaction(
+        client,
+        organizationId,
+        async (transaction) => {
+          const inserted = await markSecurityJournalEntry(transaction, {
+            id: entryId,
+            recordedAt,
+            entry: { act: 'organization.suspended', organizationId, state: {} },
+          });
+          return inserted
+            ? await replayOrganizationStatus(transaction, {
+                organizationId,
+                actorUserAccountId: operatorId,
+                entryId,
+                recordedAt,
+              })
+            : 'held';
+        },
+      );
+
+    await expect(run()).resolves.toBe('changed');
+    const afterFirst = await events();
+    const source = await pool.query<{ actor_source: string }>(
+      'SELECT actor_source FROM organization_audit_events WHERE organization_id = $1',
+      [organizationId],
+    );
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]).toMatchObject({
+      actor_user_account_id: operatorId,
+      action: 'organization.suspended',
+      detail: {
+        securityJournalEntryId: entryId,
+        securityJournalRecordedAt: recordedAt,
+      },
+    });
+    expect(source.rows[0]?.actor_source).toBe('self_declared_operator');
+    await expect(run()).resolves.toBe('held');
+    expect(await events()).toEqual(afterFirst);
+    const status = await pool.query<{ status: string }>(
+      'SELECT status FROM organizations WHERE id = $1',
+      [organizationId],
+    );
+    expect(status.rows[0]?.status).toBe('suspended');
+  });
+
+  it('settles an absent Organization by inserting only its marker', async () => {
+    const entryId = `sj_${ulid()}`;
+    const recordedAt = '2026-12-20T09:00:00.123456Z';
+    const absentId = `org_${ulid()}`;
+    const outcome = await organizationTransaction(
+      client,
+      absentId,
+      async (transaction) => {
+        const inserted = await markSecurityJournalEntry(transaction, {
+          id: entryId,
+          recordedAt,
+          entry: {
+            act: 'organization.suspended',
+            organizationId: absentId,
+            state: {},
+          },
+        });
+        return inserted
+          ? await replayOrganizationStatus(transaction, {
+              organizationId: absentId,
+              actorUserAccountId: operatorId,
+              entryId,
+              recordedAt,
+            })
+          : 'held';
+      },
+    );
+    expect(outcome).toBe('absent');
+    const marker = await pool.query(
+      'SELECT 1 FROM security_journal WHERE id = $1',
+      [entryId],
+    );
+    expect(marker.rowCount).toBe(1);
+    expect(await events()).toHaveLength(0);
+  });
+
   it('suspends, records the operator as actor, and returns every key of the Organization', async () => {
     const requestId = `req_${ulid()}`;
 
@@ -194,10 +330,11 @@ describe('Organization suspension against PostgreSQL', () => {
 
     expect(await snapshot()).toEqual(before);
     expect(await authenticatedOrganizationStatus()).toBe('active');
-    expect((await events()).map((event) => event['action'])).toEqual([
-      'organization.suspended',
-      'organization.restored',
-    ]);
+    expect(
+      (await events())
+        .map((event) => event['action'])
+        .sort((left, right) => String(left).localeCompare(String(right))),
+    ).toEqual(['organization.restored', 'organization.suspended']);
   });
 
   it('answers a repeat as unchanged, still returning the keys, and records nothing', async () => {

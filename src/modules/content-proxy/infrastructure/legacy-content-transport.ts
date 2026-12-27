@@ -6,6 +6,8 @@ import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+export const PRACTICE_CONTENT_FAILURE_MESSAGE =
+  'Practice content request could not be completed';
 
 /**
  * One shared ceiling for every legacy content family. The largest captured
@@ -17,8 +19,9 @@ export const MAX_LEGACY_CONTENT_RESPONSE_BYTES = 2 * 1024 * 1024;
 function responseTooLarge(): AppError {
   return new AppError({
     code: 'AI_SERVICE_CONTRACT_VIOLATION',
-    message: `Legacy backend response exceeds the ${MAX_LEGACY_CONTENT_RESPONSE_BYTES} byte limit`,
+    message: PRACTICE_CONTENT_FAILURE_MESSAGE,
     retryable: false,
+    diagnostic: `content_proxy:legacy_backend:response_exceeded_limit:${MAX_LEGACY_CONTENT_RESPONSE_BYTES}`,
   });
 }
 
@@ -94,8 +97,13 @@ export class LegacyContentTransport {
     if (!Value.Check(schema, value)) {
       throw new AppError({
         code: 'AI_SERVICE_CONTRACT_VIOLATION',
-        message: `Constructed ${resource} violates contract schema`,
+        message: PRACTICE_CONTENT_FAILURE_MESSAGE,
         retryable: false,
+        diagnostic:
+          `content_proxy:legacy_backend:constructed_resource_invalid:${resource}`.slice(
+            0,
+            400,
+          ),
       });
     }
   }
@@ -111,8 +119,10 @@ export class LegacyContentTransport {
     } catch (error) {
       throw new AppError({
         code: 'AI_SERVICE_CONTRACT_VIOLATION',
-        message: `Legacy backend returned invalid ${resource} JSON`,
+        message: PRACTICE_CONTENT_FAILURE_MESSAGE,
         retryable: false,
+        diagnostic:
+          `content_proxy:legacy_backend:invalid_json:${resource}`.slice(0, 400),
         cause: error,
       });
     }
@@ -167,9 +177,10 @@ export class LegacyContentTransport {
             response.status >= 500
               ? 'AI_SERVICE_UNAVAILABLE'
               : 'AI_SERVICE_ERROR',
-          message: `Legacy backend returned status ${response.status}`,
+          message: PRACTICE_CONTENT_FAILURE_MESSAGE,
           retryable: response.status >= 500,
           downstreamStatus: response.status,
+          diagnostic: `content_proxy:legacy_backend:upstream_status:${response.status}`,
         });
       }
 
@@ -188,14 +199,19 @@ export class LegacyContentTransport {
 
       throw new AppError({
         code: isTimeout ? 'AI_SERVICE_TIMEOUT' : 'AI_SERVICE_UNAVAILABLE',
-        message: isTimeout
-          ? 'Legacy backend request timed out'
-          : 'Legacy backend connection failed',
+        message: PRACTICE_CONTENT_FAILURE_MESSAGE,
         retryable: true,
+        diagnostic: isTimeout
+          ? 'content_proxy:legacy_backend:upstream_timeout'
+          : 'content_proxy:legacy_backend:upstream_connection_failed',
         cause: error,
       });
     }
   }
+}
+
+export function isValidTotalPages(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 function inFlightKey(

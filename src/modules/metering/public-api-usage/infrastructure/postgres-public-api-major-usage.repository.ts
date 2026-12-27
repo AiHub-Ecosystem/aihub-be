@@ -1,5 +1,9 @@
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { isRecord } from '@/common/is-record';
+import {
+  type AihubEnvironment,
+  isAihubEnvironment,
+} from '@/common/request-context/aihub-environment';
 import type {
   PublicApiMajorCollectorRow,
   PublicApiMajorUsageDroppedInterval,
@@ -151,12 +155,19 @@ function text(value: unknown): string {
   return value;
 }
 
+function environment(value: unknown): AihubEnvironment {
+  if (!isAihubEnvironment(value)) {
+    throw new PublicApiMajorSnapshotError();
+  }
+  return value;
+}
+
 function totalFromRow(row: unknown): PublicApiMajorTotalRow {
   if (!isRecord(row)) {
     throw new PublicApiMajorSnapshotError();
   }
   return {
-    environment: text(row['environment']),
+    environment: environment(row['environment']),
     major: count(row['major']),
     requestCount: count(row['request_count']),
     failureCount: count(row['failure_count']),
@@ -170,7 +181,7 @@ function organizationFromRow(row: unknown): PublicApiMajorOrganizationRow {
     throw new PublicApiMajorSnapshotError();
   }
   return {
-    environment: text(row['environment']),
+    environment: environment(row['environment']),
     major: count(row['major']),
     organizationId: text(row['organization_id']),
     requestCount: count(row['request_count']),
@@ -183,7 +194,7 @@ function unattributedFromRow(row: unknown): PublicApiMajorUnattributedTotalRow {
     throw new PublicApiMajorSnapshotError();
   }
   return {
-    environment: text(row['environment']),
+    environment: environment(row['environment']),
     major: count(row['major']),
     callerKind: text(row['caller_kind']),
     requestCount: count(row['request_count']),
@@ -204,7 +215,7 @@ function collectorFromRow(row: unknown): PublicApiMajorCollectorRow {
     throw new PublicApiMajorSnapshotError();
   }
   return {
-    environment: text(row['environment']),
+    environment: environment(row['environment']),
     startedAt: row['started_at'],
     coveredThrough: row['covered_through'],
     stoppedCleanlyAt:
@@ -225,7 +236,7 @@ function droppedIntervalFromRow(
     throw new PublicApiMajorSnapshotError();
   }
   return {
-    environment: text(row['environment']),
+    environment: environment(row['environment']),
     droppedFrom: row['dropped_from'],
     droppedThrough: row['dropped_through'],
   };
@@ -237,7 +248,7 @@ export class PostgresPublicApiMajorUsageRepository
   constructor(private readonly client: PrismaMeteringClient) {}
 
   async add(
-    environment: string,
+    environment: AihubEnvironment,
     write: PublicApiMajorUsageWrite,
   ): Promise<void> {
     const { rows, unattributed, collector } = write;

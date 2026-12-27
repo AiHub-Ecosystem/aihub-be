@@ -12,7 +12,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * interval; coverage alone does not prove those samples were counted.
  */
 export interface PublicApiMajorCollectorRow {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly startedAt: Date;
   readonly coveredThrough: Date;
   /** `null` until the process writes its last counts on a clean shutdown. */
@@ -20,13 +20,13 @@ export interface PublicApiMajorCollectorRow {
 }
 
 export interface PublicApiMajorUsageDroppedInterval {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly droppedFrom: Date;
   readonly droppedThrough: Date;
 }
 
 export interface PublicApiMajorCoverage {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly verdict: 'complete' | 'inconclusive';
   /** UTC days whose counts cannot be shown complete, ascending. */
   readonly inconclusiveDays: readonly string[];
@@ -91,7 +91,7 @@ function uncoveredStretches(
  * does every day before the first process ever collected.
  */
 export function assessPublicApiMajorCoverage(input: {
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   /** Whole UTC days, `toDay` exclusive, as the report window holds them. */
   readonly window: { readonly fromDay: string; readonly toDay: string };
   readonly asOf: Date;
@@ -130,3 +130,4 @@ export function assessPublicApiMajorCoverage(input: {
     uncleanExitDays,
   };
 }
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';

@@ -1,9 +1,15 @@
 export const BATCHED_GATES: readonly string[];
+export const HEAVY_GATES: readonly string[];
+export const VERIFY_GATES: readonly string[];
 export const MAX_CONCURRENCY: number;
 export const BYTES_PER_CHILD: number;
-export function concurrencyFor(options?: { freeBytes?: number }): number;
+export function concurrencyFor(options?: {
+  freeBytes?: number;
+  heavy?: boolean;
+}): number;
 export type RunBatchOptions = {
   gates?: string[];
+  heavy?: boolean;
   freeBytes?: number;
   run?: (
     gate: string,

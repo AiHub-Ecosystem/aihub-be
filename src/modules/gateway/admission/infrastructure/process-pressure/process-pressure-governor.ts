@@ -11,7 +11,10 @@ import type {
   ProcessPressureSample,
   ProcessPressureSignal,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import { recordPressureSignal } from './capacity-refusal-metrics';
+import {
+  recordPressureSignal,
+  recordPressureStart,
+} from './capacity-refusal-metrics';
 import {
   type EventLoopDelayMonitor,
   type HeapUsage,
@@ -38,6 +41,10 @@ export class ProcessPressureGovernor
     ) => void = recordPressureSignal,
     private readonly now: () => number = () => Date.now(),
     sampleIntervalMs = 1_000,
+    private readonly recordStart: (
+      signal: ProcessPressureSignal,
+    ) => void = recordPressureStart,
+    private readonly countOnly = false,
   ) {
     this.timer = new JitteredTimer(() => this.runPass(), sampleIntervalMs);
   }
@@ -51,14 +58,17 @@ export class ProcessPressureGovernor
   }
 
   hasActiveSignal(): boolean {
-    return this.state.event_loop || this.state.heap;
+    return !this.countOnly && (this.state.event_loop || this.state.heap);
   }
 
   /** One decision pass, exposed so a test can drive it without the timer. */
   runPass(): void {
+    const previous = this.state;
     this.state = this.policy.observe(this.sample(), this.now());
-    this.publish('event_loop', this.state.event_loop);
-    this.publish('heap', this.state.heap);
+    for (const signal of ['event_loop', 'heap'] as const) {
+      this.publish(signal, this.state[signal]);
+      if (this.state[signal] && !previous[signal]) this.recordStart(signal);
+    }
   }
 }
 
@@ -66,6 +76,7 @@ export class ProcessPressureGovernor
 export function createProcessPressureGovernor(
   thresholds: ProcessPressureThresholds,
   sampleIntervalMs: number,
+  countOnly = false,
   createMonitor?: () => EventLoopDelayMonitor,
   heapUsage?: () => HeapUsage,
 ): ProcessPressureGovernor {
@@ -76,5 +87,7 @@ export function createProcessPressureGovernor(
     recordPressureSignal,
     () => Date.now(),
     sampleIntervalMs,
+    recordPressureStart,
+    countOnly,
   );
 }

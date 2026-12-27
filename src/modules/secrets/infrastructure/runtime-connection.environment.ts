@@ -53,6 +53,7 @@ export function loadRuntimeConnectionEnvironment(
     return;
   }
   delete env['AIHUB_IDENTITY_CACHE_HMAC_KEY'];
+  delete env['AIHUB_BREAKER_RECOVERY_REDIS_URL'];
 
   let raw: string;
   try {
@@ -125,6 +126,7 @@ export function loadRuntimeConnectionEnvironment(
       'url',
       'sandbox_url',
       'email_send_rate_url',
+      'breaker_recovery_url',
       'identity_cache_hmac_key',
       'sandbox_identity_cache_hmac_key',
     ],
@@ -244,6 +246,16 @@ export function loadRuntimeConnectionEnvironment(
     redis,
     'email_send_rate_url',
     'email send rate Redis URL',
+  );
+  const breakerRecoveryRedisUrl = optionalRecordString(
+    redis,
+    'breaker_recovery_url',
+    'breaker recovery Redis URL',
+  );
+  applyOptionalEnvironmentValue(
+    env,
+    'AIHUB_BREAKER_RECOVERY_REDIS_URL',
+    breakerRecoveryRedisUrl,
   );
 
   if (scope !== 'sandbox') return;
@@ -435,4 +447,12 @@ function optionalRecordString(
     );
   }
   return value;
+}
+
+function applyOptionalEnvironmentValue(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  value: string | undefined,
+): void {
+  if (value !== undefined) env[name] = value;
 }

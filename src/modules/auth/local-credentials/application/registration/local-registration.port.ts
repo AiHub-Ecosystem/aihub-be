@@ -1,5 +1,5 @@
-import type { RegisterRequest } from '@/contracts/auth/local-auth';
 import type { IssuedSession } from '@/modules/auth/local-credentials/application/session-token-issuers';
+import type { RegistrationInput } from '@/modules/auth/local-credentials/domain/local-auth';
 
 export interface RegisteredLocalAccount {
   readonly email: string;
@@ -11,7 +11,7 @@ export interface RegisteredLocalAccount {
 
 export interface LocalRegistrationPort {
   register(
-    input: RegisterRequest,
+    input: RegistrationInput,
     ip: string,
     browserBinding?: string,
   ): Promise<RegisteredLocalAccount>;

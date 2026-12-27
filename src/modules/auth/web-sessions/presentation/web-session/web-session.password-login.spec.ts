@@ -149,10 +149,52 @@ describe('web session HTTP boundary', () => {
       expect(suite.context.log.completion()['client_ip_source']).toBe(
         'direct_peer',
       );
-      expect(suite.context.limiter.calls).toEqual([]);
+      expect(suite.context.limiter.calls).toEqual([
+        {
+          scope: 'web_session_client_secret_ip',
+          key: '127.0.0.1',
+          limit: 20,
+          windowMs: 300_000,
+        },
+      ]);
       expect(suite.context.state.webSessions.size).toBe(0);
     },
   );
+
+  it('rate-limits failed secrets by the trusted peer and still accepts the right secret after exhaustion', async () => {
+    webSessionHelpers.seedActiveAccount();
+    let failedAttempts = 0;
+    const consume = jest
+      .spyOn(suite.context.limiter, 'consume')
+      .mockImplementation(async (input) => {
+        suite.context.limiter.calls.push(input);
+        failedAttempts += 1;
+        return failedAttempts <= input.limit
+          ? { allowed: true }
+          : { allowed: false, retryAfterMs: input.windowMs };
+      });
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const response = await webSessionHelpers.create({ secret: 'wrong' });
+      expect(response.statusCode).toBe(401);
+    }
+
+    const limited = await webSessionHelpers.create({ secret: 'wrong' });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json<unknown>()).toMatchObject({
+      error: { code: 'RATE_LIMITED' },
+    });
+    expect(suite.context.limiter.calls.at(-1)).toEqual({
+      scope: 'web_session_client_secret_ip',
+      key: '127.0.0.1',
+      limit: 20,
+      windowMs: 300_000,
+    });
+
+    const valid = await webSessionHelpers.create();
+    expect(valid.statusCode).toBe(201);
+    consume.mockRestore();
+  });
 
   it('labels a Web Session request as the BFF only after the client secret passes', async () => {
     webSessionHelpers.seedActiveAccount();

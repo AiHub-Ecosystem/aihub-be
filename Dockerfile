@@ -9,12 +9,12 @@ WORKDIR /app
 # downloads the platform tarball, so no lifecycle script runs, and its recorded
 # sha512 is verified before the binary is extracted (ADR-0230). The instruction
 # below is matched exactly by scripts/checks/structure/check-bun-toolchain.mjs.
-RUN npm pack --pack-destination /tmp @oven/bun-linux-x64@1.4.5-canary.20261204.1+39b4945 \
-  && echo "ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490  /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz" | sha512sum -c - \
-  && tar -xzf /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz -C /tmp package/bin/bun \
+RUN npm pack --pack-destination /tmp @oven/bun-linux-x64@1.5.0 \
+  && echo "0f8d9d2902aa10918627b102487905f0157633f9d33fa6493ebd69d698772c7a3bf51e163e270b4437b077d3bbc8b467131131366af4df761e6d613c20d1c03e  /tmp/oven-bun-linux-x64-1.5.0.tgz" | sha512sum -c - \
+  && tar -xzf /tmp/oven-bun-linux-x64-1.5.0.tgz -C /tmp package/bin/bun \
   && install -m 0755 /tmp/package/bin/bun /usr/local/bin/bun \
-  && test "$(bun --revision)" = "1.4.6-canary.1+97931a5cd" \
-  && rm -rf /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz /tmp/package
+  && test "$(bun --revision)" = "1.5.0+9749a871a" \
+  && rm -rf /tmp/oven-bun-linux-x64-1.5.0.tgz /tmp/package
 
 # Keep production dependencies cached until package manifests change.
 FROM base AS prod-deps
@@ -89,6 +89,7 @@ RUN groupadd --system --gid 10001 aihub \
 COPY --from=prod-deps --chown=10001:10001 /app/node_modules ./node_modules
 COPY --from=build --chown=10001:10001 /app/dist ./dist
 COPY --from=build --chown=10001:10001 /app/package.json ./package.json
+COPY --from=build --chown=10001:10001 /app/src/common/request-context/aihub-environment.ts ./src/common/request-context/aihub-environment.ts
 COPY --from=build --chown=10001:10001 /app/scripts/cli/cli.mjs /app/scripts/cli/cli-options.cjs /app/scripts/cli/load-cli-runner.cjs /app/scripts/cli/operator-safety.cjs /app/scripts/cli/avatar-sweep-exit-code.cjs ./scripts/cli/
 COPY --from=build --chown=10001:10001 /app/scripts/cli/migrate.mjs ./scripts/cli/migrate.mjs
 COPY --from=build --chown=10001:10001 /app/scripts/ops/monitoring/probe-runtime-dependencies.cjs ./scripts/ops/monitoring/probe-runtime-dependencies.cjs

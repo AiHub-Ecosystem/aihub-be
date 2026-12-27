@@ -1,4 +1,5 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository';
 import {
   type PublicApiMajorReport,
@@ -13,7 +14,7 @@ import {
 export interface PublicApiMajorReportCliInput {
   readonly databaseUrl: string;
   /** The Environment `databaseUrl` serves; it always gets a coverage line. */
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   /** First UTC day, `YYYY-MM-DD`. */
   readonly from: string;
   /** Exclusive end day, `YYYY-MM-DD`. */
@@ -128,7 +129,7 @@ async function openRepository(
 async function readReport(
   repository: PublicApiMajorUsageRepositoryPort,
   window: PublicApiMajorWindow,
-  environment: string,
+  environment: AihubEnvironment,
 ): Promise<PublicApiMajorReport> {
   try {
     const snapshot = await repository.snapshot(window);

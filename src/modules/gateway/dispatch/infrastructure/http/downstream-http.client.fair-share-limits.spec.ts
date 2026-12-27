@@ -21,6 +21,15 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
   function arrived(server: HeldServer, count: number): Promise<void> {
     return server.arrived(count);
   }
+
+  const refusals = async (kind: string): Promise<number> =>
+    Number(
+      new RegExp(
+        `^aihub_capacity_refusals_total\\{kind="${kind}",tier="best-effort"\\} (\\d+)$`,
+        'm',
+      ).exec(await getMetrics())?.[1] ?? 0,
+    );
+
   it('removes an aborted waiter from its queue', async () => {
     const server = await heldServer();
     const client = new DownstreamHttpClient(server.origin);
@@ -51,6 +60,42 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
     }
   });
 
+  it.each([
+    { ended: 'its caller disconnects', reason: undefined, counted: 0 },
+    {
+      ended: 'its deadline fires',
+      reason: new DOMException('deadline', 'TimeoutError'),
+      counted: 1,
+    },
+  ])(
+    'counts $counted capacity refusals when $ended during the wait',
+    async ({ reason, counted }) => {
+      await withHeldDownstreamClient(
+        { initialLimit: 2 },
+        async ({ server, pending, send: sendReq }) => {
+          pending.push(sendReq('A0', 'org_a'));
+          await server.arrived(1);
+          const before = await refusals('fair_share');
+
+          const caller = new AbortController();
+          // The dispatcher combines the caller's signal with its own deadline.
+          const waiting = sendReq(
+            'A1',
+            'org_a',
+            30_000,
+            AbortSignal.any([caller.signal]),
+          );
+          caller.abort(reason);
+
+          expect(await settle(waiting)).toMatchObject({
+            code: 'CONCURRENCY_LIMIT',
+          });
+          expect(await refusals('fair_share')).toBe(before + counted);
+        },
+      );
+    },
+  );
+
   it('counts every dispatch without an Organization in one shared bucket', async () => {
     const server = await heldServer();
     const client = new DownstreamHttpClient(server.origin);
@@ -70,13 +115,6 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
   });
 
   it('refuses only what does not fit while one Organization drains across a limit reduction', async () => {
-    const refusals = async (kind: string): Promise<number> =>
-      Number(
-        new RegExp(
-          `^aihub_capacity_refusals_total\\{kind="${kind}",tier="best-effort"\\} (\\d+)$`,
-          'm',
-        ).exec(await getMetrics())?.[1],
-      );
     await withDownshiftedClient(
       2,
       async ({ server, client, pending, send: sendReq }) => {

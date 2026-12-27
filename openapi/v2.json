@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.36.0"
+    "version": "2.41.0"
   },
   "servers": [
     {
@@ -284,7 +284,7 @@
         }
       },
       "Error409": {
-        "description": "IDEMPOTENCY_CONFLICT | END_USER_ERASURE_IN_PROGRESS | AUTH_IDENTITY_UNAVAILABLE | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED",
+        "description": "IDEMPOTENCY_CONFLICT | END_USER_ERASURE_IN_PROGRESS | AUTH_IDENTITY_UNAVAILABLE | LEGAL_ACCEPTANCE_REQUIRED | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED",
         "headers": {
           "Retry-After": {
             "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
@@ -311,6 +311,7 @@
                         "IDEMPOTENCY_CONFLICT",
                         "END_USER_ERASURE_IN_PROGRESS",
                         "AUTH_IDENTITY_UNAVAILABLE",
+                        "LEGAL_ACCEPTANCE_REQUIRED",
                         "AUTH_MFA_ALREADY_ENABLED",
                         "ORGANIZATION_MEMBER_EXISTS",
                         "ORGANIZATION_OWNER_REQUIRED",
@@ -12160,7 +12161,7 @@
     "/v2/ielts/writing/task1/templates": {
       "get": {
         "operationId": "writing.v2.task1.templates",
-        "summary": "List Writing Task 1 templates",
+        "summary": "Get a random Writing Task 1 template",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12179,19 +12180,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12200,7 +12199,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Writing Task 1 templates with cursor pagination",
+            "description": "One uniformly random Writing Task 1 template, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -12365,19 +12364,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12429,7 +12426,7 @@
     "/v2/ielts/writing/task2/templates": {
       "get": {
         "operationId": "writing.v2.task2.templates",
-        "summary": "List Writing Task 2 templates",
+        "summary": "Get a random Writing Task 2 template",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12448,19 +12445,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12469,7 +12464,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Writing Task 2 templates with cursor pagination",
+            "description": "One uniformly random Writing Task 2 template, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -12630,19 +12625,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12694,7 +12687,7 @@
     "/v2/ielts/speaking/library": {
       "get": {
         "operationId": "speaking.v2.library",
-        "summary": "List Speaking library topics",
+        "summary": "Get a random Speaking library topic",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12713,19 +12706,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12734,7 +12725,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Speaking library topics with cursor pagination",
+            "description": "One uniformly random Speaking library topic, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -12897,19 +12888,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -12961,7 +12950,7 @@
     "/v2/ielts/listening/tests": {
       "get": {
         "operationId": "listening.v2.tests",
-        "summary": "List Listening tests",
+        "summary": "Get a random Listening test",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -12980,19 +12969,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -13001,7 +12988,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Listening tests with cursor pagination",
+            "description": "One uniformly random full Listening test, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -13164,19 +13151,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -13228,7 +13213,7 @@
     "/v2/ielts/reading/tests": {
       "get": {
         "operationId": "reading.v2.tests",
-        "summary": "List Reading tests",
+        "summary": "Get a random Reading test",
         "x-identity-scope": "organization",
         "x-required-scope": "practice.read",
         "x-accepted-scopes": [
@@ -13247,19 +13232,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -13268,7 +13251,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of Reading tests with cursor pagination",
+            "description": "One uniformly random full Reading test, or an empty array if the upstream bank is empty. next_cursor is always null; limit and cursor are accepted and ignored.",
             "headers": {
               "Cache-Control": {
                 "description": "This response must not be cached.",
@@ -13425,19 +13408,17 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Number of items to return (1..200, default 20).",
+            "description": "Accepted and ignored; each call returns one uniformly random item. Must be a positive decimal integer when sent.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
+              "minimum": 1
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque pagination cursor from a previous page.",
+            "description": "Accepted and ignored; each call returns one uniformly random item and next_cursor is always null. Must be non-empty when sent.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -17950,6 +17931,265 @@
         "x-internal": true
       }
     },
+    "/v2/ielts/writing/embed-sessions": {
+      "post": {
+        "operationId": "writing.embedSessions.create",
+        "summary": "Open a Writing exercise in an embed session",
+        "description": "Requires an API key with `writing.exercise` and a registered parent origin. An environment where embed sessions are off returns `403 FORBIDDEN`. Accepts either an owned retained `exercise_id` or new-exercise inputs (`topic`, `writing_task`, `criterion`, `error_code`, and optional `reference`), never both. `Idempotency-Key` is required for the new-exercise form and ignored for the `exercise_id` form; repeating the same call returns the same `exercise_id` with a new iframe URL and token without spending additional quota, including after the previous token expired. `reference.image_url` must use the AIHUB chart host (`https://s3.wispace.app`). Supports objective, `short_writing`, and `long_writing` exercises.",
+        "x-identity-scope": "user",
+        "x-required-scope": "writing.exercise",
+        "x-idempotency": "optional",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Optional. When supplied, the key replays the completed result for a repeat call."
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": ["exercise_id"],
+                    "properties": {
+                      "exercise_id": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "parent_origin": {
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "topic",
+                      "writing_task",
+                      "criterion",
+                      "error_code"
+                    ],
+                    "properties": {
+                      "topic": {
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      "writing_task": {
+                        "anyOf": [
+                          {
+                            "const": 1,
+                            "type": "number"
+                          },
+                          {
+                            "const": 2,
+                            "type": "number"
+                          }
+                        ]
+                      },
+                      "criterion": {
+                        "anyOf": [
+                          {
+                            "const": "task_achievement",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task_response",
+                            "type": "string"
+                          },
+                          {
+                            "const": "coherence_cohesion",
+                            "type": "string"
+                          },
+                          {
+                            "const": "lexical_resource",
+                            "type": "string"
+                          },
+                          {
+                            "const": "grammatical_range_accuracy",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "error_code": {
+                        "minLength": 1,
+                        "description": "Provider-owned informational code; clients must tolerate new or renamed values.",
+                        "type": "string"
+                      },
+                      "reference": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": ["prompt", "question_type", "comments"],
+                        "properties": {
+                          "prompt": {
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "type": "string"
+                          },
+                          "question_type": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "image_url": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "comments": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": ["quote", "explanation"],
+                              "properties": {
+                                "quote": {
+                                  "minLength": 1,
+                                  "maxLength": 1000,
+                                  "type": "string"
+                                },
+                                "explanation": {
+                                  "minLength": 1,
+                                  "maxLength": 1000,
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "parent_origin": {
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "A short-lived iframe URL, retained exercise ID, and fixed expiration time.",
+            "headers": {
+              "Cache-Control": {
+                "description": "The response contains a short-lived bearer token.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["iframe_url", "exercise_id", "expires_at"],
+                      "properties": {
+                        "iframe_url": {
+                          "format": "uri",
+                          "type": "string"
+                        },
+                        "exercise_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
     "/v2/ielts/speaking/questions": {
       "get": {
         "operationId": "speaking.questions",
@@ -19754,6 +19994,12 @@
                   "name": {
                     "minLength": 1,
                     "description": "Trimmed, then 1–100 characters; not unique.",
+                    "type": "string"
+                  },
+                  "terms_of_service_version": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$",
                     "type": "string"
                   }
                 }
@@ -23457,7 +23703,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected.",
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -23755,7 +24001,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque position from a previous `next_cursor`. Bound to the filters it was issued under: replaying it with different filters is rejected.",
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under and to the filters it was issued under: replaying it under a different organization, or with different filters, is rejected.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -23768,6 +24014,469 @@
           },
           "400": {
             "description": "Same status as GET, without a response body."
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "x-internal": true
+      }
+    },
+    "/v2/organizations/{organization_id}/writing-embed-origins": {
+      "get": {
+        "operationId": "organizations.writingEmbedOrigins.list",
+        "summary": "List organization Writing iframe origins",
+        "description": "Active owners and admins of an active Organization can read both environment configurations. Members, disabled memberships, non-members, and callers for a suspended Organization receive the same safe denial.",
+        "x-identity-scope": "organization",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "description": "The Organization whose Writing iframe origins are managed.",
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Production and Sandbox origin configurations in that order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["origin_limit", "configurations"],
+                      "properties": {
+                        "origin_limit": {
+                          "const": 20,
+                          "type": "number"
+                        },
+                        "configurations": {
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "environment",
+                                  "embed_id",
+                                  "origins"
+                                ],
+                                "properties": {
+                                  "environment": {
+                                    "const": "production",
+                                    "type": "string"
+                                  },
+                                  "embed_id": {
+                                    "anyOf": [
+                                      {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "origins": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "environment",
+                                  "embed_id",
+                                  "origins"
+                                ],
+                                "properties": {
+                                  "environment": {
+                                    "const": "sandbox",
+                                    "type": "string"
+                                  },
+                                  "embed_id": {
+                                    "anyOf": [
+                                      {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "origins": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "organizations.writingEmbedOrigins.add",
+        "summary": "Add a Writing iframe origin",
+        "description": "Active owners and admins of an active Organization can add an exact HTTPS origin with a lowercase ASCII DNS host or plain IPv4 host to one environment, or a localhost HTTP origin in Sandbox. Wildcards, IPv6, and directive separators are refused. An origin already present succeeds without changing the configuration or recording an audit event.",
+        "x-identity-scope": "organization",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "description": "The Organization whose Writing iframe origins are managed.",
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["environment", "origin"],
+                "properties": {
+                  "environment": {
+                    "anyOf": [
+                      {
+                        "const": "production",
+                        "type": "string"
+                      },
+                      {
+                        "const": "sandbox",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "origin": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved environment configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["environment", "embed_id", "origins"],
+                      "properties": {
+                        "environment": {
+                          "anyOf": [
+                            {
+                              "const": "production",
+                              "type": "string"
+                            },
+                            {
+                              "const": "sandbox",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "embed_id": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "origins": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "organizations.writingEmbedOrigins.remove",
+        "summary": "Remove a Writing iframe origin",
+        "description": "Active owners and admins of an active Organization can remove one origin from the selected environment. Open iframe sessions on that origin stop working. Removal can withdraw a legacy origin that no longer passes current validation. Removing an origin that is not present succeeds without changing the configuration or recording an audit event.",
+        "x-identity-scope": "organization",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "description": "The Organization whose Writing iframe origins are managed.",
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationId"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["production", "sandbox"]
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The saved environment configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["environment", "embed_id", "origins"],
+                      "properties": {
+                        "environment": {
+                          "anyOf": [
+                            {
+                              "const": "production",
+                              "type": "string"
+                            },
+                            {
+                              "const": "sandbox",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "embed_id": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "origins": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "head": {
+        "operationId": "organizations.writingEmbedOrigins.list.head",
+        "summary": "Retrieve response headers",
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-identity-scope": "organization",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "description": "The Organization whose Writing iframe origins are managed.",
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body."
           },
           "401": {
             "description": "Same status as GET, without a response body."
@@ -23828,6 +24537,28 @@
                     "pattern": "^[A-Za-z0-9_-]{43}$",
                     "description": "Signup Browser Binding: 32 random bytes, base64url. Optional; binds the issued verification token to the requesting browser.",
                     "type": "string"
+                  },
+                  "legal_acceptance": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "terms_of_service_version",
+                      "privacy_policy_version"
+                    ],
+                    "properties": {
+                      "terms_of_service_version": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                        "type": "string"
+                      },
+                      "privacy_policy_version": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               }
@@ -26019,12 +26750,72 @@
                     "data": {
                       "additionalProperties": true,
                       "type": "object",
-                      "required": ["username"],
+                      "required": ["username", "legal_acceptance"],
                       "properties": {
                         "username": {
                           "minLength": 1,
                           "maxLength": 64,
                           "type": "string"
+                        },
+                        "legal_acceptance": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "current",
+                            "accepted",
+                            "requires_acceptance"
+                          ],
+                          "properties": {
+                            "current": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "type": "string"
+                                },
+                                "privacy_policy": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "accepted": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "privacy_policy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "requires_acceptance": {
+                              "type": "boolean"
+                            }
+                          }
                         }
                       }
                     },
@@ -26099,6 +26890,169 @@
         },
         "description": "Returns the same status and headers as GET without a response body.",
         "x-internal": true
+      }
+    },
+    "/v2/me/legal-acceptances": {
+      "post": {
+        "operationId": "me.legal-acceptances.create",
+        "summary": "Record current legal document acceptances",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "terms_of_service_version": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                    "type": "string"
+                  },
+                  "privacy_policy_version": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current legal acceptance status",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["legal_acceptance"],
+                      "properties": {
+                        "legal_acceptance": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "current",
+                            "accepted",
+                            "requires_acceptance"
+                          ],
+                          "properties": {
+                            "current": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "type": "string"
+                                },
+                                "privacy_policy": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "accepted": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "terms_of_service",
+                                "privacy_policy"
+                              ],
+                              "properties": {
+                                "terms_of_service": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "privacy_policy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "requires_acceptance": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
       }
     },
     "/v2/auth/web-sessions": {

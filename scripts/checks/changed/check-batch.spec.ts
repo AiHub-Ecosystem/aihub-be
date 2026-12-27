@@ -14,9 +14,10 @@ const {
   VERIFY_GATES: string[];
   BYTES_PER_CHILD: number;
   MAX_CONCURRENCY: number;
-  concurrencyFor: (input: { freeBytes?: number }) => number;
+  concurrencyFor: (input: { freeBytes?: number; heavy?: boolean }) => number;
   runBatch: (input: {
     gates?: string[];
+    heavy?: boolean;
     freeBytes?: number;
     run?: (gate: string) => Promise<{ code: number; output: string }>;
     log?: (...args: string[]) => void;
@@ -108,6 +109,42 @@ describe('check batch', () => {
     });
     expect(overlaps).toEqual([]);
     expect(outcome.peakInFlight).toBe(2);
+  });
+
+  it('runs heavy gates two at a time only when memory holds both', () => {
+    const heavy = true;
+    expect(concurrencyFor({ freeBytes: BYTES_PER_CHILD * 5, heavy })).toBe(1);
+    expect(concurrencyFor({ freeBytes: BYTES_PER_CHILD * 6, heavy })).toBe(2);
+    expect(concurrencyFor({ freeBytes: 64 * 1024 ** 3, heavy })).toBe(2);
+  });
+
+  it('starts heavy gates in order and none after a failure', async () => {
+    const started: string[] = [];
+    const outcome = await runBatch({
+      gates: ['type-check', 'lint', 'arch-check', 'knip'],
+      heavy: true,
+      freeBytes: BYTES_PER_CHILD,
+      run: async (gate) => {
+        started.push(gate);
+        return Promise.resolve({ code: gate === 'lint' ? 1 : 0, output: '' });
+      },
+      ...collect(),
+    });
+    expect(started).toEqual(['type-check', 'lint']);
+    expect(outcome.failed).toEqual(['lint']);
+    expect(outcome.exitCode).toBe(1);
+  });
+
+  it('overlaps the architecture check inside a heavy batch', async () => {
+    const outcome = await runBatch({
+      gates: ['arch-check', 'knip', 'lint'],
+      heavy: true,
+      freeBytes: BYTES_PER_CHILD * 6,
+      run: async () => Promise.resolve({ code: 0, output: '' }),
+      ...collect(),
+    });
+    expect(outcome.peakInFlight).toBe(2);
+    expect(outcome.failed).toEqual([]);
   });
 
   it('prints gates in declared order when they complete in another order', async () => {

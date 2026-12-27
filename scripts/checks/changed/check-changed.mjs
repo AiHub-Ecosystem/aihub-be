@@ -5,7 +5,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { BATCHED_GATES, runBatch } =
+const { BATCHED_GATES, HEAVY_GATES, runBatch } =
   /** @type {typeof import('./check-batch.cjs')} */ (
     require('./check-batch.cjs')
   );
@@ -108,6 +108,7 @@ export const GATE_COMMANDS = {
   lint: 'lint',
   test: 'test',
   'test:capacity-benchmark': 'test:capacity-benchmark',
+  'test:provider-contract-refresh': 'test:provider-contract-refresh',
   'test:check-changed': 'test:check-changed',
   'test:secret-scan': 'test:secret-scan',
   'test:affected-jobs': 'test:affected-jobs',
@@ -153,6 +154,12 @@ const SHELL_SPECS_GATE = 'test:shell-specs';
 /** Independent gates that `check:changed` may run together. */
 const BATCHABLE = new Set(BATCHED_GATES);
 
+/**
+ * Gates that take minutes, cheapest first. They run after every other selected
+ * gate, so a type or lint error is reported before the unit lane, not after it.
+ */
+const SLOW_GATES = [JEST_SPECS_GATE, 'test:related', 'test', 'coverage:unit'];
+
 /** Extensions jest can trace a dependency edge back from. */
 const CODE_FILE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
@@ -169,6 +176,9 @@ const CODERABBIT_CONFIG_INPUT =
  */
 const FOLDER_ENTRIES_INPUT =
   /^(?:src\/(?:modules|cli)\/|scripts\/(?:ci|cli|generate|checks|ops|runtime)\/|test\/)/;
+
+/** The files `tsconfig.scripts.json` checks. */
+const SCRIPT_JAVASCRIPT = /^scripts\/.*\.(?:mjs|cjs|js)$/;
 
 /** @param {string} dir @returns {string[]} */
 function listDirEntries(dir) {
@@ -493,6 +503,11 @@ function classifyPathGates(p) {
     return ['format:check'];
   }
 
+  // A Node-only suite: neither the Bun lane nor Jest matches `.spec.mjs`.
+  if (path.startsWith('scripts/generate/provider-contract-refresh/')) {
+    return ['lint', 'test:provider-contract-refresh', 'test:related'];
+  }
+
   if (/(^|\/)scripts\/ops\/capacity-benchmark\//.test(path)) {
     return ['check:image-digests', 'lint', 'test:capacity-benchmark'];
   }
@@ -630,10 +645,17 @@ export function classifyPath(p) {
   // its recorded baseline fails with the change that grew it. Empty no-gate
   // answers stay empty: the folder count is not a content gate, and adding it
   // to a recorded no-gate answer would replace the full loop with a count.
+  const added = [];
+  if (gates.length > 0 && FOLDER_ENTRIES_INPUT.test(path)) {
+    added.push('check:folder-entries');
+  }
+  // `type-check` reads TypeScript only; the JavaScript scripts have their own
+  // project (#1776), whichever tool-specific branch claimed the path above.
+  if (gates.length > 0 && SCRIPT_JAVASCRIPT.test(path)) {
+    added.push('type-check:scripts');
+  }
   const withFolderEntries =
-    gates.length > 0 && FOLDER_ENTRIES_INPUT.test(path)
-      ? sorted(new Set([...gates, 'check:folder-entries']))
-      : gates;
+    added.length > 0 ? sorted(new Set([...gates, ...added])) : gates;
   if (
     !DOC_DRIFT_INPUT.test(path) ||
     withFolderEntries.includes('check:doc-drift')
@@ -755,7 +777,7 @@ export function resolveChangedFiles(git = defaultGit) {
 }
 
 /**
- * @param {{resolveFiles: () => string[], runGate: (gate: string) => number | Promise<number>, runBatchGates: (gates: string[]) => Promise<{failed: string[]}>, runFullVerify: () => unknown}} options
+ * @param {{resolveFiles: () => string[], runGate: (gate: string) => number | Promise<number>, runBatchGates: (gates: string[], heavy?: boolean) => Promise<{failed: string[]}>, runFullVerify: () => unknown}} options
  * @returns {Promise<string>} `full-verify` when it deferred to the whole loop,
  *   `passed` when every selected gate passed, otherwise the gate that failed.
  */
@@ -796,8 +818,21 @@ export async function runCheckChanged({
     }
   }
 
-  for (const gate of plan.gates) {
+  const heavy = HEAVY_GATES.filter((gate) => plan.gates.includes(gate));
+  if (heavy.length > 1) {
+    const { failed } = await runBatchGates(heavy, true);
+    if (failed.length > 0) {
+      const first = failed[0];
+      console.error(`[check:changed] gate failed: ${first}`);
+      return first;
+    }
+  }
+
+  const slow = SLOW_GATES.filter((gate) => plan.gates.includes(gate));
+  const quick = plan.gates.filter((gate) => !slow.includes(gate));
+  for (const gate of [...quick, ...slow]) {
     if (batch.length > 1 && BATCHABLE.has(gate)) continue;
+    if (heavy.length > 1 && heavy.includes(gate)) continue;
     const status = await runGate(gate);
     if (status !== 0) {
       console.error(`[check:changed] gate failed: ${gate}`);
@@ -870,9 +905,16 @@ async function main() {
       );
       return runScript(invocation.script, invocation.args);
     },
-    runBatchGates: async (gates) => {
+    runBatchGates: async (gates, heavy = false) => {
+      console.log(`[check:changed] running ${gates.join(', ')}`);
+      // Several heavy gates generate the Prisma client when it is stale. Two at
+      // once would delete each other's output, so it is current before they start.
+      if (heavy && runScript('generate:prisma-client', []) !== 0) {
+        return { failed: ['generate:prisma-client'] };
+      }
       const result = await runBatch({
         gates,
+        heavy,
         run: async (gate) => runBufferedGate(gate, files),
         log: (line) => console.log(line),
         error: (line) => console.error(line),

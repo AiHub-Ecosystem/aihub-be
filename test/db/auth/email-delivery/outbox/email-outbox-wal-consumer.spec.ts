@@ -29,6 +29,7 @@ import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import {
   createTestPool,
   resetIdentityTables,
@@ -260,7 +261,7 @@ describe('email outbox WAL consumer', () => {
   ): Promise<void> {
     const poller = new EmailDeliveryPoller(
       store,
-      new PostgresEmailCredentialRepository(client),
+      new PostgresEmailCredentialRepository(client, findInvitationCredential),
       cipher,
       sender,
       allowSendRateReservation,

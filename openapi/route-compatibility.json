@@ -421,6 +421,20 @@
     "flowDependencies": []
   },
   {
+    "major": 2,
+    "routeId": "writing.embedSessions.create",
+    "method": "POST",
+    "path": "/v2/ielts/writing/embed-sessions",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "api-key",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#3d-writing-task-1-chart-uploads",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": null,
+    "flowDependencies": []
+  },
+  {
     "major": 1,
     "routeId": "me.avatar.uploads.create",
     "method": "POST",
@@ -1170,6 +1184,108 @@
   },
   {
     "major": 1,
+    "routeId": "organizations.writingEmbedOrigins.list",
+    "method": "GET",
+    "path": "/v1/organizations/:organizationId/writing-embed-origins",
+    "successor": {
+      "id": "organizations.writingEmbedOrigins.list",
+      "method": "GET",
+      "path": "/v2/organizations/:organizationId/writing-embed-origins",
+      "major": 2,
+      "docs": "/docs?version=v2#organizations.writingEmbedOrigins.list"
+    },
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v1.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/organizations/:organizationId/writing-embed-origins",
+    "flowDependencies": []
+  },
+  {
+    "major": 2,
+    "routeId": "organizations.writingEmbedOrigins.list",
+    "method": "GET",
+    "path": "/v2/organizations/:organizationId/writing-embed-origins",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/organizations/:organizationId/writing-embed-origins",
+    "flowDependencies": []
+  },
+  {
+    "major": 1,
+    "routeId": "organizations.writingEmbedOrigins.add",
+    "method": "POST",
+    "path": "/v1/organizations/:organizationId/writing-embed-origins",
+    "successor": {
+      "id": "organizations.writingEmbedOrigins.add",
+      "method": "POST",
+      "path": "/v2/organizations/:organizationId/writing-embed-origins",
+      "major": 2,
+      "docs": "/docs?version=v2#organizations.writingEmbedOrigins.add"
+    },
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v1.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/organizations/:organizationId/writing-embed-origins",
+    "flowDependencies": []
+  },
+  {
+    "major": 2,
+    "routeId": "organizations.writingEmbedOrigins.add",
+    "method": "POST",
+    "path": "/v2/organizations/:organizationId/writing-embed-origins",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/organizations/:organizationId/writing-embed-origins",
+    "flowDependencies": []
+  },
+  {
+    "major": 1,
+    "routeId": "organizations.writingEmbedOrigins.remove",
+    "method": "DELETE",
+    "path": "/v1/organizations/:organizationId/writing-embed-origins",
+    "successor": {
+      "id": "organizations.writingEmbedOrigins.remove",
+      "method": "DELETE",
+      "path": "/v2/organizations/:organizationId/writing-embed-origins",
+      "major": 2,
+      "docs": "/docs?version=v2#organizations.writingEmbedOrigins.remove"
+    },
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v1.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/organizations/:organizationId/writing-embed-origins",
+    "flowDependencies": []
+  },
+  {
+    "major": 2,
+    "routeId": "organizations.writingEmbedOrigins.remove",
+    "method": "DELETE",
+    "path": "/v2/organizations/:organizationId/writing-embed-origins",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/organizations/:organizationId/writing-embed-origins",
+    "flowDependencies": []
+  },
+  {
+    "major": 1,
     "routeId": "auth.register",
     "method": "POST",
     "path": "/v1/auth/register",
@@ -1744,6 +1860,40 @@
     "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
     "customerWebDependency": "unknown-until-customer-web-manifest",
     "rollbackTarget": "/v1/me",
+    "flowDependencies": []
+  },
+  {
+    "major": 1,
+    "routeId": "me.legal-acceptances.create",
+    "method": "POST",
+    "path": "/v1/me/legal-acceptances",
+    "successor": {
+      "id": "me.legal-acceptances.create",
+      "method": "POST",
+      "path": "/v2/me/legal-acceptances",
+      "major": 2,
+      "docs": "/docs?version=v2#me.legal-acceptances.create"
+    },
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v1.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/me/legal-acceptances",
+    "flowDependencies": []
+  },
+  {
+    "major": 2,
+    "routeId": "me.legal-acceptances.create",
+    "method": "POST",
+    "path": "/v2/me/legal-acceptances",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "bearer",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#4-endpoints",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": "/v1/me/legal-acceptances",
     "flowDependencies": []
   },
   {

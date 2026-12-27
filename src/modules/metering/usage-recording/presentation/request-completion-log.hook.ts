@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type {
   FastifyBaseLogger,
   FastifyInstance,
@@ -101,7 +102,7 @@ interface RequestCompletionEvent {
   org_id?: string;
   api_key_id?: string;
   operation?: OperationId;
-  environment?: string;
+  environment?: AihubEnvironment;
   identity_mode?: GradedRequestTiming['identityMode'];
   retry_budget?: GradedRequestTiming['retryBudget'];
   trace_id?: string;

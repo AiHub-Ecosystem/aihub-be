@@ -3,6 +3,7 @@ import type {
   QueueEmailDeliveryRequestInput,
 } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import {
   securityJournalWrites,
@@ -26,6 +27,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.disableUserAccount({
@@ -47,6 +49,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.disableUserAccount({
@@ -68,6 +71,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.disableUserAccount({
@@ -94,6 +98,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.disableUserAccount({
@@ -126,6 +131,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.disableUserAccount({
@@ -220,6 +226,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       script.inside = [[]];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.restoreUserAccount({
@@ -237,6 +244,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       script.inside = [[{ id: ACTOR_ID }], []];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.restoreUserAccount({
@@ -257,6 +265,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.restoreUserAccount({
@@ -284,6 +293,7 @@ describe('PostgresUserAccountStatusRepository', () => {
         ];
         const repository = new PostgresUserAccountStatusRepository(
           script.client(),
+          invalidateAllInvitations,
         );
 
         const result = await repository.restoreUserAccount({
@@ -318,6 +328,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.restoreUserAccount({
@@ -353,6 +364,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.restoreUserAccount({
@@ -415,7 +427,10 @@ describe('PostgresUserAccountStatusRepository', () => {
     function repositoryOver(
       script: ScriptedPrisma,
     ): PostgresUserAccountStatusRepository {
-      return new PostgresUserAccountStatusRepository(script.client());
+      return new PostgresUserAccountStatusRepository(
+        script.client(),
+        invalidateAllInvitations,
+      );
     }
 
     it('reopens a disabled account without proof to pending verification and queues one verification email', async () => {
@@ -629,6 +644,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       script.inside = [[]];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.revokeAllRefreshSessions({
@@ -652,6 +668,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.revokeAllRefreshSessions({
@@ -686,6 +703,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       script.inside = [[]];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.invalidateAllOneTimeTokens({
@@ -709,6 +727,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = new PostgresUserAccountStatusRepository(
         script.client(),
+        invalidateAllInvitations,
       );
 
       const result = await repository.invalidateAllOneTimeTokens({
@@ -722,6 +741,11 @@ describe('PostgresUserAccountStatusRepository', () => {
         passwordResetTokens: 3,
         verificationTokens: 5,
         invitations: 2,
+      });
+      expect(script.statements).toContainEqual({
+        name: 'organizationInvitation.updateMany',
+        args: [{ where: { consumedAt: null }, data: { consumedAt: NOW } }],
+        transaction: 1,
       });
       expect(script.statements.at(-1)).toMatchObject({
         name: 'userAccountStatusAudit.create',
@@ -742,6 +766,7 @@ describe('PostgresUserAccountStatusRepository', () => {
     function failingRepository(script: ScriptedPrisma) {
       return new PostgresUserAccountStatusRepository(
         withFailingSecurityJournal(script),
+        invalidateAllInvitations,
       );
     }
 

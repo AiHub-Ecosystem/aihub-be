@@ -111,6 +111,11 @@ export function isProviderFailure(error: unknown): error is AppError {
   return error instanceof AppError && error.code.startsWith('AI_SERVICE_');
 }
 
+/** Optional hooks invoked inside the grade recording lifecycle (#2596). */
+export interface StoredGradeHooks {
+  readonly onGradeCommitted?: (transaction: unknown) => Promise<void>;
+}
+
 /**
  * The grade side record of one stored-exercise grade (#2414, ADR-0254
  * decisions 14 to 18): the immutable grade commits in the same transaction as
@@ -136,6 +141,7 @@ export class RecordWritingPracticeGrade {
       input: StoredExerciseGradeDispatchInput,
       completionWrite: CompletionWriteFor,
     ) => Promise<T>,
+    hooks?: StoredGradeHooks,
   ): Promise<T> {
     const gradeRequest = await resolveStoredExerciseGradeInput(
       this.snapshots,
@@ -155,7 +161,7 @@ export class RecordWritingPracticeGrade {
     };
     const completionWrite: CompletionWriteFor =
       (result) => async (transaction, requestId) =>
-        this.writeGrade(request, transaction, requestId, result);
+        this.writeGrade(request, transaction, requestId, result, hooks);
     try {
       return await dispatch(dispatchInput, completionWrite);
     } catch (error) {
@@ -171,6 +177,7 @@ export class RecordWritingPracticeGrade {
     transaction: unknown,
     requestId: string,
     result: unknown,
+    hooks?: StoredGradeHooks,
   ): Promise<unknown> {
     const graded = requireStoredGradeResult(result);
     const downstreamMs = isRecord(result) ? result['downstreamMs'] : undefined;
@@ -182,6 +189,7 @@ export class RecordWritingPracticeGrade {
       transaction,
       succeededGrade(input, storedRecord, graded.data),
     );
+    await hooks?.onGradeCommitted?.(transaction);
     // The response is the published envelope, but the timing is the dispatch's
     // own measured value (docs/aihub_long_term_architecture.md §17.1:
     // downstream_ms is the AI Service duration, never a synthetic 0). Usage,

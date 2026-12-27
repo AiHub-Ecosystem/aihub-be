@@ -19,6 +19,7 @@ import {
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
+  withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
 const NOW = new Date(59_000);
@@ -41,7 +42,10 @@ let sessions: PostgresWebSessionRepository;
 
 beforeAll(() => {
   pool = createTestPool();
-  client = createPostgresAuthClient(testDatabaseUrl());
+  client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    () => NOW,
+  );
   repository = new PostgresMfaKeyringRepository(client);
   sessions = new PostgresWebSessionRepository(client);
 });

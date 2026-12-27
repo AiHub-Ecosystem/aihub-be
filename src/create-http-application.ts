@@ -19,6 +19,7 @@ import type { PublicApiMajorUsageSample } from './modules/metering/public/public
 import type { UndeliveredResponseRecord } from './modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
 import { registerSpeakingJsonBodyCancellation } from './modules/speaking/public/fastify-speaking-json-body.hook';
 import { registerSpeakingMultipartParser } from './modules/speaking/public/fastify-speaking-multipart.parser';
+import type { WritingEmbedConcurrencyGate } from './modules/writing/public/http-hooks';
 import {
   type ProcessPressureHookOptions,
   registerRequestHooks,
@@ -41,6 +42,7 @@ export interface HttpApplicationDependencies {
   readonly pressure?: ProcessPressureHookOptions | undefined;
   readonly resolveResendWebhookSecret?: (() => string | undefined) | undefined;
   readonly flushTelemetry?: (() => Promise<void>) | undefined;
+  readonly embedGate?: WritingEmbedConcurrencyGate | undefined;
 }
 
 /**
@@ -91,6 +93,7 @@ function registerHttpTransport(
     dependencies.recordPublicApiMajorUsage,
     dependencies.recordUndelivered,
     dependencies.pressure,
+    dependencies.embedGate,
   );
 
   void Reflect.apply(instance.register, instance, [fastifyCookie]);

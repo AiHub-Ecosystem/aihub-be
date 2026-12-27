@@ -100,6 +100,9 @@ describe('Sandbox assertion HTTP flow', () => {
 
         return authenticatedApiKey;
       },
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
     };
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })

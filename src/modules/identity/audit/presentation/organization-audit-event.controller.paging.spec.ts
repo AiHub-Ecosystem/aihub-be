@@ -1,5 +1,6 @@
 import {
   AUDIT_URL,
+  OTHER_AUDIT_URL,
   OrganizationAuditEventHarness,
   type OrganizationAuditEventRecord,
   auditBody,
@@ -96,6 +97,23 @@ describe('Organization audit trail HTTP flow', () => {
 
       const response = await harness.read(
         `${AUDIT_URL}?limit=2&action=api_key.rotated&cursor=${encodeURIComponent(cursor)}`,
+      );
+
+      expect(response.statusCode).toBe(400);
+    });
+
+    /**
+     * The Organization binding: a cursor minted under one Organization is not
+     * accepted by another's path, even with identical filters. The endpoint
+     * re-authorizes from the path, so the failure is the 400 the siblings
+     * return, not a silently wrong page.
+     */
+    it('refuses a cursor replayed under a different Organization', async () => {
+      harness.auditEvents.listAuditEvents.mockResolvedValue(page(3));
+      const cursor = nextCursor(await harness.read(`${AUDIT_URL}?limit=2`));
+
+      const response = await harness.read(
+        `${OTHER_AUDIT_URL}?limit=2&cursor=${encodeURIComponent(cursor)}`,
       );
 
       expect(response.statusCode).toBe(400);

@@ -1,3 +1,4 @@
+import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import { parseBillingMonth } from '@/modules/metering/billing/application/billing-statement';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
@@ -17,7 +18,10 @@ describe('usage actor anonymization', () => {
   const pool = createTestPool();
   const client = createPostgresMeteringClient(testDatabaseUrl());
   const usage = new PostgresUsageActorAnonymizationRepository(client);
-  const billing = new PostgresBillingStatementRepository(client);
+  const billing = new PostgresBillingStatementRepository(
+    client,
+    listInternalApiKeyIds,
+  );
 
   beforeEach(async () => {
     await resetIdentityTables(pool);

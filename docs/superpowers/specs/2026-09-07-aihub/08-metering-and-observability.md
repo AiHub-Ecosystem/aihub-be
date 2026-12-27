@@ -196,6 +196,8 @@ aihub_process_resident_memory_bytes
 aihub_process_heap_used_bytes
 aihub_event_loop_lag_seconds
 aihub_event_loop_lag_max_seconds
+aihub_process_pressure_active{signal}                 gauge
+aihub_process_pressure_starts_total{signal}           counter
 aihub_postgres_pool_total{pool}
 aihub_postgres_pool_idle{pool}
 aihub_postgres_pool_waiting{pool}

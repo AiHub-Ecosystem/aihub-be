@@ -11,10 +11,15 @@ import { registerRequestLifecycle } from './common/http/hooks/request-lifecycle.
 import { registerRequestTiming } from './common/http/hooks/request-timing.hook';
 import { registerRequestTracing } from './common/http/hooks/request-tracing.hook';
 import { registerSecurityHeaders } from './common/http/hooks/security-headers.hook';
+import { isShuttingDown } from './common/http/runtime/background-work-drain';
 import { registerProcessPressureGuard } from './modules/gateway/public/http-hooks';
 import { registerRequestCompletionHooks } from './modules/metering/public/http-hooks';
 import type { PublicApiMajorUsageSample } from './modules/metering/public/public-api-major-usage';
 import type { UndeliveredResponseRecord } from './modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
+import {
+  WritingEmbedConcurrencyGate,
+  registerWritingEmbedConcurrencyGate,
+} from './modules/writing/public/http-hooks';
 
 /** Process-pressure refusal, bound to the governor's in-memory state. */
 export interface ProcessPressureHookOptions {
@@ -36,6 +41,9 @@ export function registerRequestHooks(
   recordPublicApiMajorUsage?: (sample: PublicApiMajorUsageSample) => void,
   recordUndelivered?: (input: UndeliveredResponseRecord) => Promise<void>,
   pressure?: ProcessPressureHookOptions,
+  embedGate: WritingEmbedConcurrencyGate = new WritingEmbedConcurrencyGate({
+    isShuttingDown,
+  }),
 ): void {
   // Capture ingress before tracing, body-size rejection, parsing, and Nest guards.
   registerRequestTiming(instance);
@@ -54,6 +62,7 @@ export function registerRequestHooks(
 
   registerBodySizeGuard(instance);
   registerRequestLifecycle(instance);
+  registerWritingEmbedConcurrencyGate(instance, embedGate);
   registerSecurityHeaders(instance);
   registerRequestIdResponseHeader(instance);
 

@@ -127,6 +127,10 @@ const ROUTE_SUCCESSORS: Readonly<
     successorPath: '/v2/me/avatar/uploads',
   },
   'me.profile.read': { kind: 'path', successorPath: '/v2/me' },
+  'me.legal-acceptances.create': {
+    kind: 'path',
+    successorPath: '/v2/me/legal-acceptances',
+  },
   'organizations.apiKeys.create': {
     kind: 'path',
     successorPath: '/v2/organizations/:organizationId/api-keys',
@@ -156,6 +160,18 @@ const ROUTE_SUCCESSORS: Readonly<
   'organizations.identityConfig.set': {
     kind: 'path',
     successorPath: '/v2/organizations/:organizationId/identity-config',
+  },
+  'organizations.writingEmbedOrigins.add': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
+  },
+  'organizations.writingEmbedOrigins.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
+  },
+  'organizations.writingEmbedOrigins.remove': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
   },
   'organizations.invitations.accept': {
     kind: 'path',

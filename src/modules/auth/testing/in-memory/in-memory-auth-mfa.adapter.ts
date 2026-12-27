@@ -113,6 +113,7 @@ export class InMemoryAuthMfaAdapter implements AuthMfaRepositoryPort {
     readonly factorId: string;
     readonly userId: string;
     readonly email: string;
+    readonly totpStep: number;
     readonly recoveryCodeHashes: readonly string[];
     readonly emailDelivery: QueueEmailDeliveryRequestInput;
     readonly now: Date;
@@ -128,6 +129,7 @@ export class InMemoryAuthMfaAdapter implements AuthMfaRepositoryPort {
       return false;
     }
     factor.status = 'enabled';
+    factor.lastTotpStep = input.totpStep;
     this.state.recoveryCodes.set(
       input.userId,
       new Set(input.recoveryCodeHashes),

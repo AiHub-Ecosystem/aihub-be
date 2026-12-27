@@ -531,6 +531,7 @@ function buildMonitoringCheckCommands(repositoryRoot) {
         'test',
         'rules',
         '/etc/prometheus/alert.rules.test.yml',
+        '/etc/prometheus/alert.rules.long.test.yml',
       ],
     },
     {

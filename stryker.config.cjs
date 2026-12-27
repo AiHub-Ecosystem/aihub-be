@@ -33,7 +33,7 @@ const targets = {
   boundaries: [
     'src/modules/identity/membership/application/organization-admission.ts',
     'src/downstream/model-text.ts',
-    'src/modules/content-proxy/application/cursor-pagination.ts',
+    'src/modules/content-proxy/application/random-selection.ts',
     'src/common/security/end-user-id.ts',
   ],
 };

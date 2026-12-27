@@ -23,12 +23,14 @@ import {
 } from './public-routes/identity';
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './public-routes/organization-control';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './public-routes/organization-members';
+import { ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES } from './public-routes/organization-writing-embed-origins';
 import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
 import {
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
 } from './public-routes/speaking';
 import {
+  WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   WRITING_PRACTICE_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
 } from './public-routes/writing';
@@ -170,9 +172,12 @@ const NON_DISPATCH_ROUTE_FAMILIES = {
   'speaking.audioUploads': SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   'writing.chartUploads': WRITING_PUBLIC_ROUTES,
   'writing.practiceExercises': WRITING_PRACTICE_PUBLIC_ROUTES,
+  'writing.embedSessions': WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   'me.avatar': AVATAR_PUBLIC_ROUTES,
   'organizations.members': ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
   'organizations.control': ORGANIZATION_CONTROL_PUBLIC_ROUTES,
+  'organizations.writingEmbedOrigins':
+    ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES,
   auth: AUTH_PUBLIC_ROUTES,
   'me.profile': ME_PUBLIC_ROUTES,
   'auth.webSessions': WEB_SESSION_PUBLIC_ROUTES,
@@ -206,9 +211,11 @@ export const PUBLIC_ROUTES = {
   ...NON_DISPATCH_ROUTE_FAMILIES['speaking.audioUploads'],
   ...NON_DISPATCH_ROUTE_FAMILIES['writing.chartUploads'],
   ...NON_DISPATCH_ROUTE_FAMILIES['writing.practiceExercises'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['writing.embedSessions'],
   ...NON_DISPATCH_ROUTE_FAMILIES['me.avatar'],
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.members'],
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.control'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['organizations.writingEmbedOrigins'],
   ...NON_DISPATCH_ROUTE_FAMILIES.auth,
   ...NON_DISPATCH_ROUTE_FAMILIES['me.profile'],
   ...NON_DISPATCH_ROUTE_FAMILIES['auth.webSessions'],

@@ -6,7 +6,16 @@ import { type TSchema, Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { internalError } from '@/common/errors/app-error';
+import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
+import {
+  type AiServiceRecoveryPhases,
+  parseAiServiceRecoveryPhases,
+} from '@/config/ai-service-recovery-ramp';
 import { parseCustomerWebBaseUrl } from '@/config/customer-web-base-url';
+import { LEGAL_DOCUMENT_VERSION_PATTERN } from '@/modules/auth/public/legal-acceptance';
 
 type RuntimeMode = 'development' | 'test' | 'staging' | 'production';
 type RuntimeKind = 'string' | 'number' | 'boolean' | 'enum';
@@ -46,7 +55,11 @@ export const PUBLIC_API_SERVERS = [
     hostname: 'sandbox.aihubproduction.com',
     description: 'Sandbox only, for existing integrations',
   },
-] as const;
+] as const satisfies readonly {
+  readonly environment: AihubEnvironment;
+  readonly hostname: string;
+  readonly description: string;
+}[];
 
 const fields = {
   NODE_ENV: { kind: 'enum', values: MODES, defaultValue: 'production' },
@@ -121,6 +134,18 @@ const fields = {
     defaultValue: 'production',
     requiredIn: PROD_MODES,
   },
+  AIHUB_TERMS_VERSION: {
+    kind: 'string',
+    defaultValue: '2026-01-01-dev',
+    requiredIn: PROD_MODES,
+    pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+  },
+  AIHUB_PRIVACY_POLICY_VERSION: {
+    kind: 'string',
+    defaultValue: '2026-01-01-dev',
+    requiredIn: PROD_MODES,
+    pattern: LEGAL_DOCUMENT_VERSION_PATTERN,
+  },
   AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT: {
     kind: 'number',
     defaultValue: 6,
@@ -139,8 +164,8 @@ const fields = {
     minValue: 1,
     maxValue: 2_147_483_647,
   },
-  // Zero enters mean disabled: the hook ships dark until #2423 publishes
-  // calibration and ADR-0255 is accepted (#2424).
+  // Zero enters mean disabled. Compose sets the measured values for Production
+  // only (ADR-0280).
   AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: {
     kind: 'number',
     defaultValue: 0,
@@ -178,6 +203,11 @@ const fields = {
     defaultValue: 1_000,
     minValue: 1,
     maxValue: 2_147_483_647,
+  },
+  // Counts what would be refused and refuses nothing (ADR-0280 decision 7).
+  AIHUB_PROCESS_PRESSURE_COUNT_ONLY: {
+    kind: 'boolean',
+    defaultValue: false,
   },
   AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID: {
     kind: 'string',
@@ -319,6 +349,18 @@ const fields = {
     minValue: 1,
     requiredIn: PROD_MODES,
   },
+  // Off unless the phase map is present. Phases without the dedicated Redis
+  // URL, or an invalid phase map, fail startup validation below; a URL alone
+  // is valid and leaves the gate off without connecting.
+  AIHUB_BREAKER_RECOVERY_REDIS_URL: {
+    kind: 'string',
+    secret: true,
+    format: 'uri',
+  },
+  AIHUB_BREAKER_RECOVERY_PHASES: {
+    kind: 'string',
+    allowEmpty: true,
+  },
   AIHUB_EMAIL_DAILY_SEND_BUDGET: {
     kind: 'number',
     minValue: 1,
@@ -448,6 +490,10 @@ const fields = {
   SEAWEEDFS_CHART_PUBLIC_BUCKET: { kind: 'string', allowEmpty: true },
   SEAWEEDFS_WRITING_EMBED_BUCKET: { kind: 'string', allowEmpty: true },
   AIHUB_WRITING_EMBED_BUNDLE_VERSION: { kind: 'string', allowEmpty: true },
+  AIHUB_WRITING_EMBED_SESSIONS_ENABLED: {
+    kind: 'boolean',
+    defaultValue: false,
+  },
   AIHUB_CHART_PUBLIC_BASE_URL: {
     kind: 'string',
     allowEmpty: true,
@@ -479,7 +525,10 @@ type RuntimeEnvironmentConfiguration = Readonly<{
 }>;
 
 export type RuntimeConfiguration = RuntimeEnvironmentConfiguration &
-  Readonly<{ identityCacheHmacKey: Buffer | undefined }>;
+  Readonly<{
+    identityCacheHmacKey: Buffer | undefined;
+    aiServiceRecoveryPhases: AiServiceRecoveryPhases | undefined;
+  }>;
 
 type SecretFieldNames = {
   [K in keyof FieldMap]: FieldMap[K] extends { readonly secret: true }
@@ -489,7 +538,7 @@ type SecretFieldNames = {
 
 export type PublicRuntimeConfiguration = Omit<
   RuntimeConfiguration,
-  SecretFieldNames | 'identityCacheHmacKey'
+  SecretFieldNames | 'identityCacheHmacKey' | 'aiServiceRecoveryPhases'
 >;
 
 type RuntimeFieldGroups = Record<string, readonly RuntimeFieldName[]>;
@@ -526,6 +575,9 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_AUTH_MFA_SECRETS_FILE',
     'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE',
     'AIHUB_RUNTIME_DATABASE_SCOPE',
+    'AIHUB_WRITING_EMBED_SESSIONS_ENABLED',
+    'AIHUB_TERMS_VERSION',
+    'AIHUB_PRIVACY_POLICY_VERSION',
     'AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',
@@ -535,6 +587,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO',
     'AIHUB_PROCESS_PRESSURE_HOLD_MS',
     'AIHUB_PROCESS_PRESSURE_SAMPLE_MS',
+    'AIHUB_PROCESS_PRESSURE_COUNT_ONLY',
     'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID',
     'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH',
     'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
@@ -570,6 +623,8 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_EMAIL_SEND_RATE_REDIS_URL',
     'AIHUB_EMAIL_SEND_RATE_LIMIT',
     'AIHUB_EMAIL_SEND_RATE_DURATION_MS',
+    'AIHUB_BREAKER_RECOVERY_REDIS_URL',
+    'AIHUB_BREAKER_RECOVERY_PHASES',
     'AIHUB_EMAIL_DAILY_SEND_BUDGET',
     'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID',
     'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS',
@@ -670,6 +725,8 @@ export interface RuntimeConnectionConfiguration {
   readonly redisUrl: string | undefined;
   readonly identityCacheHmacKey: Buffer | undefined;
   readonly emailSendRateRedisUrl: string | undefined;
+  readonly breakerRecoveryRedisUrl: string | undefined;
+  readonly aiServiceRecoveryPhases: AiServiceRecoveryPhases | undefined;
   readonly sandboxAssertionPrivateKey: string | undefined;
   readonly sandboxAssertionKeyId: string | undefined;
 }
@@ -995,9 +1052,18 @@ export function loadRuntimeConfiguration(
   } catch {
     problems.push('AIHUB_IDENTITY_CACHE_HMAC_KEY');
   }
+  const parsedRecoveryPhases = parseAiServiceRecoveryPhases(
+    environment.AIHUB_BREAKER_RECOVERY_PHASES,
+  );
+  if (!parsedRecoveryPhases.ok) {
+    problems.push('AIHUB_BREAKER_RECOVERY_PHASES');
+  }
   const configuration: RuntimeConfiguration = {
     ...environment,
     identityCacheHmacKey,
+    aiServiceRecoveryPhases: parsedRecoveryPhases.ok
+      ? parsedRecoveryPhases.phases
+      : undefined,
   };
   validateCustomerWebUrl(configuration, problems);
   validateHostBindings(configuration, problems);
@@ -1005,6 +1071,7 @@ export function loadRuntimeConfiguration(
   validateSentryDsn(configuration, problems);
   validateLegacyContentBackendUrl(configuration, problems);
   validateWritingPracticePreview(configuration, problems);
+  validateAiServiceRecoveryRamp(configuration, problems);
   validateSandboxBudget(configuration, problems);
   validateProcessPressure(configuration, problems);
   if (problems.length > 0) throw new RuntimeConfigurationError(problems);
@@ -1076,6 +1143,8 @@ export function getRuntimeConnectionConfiguration(): RuntimeConnectionConfigurat
     redisUrl: configuration.REDIS_URL,
     identityCacheHmacKey: configuration.identityCacheHmacKey,
     emailSendRateRedisUrl: configuration.AIHUB_EMAIL_SEND_RATE_REDIS_URL,
+    breakerRecoveryRedisUrl: configuration.AIHUB_BREAKER_RECOVERY_REDIS_URL,
+    aiServiceRecoveryPhases: configuration.aiServiceRecoveryPhases,
     sandboxAssertionPrivateKey:
       configuration.AIHUB_SANDBOX_ASSERTION_PRIVATE_KEY,
     sandboxAssertionKeyId: configuration.AIHUB_SANDBOX_ASSERTION_KID,
@@ -1170,6 +1239,20 @@ function validateWritingPracticePreview(
       preview.origin !== 'https://dev-api-ielts-writing.aihubproduction.com')
   ) {
     problems.push('AIHUB_SANDBOX_WRITING_PRACTICE_URL');
+  }
+}
+
+function validateAiServiceRecoveryRamp(
+  config: RuntimeConfiguration,
+  problems: string[],
+): void {
+  // A URL without phases is valid and leaves the gate off without connecting.
+  // Phases without a URL would enable a gate that can only fail closed.
+  if (
+    config.aiServiceRecoveryPhases !== undefined &&
+    config.AIHUB_BREAKER_RECOVERY_REDIS_URL === undefined
+  ) {
+    problems.push('AIHUB_BREAKER_RECOVERY_REDIS_URL');
   }
 }
 
@@ -1319,8 +1402,9 @@ function validateHostBindings(
         normalized === server.hostname.toLowerCase() &&
         !(
           (name === 'AIHUB_PRODUCTION_HOST' &&
-            server.environment === 'production') ||
-          (name === 'AIHUB_SANDBOX_HOST' && server.environment === 'sandbox')
+            server.environment === AIHUB_ENVIRONMENT.production) ||
+          (name === 'AIHUB_SANDBOX_HOST' &&
+            server.environment === AIHUB_ENVIRONMENT.sandbox)
         )
       ) {
         problems.push(name);

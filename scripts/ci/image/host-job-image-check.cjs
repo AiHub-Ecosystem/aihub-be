@@ -105,6 +105,29 @@ function checkImagePaths(image, repositoryRoot = process.cwd()) {
   );
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('host job image path check failed');
+  // Exit 2 is the CLI's own usage error, so every startup import resolved.
+  // The image runs in a deployed mode, where the CLI requires a database scope.
+  const cli = spawnSync(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--env',
+      'AIHUB_RUNTIME_DATABASE_SCOPE=production',
+      '--entrypoint',
+      'node',
+      image,
+      'scripts/cli/cli.mjs',
+      'image-check',
+    ],
+    { encoding: 'utf8' },
+  );
+  if (cli.error) throw cli.error;
+  if (cli.status !== 2) {
+    throw new Error(
+      `scripts/cli/cli.mjs does not start in the image: ${cli.stderr}`,
+    );
+  }
   process.stdout.write(
     `host job paths exist in ${image}: ${imagePaths.join(', ')}\n`,
   );

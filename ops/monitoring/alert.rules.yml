@@ -219,6 +219,32 @@ groups:
           description: "{{ $labels.instance }} of {{ $labels.job }} refused {{ $value | humanizePercentage }} of its AI Service work because capacity ran out. Read aihub_capacity_refusals_total by kind: process_pressure means AIHUB itself is overloaded, fair_share means an Organization is over its share, and ai_service_full means the AI Service has no free slot. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#capacity-refusals
 
+      # #631/ADR-0201: the shared recovery ramp admits at most its active
+      # phase rate for the window plus its configured burst. Coordinator gauges
+      # come from shared Redis state so a draining slot's calls still count.
+      - alert: AIHUBBreakerRecoveryAbovePhaseAllowance
+        expr: |
+          (
+            max by (downstream) (increase(aihub_breaker_recovery_coordinator_admitted_total{job=~"aihub-(production|sandbox)-app"}[5m]))
+            >
+            (
+              max by (downstream) (max_over_time(aihub_breaker_recovery_phase_rate_per_second{job=~"aihub-(production|sandbox)-app"}[5m])) * 300
+              +
+              max by (downstream) (max_over_time(aihub_breaker_recovery_phase_burst{job=~"aihub-(production|sandbox)-app"}[5m]))
+            ) * 1.1
+          )
+          and on (downstream)
+          (max by (downstream) (max_over_time(aihub_breaker_recovery_active{job=~"aihub-(production|sandbox)-app"}[5m])) == 1)
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB admitted more AI Service starts than the active recovery phase allows"
+          description: "{{ $labels.downstream }} admitted {{ $value | humanize }} starts during recovery in the last five minutes while its shared recovery ramp was active, above the phase allowance over the window. Check the coordinator's shared admission count and phase gauges against the configured schedule and confirm every active, candidate and rollback slot uses the gate."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#ai-service-recovery-ramp
+
       # #437 TM-04: a BFF that keeps presenting a wrong client secret is either
       # misconfigured or guessing; either way the public Web Session edge is
       # refusing callers and the operator must know.
@@ -301,7 +327,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "93cd6c8559d69c961288480bca88da288d180c48845a037e3d43bcaed32676dd"
+          rules_sha256: "9747d47e5c29372a022ff5c48e74ed53b6d89e968fa855f9ec351dbb1ce516af"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -704,6 +730,19 @@ groups:
         annotations:
           summary: "An AIHUB scheduled job failed"
           description: "The latest {{ $labels.task }} run failed; a newer healthy or attention outcome clears this alert."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+      # Same condition as AIHUBScheduledJobFailed: a warning nobody owns escalates
+      # after a day (#2132).
+      - alert: AIHUBScheduledJobStale
+        expr: (aihub_host_job_last_failure_timestamp_seconds > aihub_host_job_last_success_timestamp_seconds or (aihub_host_job_last_failure_timestamp_seconds unless aihub_host_job_last_success_timestamp_seconds)) unless aihub_host_job_last_attention_timestamp_seconds > aihub_host_job_last_failure_timestamp_seconds
+        for: 24h
+        labels:
+          severity: critical
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB scheduled job has been failing for a day"
+          description: "{{ $labels.task }} has reported failure for 24 hours without a newer healthy or attention outcome. Fix it, or open an issue with an owner."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
 
       - alert: AIHUBScheduledJobAttention

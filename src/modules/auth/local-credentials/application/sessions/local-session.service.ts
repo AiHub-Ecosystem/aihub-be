@@ -15,6 +15,10 @@ import type {
   MfaSessionProof,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import {
+  type LegalDocumentVersions,
+  legalAcceptanceRequiredError,
+} from '@/modules/auth/public/legal-acceptance';
+import {
   authCallerGroup,
   enforceAuthRateLimits,
 } from '@/modules/auth/rate-limit/public/auth-rate-limit';
@@ -50,15 +54,79 @@ export class LocalSessionService implements LocalSessionPort {
     private readonly clock: AuthClock,
     private readonly mfa: AuthMfaServicePort,
     private readonly securityEvents: AuthSecurityEventRecorderPort,
+    private readonly legalDocumentVersions: LegalDocumentVersions,
   ) {}
 
-  async currentUser(userId: string): Promise<{ readonly username: string }> {
+  async currentUser(
+    userId: string,
+  ): Promise<Awaited<ReturnType<LocalSessionPort['currentUser']>>> {
     const username =
       await this.credentials.userAccounts.findActiveUsername(userId);
     if (username === undefined) {
       throw invalidUserAccessToken();
     }
-    return { username };
+    const legal = await this.credentials.userAccounts.legalAcceptanceStatus(
+      userId,
+      {
+        termsOfService: this.legalDocumentVersions.termsOfService,
+        privacyPolicy: this.legalDocumentVersions.privacyPolicy,
+      },
+    );
+    return {
+      username,
+      legalAcceptance: {
+        current: {
+          termsOfService: this.legalDocumentVersions.termsOfService,
+          privacyPolicy: this.legalDocumentVersions.privacyPolicy,
+        },
+        accepted: legal.accepted,
+        requiresAcceptance: legal.requiresAcceptance,
+      },
+    };
+  }
+
+  async acceptLegal(
+    userId: string,
+    input: {
+      readonly termsOfServiceVersion?: string;
+      readonly privacyPolicyVersion?: string;
+    },
+  ): Promise<Awaited<ReturnType<LocalSessionPort['currentUser']>>> {
+    if (
+      (input.termsOfServiceVersion !== undefined &&
+        input.termsOfServiceVersion !==
+          this.legalDocumentVersions.termsOfService) ||
+      (input.privacyPolicyVersion !== undefined &&
+        input.privacyPolicyVersion !== this.legalDocumentVersions.privacyPolicy)
+    ) {
+      throw legalAcceptanceRequiredError();
+    }
+    const kinds = [
+      ...(input.termsOfServiceVersion === undefined
+        ? []
+        : [
+            {
+              documentKind: 'terms_of_service' as const,
+              documentVersion: this.legalDocumentVersions.termsOfService,
+            },
+          ]),
+      ...(input.privacyPolicyVersion === undefined
+        ? []
+        : [
+            {
+              documentKind: 'privacy_policy' as const,
+              documentVersion: this.legalDocumentVersions.privacyPolicy,
+            },
+          ]),
+    ];
+    const result = await this.credentials.userAccounts.recordLegalAcceptances(
+      userId,
+      kinds,
+      this.clock.now(),
+      this.legalDocumentVersions,
+    );
+    if (result.kind === 'account_inactive') throw invalidUserAccessToken();
+    return this.currentUser(userId);
   }
 
   async login(input: LoginRequest, ip: string): Promise<LoginOutcome> {

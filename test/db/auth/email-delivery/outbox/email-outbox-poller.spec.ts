@@ -33,6 +33,7 @@ import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery
 import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-daily-send-budget';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { listUndeliverableRecipient } from '../../email-receipts/undeliverable-recipient-listing';
 import {
@@ -319,7 +320,7 @@ function poller(
 ): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
     dispatchStore,
-    new PostgresEmailCredentialRepository(client),
+    new PostgresEmailCredentialRepository(client, findInvitationCredential),
     cipher,
     sender,
     allowSendRateReservation,
@@ -1233,7 +1234,7 @@ describe('email outbox dispatch poller', () => {
       const sender = new RecordingSender();
       const held = new EmailDeliveryPoller(
         store,
-        new PostgresEmailCredentialRepository(client),
+        new PostgresEmailCredentialRepository(client, findInvitationCredential),
         cipher,
         sender,
         {
@@ -1438,7 +1439,7 @@ describe('email outbox dispatch poller', () => {
       const sender = new RecordingSender();
       const smallBatch = new EmailDeliveryPoller(
         store,
-        new PostgresEmailCredentialRepository(client),
+        new PostgresEmailCredentialRepository(client, findInvitationCredential),
         cipher,
         sender,
         allowSendRateReservation,
@@ -2492,7 +2493,10 @@ describe('email outbox dispatch poller', () => {
       function workerA(sender: EmailSenderPort, now: () => Date) {
         return new EmailDeliveryPoller(
           storeLosingFirstRefund(),
-          new PostgresEmailCredentialRepository(client),
+          new PostgresEmailCredentialRepository(
+            client,
+            findInvitationCredential,
+          ),
           cipher,
           sender,
           allowSendRateReservation,

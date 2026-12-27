@@ -94,7 +94,7 @@ export function metadata(signal: AbortSignal): GradingRequestMetadata {
     signal,
     organizationId: 'org-183',
     apiKeyId: 'key-183',
-    environment: 'production',
+    environment: 'production' as const,
     userId: 'user-183',
     identityMode: 'declared_id',
     scopes: ['writing.grade', 'speaking.grade'],

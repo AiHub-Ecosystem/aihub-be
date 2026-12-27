@@ -7,13 +7,15 @@ export type { WritingEmbedConfig, WritingEmbedEnvironment };
 export {
   isValidWritingEmbedOrigin,
   isWritingEmbedEnvironment,
+  WRITING_EMBED_ORIGIN_LIMIT,
 } from '@/modules/writing/grading/domain/writing-embed-config';
 
 export interface WritingEmbedOriginMutationInput {
-  readonly actorUsername: string;
   readonly organizationId: string;
   readonly environment: WritingEmbedEnvironment;
   readonly origin: string;
+  readonly actorUserId?: string;
+  readonly actorUsername?: string;
   readonly requestId: string;
   readonly occurredAt: Date;
 }
@@ -23,6 +25,7 @@ export type WritingEmbedOriginAddResult =
   | { readonly kind: 'already_present'; readonly config: WritingEmbedConfig }
   | { readonly kind: 'limit_exceeded' }
   | { readonly kind: 'actor_invalid' }
+  | { readonly kind: 'caller_not_authorized' }
   | { readonly kind: 'organization_not_found' };
 
 export type WritingEmbedOriginRemoveResult =
@@ -30,6 +33,7 @@ export type WritingEmbedOriginRemoveResult =
   | { readonly kind: 'not_present'; readonly config: WritingEmbedConfig }
   | { readonly kind: 'config_not_found' }
   | { readonly kind: 'actor_invalid' }
+  | { readonly kind: 'caller_not_authorized' }
   | { readonly kind: 'organization_not_found' };
 
 export const WRITING_EMBED_CONFIG_REPOSITORY = Symbol(

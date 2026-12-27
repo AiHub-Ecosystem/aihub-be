@@ -14,11 +14,22 @@ export interface PendingRegistrationRecordPort {
     readonly expiredAtOrBefore: Date;
     readonly limit: number;
   }): Promise<number>;
+
+  /**
+   * Counts pending-verification accounts older than `expiredAtOrBefore` that
+   * an Organization Membership (#1041) or a Legal Acceptance (ADR-0285)
+   * retains, so their retention is reported rather than silent. The count is
+   * bounded and names no account.
+   */
+  countRetainedPending(input: {
+    readonly expiredAtOrBefore: Date;
+  }): Promise<number>;
 }
 
 export interface PendingRegistrationExpirySummary {
   readonly deleted: number;
   readonly batches: number;
+  readonly retained: number;
 }
 
 /**
@@ -43,6 +54,10 @@ export class ExpirePendingRegistrations {
       deleted += count;
       if (count < PENDING_REGISTRATION_BATCH_SIZE) break;
     }
-    return { deleted, batches };
+    return {
+      deleted,
+      batches,
+      retained: await this.records.countRetainedPending({ expiredAtOrBefore }),
+    };
   }
 }

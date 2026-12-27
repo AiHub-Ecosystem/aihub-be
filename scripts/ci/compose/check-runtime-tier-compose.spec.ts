@@ -32,6 +32,22 @@ function service(
   };
 }
 
+function serviceWithBuckets(
+  scope: string,
+  bucket: string,
+  stagingBucket: string,
+): Record<string, unknown> {
+  const base = service(scope);
+  return {
+    ...base,
+    environment: {
+      ...(base['environment'] as Record<string, unknown>),
+      SEAWEEDFS_USER_ASSET_BUCKET: bucket,
+      SEAWEEDFS_USER_ASSET_STAGING_BUCKET: stagingBucket,
+    },
+  };
+}
+
 function migrationService(
   scope: string,
   dir: string = MIGRATION_DIR[scope as 'production' | 'sandbox'] ??
@@ -77,15 +93,32 @@ function config(): Record<string, unknown> {
       AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: CONNECTION_FILE,
     },
     services: {
-      app: service('production'),
+      app: serviceWithBuckets(
+        'production',
+        'production-user-assets',
+        'production-staging',
+      ),
       'app-slot-b': service('production'),
-      'app-sandbox': service('sandbox'),
-      'app-sandbox-slot-b': service('sandbox'),
+      'app-sandbox': serviceWithBuckets(
+        'sandbox',
+        'sandbox-user-assets',
+        'sandbox-staging',
+      ),
+      'app-sandbox-slot-b': serviceWithBuckets(
+        'sandbox',
+        'sandbox-user-assets-slot-b',
+        'sandbox-staging-slot-b',
+      ),
       migrate: migrationService('production'),
       'migrate-sandbox': migrationService('sandbox'),
       'aihub-postgres': aihubPostgres(),
       'vault-agent': agent('production'),
       'vault-agent-sandbox': agent('sandbox'),
+      'ops-evidence-sandbox': serviceWithBuckets(
+        'sandbox',
+        'sandbox-evidence-assets',
+        'sandbox-evidence-staging',
+      ),
     },
   };
 }
@@ -99,6 +132,7 @@ describe('production Compose Runtime tier declarations', () => {
       'app-slot-b',
       'migrate',
       'migrate-sandbox',
+      'ops-evidence-sandbox',
     ]);
   });
 
@@ -199,6 +233,33 @@ describe('production Compose Runtime tier declarations', () => {
 
     expect(() => validateRuntimeTierCompose(compose)).toThrow(
       'no Vault agent renders the sandbox realm',
+    );
+  });
+
+  it.each([
+    'SEAWEEDFS_USER_ASSET_BUCKET',
+    'SEAWEEDFS_USER_ASSET_STAGING_BUCKET',
+  ])('rejects Sandbox services that inherit Production %s', (key) => {
+    const compose = config();
+    const services = compose['services'] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const environment = services['ops-evidence-sandbox']?.[
+      'environment'
+    ] as Record<string, unknown>;
+    const productionEnvironment = services['app']?.['environment'];
+    if (
+      typeof productionEnvironment !== 'object' ||
+      productionEnvironment === null ||
+      Array.isArray(productionEnvironment)
+    ) {
+      throw new Error('production service environment is unavailable');
+    }
+    environment[key] = (productionEnvironment as Record<string, unknown>)[key];
+
+    expect(() => validateRuntimeTierCompose(compose)).toThrow(
+      `ops-evidence-sandbox must use its Sandbox ${key}, distinct from Production`,
     );
   });
 

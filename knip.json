@@ -94,10 +94,6 @@
     "scripts/cli/load-cli-runner.d.cts",
     // The shell drift-check fixture invokes this generator; Knip does not follow that edge.
     "scripts/ops/monitoring/update-alert-rules-fingerprint.mjs",
-    // Direct `node --test` targets in package.json, kept explicit because Knip
-    // does not treat them as entries.
-    "scripts/ops/capacity-benchmark/capacity-isolation.spec.mjs",
-    "scripts/ops/monitoring/update-alert-rules-fingerprint.spec.mjs",
     // Hand-written types for scripts/checks/prisma-drift/prisma-drift.cjs — same reason.
     "scripts/checks/prisma-drift/prisma-drift.d.cts",
     // Hand-written types for scripts/ci/boot/ci-boot-config.cjs — same reason.
@@ -140,16 +136,9 @@
     "scripts/ops/monitoring/pgbouncer-exporter.d.mts",
     // Hand-written types for scripts/runtime/dev-runner.mjs.
     "scripts/runtime/dev-runner.d.mts",
-    // Invoked by .husky/commit-msg, a shell hook knip does not parse, so no
-    // import or test edge reaches it from the JavaScript graph.
-    "scripts/checks/hooks/commit-message.mjs",
     // Invoked by the Claude Code PostToolUse hook in .claude/settings.json, which
     // knip does not parse.
     "scripts/checks/hooks/issue-triage-hook.mjs",
-    "scripts/checks/hooks/issue-triage-hook.spec.mjs",
-    // Second file of `test:check-staged`'s `node --test` list; knip reads only
-    // the first file of that command as an entry.
-    "scripts/checks/staged/keep-merge-state.spec.mjs",
     // Child Jest config for the Postgres crash-durability worker process.
     "jest.config.db-worker.cjs"
   ],

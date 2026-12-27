@@ -19,10 +19,6 @@ import type {
   WritingTask2TemplatesResponse,
 } from '@/contracts/writing/v2/templates';
 import {
-  decodeCursor,
-  parseLimit,
-} from '@/modules/content-proxy/application/cursor-pagination';
-import {
   FETCH_LEGACY_CONTENT_PORT,
   type FetchLegacyContentPort,
 } from '@/modules/content-proxy/application/legacy-content.port';
@@ -70,84 +66,39 @@ export class ContentProxyController {
   async getWritingTask1Templates(
     @Req() request: FastifyRequest,
   ): Promise<WritingTask1TemplatesResponse> {
-    const query = parseRequestQuery(
-      PracticeContentPaginationQuerySchema,
-      request.query,
-    );
-    const limit = parseLimit(query.limit);
-    const cursor = decodeCursor(query.cursor, limit);
-    return this.client.fetchWritingTask1Templates(
-      limit,
-      cursor.page,
-      String(request.id),
-    );
+    parseRequestQuery(PracticeContentPaginationQuerySchema, request.query);
+    return this.client.fetchWritingTask1Templates(String(request.id));
   }
 
   @Get('v2/ielts/writing/task2/templates')
   async getWritingTask2Templates(
     @Req() request: FastifyRequest,
   ): Promise<WritingTask2TemplatesResponse> {
-    const query = parseRequestQuery(
-      PracticeContentPaginationQuerySchema,
-      request.query,
-    );
-    const limit = parseLimit(query.limit);
-    const cursor = decodeCursor(query.cursor, limit);
-    return this.client.fetchWritingTask2Templates(
-      limit,
-      cursor.page,
-      String(request.id),
-    );
+    parseRequestQuery(PracticeContentPaginationQuerySchema, request.query);
+    return this.client.fetchWritingTask2Templates(String(request.id));
   }
 
   @Get('v2/ielts/speaking/library')
   async getSpeakingLibrary(
     @Req() request: FastifyRequest,
   ): Promise<SpeakingLibraryResponse> {
-    const query = parseRequestQuery(
-      PracticeContentPaginationQuerySchema,
-      request.query,
-    );
-    const limit = parseLimit(query.limit);
-    const cursor = decodeCursor(query.cursor, limit);
-    return this.client.fetchSpeakingLibrary(
-      limit,
-      cursor.page,
-      String(request.id),
-    );
+    parseRequestQuery(PracticeContentPaginationQuerySchema, request.query);
+    return this.client.fetchSpeakingLibrary(String(request.id));
   }
 
   @Get('v2/ielts/listening/tests')
   async getListeningTests(
     @Req() request: FastifyRequest,
   ): Promise<ListeningTestsResponse> {
-    const query = parseRequestQuery(
-      PracticeContentPaginationQuerySchema,
-      request.query,
-    );
-    const limit = parseLimit(query.limit);
-    const cursor = decodeCursor(query.cursor, limit);
-    return this.client.fetchListeningTests(
-      limit,
-      cursor.page,
-      String(request.id),
-    );
+    parseRequestQuery(PracticeContentPaginationQuerySchema, request.query);
+    return this.client.fetchListeningTests(String(request.id));
   }
 
   @Get('v2/ielts/reading/tests')
   async getReadingTests(
     @Req() request: FastifyRequest,
   ): Promise<ReadingTestsResponse> {
-    const query = parseRequestQuery(
-      PracticeContentPaginationQuerySchema,
-      request.query,
-    );
-    const limit = parseLimit(query.limit);
-    const cursor = decodeCursor(query.cursor, limit);
-    return this.client.fetchReadingTests(
-      limit,
-      cursor.page,
-      String(request.id),
-    );
+    parseRequestQuery(PracticeContentPaginationQuerySchema, request.query);
+    return this.client.fetchReadingTests(String(request.id));
   }
 }

@@ -155,6 +155,11 @@ export type InvalidateAllOneTimeTokensResult =
     }
   | { readonly kind: 'actor_invalid' };
 
+export type InvalidateAllInvitations<Transaction> = (
+  transaction: Transaction,
+  occurredAt: Date,
+) => Promise<number>;
+
 export interface UserAccountStatusPort {
   disableUserAccount(
     input: DisableUserAccountInput,

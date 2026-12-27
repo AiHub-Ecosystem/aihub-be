@@ -1,5 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 
 /** Bounds of an AI Service Dispatch Fair Share (ADR-0218, ADR-0279). */
@@ -79,7 +80,7 @@ export type FairShareOutcome =
 
 export interface FairQueueDepthSample {
   readonly origin: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment | 'unknown';
   readonly queued: number;
 }
 
@@ -87,14 +88,14 @@ export interface FairShareRequest {
   readonly origin: string;
   /** Dispatches without an Organization share one bucket. */
   readonly organizationId: string | undefined;
-  readonly environment: string;
+  readonly environment: AihubEnvironment | 'unknown';
   readonly maxWaitMs: number;
   readonly signal: AbortSignal;
   readonly slots: DispatchSlots;
 }
 
 interface Waiter {
-  readonly environment: string;
+  readonly environment: AihubEnvironment | 'unknown';
   settle(outcome: FairShareOutcome): void;
 }
 

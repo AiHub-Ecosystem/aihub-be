@@ -15,6 +15,22 @@ function policy(thresholds: ProcessPressureThresholds = THRESHOLDS) {
   return new ProcessPressurePolicy(thresholds);
 }
 
+/** A policy whose event-loop signal became active at 0 ms. */
+function activePolicy(heapRatio = 0.5) {
+  const subject = policy();
+  subject.observe({ eventLoopMs: 250, heapRatio }, -1_000);
+  subject.observe({ eventLoopMs: 250, heapRatio }, 0);
+  return subject;
+}
+
+function eventLoopAt(
+  subject: ProcessPressurePolicy,
+  eventLoopMs: number,
+  nowMs: number,
+): boolean {
+  return subject.observe({ eventLoopMs, heapRatio: 0 }, nowMs).event_loop;
+}
+
 describe('ProcessPressurePolicy', () => {
   it('is off when every enter threshold is zero', () => {
     const subject = policy({
@@ -30,21 +46,33 @@ describe('ProcessPressurePolicy', () => {
     });
   });
 
-  it('activates a signal at its enter threshold', () => {
+  it('activates the event-loop signal at the second stall within a minute', () => {
     const subject = policy();
 
-    expect(subject.observe({ eventLoopMs: 199, heapRatio: 0.5 }, 0)).toEqual({
-      event_loop: false,
-      heap: false,
-    });
-    expect(
-      subject.observe({ eventLoopMs: 200, heapRatio: 0.5 }, 1_000),
-    ).toEqual({ event_loop: true, heap: false });
+    expect(eventLoopAt(subject, 200, 0)).toBe(false);
+    expect(eventLoopAt(subject, 199, 1_000)).toBe(false);
+    expect(eventLoopAt(subject, 200, 60_000)).toBe(true);
+  });
+
+  it('ignores stalls more than a minute apart', () => {
+    const subject = policy();
+
+    expect(eventLoopAt(subject, 700, 0)).toBe(false);
+    expect(eventLoopAt(subject, 700, 60_001)).toBe(false);
+    // The later stall still counts as the first of the next pair.
+    expect(eventLoopAt(subject, 700, 61_000)).toBe(true);
+  });
+
+  it('starts again on one stall soon after recovering', () => {
+    const subject = activePolicy();
+    eventLoopAt(subject, 20, 1_000);
+    expect(eventLoopAt(subject, 20, 21_000)).toBe(false);
+
+    expect(eventLoopAt(subject, 200, 22_000)).toBe(true);
   });
 
   it('keeps a signal active between exit and enter thresholds', () => {
-    const subject = policy();
-    subject.observe({ eventLoopMs: 250, heapRatio: 0.5 }, 0);
+    const subject = activePolicy();
 
     expect(
       subject.observe({ eventLoopMs: 150, heapRatio: 0.5 }, 1_000),
@@ -52,8 +80,7 @@ describe('ProcessPressurePolicy', () => {
   });
 
   it('recovers only after the hold period below the exit threshold', () => {
-    const subject = policy();
-    subject.observe({ eventLoopMs: 250, heapRatio: 0.5 }, 0);
+    const subject = activePolicy();
 
     expect(subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 1_000)).toEqual(
       { event_loop: true, heap: false },
@@ -67,8 +94,7 @@ describe('ProcessPressurePolicy', () => {
   });
 
   it('restarts the hold when a sample rises back above the exit threshold', () => {
-    const subject = policy();
-    subject.observe({ eventLoopMs: 250, heapRatio: 0.5 }, 0);
+    const subject = activePolicy();
     subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 1_000);
     subject.observe({ eventLoopMs: 150, heapRatio: 0.5 }, 2_000);
 
@@ -103,8 +129,7 @@ describe('ProcessPressurePolicy', () => {
   });
 
   it('ignores a non-finite sample', () => {
-    const subject = policy();
-    subject.observe({ eventLoopMs: 250, heapRatio: 0.95 }, 0);
+    const subject = activePolicy(0.95);
 
     expect(
       subject.observe(

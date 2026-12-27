@@ -73,7 +73,7 @@ function reflector(
 }
 
 function guard(
-  authenticator: ApiKeyAuthenticatorPort,
+  authenticator: Pick<ApiKeyAuthenticatorPort, 'authenticate'>,
   secret?: WebSessionClientSecretPort,
   additionalScopes: readonly string[] = [],
   configOverrides: Partial<RequestEnvironmentConfig> = {},
@@ -81,7 +81,12 @@ function guard(
 ): ApiKeyGuard {
   return new ApiKeyGuard(
     reflector(additionalScopes, operationId),
-    authenticator,
+    {
+      authenticate: authenticator.authenticate,
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
+    },
     {
       NODE_ENV: 'test',
       AIHUB_ALLOW_UNAUTHENTICATED_DEV: false,
@@ -184,6 +189,9 @@ describe('ApiKeyGuard scope check', () => {
         environment: 'sandbox',
         allowedEnvironments: ['sandbox', 'production'],
       }),
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
+      },
     };
 
     await expect(
@@ -246,6 +254,9 @@ describe('ApiKeyGuard scope check', () => {
       authenticate: async (input) => {
         credentials = input;
         return baseKey;
+      },
+      authenticateByHash: async () => {
+        throw new Error('authenticateByHash is not used in this spec');
       },
     };
     const value = request({

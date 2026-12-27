@@ -21,7 +21,10 @@ import {
   testDatabaseUrl,
 } from '../../shared/database';
 import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+import {
+  createPostgresAuthClient,
+  withAuthDatabaseClock,
+} from '../postgres-auth.client';
 
 export const NOW = new Date('2026-12-04T00:00:00.000Z');
 export const CHANGED_AT = new Date('2026-12-04T00:01:00.000Z');
@@ -32,7 +35,11 @@ export const NEW_PASSWORD = 'the replacement password 2170';
 
 export async function passwordChangeVerificationFixture() {
   const pool = createTestPool();
-  const client = createPostgresAuthClient(testDatabaseUrl());
+  const clock = { value: CHANGED_AT, now: () => clock.value };
+  const client = withAuthDatabaseClock(
+    createPostgresAuthClient(testDatabaseUrl()),
+    clock.now,
+  );
   const hasher = new Argon2PasswordHasher();
   const oldHash = await hasher.hash(OLD_PASSWORD);
   const newHash = await hasher.hash(NEW_PASSWORD);
@@ -47,7 +54,6 @@ export async function passwordChangeVerificationFixture() {
   const webTokens = opaqueTokenIssuer('wbs_', DAY);
   const verification = new PostgresVerificationTokenRepository(client, outbox);
   const changes = new PostgresPasswordChangeRepository(client, outbox);
-  const clock = { value: CHANGED_AT, now: () => clock.value };
   const accounts = new PostgresUserAccountRepository(client, outbox);
   const credentials = {
     userAccounts: accounts,
@@ -95,6 +101,7 @@ export async function passwordChangeVerificationFixture() {
       clock,
       requirePassword,
       securityEvents,
+      { termsOfService: '2026-01-01-dev', privacyPolicy: '2026-01-01-dev' },
     );
   }
 

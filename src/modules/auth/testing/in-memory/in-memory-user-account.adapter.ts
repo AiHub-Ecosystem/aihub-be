@@ -4,6 +4,7 @@ import type {
   UserAccountRepositoryPort,
 } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import type { LegalAcceptanceStatus } from '@/modules/auth/public/legal-acceptance';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
 import type { InMemoryAuthState } from './in-memory-auth.state';
 
@@ -38,6 +39,21 @@ export class InMemoryUserAccountAdapter implements UserAccountRepositoryPort {
       status: 'pending_verification',
       passwordHash: input.passwordHash,
     });
+    if (input.legalAcceptance !== undefined) {
+      for (const [documentKind, documentVersion] of [
+        ['terms_of_service', input.legalAcceptance.termsOfServiceVersion],
+        ['privacy_policy', input.legalAcceptance.privacyPolicyVersion],
+      ] as const) {
+        this.state.legalAcceptances.push({
+          id: `lac_mem_${this.state.legalAcceptances.length + 1}`,
+          userAccountId: userId,
+          scope: 'account',
+          documentKind,
+          documentVersion,
+          acceptedAt: input.now,
+        });
+      }
+    }
     for (const token of this.state.verificationTokens.values()) {
       if (token.userId === userId && token.consumedAt === undefined) {
         token.consumedAt = input.now;
@@ -116,5 +132,83 @@ export class InMemoryUserAccountAdapter implements UserAccountRepositoryPort {
     this.reads.username += 1;
     const account = this.state.accounts.get(userId);
     return account?.status === 'active' ? account.username : undefined;
+  }
+
+  async legalAcceptanceStatus(
+    userId: string,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<LegalAcceptanceStatus> {
+    const rows = this.state.legalAcceptances.filter(
+      (row) => row.userAccountId === userId && row.scope === 'account',
+    );
+    const latest = (kind: 'terms_of_service' | 'privacy_policy') =>
+      rows
+        .filter((row) => row.documentKind === kind)
+        .sort(
+          (a, b) =>
+            b.acceptedAt.getTime() - a.acceptedAt.getTime() ||
+            b.id.localeCompare(a.id),
+        )[0]?.documentVersion ?? null;
+    const hasCurrent = (
+      kind: 'terms_of_service' | 'privacy_policy',
+      version: string,
+    ) =>
+      rows.some(
+        (row) => row.documentKind === kind && row.documentVersion === version,
+      );
+    return {
+      accepted: {
+        termsOfService: latest('terms_of_service'),
+        privacyPolicy: latest('privacy_policy'),
+      },
+      requiresAcceptance:
+        !hasCurrent('terms_of_service', current.termsOfService) ||
+        !hasCurrent('privacy_policy', current.privacyPolicy),
+    };
+  }
+
+  async recordLegalAcceptances(
+    userId: string,
+    kinds: readonly {
+      readonly documentKind: 'terms_of_service' | 'privacy_policy';
+      readonly documentVersion: string;
+    }[],
+    now: Date,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<
+    | { readonly kind: 'account_inactive' }
+    | { readonly kind: 'recorded'; readonly status: LegalAcceptanceStatus }
+  > {
+    if (this.state.accounts.get(userId)?.status !== 'active')
+      return { kind: 'account_inactive' };
+    for (const item of kinds) {
+      if (
+        !this.state.legalAcceptances.some(
+          (row) =>
+            row.userAccountId === userId &&
+            row.scope === 'account' &&
+            row.documentKind === item.documentKind &&
+            row.documentVersion === item.documentVersion,
+        )
+      ) {
+        this.state.legalAcceptances.push({
+          id: `lac_mem_${this.state.legalAcceptances.length + 1}`,
+          userAccountId: userId,
+          scope: 'account',
+          ...item,
+          acceptedAt: now,
+        });
+      }
+    }
+    return {
+      kind: 'recorded',
+      status: await this.legalAcceptanceStatus(userId, current),
+    };
   }
 }

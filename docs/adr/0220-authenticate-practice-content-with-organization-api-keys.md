@@ -1,6 +1,6 @@
 # ADR-0220: Authenticate Practice Content with Organization API keys
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-03 in [#2249](https://github.com/AiHub-Ecosystem/aihub-be/issues/2249)
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-03 in [#2249](https://github.com/AiHub-Ecosystem/aihub-be/issues/2249); amended by [ADR-0284](0284-practice-content-lists-return-one-random-item.md) (list routes return one random item; caching guidance updated)
 - Date: 2026-12-03
 - Amends: [ADR-0168](0168-v2-ielts-practice-content-cursor-pagination.md)
 - Related: [ADR-0142](0142-a-released-contract-defect-is-corrected-through-an-accepted-change-entry.md), [ADR-0059](0059-non-dispatch-public-api-routes-have-their-own-registry.md), [ADR-0174](0174-bounded-uncached-api-key-lookups.md), [ADR-0129](0129-public-route-and-response-convention.md), [#2250](https://github.com/AiHub-Ecosystem/aihub-be/issues/2250), [#2253](https://github.com/AiHub-Ecosystem/aihub-be/issues/2253), [#2254](https://github.com/AiHub-Ecosystem/aihub-be/issues/2254)

@@ -1,3 +1,4 @@
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import {
   SPEAKING_AUDIO_ORPHAN_GRACE_MS,
   type SpeakingAudioUploadIntent,
@@ -41,7 +42,7 @@ function intent(
 
 class RecordingStorage implements SpeakingAudioAssetStoragePort {
   readonly deleted: Array<{
-    readonly environment: string;
+    readonly environment: AihubEnvironment;
     readonly objectKey: string;
   }> = [];
   readonly failing = new Set<string>();
@@ -67,7 +68,7 @@ class RecordingStorage implements SpeakingAudioAssetStoragePort {
   }
 
   async deleteObject(input: {
-    readonly environment: string;
+    readonly environment: AihubEnvironment;
     readonly objectKey: string;
   }): Promise<void> {
     if (this.failing.has(input.objectKey)) {

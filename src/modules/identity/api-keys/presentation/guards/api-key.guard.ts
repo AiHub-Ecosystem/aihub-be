@@ -1,4 +1,8 @@
 import {
+  AIHUB_ENVIRONMENT,
+  type AihubEnvironment,
+} from '@/common/request-context/aihub-environment';
+import {
   type CanActivate,
   type ExecutionContext,
   HttpException,
@@ -28,6 +32,7 @@ import {
   type ApiKeyAuthenticatorPort,
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { isAiServiceScope } from '@/modules/identity/api-keys/domain/api-key';
 import {
   authenticateApiKey,
@@ -78,7 +83,7 @@ function visitorIpForBffRequest(
 
 function localDevelopmentIdentity(
   operation: (typeof OPERATION_CATALOG)[OperationId],
-  environment: string,
+  environment: AihubEnvironment,
 ): AuthenticatedApiKey {
   return {
     organizationId: LOCAL_DEVELOPMENT_ORGANIZATION_ID,
@@ -142,7 +147,7 @@ export class ApiKeyGuard implements CanActivate {
       const header = request.headers['x-api-key'];
 
       if (
-        environment === 'development' &&
+        environment === AIHUB_ENVIRONMENT.development &&
         header === undefined &&
         isLocalAuthBypassEnabled(configuration)
       ) {
@@ -173,6 +178,8 @@ export class ApiKeyGuard implements CanActivate {
         },
       );
       request.aihubAuth = authenticated;
+      if (typeof header === 'string')
+        request.aihubApiKeyHash = hashApiKey(header);
       stage = 'metering_evidence';
       openMeteringEvidence(request, {
         operation: operationId,

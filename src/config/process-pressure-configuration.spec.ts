@@ -18,6 +18,7 @@ describe('process pressure configuration', () => {
       AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO: 0,
       AIHUB_PROCESS_PRESSURE_HOLD_MS: 20_000,
       AIHUB_PROCESS_PRESSURE_SAMPLE_MS: 1_000,
+      AIHUB_PROCESS_PRESSURE_COUNT_ONLY: false,
     });
   });
 
@@ -31,6 +32,7 @@ describe('process pressure configuration', () => {
         AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO: '0.75',
         AIHUB_PROCESS_PRESSURE_HOLD_MS: '30000',
         AIHUB_PROCESS_PRESSURE_SAMPLE_MS: '500',
+        AIHUB_PROCESS_PRESSURE_COUNT_ONLY: 'true',
       }),
     ).toMatchObject({
       AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: 250,
@@ -39,6 +41,7 @@ describe('process pressure configuration', () => {
       AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO: 0.75,
       AIHUB_PROCESS_PRESSURE_HOLD_MS: 30_000,
       AIHUB_PROCESS_PRESSURE_SAMPLE_MS: 500,
+      AIHUB_PROCESS_PRESSURE_COUNT_ONLY: true,
     });
   });
 
@@ -74,6 +77,7 @@ describe('process pressure configuration', () => {
     ['AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS', '-1'],
     ['AIHUB_PROCESS_PRESSURE_HOLD_MS', '0'],
     ['AIHUB_PROCESS_PRESSURE_SAMPLE_MS', '0'],
+    ['AIHUB_PROCESS_PRESSURE_COUNT_ONLY', 'yes'],
   ])('rejects an out-of-range value (%s)', (name, value) => {
     expect(() =>
       loadRuntimeConfiguration({ ...environment, [name]: value }),

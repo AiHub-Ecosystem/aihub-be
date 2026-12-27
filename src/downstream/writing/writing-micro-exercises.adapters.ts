@@ -321,13 +321,6 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
 
     parseError(status, body) {
       const code = isRecord(body) ? body['error_code'] : undefined;
-      if (status === 403 && code === 'forbidden') {
-        return {
-          code: 'NOT_FOUND',
-          message: 'Writing practice session not found',
-          retryable: false,
-        };
-      }
       if (status === 409 && code === 'conflict') {
         return {
           code: 'WRITING_SESSION_CONFLICT',

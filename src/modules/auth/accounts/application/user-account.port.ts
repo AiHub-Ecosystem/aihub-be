@@ -1,4 +1,5 @@
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import type { LegalAcceptanceStatus } from '@/modules/auth/public/legal-acceptance';
 
 import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 
@@ -16,6 +17,10 @@ export interface RegisterLocalAccountInput {
   readonly now: Date;
   /** Written in the same transaction as the account, or nowhere. */
   readonly emailDelivery?: QueueEmailDeliveryRequestInput;
+  readonly legalAcceptance?: {
+    readonly termsOfServiceVersion: string;
+    readonly privacyPolicyVersion: string;
+  };
 }
 
 export interface LoginIdentity {
@@ -48,6 +53,28 @@ export interface UserAccountRepositoryPort {
     userId: string,
   ): Promise<LocalAccountStatus | undefined>;
   findActiveUsername(userId: string): Promise<string | undefined>;
+  legalAcceptanceStatus(
+    userId: string,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<LegalAcceptanceStatus>;
+  recordLegalAcceptances(
+    userId: string,
+    kinds: readonly {
+      readonly documentKind: 'terms_of_service' | 'privacy_policy';
+      readonly documentVersion: string;
+    }[],
+    now: Date,
+    current: {
+      readonly termsOfService: string;
+      readonly privacyPolicy: string;
+    },
+  ): Promise<
+    | { readonly kind: 'account_inactive' }
+    | { readonly kind: 'recorded'; readonly status: LegalAcceptanceStatus }
+  >;
 }
 
 export const USER_ACCOUNT_REPOSITORY = Symbol('USER_ACCOUNT_REPOSITORY');

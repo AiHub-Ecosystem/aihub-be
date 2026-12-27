@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 interface LaneClient {
   connect(): Promise<void>;
@@ -118,6 +120,38 @@ describe('database validation lane runner', () => {
     expect(runCommand).toHaveBeenCalledTimes(1);
     expect(isEnded()).toBe(true);
   });
+});
+
+describe('database lane shards', () => {
+  const listSpecs = async (shard: string): Promise<string[]> => {
+    const { stdout } = await promisify(execFile)(
+      'node',
+      [
+        'node_modules/jest/bin/jest.js',
+        '--config',
+        'jest.config.db.cjs',
+        '--listTests',
+        '--json',
+      ],
+      { env: { ...process.env, DB_LANE_SHARD: shard } },
+    );
+    return (JSON.parse(stdout) as string[]).sort();
+  };
+
+  it('runs every spec of the lane in exactly one shard', async () => {
+    const [whole, rest, emailWal] = await Promise.all(
+      ['', 'rest', 'email-wal'].map(listSpecs),
+    );
+
+    expect(emailWal).toHaveLength(1);
+    expect([...(rest ?? []), ...(emailWal ?? [])].sort()).toEqual(whole);
+  }, 30_000);
+
+  it('refuses a shard name it does not know', async () => {
+    await expect(listSpecs('typo')).rejects.toThrow(
+      'Unknown DB_LANE_SHARD: typo',
+    );
+  }, 30_000);
 });
 
 describe('laneFailureMessage', () => {

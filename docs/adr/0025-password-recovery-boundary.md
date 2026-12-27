@@ -52,3 +52,8 @@ that ordering hold:
 Reset-link issue, second-factor removal, verification consumption, and logout keep
 the orders they have today. Aligning them is #853, which also records the order
 as an amendment to ADR-0107, where Identity takes the same account-first order.
+
+Expiry for verification and password-reset tokens is decided using PostgreSQL
+`clock_timestamp()` after the account and token locks are held. The time sampled
+before password proof or hashing cannot authorize a token that expires while
+the transaction waits for those locks.

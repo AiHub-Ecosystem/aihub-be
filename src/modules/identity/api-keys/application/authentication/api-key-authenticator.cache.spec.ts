@@ -26,7 +26,7 @@ describe('ApiKeyAuthenticator', () => {
       const originalFreshUntil = Date.now() + 60_000;
       const authentication = authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       });
       await lookupStarted;
@@ -48,7 +48,7 @@ describe('ApiKeyAuthenticator', () => {
 
     await authenticator.authenticate({
       value: VALID_KEY,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
     });
 
@@ -80,7 +80,7 @@ describe('ApiKeyAuthenticator', () => {
     const authenticateKey = (index: number) =>
       authenticator.authenticate({
         value: `aihub_sk_${index.toString(36).padStart(43, 'A')}`,
-        environment: 'production',
+        environment: 'production' as const,
         clientIp: '203.0.113.10',
       });
     const requests = Array.from({ length: maxFlights }, (_, index) =>
@@ -112,7 +112,7 @@ describe('ApiKeyAuthenticator', () => {
     const { authenticator, repository, cache } = createAuthenticator();
     const credentials = {
       value: VALID_KEY,
-      environment: 'production',
+      environment: 'production' as const,
       clientIp: '203.0.113.10',
       forceFresh: true,
     };
@@ -139,10 +139,10 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '203.0.113.10',
       }),
-    ).resolves.toMatchObject({ environment: 'sandbox' });
+    ).resolves.toMatchObject({ environment: 'sandbox' as const });
 
     expect(repository.calls).toBe(1);
     expect(failures.sandboxLookups).toBe(1);
@@ -162,7 +162,7 @@ describe('ApiKeyAuthenticator', () => {
     await expect(
       authenticator.authenticate({
         value: VALID_KEY,
-        environment: 'sandbox',
+        environment: 'sandbox' as const,
         clientIp: '203.0.113.10',
         forceFresh: false,
       }),

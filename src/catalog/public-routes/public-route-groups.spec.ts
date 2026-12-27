@@ -29,12 +29,14 @@ import {
 } from './identity';
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './organization-control';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './organization-members';
+import { ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES } from './organization-writing-embed-origins';
 import { REFERENCE_PUBLIC_ROUTES } from './reference';
 import {
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
 } from './speaking';
 import {
+  WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   WRITING_PRACTICE_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
 } from './writing';
@@ -45,9 +47,11 @@ const GROUP_ROUTES = [
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
   WRITING_PRACTICE_PUBLIC_ROUTES,
+  WRITING_EMBED_SESSION_PUBLIC_ROUTES,
   AVATAR_PUBLIC_ROUTES,
   ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
   ORGANIZATION_CONTROL_PUBLIC_ROUTES,
+  ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES,
   AUTH_PUBLIC_ROUTES,
   ME_PUBLIC_ROUTES,
   WEB_SESSION_PUBLIC_ROUTES,
@@ -75,6 +79,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'writing.practiceExercises.get',
   'writing.practiceExercises.attempts.create',
   'writing.practiceExercises.attempts.list',
+  'writing.embedSessions.create',
   'me.avatar.uploads.create',
   'me.avatar.uploads.complete',
   'me.avatar.read',
@@ -97,6 +102,9 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'organizations.identityConfig.set',
   'organizations.identityConfig.read',
   'organizations.auditEvents.list',
+  'organizations.writingEmbedOrigins.list',
+  'organizations.writingEmbedOrigins.add',
+  'organizations.writingEmbedOrigins.remove',
   'auth.register',
   'auth.login',
   'auth.mfa.enrollment',
@@ -114,6 +122,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'auth.logout',
   'auth.user_access_tokens.revoke',
   'me.profile.read',
+  'me.legal-acceptances.create',
   'auth.web_sessions.create',
   'auth.web_sessions.verification',
   'auth.web_sessions.exchange',
@@ -129,7 +138,7 @@ describe('public route registry groups', () => {
     const v2 = buildOpenApiDocument();
     const paths = isRecord(v2) && isRecord(v2['paths']) ? v2['paths'] : {};
     const v1 = matrix.filter((entry) => entry.major === 1);
-    expect(v1).toHaveLength(57);
+    expect(v1).toHaveLength(61);
     expect(
       v1
         .filter((entry) => entry.successor === null)

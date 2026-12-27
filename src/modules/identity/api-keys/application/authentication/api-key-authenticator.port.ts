@@ -1,8 +1,9 @@
 import type { ApiKeyCacheInvalidationSeam } from '@/common/observability/metrics/redis-unavailable-metric';
+import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 
 export interface ApiKeyCredential {
   readonly value: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly clientIp: string;
   /** True reads durable state; false uses the cache, overriding Sandbox's fresh default. */
   readonly forceFresh?: boolean;
@@ -12,7 +13,7 @@ export interface AuthenticatedApiKey {
   readonly organizationId: string;
   readonly apiKeyId: string;
   readonly trialUserId?: string;
-  readonly environment: string;
+  readonly environment: AihubEnvironment;
   readonly scopes: readonly string[];
   /** Organization's commercial allowance, shared by all of its API keys. */
   readonly rateLimitRpm: number;
@@ -155,6 +156,10 @@ export const AUTH_FAILURE_COUNTER = Symbol('AUTH_FAILURE_COUNTER');
 
 export interface ApiKeyAuthenticatorPort {
   authenticate(credentials: ApiKeyCredential): Promise<AuthenticatedApiKey>;
+  authenticateByHash(input: {
+    readonly hash: string;
+    readonly environment: AihubEnvironment;
+  }): Promise<AuthenticatedApiKey>;
 }
 
 export const API_KEY_AUTHENTICATOR = Symbol('API_KEY_AUTHENTICATOR');

@@ -164,6 +164,10 @@ const allowlist = new Map([
     'src/modules/writing/grading/infrastructure/postgres-writing-embed-config.repository.ts::organizations',
     'locks the organization row while an operator changes embed origins (#2412)',
   ],
+  [
+    'src/modules/auth/accounts/infrastructure/postgres-pending-registration-records.ts::organization_members',
+    'skips a pending account a Membership retains so expiry never fails on the foreign key (#1041)',
+  ],
 ]);
 
 /** @param {string} s @returns {string} */
