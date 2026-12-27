@@ -1,3 +1,4 @@
+import { WRITING_EMBED_SESSION_ROUTES } from '@/catalog/public-routes/writing-embed-session-routes';
 import { AppError } from '@/common/errors/app-error';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
@@ -24,6 +25,7 @@ import { WritingEmbedSessions } from '@/modules/writing/grading/application/embe
 import {
   WRITING_EMBED_CONFIG_REPOSITORY,
   type WritingEmbedConfigRepositoryPort,
+  isValidWritingEmbedOrigin,
 } from '@/modules/writing/grading/application/writing-embed-config.port';
 import {
   type CanActivate,
@@ -31,6 +33,19 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { releaseWritingEmbedPermit } from './embed-session/writing-embed-concurrency-gate';
+
+/**
+ * Only question-image reads declare this metadata; they spend a dedicated
+ * per-session limit instead of the session's 30 RPM, the Organization's
+ * `rate_limit_rpm`, or the Sandbox embed bucket.
+ */
+export const WRITING_EMBED_SESSION_IMAGE_RATE_LIMIT =
+  'aihub:writing-embed-session-image-rate-limit';
+
+const SESSION_RATE_LIMIT_RPM = 30;
+const SESSION_IMAGE_RATE_LIMIT_RPM = 120;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -52,10 +67,27 @@ export class WritingEmbedSessionGuard implements CanActivate {
     @Inject(RATE_LIMITER) private readonly limiter: RateLimiterPort,
     @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly config: RequestEnvironmentConfig,
+    @Inject(Reflector)
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const isGradeRoute =
+      request.routeOptions.url === WRITING_EMBED_SESSION_ROUTES.grades.path;
+    let authorized = false;
+    try {
+      authorized = await this.authorize(context, request);
+      return authorized;
+    } finally {
+      if (isGradeRoute && !authorized) releaseWritingEmbedPermit(request.raw);
+    }
+  }
+
+  private async authorize(
+    context: ExecutionContext,
+    request: AuthenticatedRequest,
+  ): Promise<boolean> {
     this.sessions.requireEnabled();
     const token = this.token(request.headers.authorization);
     const session =
@@ -95,6 +127,7 @@ export class WritingEmbedSessionGuard implements CanActivate {
       embed === undefined ||
       embed.organizationId !== session.organizationId ||
       embed.environment !== session.environment ||
+      !isValidWritingEmbedOrigin(session.parentOrigin, session.environment) ||
       !embed.origins.includes(session.parentOrigin)
     )
       throw this.sessions.unauthorizedSession();
@@ -115,10 +148,19 @@ export class WritingEmbedSessionGuard implements CanActivate {
       );
     }
 
+    const imageRoute = this.reflector.getAllAndOverride<boolean>(
+      WRITING_EMBED_SESSION_IMAGE_RATE_LIMIT,
+      [context.getHandler(), context.getClass()],
+    );
+    const bucket = imageRoute
+      ? `writing-embed-session-image:${session.tokenHash}`
+      : `writing-embed-session:${session.tokenHash}`;
     const sessionLimit = await this.limiter.consume({
-      organizationId: `writing-embed-session:${session.tokenHash}`,
-      apiKeyId: `writing-embed-session:${session.tokenHash}`,
-      rateLimitRpm: 30,
+      organizationId: bucket,
+      apiKeyId: bucket,
+      rateLimitRpm: imageRoute
+        ? SESSION_IMAGE_RATE_LIMIT_RPM
+        : SESSION_RATE_LIMIT_RPM,
     });
     if (!sessionLimit.allowed) {
       recordRejected('rate_limit');

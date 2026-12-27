@@ -116,4 +116,34 @@ describe('writing embed origin commands', () => {
       'embed_id=emb_01J8QK3M7XW2P5NRTVA9BCDEFG removed https://school.example.com',
     ]);
   });
+
+  it('removes a stored origin that no longer passes validation', async () => {
+    const lines: string[] = [];
+    const outcome = await runWritingEmbedOriginRemoveCommand({
+      ...base,
+      origin: 'https://*.example.com',
+      emit: (line) => lines.push(line),
+      repository: fakeRepository({
+        embedId: 'emb_01J8QK3M7XW2P5NRTVA9BCDEFG',
+        organizationId: 'org_acme',
+        environment: 'production',
+        origins: ['https://*.example.com'],
+      }),
+    });
+
+    expect(outcome).toBe('removed');
+    expect(lines).toEqual([
+      'embed_id=emb_01J8QK3M7XW2P5NRTVA9BCDEFG removed https://*.example.com',
+    ]);
+  });
+
+  it('rejects an empty removal origin', async () => {
+    await expect(
+      runWritingEmbedOriginRemoveCommand({
+        ...base,
+        origin: '',
+        repository: fakeRepository(),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+  });
 });

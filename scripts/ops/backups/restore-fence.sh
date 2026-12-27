@@ -49,8 +49,7 @@ readonly JWT_WAIT_SECONDS=960
 # #2439, and #2437 owns the session reset, cache purge and closed-account
 # erasure. email:restore-recover follows restore-validate-swap so a missing
 # payload key surfaces before account erasure decrypts related queued email.
-# A step whose command does not exist yet can only be waived with a reason,
-# which the restore log keeps.
+# Baseline capture and restore evidence need declared commands; restore-reapply ships and needs no declaration.
 readonly MANDATORY_STEPS=(
   baseline-capture
   restore-validate-swap
@@ -61,10 +60,7 @@ readonly MANDATORY_STEPS=(
   identity-cache-purge
   restore-evidence
 )
-# A waive-only step becomes recordable once its owning command ships and the
-# operator declares it available; until then record refuses and waive keeps
-# the gap visible (#2436, #2438, #2440).
-readonly WAIVE_ONLY_STEPS=(baseline-capture restore-reapply restore-evidence)
+readonly WAIVE_ONLY_STEPS=(baseline-capture restore-evidence)
 readonly APP_SERVICES=(app app-slot-b app-sandbox app-sandbox-slot-b)
 
 cd "$APP_DIR" || { printf 'cannot enter AIHUB deployment directory: %s\n' "$APP_DIR" >&2; exit 1; }
@@ -281,7 +277,7 @@ cmd_record() {
   require_step "$step" 'usage: record <step> [--restore-point <dump stamp>]' || return $?
   if step_in_list "$step" "${WAIVE_ONLY_STEPS[@]}" &&
     [[ "${AIHUB_RESTORE_COMMANDS_AVAILABLE:-}" != *"$step"* ]]; then
-    printf 'step %s cannot be recorded yet: its command does not exist; waive it with --reason\n' "$step" >&2
+    printf 'step %s cannot be recorded until its command is declared available; waive it with --reason\n' "$step" >&2
     return 1
   fi
   shift

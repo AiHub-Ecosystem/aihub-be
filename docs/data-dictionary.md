@@ -22,7 +22,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | OrganizationIdentityConfig          | identity    | 13      |
 | OrganizationInvitation              | identity    | 11      |
 | OrganizationMembership              | identity    | 8       |
-| Organization                        | identity    | 21      |
+| Organization                        | identity    | 22      |
 | PasswordResetToken                  | auth        | 7       |
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
@@ -52,14 +52,16 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 18      |
 | WritingChartRevocationAudit         | writing     | 10      |
-| WritingPracticeExercise             | writing     | 13      |
+| WritingPracticeExercise             | writing     | 14      |
 | WritingPracticeAttempt              | writing     | 17      |
 | WritingPracticeGrade                | writing     | 14      |
 | WritingEmbedConfig                  | writing     | 6       |
 | WritingEmbedSession                 | writing     | 11      |
+| WritingEmbedGradeReservation        | writing     | 11      |
 | UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
-| UserAccount                         | auth        | 27      |
+| UserAccount                         | auth        | 28      |
+| LegalAcceptance                     | auth        | 9       |
 | UserAvatar                          | avatar      | 7       |
 | AvatarPendingPublication            | avatar      | 2       |
 | UserAvatarUploadGrant               | avatar      | 7       |
@@ -381,6 +383,7 @@ Owner: `identity`
 | notificationEvents         | NotificationEvent[]         |                                                                                                                                  |
 | speakingV2ResultOwnerships | SpeakingV2ResultOwnership[] |                                                                                                                                  |
 | createdByUserAccount       | UserAccount?                | @relation("organization_created_by", fields: [createdByUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
+| legalAcceptances           | LegalAcceptance[]           |                                                                                                                                  |
 
 ## PasswordResetToken
 
@@ -842,21 +845,22 @@ Owner: `writing`
 
 Owner: `writing`
 
-| Column         | Type                     | Attributes                                            |
-| -------------- | ------------------------ | ----------------------------------------------------- |
-| exerciseId     | String                   | @id @map("exercise_id")                               |
-| environment    | String                   |                                                       |
-| organizationId | String                   | @map("organization_id")                               |
-| endUserId      | String                   | @map("end_user_id")                                   |
-| sessionId      | String?                  | @map("session_id")                                    |
-| exerciseIndex  | Int?                     | @map("exercise_index")                                |
-| meta           | Json                     |                                                       |
-| exercise       | Json                     |                                                       |
-| plannedTypes   | Json                     | @map("planned_types")                                 |
-| createdAt      | DateTime                 | @default(now()) @map("created_at") @db.Timestamptz(6) |
-| attempts       | WritingPracticeAttempt[] |                                                       |
-| grades         | WritingPracticeGrade[]   |                                                       |
-| embedSessions  | WritingEmbedSession[]    |                                                       |
+| Column                 | Type                           | Attributes                                            |
+| ---------------------- | ------------------------------ | ----------------------------------------------------- |
+| exerciseId             | String                         | @id @map("exercise_id")                               |
+| environment            | String                         |                                                       |
+| organizationId         | String                         | @map("organization_id")                               |
+| endUserId              | String                         | @map("end_user_id")                                   |
+| sessionId              | String?                        | @map("session_id")                                    |
+| exerciseIndex          | Int?                           | @map("exercise_index")                                |
+| meta                   | Json                           |                                                       |
+| exercise               | Json                           |                                                       |
+| plannedTypes           | Json                           | @map("planned_types")                                 |
+| createdAt              | DateTime                       | @default(now()) @map("created_at") @db.Timestamptz(6) |
+| attempts               | WritingPracticeAttempt[]       |                                                       |
+| grades                 | WritingPracticeGrade[]         |                                                       |
+| embedSessions          | WritingEmbedSession[]          |                                                       |
+| embedGradeReservations | WritingEmbedGradeReservation[] |                                                       |
 
 ## WritingPracticeAttempt
 
@@ -934,6 +938,24 @@ Owner: `writing`
 | expiresAt      | DateTime                | @map("expires_at") @db.Timestamptz(6)                                                            |
 | createdAt      | DateTime                | @default(now()) @map("created_at") @db.Timestamptz(6)                                            |
 
+## WritingEmbedGradeReservation
+
+Owner: `writing`
+
+| Column         | Type                    | Attributes                                                                                       |
+| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| reservationId  | String                  | @id @map("reservation_id")                                                                       |
+| exerciseId     | String                  | @map("exercise_id")                                                                              |
+| exercise       | WritingPracticeExercise | @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction) |
+| environment    | String                  |                                                                                                  |
+| organizationId | String                  | @map("organization_id")                                                                          |
+| endUserId      | String                  | @map("end_user_id")                                                                              |
+| questionNo     | Int                     | @map("question_no")                                                                              |
+| state          | String                  |                                                                                                  |
+| reservedAt     | DateTime                | @map("reserved_at") @db.Timestamptz(6)                                                           |
+| expiresAt      | DateTime                | @map("expires_at") @db.Timestamptz(6)                                                            |
+| consumedAt     | DateTime?               | @map("consumed_at") @db.Timestamptz(6)                                                           |
+
 ## UsageRecord
 
 Owner: `metering`
@@ -1007,6 +1029,23 @@ Owner: `auth`
 | statusAuditsAsActor              | UserAccountStatusAudit[]      | @relation("actor_status_audits")             |
 | apiKeysCreated                   | ApiKey[]                      | @relation("ApiKeyCreatedBy")                 |
 | apiKeysLastRotated               | ApiKey[]                      | @relation("ApiKeyLastRotatedBy")             |
+| legalAcceptances                 | LegalAcceptance[]             |                                              |
+
+## LegalAcceptance
+
+Owner: `auth`
+
+| Column          | Type          | Attributes                                                                                    |
+| --------------- | ------------- | --------------------------------------------------------------------------------------------- |
+| id              | String        | @id                                                                                           |
+| userAccountId   | String        | @map("user_account_id")                                                                       |
+| organizationId  | String?       | @map("organization_id")                                                                       |
+| scope           | String        |                                                                                               |
+| documentKind    | String        | @map("document_kind")                                                                         |
+| documentVersion | String        | @map("document_version")                                                                      |
+| acceptedAt      | DateTime      | @map("accepted_at") @db.Timestamptz(6)                                                        |
+| userAccount     | UserAccount   | @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)  |
+| organization    | Organization? | @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
 
 ## UserAvatar
 

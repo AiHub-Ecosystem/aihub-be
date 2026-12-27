@@ -187,6 +187,12 @@
       "reason": "Operator CLI prints how many password reset tokens Account closure revoked, a count; no token value, hash, or row is ever logged."
     },
     {
+      "ruleId": "js/clear-text-logging",
+      "path": "src/cli/commands/restore/security-journal-reapply-review.ts",
+      "fingerprint": "75b51adbb62296fc:1",
+      "reason": "The logged apiKeyId is the public identifier of the revoked key, not its secret; operators need it to identify the affected key."
+    },
+    {
       "ruleId": "js/insufficient-password-hash",
       "path": "src/modules/writing/grading/application/writing-practice-exercise-identity.ts",
       "fingerprint": "1c5a9d3559627e35:1",
@@ -197,6 +203,12 @@
       "path": "src/cli/clients/writing/writing-privacy-erasure-client.ts",
       "fingerprint": "5f409b5b2a3d469a:1",
       "reason": "Intended operator-configured provider call: the Writing URL and token come from deployment configuration, never from learner data, and the client logs neither."
+    },
+    {
+      "ruleId": "js/insufficient-password-hash",
+      "path": "src/modules/writing/grading/application/embed-session/writing-embed-session-uuid.ts",
+      "fingerprint": "527996421b1aaf46:1",
+      "reason": "Derives a deterministic practice-session identifier from the owner tuple, Idempotency-Key and validated request inputs (ADR-0283 decision 2); no password, API key or token reaches it, and the digest is not a stored or compared secret."
     }
   ]
 }

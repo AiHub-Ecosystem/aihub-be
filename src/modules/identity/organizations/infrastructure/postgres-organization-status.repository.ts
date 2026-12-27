@@ -4,6 +4,7 @@ import type {
   SetOrganizationStatusInput,
   SetOrganizationStatusResult,
 } from '@/modules/identity/organizations/application/organization-status.port';
+import type { Prisma } from '@prisma-client/client';
 
 import { isRecord } from '@/common/is-record';
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
@@ -31,6 +32,90 @@ const LOCK_ORGANIZATION_SQL = `
   WHERE id = $1
   FOR UPDATE
 `;
+
+export async function applyOrganizationStatusInTransaction(
+  transaction: Prisma.TransactionClient,
+  input: {
+    readonly organizationId: string;
+    readonly name: string;
+    readonly currentStatus: 'active' | 'suspended';
+    readonly actorUserAccountId: string;
+    readonly status: 'active' | 'suspended';
+    readonly requestId: string;
+    readonly occurredAt: Date;
+    readonly journalStamp?: {
+      readonly entryId: string;
+      readonly recordedAt: string;
+    };
+  },
+): Promise<'changed' | 'unchanged'> {
+  // A repeat of the applied status is a delivery, not an act.
+  if (input.currentStatus === input.status) return 'unchanged';
+  await transaction.organization.update({
+    where: { id: input.organizationId },
+    data: { status: input.status },
+  });
+  await recordOrganizationAuditEvent(
+    transaction,
+    auditStamp(
+      {
+        context: { requestId: input.requestId },
+        organizationId: input.organizationId,
+      },
+      input.actorUserAccountId,
+      input.occurredAt,
+      'self_declared_operator',
+      input.journalStamp,
+    ),
+    {
+      action:
+        input.status === 'suspended'
+          ? 'organization.suspended'
+          : 'organization.restored',
+      organizationId: input.organizationId,
+      name: input.name,
+    },
+  );
+  await recordSecurityJournalEntry(transaction, {
+    act:
+      input.status === 'suspended'
+        ? 'organization.suspended'
+        : 'organization.restored',
+    organizationId: input.organizationId,
+    state: {},
+  });
+  return 'changed';
+}
+
+export async function replayOrganizationStatus(
+  transaction: Prisma.TransactionClient,
+  input: {
+    readonly organizationId: string;
+    readonly actorUserAccountId: string;
+    readonly entryId: string;
+    readonly recordedAt: string;
+  },
+): Promise<'absent' | 'unchanged' | 'changed'> {
+  const rows = await identityRows(transaction, LOCK_ORGANIZATION_SQL, [
+    input.organizationId,
+  ]);
+  const organization = rows[0];
+  if (!isRecord(organization)) return 'absent';
+  const name = stringValue(organization, 'name');
+  const currentStatus = organizationStatusValue(organization, 'status');
+  if (name === undefined || currentStatus === undefined)
+    throw invalidIdentityData();
+  return await applyOrganizationStatusInTransaction(transaction, {
+    organizationId: input.organizationId,
+    name,
+    currentStatus,
+    actorUserAccountId: input.actorUserAccountId,
+    status: 'suspended',
+    requestId: `restore_${input.entryId}`,
+    occurredAt: new Date(),
+    journalStamp: { entryId: input.entryId, recordedAt: input.recordedAt },
+  });
+}
 
 /**
  * The operator's side of suspension (ADR-0044). The status and its audit event
@@ -93,45 +178,16 @@ export class PostgresOrganizationStatusRepository
           input.organizationId,
         );
 
-        // A repeat of the applied status is a delivery, not an act.
-        if (status === input.status) {
-          return { kind: 'unchanged' as const, keyHashes };
-        }
-
-        await transaction.organization.update({
-          where: { id: input.organizationId },
-          data: { status: input.status },
-        });
-        await recordOrganizationAuditEvent(
-          transaction,
-          auditStamp(
-            {
-              context: { requestId: input.requestId },
-              organizationId: input.organizationId,
-            },
-            actorId,
-            input.occurredAt,
-            'self_declared_operator',
-          ),
-          {
-            action:
-              input.status === 'suspended'
-                ? 'organization.suspended'
-                : 'organization.restored',
-            organizationId: input.organizationId,
-            name,
-          },
-        );
-        await recordSecurityJournalEntry(transaction, {
-          act:
-            input.status === 'suspended'
-              ? 'organization.suspended'
-              : 'organization.restored',
+        const result = await applyOrganizationStatusInTransaction(transaction, {
           organizationId: input.organizationId,
-          state: {},
+          name,
+          currentStatus: status,
+          actorUserAccountId: actorId,
+          status: input.status,
+          requestId: input.requestId,
+          occurredAt: input.occurredAt,
         });
-
-        return { kind: 'changed' as const, keyHashes };
+        return { kind: result, keyHashes };
       },
     );
   }

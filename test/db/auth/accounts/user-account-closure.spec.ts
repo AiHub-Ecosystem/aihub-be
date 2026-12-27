@@ -20,6 +20,7 @@ import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/in
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
+import { invalidateAllInvitations } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 import {
   createTestPool,
@@ -70,7 +71,10 @@ beforeAll(async () => {
     client,
     releaseClosingAccountMemberships,
   );
-  status = new PostgresUserAccountStatusRepository(client);
+  status = new PostgresUserAccountStatusRepository(
+    client,
+    invalidateAllInvitations,
+  );
   accounts = new PostgresUserAccountRepository(client, emailOutbox);
   refreshSessions = new PostgresRefreshSessionRepository(client);
   revocations = new PostgresUserAccessTokenRevocationRepository(client);
@@ -155,6 +159,11 @@ describe('Account closure against PostgreSQL (#650, ADR-0209, ADR-0210)', () => 
     const operatorId = await account('operator_alice');
     const coOwnerId = await account('carol');
     const bobId = await account('bob', 'active', EMAIL);
+    await pool.query(
+      `INSERT INTO legal_acceptances (id, user_account_id, scope, document_kind, document_version, accepted_at)
+       VALUES ($1, $2, 'account', 'terms_of_service', 'terms-1', $3)`,
+      [`lac_${ulid()}`, bobId, NOW],
+    );
     await organization('org_shared');
     await organization('org_suspended', 'suspended');
     await member('org_shared', bobId, 'owner');
@@ -266,6 +275,12 @@ describe('Account closure against PostgreSQL (#650, ADR-0209, ADR-0210)', () => 
       },
       disabledMemberships: 2,
     });
+    await expect(
+      rowCount(
+        'SELECT count(*) FROM legal_acceptances WHERE user_account_id = $1',
+        [bobId],
+      ),
+    ).resolves.toBe(1);
     const refusal = await guard.canActivate(executionContext(bearer)).then(
       () => undefined,
       (error: unknown) => error,

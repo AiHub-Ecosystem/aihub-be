@@ -284,7 +284,14 @@ export function organizationAuditEvent(
     targetType: mapped.targetType,
     targetId: mapped.targetId,
     targetLabel: mapped.targetLabel,
-    detail: mapped.detail,
+    detail:
+      stamp.securityJournal === undefined
+        ? mapped.detail
+        : {
+            ...mapped.detail,
+            securityJournalEntryId: stamp.securityJournal.entryId,
+            securityJournalRecordedAt: stamp.securityJournal.recordedAt,
+          },
     requestId: stamp.requestId,
     occurredAt: new Date(stamp.occurredAt.getTime()),
   };

@@ -141,6 +141,27 @@ function validateRuntimeTierCompose(compose) {
         `${name} mounts ${String(mounted)}, not the ${expected} realm rendered by its Vault agent`,
       );
     }
+    if (declared === 'sandbox') {
+      const production = services.app;
+      const productionEnvironment =
+        isRecord(production) && isRecord(production.environment)
+          ? production.environment
+          : {};
+      for (const key of [
+        'SEAWEEDFS_USER_ASSET_BUCKET',
+        'SEAWEEDFS_USER_ASSET_STAGING_BUCKET',
+      ]) {
+        const bucket = environment[key];
+        if (
+          typeof bucket !== 'string' ||
+          (bucket.length > 0 && bucket === productionEnvironment[key])
+        ) {
+          throw new Error(
+            `${name} must use its Sandbox ${key}, distinct from Production`,
+          );
+        }
+      }
+    }
     checked.push(name);
   }
   if (checked.length === 0) {

@@ -951,3 +951,19 @@ thresholds and windows, remaining headroom, and a human capacity response. It
 names who approves cost-bearing action and the time needed to carry it out; it
 does not resize automatically.
 _Avoid_: autoscaling rule
+
+**Legal Acceptance**:
+Durable, append-only evidence that an **AIHUB User Account** accepted a
+specific **Legal Document Version** of a **Legal Document Kind**, either for
+its own account or on behalf of a new **Self-serve Organization**.
+_Avoid_: consent, terms acceptance
+
+**Legal Document Kind**:
+The category of legal agreement AIHUB records acceptance for: Terms of Service
+or Privacy Policy. It is separate from an Organization's commercial terms.
+_Avoid_: terms (unqualified), policy type
+
+**Legal Document Version**:
+The stable identifier configured for a deployment that names one published
+revision of a **Legal Document Kind**.
+_Avoid_: policy revision, consent version

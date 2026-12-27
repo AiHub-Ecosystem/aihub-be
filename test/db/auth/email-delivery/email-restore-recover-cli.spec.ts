@@ -4,19 +4,16 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Client, Pool } from 'pg';
+import { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { isRecord } from '@/common/is-record';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
-import { withOwnedPostgresDatabase } from '../../../../scripts/checks/db-lane/ownership';
 import {
-  DATABASE_LANE_POSTGRES_TIMEOUTS,
-  adminDatabaseUrl,
-} from '../../shared/database';
-import { DATABASE_LANE_TEMPLATE_NAME } from '../../shared/database-template';
+  type OwnedSandboxDatabase,
+  createOwnedSandboxDatabase,
+} from '../../shared/owned-sandbox-database';
 
-const SANDBOX_DATABASE = 'aihub_sandbox';
 const CURRENT_KEY = Buffer.alloc(32, 3).toString('base64');
 const cipher = createEmailPayloadCipher({
   currentKeyId: 'current',
@@ -30,20 +27,15 @@ const HOUR = 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
 
 function sandboxDatabaseUrl(): string {
-  const url = new URL(adminDatabaseUrl());
-  url.pathname = `/${SANDBOX_DATABASE}`;
-  return url.toString();
+  if (ownedSandbox === undefined)
+    throw new Error('the sandbox database is unavailable');
+  return ownedSandbox.connectionString;
 }
 
-function adminDatabaseName(): string {
-  return new URL(adminDatabaseUrl()).pathname.slice(1);
-}
-
-let admin: Client | undefined;
+let ownedSandbox: OwnedSandboxDatabase | undefined;
 let pool: Pool | undefined;
 let restorePoint: Date;
 let markerPath: string;
-let createdSandboxDatabase = false;
 
 function sandboxPool(): Pool {
   if (pool === undefined)
@@ -52,32 +44,10 @@ function sandboxPool(): Pool {
 }
 
 beforeAll(async () => {
-  const client = new Client({
-    connectionString: adminDatabaseUrl(),
-    ...DATABASE_LANE_POSTGRES_TIMEOUTS,
-  });
-  admin = client;
-  await client.connect();
-  const existing = await client.query<{ exists: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists`,
-    [SANDBOX_DATABASE],
+  ownedSandbox = await createOwnedSandboxDatabase(
+    'email:restore-recover CLI spec',
   );
-  if (existing.rows[0]?.exists === true) {
-    throw new Error(
-      `email:restore-recover CLI spec refuses to touch existing database ${SANDBOX_DATABASE}; remove it by hand if it is a leftover of an interrupted run`,
-    );
-  }
-  await withOwnedPostgresDatabase(client, adminDatabaseName(), async () => {
-    await client.query(
-      `CREATE DATABASE ${SANDBOX_DATABASE} TEMPLATE ${DATABASE_LANE_TEMPLATE_NAME}`,
-    );
-  });
-  createdSandboxDatabase = true;
-  pool = new Pool({
-    connectionString: sandboxDatabaseUrl(),
-    max: 4,
-    ...DATABASE_LANE_POSTGRES_TIMEOUTS,
-  });
+  pool = ownedSandbox.pool;
   restorePoint = new Date(Date.now() - HOUR);
   const fenceTime = new Date(restorePoint.getTime() + 30 * MINUTE);
   markerPath = join(
@@ -91,27 +61,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const client = admin;
-  if (client === undefined) return;
-  try {
-    try {
-      if (pool !== undefined) await pool.end();
-    } finally {
-      if (createdSandboxDatabase) {
-        await withOwnedPostgresDatabase(
-          client,
-          adminDatabaseName(),
-          async () => {
-            await client.query(
-              `DROP DATABASE IF EXISTS ${SANDBOX_DATABASE} WITH (FORCE)`,
-            );
-          },
-        );
-      }
-    }
-  } finally {
-    await client.end().catch(() => undefined);
-  }
+  if (ownedSandbox !== undefined) await ownedSandbox.close();
 });
 
 beforeEach(async () => {

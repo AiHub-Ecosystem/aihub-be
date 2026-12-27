@@ -35,3 +35,13 @@ export function isValidWritingExerciseImage(imageUrl: string | null): boolean {
     isAllowedTask1ImageUrl(imageUrl, WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH)
   );
 }
+
+// ADR-0101 fixes the shared SeaweedFS chart host across Production and Sandbox.
+const WRITING_CHART_PUBLIC_HOST = 's3.wispace.app';
+
+export function isAllowedWritingChartImageUrl(value: string): boolean {
+  if (!isAllowedTask1ImageUrl(value, WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH)) {
+    return false;
+  }
+  return new URL(value).hostname.toLowerCase() === WRITING_CHART_PUBLIC_HOST;
+}

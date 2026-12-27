@@ -20,6 +20,7 @@ import {
   LoginRequestSchema,
   type LoginResponse,
   type LoginResultResponse,
+  type RegisterRequest,
   RegisterRequestSchema,
 } from '@/contracts/auth/local-auth';
 import {
@@ -31,6 +32,7 @@ import {
   type LocalSessionPort,
   RefreshRotationCommittedError,
 } from '@/modules/auth/local-credentials/application/sessions/local-session.port';
+import { recordLegalAcceptanceOmitted } from '@/modules/auth/public/legal-acceptance-omitted-metric';
 import {
   invalidCredentials,
   invalidRefreshToken,
@@ -93,9 +95,29 @@ export class LocalAuthController {
     @Req() request: FastifyRequest,
     @Body() body: unknown,
   ): Promise<RegisterEnvelope> {
-    const input = parseRequestBody(RegisterRequestSchema, body, request);
+    const input: RegisterRequest = parseRequestBody(
+      RegisterRequestSchema,
+      body,
+      request,
+    );
+    if (input.legal_acceptance === undefined)
+      recordLegalAcceptanceOmitted('auth_register');
     const result = await this.registration.register(
-      input,
+      {
+        email: input.email,
+        username: input.username,
+        password: input.password,
+        ...(input.legal_acceptance === undefined
+          ? {}
+          : {
+              legalAcceptance: {
+                termsOfServiceVersion:
+                  input.legal_acceptance.terms_of_service_version,
+                privacyPolicyVersion:
+                  input.legal_acceptance.privacy_policy_version,
+              },
+            }),
+      },
       requestIp(request),
       input.browser_binding,
     );

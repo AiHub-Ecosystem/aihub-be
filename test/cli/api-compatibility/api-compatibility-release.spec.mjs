@@ -803,6 +803,62 @@ function releaseOf(t, base, candidate, changelog) {
     checkRelease(roots.baseRoot, roots.candidateRoot, roots.changelogPath);
 }
 
+void test('ships several reviewed contract versions together only against the live release', (t) => {
+  const base = withOpenEnums(document('1.0.0'), ['INVALID_REQUEST'], ['basic']);
+  const candidate = withOpenEnums(
+    document('1.2.0'),
+    ['INVALID_REQUEST', 'NEW_ERROR'],
+    ['basic', 'premium'],
+  );
+  const latest = '## [1.2.0]\n\n### Added\n\n- `premium` kind.\n';
+  const skipped = '\n## [1.1.0]\n\n### Added\n\n- `NEW_ERROR` (`400`).\n';
+  /** @param {string} changelog @param {boolean} releasedBaseline */
+  const check = (changelog, releasedBaseline) => {
+    const roots = setup(
+      t,
+      versionedFiles({ 1: base }),
+      versionedFiles({ 1: candidate }),
+      changelog,
+    );
+    return () =>
+      checkRelease(
+        roots.baseRoot,
+        roots.candidateRoot,
+        roots.changelogPath,
+        undefined,
+        releasedBaseline,
+      );
+  };
+
+  assert.doesNotThrow(check(latest + skipped, true));
+  assert.throws(check(latest + skipped, false), /must be the next minor/);
+  assert.throws(check(latest, true), /no entry for 1\.1\.0/);
+  assert.throws(
+    check(`${latest}\n## [1.1.0]\n\n### Changed\n\n- Text.\n`, true),
+    /NEW_ERROR is missing/,
+  );
+});
+
+void test('never accepts a contract version at or below the live release', (t) => {
+  const roots = setup(
+    t,
+    versionedFiles({ 1: document('1.2.0') }),
+    versionedFiles({ 1: document('1.1.0') }),
+    '## [1.1.0]\n\n## [1.2.0]\n',
+  );
+  assert.throws(
+    () =>
+      checkRelease(
+        roots.baseRoot,
+        roots.candidateRoot,
+        roots.changelogPath,
+        undefined,
+        true,
+      ),
+    /must be the next patch/,
+  );
+});
+
 void test('accepts a new error code listed by name under Added in its contract version', (t) => {
   const base = withOpenEnums(document('1.0.0'), ['INVALID_REQUEST'], ['basic']);
   const candidate = withOpenEnums(

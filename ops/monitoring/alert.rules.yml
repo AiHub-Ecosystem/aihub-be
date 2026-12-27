@@ -213,6 +213,32 @@ groups:
           description: "{{ $labels.instance }} of {{ $labels.job }} refused {{ $value | humanizePercentage }} of its {{ $labels.tier }} requests to protect the AI Services. Shedding this long means demand exceeds capacity in that tier: read aihub_shed_level for how far shedding has escalated, then compare with the downstream concurrency limits and the AI Services' own health. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#prioritized-load-shedding
 
+      # #631/ADR-0201: the shared recovery ramp admits at most its active
+      # phase rate for the window plus its configured burst. Coordinator gauges
+      # come from shared Redis state so a draining slot's calls still count.
+      - alert: AIHUBBreakerRecoveryAbovePhaseAllowance
+        expr: |
+          (
+            max by (downstream) (increase(aihub_breaker_recovery_coordinator_admitted_total{job=~"aihub-(production|sandbox)-app"}[5m]))
+            >
+            (
+              max by (downstream) (max_over_time(aihub_breaker_recovery_phase_rate_per_second{job=~"aihub-(production|sandbox)-app"}[5m])) * 300
+              +
+              max by (downstream) (max_over_time(aihub_breaker_recovery_phase_burst{job=~"aihub-(production|sandbox)-app"}[5m]))
+            ) * 1.1
+          )
+          and on (downstream)
+          (max by (downstream) (max_over_time(aihub_breaker_recovery_active{job=~"aihub-(production|sandbox)-app"}[5m])) == 1)
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB admitted more AI Service starts than the active recovery phase allows"
+          description: "{{ $labels.downstream }} admitted {{ $value | humanize }} starts during recovery in the last five minutes while its shared recovery ramp was active, above the phase allowance over the window. Check the coordinator's shared admission count and phase gauges against the configured schedule and confirm every active, candidate and rollback slot uses the gate."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#ai-service-recovery-ramp
+
       # #437 TM-04: a BFF that keeps presenting a wrong client secret is either
       # misconfigured or guessing; either way the public Web Session edge is
       # refusing callers and the operator must know.
@@ -295,7 +321,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "014652d7efe7d9f516c65a7e721c3811fbe805066648e9407b9721d87b88804f"
+          rules_sha256: "c16f5bd9f72778615401093101492162468e0284832b1ac4bbf5710e800881b9"
 
   - name: aihub-speaking-grading-jobs
     rules:

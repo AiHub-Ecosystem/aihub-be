@@ -1298,7 +1298,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"<string>\"\n}",
+          "raw": "{\n  \"name\": \"<string>\",\n  \"terms_of_service_version\": \"<string>\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -2860,6 +2860,252 @@
       }
     },
     {
+      "id": "700aaf4c-e708-4cee-8489-6e4113e611ba",
+      "name": "List organization Writing iframe origins",
+      "request": {
+        "name": "List organization Writing iframe origins",
+        "description": {
+          "content": "Active owners and admins of an active Organization can read both environment configurations. Members, disabled memberships, non-members, and callers for a suspended Organization receive the same safe denial.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "8d06edb8-4a67-443c-9034-c09ef43171d1",
+      "name": "Add a Writing iframe origin",
+      "request": {
+        "name": "Add a Writing iframe origin",
+        "description": {
+          "content": "Active owners and admins of an active Organization can add an exact HTTPS origin with a lowercase ASCII DNS host or plain IPv4 host to one environment, or a localhost HTTP origin in Sandbox. Wildcards, IPv6, and directive separators are refused. An origin already present succeeds without changing the configuration or recording an audit event.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"environment\": \"<string>\",\n  \"origin\": \"<string>\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "6d1e32fc-f812-4a46-af57-54fb821104de",
+      "name": "Remove a Writing iframe origin",
+      "request": {
+        "name": "Remove a Writing iframe origin",
+        "description": {
+          "content": "Active owners and admins of an active Organization can remove one origin from the selected environment. Open iframe sessions on that origin stop working. Removal can withdraw a legacy origin that no longer passes current validation. Removing an origin that is not present succeeds without changing the configuration or recording an audit event.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [
+            {
+              "disabled": false,
+              "key": "environment",
+              "value": "<string>",
+              "description": "(Required) "
+            },
+            {
+              "disabled": false,
+              "key": "origin",
+              "value": "<string>",
+              "description": "(Required) "
+            }
+          ],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "DELETE",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "fecdc5aa-70d4-4159-92d2-1f09bdb914cb",
+      "name": "Retrieve response headers",
+      "request": {
+        "name": "Retrieve response headers",
+        "description": {
+          "content": "Returns the same status and headers as GET without a response body.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "writing-embed-origins"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose Writing iframe origins are managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          }
+        ],
+        "method": "HEAD",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
       "id": "b403b4fa-2754-436d-af76-eeb7f1a4ef01",
       "name": "Change the signed-in account password",
       "request": {
@@ -3073,7 +3319,7 @@
         "auth": null,
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"email\": \"<string>\",\n  \"username\": \"<string>\",\n  \"password\": \"<string>\",\n  \"browser_binding\": \"<string>\"\n}",
+          "raw": "{\n  \"email\": \"<string>\",\n  \"username\": \"<string>\",\n  \"password\": \"<string>\",\n  \"browser_binding\": \"<string>\",\n  \"legal_acceptance\": {\n    \"terms_of_service_version\": \"<string>\",\n    \"privacy_policy_version\": \"<string>\"\n  }\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -3836,6 +4082,59 @@
               "value": "{{bearerToken}}"
             }
           ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "d7c11b0e-f7ca-40ff-a491-badca9bb9641",
+      "name": "Record current legal document acceptances",
+      "request": {
+        "name": "Record current legal document acceptances",
+        "description": {},
+        "url": {
+          "path": ["v1", "me", "legal-acceptances"],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": []
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"terms_of_service_version\": \"<string>\",\n  \"privacy_policy_version\": \"<string>\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         }
       },
       "event": [],
@@ -5744,6 +6043,66 @@
           ]
         },
         {
+          "name": "organizations.writingEmbedOrigins.list (GET /v2/organizations/{organization_id}/writing-embed-origins)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
+            "description": "Compatible successor for organizations.writingEmbedOrigins.list. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.writingEmbedOrigins.add (POST /v2/organizations/{organization_id}/writing-embed-origins)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
+            "description": "Compatible successor for organizations.writingEmbedOrigins.add. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.writingEmbedOrigins.remove (DELETE /v2/organizations/{organization_id}/writing-embed-origins)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
+            "description": "Compatible successor for organizations.writingEmbedOrigins.remove. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "auth.register (POST /v2/auth/register)",
           "request": {
             "method": "POST",
@@ -6070,6 +6429,26 @@
             "header": [],
             "url": "{{baseUrl}}/v2/me",
             "description": "Compatible successor for me.profile.read. The same handler serves /v1/me and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.legal-acceptances.create (POST /v2/me/legal-acceptances)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me/legal-acceptances",
+            "description": "Compatible successor for me.legal-acceptances.create. The same handler serves /v1/me/legal-acceptances and this path."
           },
           "event": [
             {
@@ -7559,6 +7938,6 @@
     "name": "AIHUB Writing API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Generated by `bun run generate:postman` from openapi.json — do not hand-edit. The \"D1 handover test cases\" folder is the D2 handover artifact described in docs/history/aihub-deliverable-1-historical-contract.md §G; it is not a CI regression suite.",
-    "version": "1.33.1"
+    "version": "1.35.0"
   }
 }

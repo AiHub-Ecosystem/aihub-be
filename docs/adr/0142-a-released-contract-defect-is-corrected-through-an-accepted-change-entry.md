@@ -64,6 +64,16 @@ has no way to accept a change. It also refuses to drop `openapi/v2.json`, so the
   a fourth use should not happen without first running the schemas against a
   wider set of real recordings.
 
+- **Several versions in one release (2026-12-27, #2595).** `main` may hold more
+  than one reviewed contract version that Production has not received. The
+  release job on `main` compares with the live contract, so it accepts a larger
+  step (`--released-baseline`) when the changelog has an entry for every minor
+  in between. A pull request still moves the version by exactly one. An accepted
+  change still needs an entry for the exact version pair, so `/v2` 2.38.0 to
+  2.40.0 repeats the entry of 2.39.0 to 2.40.0: the request body of
+  `POST /v2/ielts/writing/embed-sessions` became a choice of two forms, the old
+  form is still accepted, and the gate reports its properties as removed.
+
 ## Consequences
 
 The gate can be told to accept a change, which weakens it by exactly the entries

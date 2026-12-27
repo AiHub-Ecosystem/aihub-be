@@ -3,8 +3,13 @@ import { AppError } from '@/common/errors/app-error';
 import { createAppFastifyErrorOptions } from '@/common/http/transport/framework-error-responses';
 import { createRequestLogging } from '@/common/observability/logging/request-logger';
 import { generateRequestId } from '@/common/request-context/request-id';
-import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
+import { hashOpaqueToken } from '@/common/security/opaque-token-issuer';
+import {
+  RATE_LIMITER,
+  type RateLimitRequest,
+} from '@/modules/gateway/admission/application/rate-limiter.port';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
+import { GRADED_PIPELINE_ENGINE } from '@/modules/gateway/public/graded-pipeline';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
@@ -19,23 +24,28 @@ import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-fi
 import { writeRequestCompletion } from '@/modules/metering/public/http-hooks';
 import { METERING_FINALIZER } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { END_USER_ERASURE_FENCE } from '@/modules/privacy/public/end-user-erasure-fence';
+import { WritingEmbedChartImage } from '@/modules/writing/grading/application/embed-session/writing-embed-chart-image';
 import type { WritingEmbedSession } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
 import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
 import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
-import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import {
+  WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+  WritingPracticeExerciseSnapshots,
+} from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
+import { WritingEmbedSessionImageController } from '@/modules/writing/grading/presentation/embed-session/writing-embed-session-image.controller';
+import { WritingEmbedController } from '@/modules/writing/grading/presentation/origins/writing-embed.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
-import { WritingEmbedController } from '@/modules/writing/grading/presentation/writing-embed.controller';
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import type { ExecutionContext } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, Reflector } from '@nestjs/core';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -82,6 +92,11 @@ const key: AuthenticatedApiKey = {
   allowedEnvironments: ['sandbox'],
 };
 
+/** One exercise per learner, so each session has its own exercise to read. */
+function exerciseIdOf(index: number): string {
+  return `00000000-0000-4000-8000-${`${index}`.padStart(12, '0')}`;
+}
+
 function httpConfig(enabled: boolean) {
   return useTestRuntimeConfiguration({
     NODE_ENV: 'test',
@@ -97,6 +112,8 @@ function contextFor(request: Record<string, unknown>): ExecutionContext {
       getRequest: () => request,
       getResponse: () => ({ header: jest.fn() }),
     }),
+    getHandler: () => ({}),
+    getClass: () => ({}),
   } as unknown as ExecutionContext;
 }
 
@@ -168,10 +185,12 @@ function guardHarness(
     fence,
     limiter,
     httpConfig(overrides.enabled ?? true),
+    new Reflector(),
   );
   const request = {
     headers: { authorization: `Bearer ${token}` },
     ip: '127.0.0.1',
+    routeOptions: { url: '/embed/writing-micro/v1/session/exercise' },
   };
   return { guard, request, sessions, authenticator, configs, fence, limiter };
 }
@@ -206,9 +225,30 @@ describe('Writing embed session route and guard', () => {
         expires_at: session.expiresAt.toISOString(),
       })),
     };
+    const rateLimiter = {
+      consume: jest.fn(async () => ({
+        allowed: true,
+        standing: { limit: key.rateLimitRpm, remaining: 99, resetInMs: 1_000 },
+      })),
+    };
     const moduleBuilder = Test.createTestingModule({
       controllers: [CreateWritingEmbedSessionController],
-      providers: [{ provide: WritingEmbedSessions, useValue: service }],
+      providers: [
+        { provide: WritingEmbedSessions, useValue: service },
+        { provide: GRADED_PIPELINE_ENGINE, useValue: { execute: jest.fn() } },
+        {
+          provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+          useValue: { hooksFor: jest.fn() },
+        },
+        { provide: RATE_LIMITER, useValue: rateLimiter },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
+      ],
     })
       .overrideGuard(ApiKeyGuard)
       .useValue(apiKeyGuard)
@@ -290,6 +330,11 @@ describe('Writing embed session route and guard', () => {
       ],
       providers: [
         { provide: WritingEmbedSessions, useValue: service },
+        { provide: GRADED_PIPELINE_ENGINE, useValue: { execute: jest.fn() } },
+        {
+          provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+          useValue: { hooksFor: jest.fn() },
+        },
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
         { provide: API_KEY_AUTHENTICATOR, useValue: authenticator },
         {
@@ -468,18 +513,36 @@ describe('Writing embed session route and guard', () => {
         return true;
       },
     };
+    const images = {
+      getQuestionImage: jest.fn(async () => ({
+        contentType: 'image/png' as const,
+        bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      })),
+      notFound: () =>
+        new AppError({
+          code: 'NOT_FOUND',
+          message: 'Writing embed question image was not found',
+          retryable: false,
+        }),
+    };
     const moduleBuilder = Test.createTestingModule({
-      controllers: [WritingEmbedController, WritingEmbedSessionController],
+      controllers: [
+        WritingEmbedController,
+        WritingEmbedSessionController,
+        WritingEmbedSessionImageController,
+      ],
       providers: [
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: configuration },
         { provide: WRITING_EMBED_BUNDLE_STORAGE, useValue: bundle },
         { provide: RATE_LIMITER, useValue: organizationLimiter },
+        Reflector,
         RateLimitGuard,
         {
           provide: WRITING_EMBED_CONFIG_REPOSITORY,
           useValue: { findByEmbedId: jest.fn(async () => embed) },
         },
         { provide: WritingEmbedSessions, useValue: service },
+        { provide: WritingEmbedChartImage, useValue: images },
       ],
     })
       .overrideGuard(WritingEmbedSessionGuard)
@@ -503,8 +566,27 @@ describe('Writing embed session route and guard', () => {
         organizationId: session.organizationId,
         apiKeyId: key.apiKeyId,
         rateLimitRpm: key.rateLimitRpm,
-        sandboxRateLimitRpm: key.sandboxRateLimitRpm,
+        sandboxRateLimitRpm: 120,
+        sandboxBucket: 'embed',
       });
+      guardOrder.length = 0;
+      organizationLimiter.consume.mockClear();
+      const imageResponse = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/questions/1/image',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(imageResponse.statusCode).toBe(200);
+      expect(imageResponse.headers['cache-control']).toBe('no-store');
+      expect(imageResponse.headers['content-type']).toBe('image/png');
+      expect(images.getQuestionImage).toHaveBeenCalledWith(
+        session,
+        1,
+        expect.any(AbortSignal),
+      );
+      expect(bundle.open).not.toHaveBeenCalled();
+      expect(guardOrder).toEqual(['session']);
+      expect(organizationLimiter.consume).not.toHaveBeenCalled();
     } finally {
       await app?.close();
     }
@@ -703,7 +785,11 @@ describe('Writing embed session route and guard', () => {
     const queryOnly = guardHarness();
     await expect(
       queryOnly.guard.canActivate(
-        contextFor({ headers: {}, query: { token } }),
+        contextFor({
+          headers: {},
+          query: { token },
+          routeOptions: { url: '/embed/writing-micro/v1/session/exercise' },
+        }),
       ),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(queryOnly.sessions.find).not.toHaveBeenCalled();
@@ -828,6 +914,11 @@ describe('Writing embed session route and guard', () => {
       controllers: [WritingEmbedSessionController],
       providers: [
         { provide: WritingEmbedSessions, useValue: service },
+        { provide: GRADED_PIPELINE_ENGINE, useValue: { execute: jest.fn() } },
+        {
+          provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+          useValue: { hooksFor: jest.fn() },
+        },
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
         {
           provide: API_KEY_AUTHENTICATOR,
@@ -974,6 +1065,169 @@ describe('Writing embed session route and guard', () => {
         error: { code: 'RATE_LIMITED' },
       });
       expect(sessionsFind).toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('lets 30 sessions of one API key open and submit inside one minute', async () => {
+    const tokens = Array.from({ length: 30 }, (_unused, index) =>
+      `${index}`.padStart(43, 'a'),
+    );
+    const counts = new Map<string, number>();
+    const embedBound = {
+      consume: jest.fn(async (request: RateLimitRequest) => {
+        const bucket =
+          request.sandboxBucket === 'embed'
+            ? `${request.apiKeyId}:embed`
+            : request.sandboxRateLimitRpm === undefined
+              ? request.organizationId
+              : `${request.apiKeyId}:api`;
+        const count = (counts.get(bucket) ?? 0) + 1;
+        counts.set(bucket, count);
+        const limit =
+          request.sandboxBucket === 'embed'
+            ? 120
+            : (request.sandboxRateLimitRpm ?? request.rateLimitRpm);
+        return count > limit
+          ? { allowed: false, retryAfterMs: 60_000 }
+          : { allowed: true };
+      }),
+    };
+    const exercises = new InMemoryWritingPracticeExerciseRepository();
+    const attempts = new InMemoryWritingPracticeAttemptRepository();
+    const snapshots = new WritingPracticeExerciseSnapshots(exercises);
+    const attemptRecorder = new WritingPracticeAttemptRecorder(
+      new IdempotencyService(new InMemoryIdempotencyRepository()),
+      snapshots,
+      attempts,
+      new InMemoryWritingPracticeGradeRepository(),
+    );
+    tokens.forEach((rawToken, index) => {
+      exercises.insert({
+        environment: 'sandbox',
+        organizationId: session.organizationId,
+        endUserId: `learner_embed_${index}`,
+        exerciseId: exerciseIdOf(index),
+        sessionId: hashOpaqueToken(rawToken),
+        exerciseIndex: 1,
+        meta: { type: 'gap_filling', number_of_questions: 1 },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: 'Complete.',
+            question_image: null,
+            correct: ['right'],
+          },
+        ],
+        plannedTypes: ['gap_filling'],
+      });
+    });
+    const service = new WritingEmbedSessions(
+      { findConfig: jest.fn(async () => embed) } as never,
+      snapshots,
+      {
+        insert: jest.fn(),
+        find: jest.fn(async (hash: string) => {
+          const index = tokens.findIndex(
+            (rawToken) => hashOpaqueToken(rawToken) === hash,
+          );
+          return index === -1
+            ? undefined
+            : {
+                ...session,
+                endUserId: `learner_embed_${index}`,
+                exerciseId: exerciseIdOf(index),
+                tokenHash: hash,
+              };
+        }),
+        deleteExpired: jest.fn(),
+      },
+      attempts,
+      { enabled: true },
+      attemptRecorder,
+    );
+    const moduleRef = await Test.createTestingModule({
+      controllers: [WritingEmbedSessionController],
+      providers: [
+        { provide: WritingEmbedSessions, useValue: service },
+        { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
+        {
+          provide: API_KEY_AUTHENTICATOR,
+          useValue: { authenticateByHash: jest.fn(async () => key) },
+        },
+        {
+          provide: WRITING_EMBED_CONFIG_REPOSITORY,
+          useValue: { findByEmbedId: jest.fn(async () => embed) },
+        },
+        {
+          provide: END_USER_ERASURE_FENCE,
+          useValue: { isFenced: jest.fn(async () => false) },
+        },
+        { provide: RATE_LIMITER, useValue: embedBound },
+        {
+          provide: METERING_FINALIZER,
+          useValue: {
+            finalize: jest.fn(async () => 'landed'),
+            recordUndeliveredResponse: jest.fn(async () => undefined),
+          },
+        },
+        { provide: APP_FILTER, useClass: HttpExceptionFilter },
+      ],
+    }).compile();
+    const app = await bootTestHttpApplication(moduleRef);
+    try {
+      for (const [index, rawToken] of tokens.entries()) {
+        const open = await app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/exercise',
+          headers: { authorization: `Bearer ${rawToken}` },
+        });
+        expect(open.statusCode).toBe(200);
+        const submitted = await app.inject({
+          method: 'POST',
+          url: '/embed/writing-micro/v1/session/attempts',
+          headers: {
+            authorization: `Bearer ${rawToken}`,
+            'idempotency-key': `learner-${index}`,
+          },
+          payload: { answers: { '1': 'right' } },
+        });
+        expect(submitted.statusCode).toBe(200);
+      }
+      expect(counts.get(`${key.apiKeyId}:api`)).toBeUndefined();
+      expect(counts.get(`${key.apiKeyId}:embed`)).toBe(60);
+      let retryAfter: string | undefined;
+      for (let index = 0; index < 61; index += 1) {
+        const refused = await app.inject({
+          method: 'GET',
+          url: '/embed/writing-micro/v1/session/exercise',
+          headers: { authorization: `Bearer ${tokens[index % tokens.length]}` },
+        });
+        expect(refused.statusCode).toBe(index === 60 ? 429 : 200);
+        if (index === 60) retryAfter = refused.headers['retry-after'];
+      }
+      expect(retryAfter).toBe('60');
+      expect(counts.get(`${key.apiKeyId}:embed`)).toBe(121);
+
+      const keyRequests = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          embedBound.consume({
+            organizationId: key.organizationId,
+            apiKeyId: key.apiKeyId,
+            rateLimitRpm: key.rateLimitRpm,
+            sandboxRateLimitRpm: 5,
+          }),
+        ),
+      );
+      expect(keyRequests.map(({ allowed }) => allowed)).toEqual([
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+      ]);
     } finally {
       await app.close();
     }

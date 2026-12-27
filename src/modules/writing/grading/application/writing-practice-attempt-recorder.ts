@@ -51,7 +51,7 @@ export interface SubmitPracticeAttemptInput {
   readonly embedSession?: boolean;
 }
 
-function scopeEmbedSessionIdempotencyKey(
+export function scopeEmbedSessionIdempotencyKey(
   exerciseId: string,
   rawKey: string,
 ): string {
@@ -118,13 +118,6 @@ export class WritingPracticeAttemptRecorder {
         ? scopeEmbedSessionIdempotencyKey(exerciseId, rawIdempotencyKey)
         : rawIdempotencyKey;
     const snapshot = await this.snapshots.get(owner, exerciseId);
-    if (embedSession && !isObjectiveExerciseType(snapshot.meta.type)) {
-      throw new AppError({
-        code: 'NOT_FOUND',
-        message: 'Writing practice exercise was not found',
-        retryable: false,
-      });
-    }
     const execution =
       await this.idempotency.execute<PracticeAttemptResponseDraft>(
         {

@@ -1,4 +1,3 @@
-import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operations/operation-catalog';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { isRecord } from '@/common/is-record';
@@ -23,7 +22,6 @@ import type { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/a
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { isWritingEmbedEnvironment } from '@/modules/writing/grading/domain/writing-embed-config';
-import { isObjectiveExerciseType } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
@@ -31,6 +29,17 @@ const issuer = opaqueTokenIssuer('wes_', FOUR_HOURS);
 
 export interface WritingEmbedSessionRuntime {
   readonly enabled: boolean;
+}
+
+export interface WritingEmbedSessionTarget {
+  readonly embedId: string;
+  readonly parentOrigin: string;
+}
+
+export interface WritingEmbedSessionCreated {
+  readonly iframe_url: string;
+  readonly exercise_id: string;
+  readonly expires_at: string;
 }
 
 export class WritingEmbedSessions {
@@ -48,23 +57,29 @@ export class WritingEmbedSessions {
     readonly apiKeyHash: string;
     readonly exerciseId: string;
     readonly parentOrigin?: string;
-  }): Promise<{ iframe_url: string; exercise_id: string; expires_at: string }> {
+  }): Promise<WritingEmbedSessionCreated> {
     this.requireEnabled();
-    const exercise = await this.snapshots.get(input.owner, input.exerciseId);
-    if (!isObjectiveExerciseType(exercise.meta.type)) {
-      throw new AppError({
-        code: 'INVALID_REQUEST',
-        message:
-          'Writing embed sessions currently support objective exercises only',
-        retryable: false,
-      });
-    }
-    const environment = input.owner.environment;
+    await this.snapshots.get(input.owner, input.exerciseId);
+    const target = await this.prepareCreate(input.owner, input.parentOrigin);
+    return await this.issueSession({
+      owner: input.owner,
+      apiKeyHash: input.apiKeyHash,
+      exerciseId: input.exerciseId,
+      target,
+    });
+  }
+
+  async prepareCreate(
+    owner: WritingPracticeExerciseOwner,
+    parentOrigin?: string,
+  ): Promise<WritingEmbedSessionTarget> {
+    this.requireEnabled();
+    const environment = owner.environment;
     const config = isWritingEmbedEnvironment(environment)
-      ? await this.configs.findConfig(input.owner.organizationId, environment)
+      ? await this.configs.findConfig(owner.organizationId, environment)
       : undefined;
     const parent =
-      input.parentOrigin ??
+      parentOrigin ??
       (config?.origins.length === 1 ? config.origins[0] : undefined);
     if (
       config === undefined ||
@@ -77,14 +92,37 @@ export class WritingEmbedSessions {
         'writing-embed-parent-origin',
       );
     }
+    return { embedId: config.embedId, parentOrigin: parent };
+  }
+
+  async issueForExercise(input: {
+    readonly owner: WritingPracticeExerciseOwner;
+    readonly apiKeyHash: string;
+    readonly exerciseId: string;
+    readonly target: WritingEmbedSessionTarget;
+  }): Promise<WritingEmbedSessionCreated> {
+    return await this.issueSession({
+      owner: input.owner,
+      apiKeyHash: input.apiKeyHash,
+      exerciseId: input.exerciseId,
+      target: input.target,
+    });
+  }
+
+  private async issueSession(input: {
+    readonly owner: WritingPracticeExerciseOwner;
+    readonly apiKeyHash: string;
+    readonly exerciseId: string;
+    readonly target: WritingEmbedSessionTarget;
+  }): Promise<WritingEmbedSessionCreated> {
     const issued = issuer.issue(new Date());
     await this.sessions.insert({
       ...input.owner,
       tokenHash: issued.hash,
       apiKeyHash: input.apiKeyHash,
       exerciseId: input.exerciseId,
-      embedId: config.embedId,
-      parentOrigin: parent,
+      embedId: input.target.embedId,
+      parentOrigin: input.target.parentOrigin,
       expiresAt: issued.expiresAt,
     });
     const host = PUBLIC_API_SERVERS.find(
@@ -95,8 +133,8 @@ export class WritingEmbedSessions {
         'Writing embed session environment has no public host',
       );
     const url = new URL(`https://${host}/embed/writing-micro/v1/`);
-    url.searchParams.set('e', config.embedId);
-    url.searchParams.set('parent', parent);
+    url.searchParams.set('e', input.target.embedId);
+    url.searchParams.set('parent', input.target.parentOrigin);
     url.searchParams.set('mode', 'session');
     url.hash = `token=${issued.raw}`;
     return {
@@ -141,8 +179,6 @@ export class WritingEmbedSessions {
       }
       throw error;
     }
-    if (!isObjectiveExerciseType(stored.meta.type))
-      throw this.unauthorizedSession();
     if (typeof stored.meta['type'] !== 'string')
       throw internalError('stored Writing exercise type is malformed');
     const meta = {
@@ -175,16 +211,14 @@ export class WritingEmbedSessions {
         throw internalError('stored Writing question is malformed');
       }
       const image = value['question_image'];
+      const hasImage = typeof image === 'string' && image.trim().length > 0;
       const options = learnerOptions(value['options']);
       const annotation = learnerAnnotation(value['text_for_annotation']);
       const hint = learnerHints(value['hint']);
       return {
         questions_no: value['questions_no'],
         question_text: value['question_text'],
-        ...(image === null ||
-        (typeof image === 'string' && safeChartImage(image))
-          ? { question_image: image }
-          : {}),
+        has_image: hasImage,
         ...(options === undefined ? {} : { options }),
         ...(annotation === undefined
           ? {}
@@ -208,7 +242,16 @@ export class WritingEmbedSessions {
           completedAt: attempt.completedAt,
           serverReceiptTime: attempt.serverReceiptTime,
           status: attempt.status,
-          score: attempt.verifiedScore,
+          score:
+            attempt.verifiedScore !== null
+              ? {
+                  correctCount: attempt.verifiedScore.correctCount,
+                  total: attempt.verifiedScore.total,
+                }
+              : attempt.aggregateTenths !== null &&
+                  attempt.aggregateTenths !== undefined
+                ? { aggregate: attempt.aggregateTenths / 10 }
+                : null,
         }),
       ),
       expires_at: session.expiresAt.toISOString(),
@@ -258,9 +301,11 @@ export class WritingEmbedSessions {
         serverReceiptTime: response.server_receipt_time,
         status: response.status,
         score:
-          verified !== null && 'correct_count' in verified
-            ? { correctCount: verified.correct_count, total: verified.total }
-            : null,
+          verified === null
+            ? null
+            : 'correct_count' in verified
+              ? { correctCount: verified.correct_count, total: verified.total }
+              : { aggregate: verified.aggregate },
       }),
       exercise_id: response.exercise_id,
     };
@@ -280,28 +325,43 @@ export function sessionAttemptSummary(input: {
   readonly completedAt: string | null;
   readonly serverReceiptTime: string;
   readonly status: 'verified' | 'unverified';
-  readonly score: {
-    readonly correctCount: number;
-    readonly total: number;
-  } | null;
+  readonly score:
+    | {
+        readonly correctCount: number;
+        readonly total: number;
+      }
+    | {
+        readonly aggregate: number;
+      }
+    | null;
 }): WritingEmbedAttemptSummary {
   if (input.score === null) {
-    throw internalError('objective Writing attempt has no verified total');
+    if (input.status === 'verified') {
+      throw internalError('verified Writing attempt has no score');
+    }
+    return {
+      attempt_id: input.attemptId,
+      completed_at: input.completedAt,
+      server_receipt_time: input.serverReceiptTime,
+      status: input.status,
+      score: null,
+    };
   }
   return {
     attempt_id: input.attemptId,
     completed_at: input.completedAt,
     server_receipt_time: input.serverReceiptTime,
     status: input.status,
-    score: {
-      correct_count: input.score.correctCount,
-      total: input.score.total,
-    },
+    score:
+      'correctCount' in input.score
+        ? {
+            correct_count: input.score.correctCount,
+            total: input.score.total,
+          }
+        : {
+            aggregate: input.score.aggregate,
+          },
   };
-}
-
-function safeChartImage(value: string): boolean {
-  return value === TASK1_SAMPLE_IMAGE_URL;
 }
 
 function learnerOptions(value: unknown):

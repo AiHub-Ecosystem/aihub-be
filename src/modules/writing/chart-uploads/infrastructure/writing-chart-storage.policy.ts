@@ -13,3 +13,6 @@ export const WRITING_CHART_BUCKETS: Record<
     public: 'aihub-sandbox-writing-charts',
   },
 };
+
+// WISPACE-owned public bucket holding content-addressed Task 1 charts (ADR-0060, ADR-0283).
+export const SHARED_TASK1_CHART_BUCKET = 'ielts-task1';

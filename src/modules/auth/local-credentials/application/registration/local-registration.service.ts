@@ -21,6 +21,10 @@ import {
   normalizeRegistration,
 } from '@/modules/auth/local-credentials/public/local-auth';
 import {
+  type LegalDocumentVersions,
+  legalAcceptanceRequiredError,
+} from '@/modules/auth/public/legal-acceptance';
+import {
   authArgon2Prefix,
   authCallerGroup,
   enforceAuthRateLimits,
@@ -68,6 +72,7 @@ export class LocalRegistrationService implements LocalRegistrationPort {
     /** Tokens issued from now on need the registration password (ADR-0123). */
     private readonly requireVerificationPassword: boolean,
     private readonly securityEvents: AuthSecurityEventRecorderPort,
+    private readonly legalDocumentVersions: LegalDocumentVersions,
   ) {}
 
   async register(
@@ -75,6 +80,15 @@ export class LocalRegistrationService implements LocalRegistrationPort {
     ip: string,
     browserBinding?: string,
   ): Promise<RegisteredLocalAccount> {
+    if (
+      input.legalAcceptance !== undefined &&
+      (input.legalAcceptance.termsOfServiceVersion !==
+        this.legalDocumentVersions.termsOfService ||
+        input.legalAcceptance.privacyPolicyVersion !==
+          this.legalDocumentVersions.privacyPolicy)
+    ) {
+      throw legalAcceptanceRequiredError();
+    }
     let normalized: NormalizedRegistration;
     try {
       normalized = normalizeRegistration(input);
@@ -125,6 +139,16 @@ export class LocalRegistrationService implements LocalRegistrationPort {
             now,
             issued.id,
           ),
+          ...(input.legalAcceptance === undefined
+            ? {}
+            : {
+                legalAcceptance: {
+                  termsOfServiceVersion:
+                    input.legalAcceptance.termsOfServiceVersion,
+                  privacyPolicyVersion:
+                    input.legalAcceptance.privacyPolicyVersion,
+                },
+              }),
           now,
         });
       } catch (error) {

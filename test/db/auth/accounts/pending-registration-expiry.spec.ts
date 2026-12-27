@@ -8,6 +8,8 @@ import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastru
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
+import { findInvitationCredential } from '@/modules/identity/invitations/infrastructure/postgres-invitation-credentials';
+import { membershipRetentionPredicate } from '@/modules/identity/membership/infrastructure/membership-retention-predicate';
 import { PostgresOrganizationFirstOwnerRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-first-owner.repository';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 
@@ -19,6 +21,10 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CUTOFF = new Date('2026-10-23T00:00:00.000Z');
+const LEGAL_ACCEPTANCE = {
+  termsOfServiceVersion: '2026-01-01',
+  privacyPolicyVersion: '2026-01-01',
+};
 
 let pool: Pool;
 let client: ReturnType<typeof createPostgresAuthClient>;
@@ -37,6 +43,7 @@ async function register(
   name: string,
   at: Date,
   tokenHash = newTokenHash(),
+  legalAcceptance?: typeof LEGAL_ACCEPTANCE,
 ): Promise<string> {
   await accounts.register({
     email: `${name}@example.com`,
@@ -47,6 +54,7 @@ async function register(
     tokenExpiresAt: new Date(at.getTime() + DAY_MS),
     requiresPassword: false,
     now: at,
+    ...(legalAcceptance === undefined ? {} : { legalAcceptance }),
   });
   return tokenHash;
 }
@@ -81,8 +89,16 @@ function retained() {
  * real attach path (ADR-0045), so the sweep sees a Membership-retained
  * pending account (#1041).
  */
-async function attachPendingFirstOwner(ownerAgeMs: number): Promise<string> {
-  await register('owner', new Date(CUTOFF.getTime() - ownerAgeMs));
+async function attachPendingFirstOwner(
+  ownerAgeMs: number,
+  legalAcceptance?: typeof LEGAL_ACCEPTANCE,
+): Promise<string> {
+  await register(
+    'owner',
+    new Date(CUTOFF.getTime() - ownerAgeMs),
+    newTokenHash(),
+    legalAcceptance,
+  );
   const organizationId = `org_${ulid()}`;
   await pool.query(
     `INSERT INTO organizations (id, name, entitlements) VALUES ($1, 'Acme', ARRAY['writing'])`,
@@ -109,7 +125,10 @@ beforeAll(() => {
   pool = createTestPool();
   client = createPostgresAuthClient(testDatabaseUrl());
   accounts = new PostgresUserAccountRepository(client, UNUSED_EMAIL_OUTBOX);
-  records = new PostgresPendingRegistrationRecords(client);
+  records = new PostgresPendingRegistrationRecords(
+    client,
+    membershipRetentionPredicate,
+  );
   firstOwners = new PostgresOrganizationFirstOwnerRepository(client);
 });
 
@@ -214,7 +233,10 @@ describe('expiring pending registrations against PostgreSQL', () => {
     await expire();
 
     await expect(
-      new PostgresEmailCredentialRepository(client).check({
+      new PostgresEmailCredentialRepository(
+        client,
+        findInvitationCredential,
+      ).check({
         kind: 'verification_email',
         tokenHash,
         now: CUTOFF,
@@ -297,5 +319,44 @@ describe('expiring pending registrations against PostgreSQL', () => {
     // A repeat removes nothing more and stays green, so the sweep neither
     // fails nor starves on repeated runs.
     await expect(expire(1)).resolves.toBe(0);
+  });
+
+  it('retains an account with a Legal Acceptance and still deletes the rest of the batch', async () => {
+    // Its append-only evidence would fail a single-statement delete (ADR-0285).
+    // It is the oldest, so a limit of one also proves it starves nobody.
+    await register(
+      'accepted',
+      new Date(CUTOFF.getTime() - 2 * DAY_MS),
+      newTokenHash(),
+      LEGAL_ACCEPTANCE,
+    );
+    await register('abandoned_a', new Date(CUTOFF.getTime() - DAY_MS));
+    await register('abandoned_b', new Date(CUTOFF.getTime() - DAY_MS));
+
+    await expect(expire(1)).resolves.toBe(1);
+    await expect(expire()).resolves.toBe(1);
+    await expect(retained()).resolves.toBe(1);
+
+    await expect(usernames()).resolves.toEqual(['accepted']);
+    await expect(counts()).resolves.toEqual({
+      accounts: 1,
+      identities: 1,
+      tokens: 1,
+    });
+    const { rows } = await pool.query<{ document_kind: string }>(
+      'SELECT document_kind FROM legal_acceptances ORDER BY document_kind',
+    );
+    expect(rows.map((row) => row.document_kind)).toEqual([
+      'privacy_policy',
+      'terms_of_service',
+    ]);
+  });
+
+  it('counts an account that both a Membership and a Legal Acceptance retain once', async () => {
+    await attachPendingFirstOwner(DAY_MS, LEGAL_ACCEPTANCE);
+
+    await expect(expire()).resolves.toBe(0);
+    await expect(retained()).resolves.toBe(1);
+    await expect(usernames()).resolves.toEqual(['ops', 'owner']);
   });
 });

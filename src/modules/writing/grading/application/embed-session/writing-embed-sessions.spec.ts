@@ -184,19 +184,59 @@ describe('Writing embed session creation and learner view', () => {
   });
 
   it.each(['short_writing', 'long_writing'])(
-    'refuses %s before inserting a session',
+    'creates a session for %s exercises',
     async (type) => {
       const exercise = {
         ...dataFixture('micro-gap_filling.response.json'),
         meta: { type },
       } as unknown as RetainedWritingExerciseResponse;
       const { service, inserted } = createService({ exercise });
-      await expect(
-        service.create({ owner, apiKeyHash: 'ab'.repeat(32), exerciseId }),
-      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
-      expect(inserted).toHaveLength(0);
+      const created = await service.create({
+        owner,
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
+      });
+      expect(created.exercise_id).toBe(exerciseId);
+      expect(created.iframe_url).toContain('#token=');
+      expect(inserted).toHaveLength(1);
     },
   );
+
+  it('opens short_writing and long_writing through issueForExercise', async () => {
+    const { service, inserted } = createService();
+    const target = await service.prepareCreate(owner);
+    for (const _type of ['short_writing', 'long_writing']) {
+      const created = await service.issueForExercise({
+        owner,
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
+        target,
+      });
+      expect(created.exercise_id).toBe(exerciseId);
+    }
+    expect(inserted).toHaveLength(2);
+  });
+
+  it('validates the feature flag and parent origin in prepareCreate', async () => {
+    const disabled = createService({ enabled: false });
+    await expect(disabled.service.prepareCreate(owner)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+
+    const missing = createService({ config: null });
+    await expect(missing.service.prepareCreate(owner)).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+      details: {
+        parent_origin: 'must name a registered Writing embed origin',
+      },
+    });
+
+    const valid = createService();
+    await expect(valid.service.prepareCreate(owner)).resolves.toEqual({
+      embedId: embed.embedId,
+      parentOrigin: embed.origins[0],
+    });
+  });
 
   it('returns 403 when the tier flag is off', async () => {
     const { service } = createService({ enabled: false });
@@ -309,7 +349,7 @@ describe('Writing embed session creation and learner view', () => {
           [
             'questions_no',
             'question_text',
-            'question_image',
+            'has_image',
             'options',
             'text_for_annotation',
             'hint',
@@ -330,10 +370,11 @@ describe('Writing embed session creation and learner view', () => {
       expect(attempt).toEqual(
         expect.objectContaining({ score: { correct_count: 2, total: 10 } }),
       );
-      expect(Object.keys(attempt.score).sort()).toEqual([
-        'correct_count',
-        'total',
-      ]);
+      expect(
+        attempt.score !== null && 'correct_count' in attempt.score
+          ? Object.keys(attempt.score).sort()
+          : [],
+      ).toEqual(['correct_count', 'total']);
       expect(attempt).not.toHaveProperty('answers');
       expect(attempt).not.toHaveProperty('questions');
     }
@@ -346,20 +387,139 @@ describe('Writing embed session creation and learner view', () => {
     );
   });
 
-  it('returns only the canonical public Task 1 sample image URL', async () => {
+  it.each([
+    ['short_writing', 'micro-short_writing.response.json'],
+    ['long_writing', 'longwriting.response.json'],
+  ])(
+    'builds a strict learner view for %s with no answer or rubric fields, has_image instead of question_image, and writing attempt scores',
+    async (type, filename) => {
+      const attemptRows = [
+        {
+          attemptId: 'attempt-verified',
+          exerciseId,
+          ...owner,
+          answers: { '1': 'learner essay' },
+          reportedScore: null,
+          verifiedScore: null,
+          aggregateTenths: 75,
+          durationMs: null,
+          completedAt: null,
+          serverReceiptTime: new Date(1_800_000_001_000).toISOString(),
+          status: 'verified' as const,
+          answersFormat: 'by-question-number' as const,
+        },
+        {
+          attemptId: 'attempt-unverified',
+          exerciseId,
+          ...owner,
+          answers: { '1': 'ungraded essay' },
+          reportedScore: null,
+          verifiedScore: null,
+          aggregateTenths: null,
+          durationMs: null,
+          completedAt: null,
+          serverReceiptTime: new Date(1_800_000_000_000).toISOString(),
+          status: 'unverified' as const,
+          answersFormat: 'by-question-number' as const,
+        },
+      ];
+      const source = dataFixture(filename);
+      const imageUrl =
+        'https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts/chart_01J00000000000000000000002/published';
+      const withImage = {
+        ...source,
+        exercise: source.exercise.map((question, index) =>
+          index === 0
+            ? {
+                ...(question as Record<string, unknown>),
+                question_image: imageUrl,
+              }
+            : question,
+        ),
+      };
+      const serviceWithWriting = new WritingEmbedSessions(
+        { findByEmbedId: jest.fn() } as never,
+        { get: jest.fn(async () => withImage) } as never,
+        { insert: jest.fn(), find: jest.fn() } as never,
+        { listForExercise: jest.fn(async () => attemptRows) } as never,
+        { enabled: true },
+        { execute: jest.fn() } as never,
+      );
+      const expiresAt = new Date(Date.now() + 60_000);
+      const view = await serviceWithWriting.learnerView({
+        ...owner,
+        tokenHash: 'cd'.repeat(32),
+        apiKeyHash: 'ab'.repeat(32),
+        exerciseId,
+        embedId: embed.embedId,
+        parentOrigin: embed.origins[0]!,
+        expiresAt,
+      });
+
+      expect(view.exercise.meta.type).toBe(type);
+      expect(
+        Value.Check(WritingEmbedLearnerViewEnvelopeSchema, {
+          data: view,
+          meta: { request_id: 'req_writing' },
+        }),
+      ).toBe(true);
+      expect(view.exercise.exercise[0]?.has_image).toBe(true);
+      for (const [index, question] of view.exercise.exercise.entries()) {
+        expect(typeof question.has_image).toBe('boolean');
+        expect(question.has_image).toBe(index === 0);
+        expect(question).not.toHaveProperty('question_image');
+      }
+      const serialized = JSON.stringify(view);
+      expect(serialized).not.toContain(imageUrl);
+      for (const forbidden of [
+        '"sample_answer"',
+        '"ai_grading_rubric"',
+        '"correct"',
+        '"explanation"',
+        '"note"',
+        '"question_image"',
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+      expect(view.attempts).toEqual([
+        {
+          attempt_id: 'attempt-verified',
+          completed_at: null,
+          server_receipt_time: attemptRows[0]!.serverReceiptTime,
+          status: 'verified',
+          score: { aggregate: 7.5 },
+        },
+        {
+          attempt_id: 'attempt-unverified',
+          completed_at: null,
+          server_receipt_time: attemptRows[1]!.serverReceiptTime,
+          status: 'unverified',
+          score: null,
+        },
+      ]);
+    },
+  );
+
+  it('exposes only has_image and never leaks the stored question_image URL', async () => {
     const exercise = dataFixture('micro-task1-image.response.json');
     const source = exercise.exercise;
+    const uploadedChartUrl =
+      'https://s3.wispace.app/aihub-sandbox-writing-charts/writing-charts/chart_01J00000000000000000000001/published';
     const adjusted = {
       ...exercise,
       exercise: source.map((question, index) =>
-        index === 1
-          ? {
-              ...question,
-              question_image: 'https://s3.wispace.app/ielts-task1/other',
-            }
-          : index === 2
-            ? { ...question, question_image: 'https://images.example/private' }
-            : question,
+        index === 0
+          ? { ...question, question_image: uploadedChartUrl }
+          : index === 1
+            ? { ...question, question_image: TASK1_SAMPLE_IMAGE_URL }
+            : index === 2
+              ? {
+                  ...question,
+                  question_image: 'https://images.example/private',
+                }
+              : index === 3
+                ? { ...question, question_image: null }
+                : { ...question, question_image: '   ' },
       ),
     };
     const serviceWithImage = new WritingEmbedSessions(
@@ -380,11 +540,18 @@ describe('Writing embed session creation and learner view', () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
 
-    expect(view.exercise.exercise[0]?.question_image).toBe(
-      TASK1_SAMPLE_IMAGE_URL,
-    );
-    expect(view.exercise.exercise[1]).not.toHaveProperty('question_image');
-    expect(view.exercise.exercise[2]).not.toHaveProperty('question_image');
+    expect(view.exercise.exercise[0]?.has_image).toBe(true);
+    expect(view.exercise.exercise[1]?.has_image).toBe(true);
+    expect(view.exercise.exercise[2]?.has_image).toBe(true);
+    expect(view.exercise.exercise[3]?.has_image).toBe(false);
+    expect(view.exercise.exercise[4]?.has_image).toBe(false);
+    for (const question of view.exercise.exercise) {
+      expect(question).not.toHaveProperty('question_image');
+    }
+    const serialized = JSON.stringify(view);
+    expect(serialized).not.toContain(uploadedChartUrl);
+    expect(serialized).not.toContain(TASK1_SAMPLE_IMAGE_URL);
+    expect(serialized).not.toContain('https://images.example/private');
   });
 
   it('submits through the session owner and exercise and returns totals only', async () => {

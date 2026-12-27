@@ -66,8 +66,10 @@ void test('the release job consumes only active host revisions on pushes to main
   assert.match(release, /run: bun run test:api-compatibility/);
   assert.match(
     release,
-    /if: steps.base.outputs.bootstrap != 'true'\n        run: bun run check:api-compatibility -- base-contract \. CHANGELOG.md/,
+    /if: steps.base.outputs.bootstrap != 'true'\n        run: bun run check:api-compatibility -- --released-baseline base-contract \. CHANGELOG.md/,
   );
+  // A pull request still moves the contract by exactly one version.
+  assert.doesNotMatch(job('static'), /--released-baseline/);
   assert.equal(
     stepRun(release, 'Install oasdiff'),
     stepRun(job('static'), 'Install oasdiff'),

@@ -30,6 +30,7 @@ describe('idempotency cleanup command', () => {
       cutoff_source: 'process',
       deleted: 1_012,
       writing_embed_sessions_deleted: 0,
+      writing_embed_grade_reservations_deleted: 0,
     });
   });
 });

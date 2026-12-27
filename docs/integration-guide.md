@@ -28,6 +28,34 @@ supported major; some operations remain available on `/v1` while others use
 `/v2`. Read the [Public API changelog](../CHANGELOG.md) for customer-visible
 changes by contract version.
 
+## Contents
+
+- [Sandbox quickstart](#sandbox-quickstart)
+- [Compatibility promise](#compatibility-promise)
+- [AIHUB account login through the Customer Web BFF](#aihub-account-login-through-the-customer-web-bff)
+- [AIHUB account registration and email verification](#aihub-account-registration-and-email-verification)
+- [1. How the pieces fit](#1-how-the-pieces-fit)
+- [1a. Quick start: identify users without signing](#1a-quick-start-identify-users-without-signing)
+- [2. Before your first call](#2-before-your-first-call)
+- [3. Optional: verify end users with a Signed User Assertion](#3-optional-verify-end-users-with-a-signed-user-assertion)
+- [3a. Demo sandbox: testing without a signing key](#3a-demo-sandbox-testing-without-a-signing-key)
+- [3b. Customer Sandbox Environment](#3b-customer-sandbox-environment)
+- [3c. Account Avatar (Customer Web)](#3c-account-avatar-customer-web)
+- [3d. Writing Task 1 chart uploads](#3d-writing-task-1-chart-uploads)
+- [4. Endpoints](#4-endpoints)
+- [Embedded Writing practice](#embedded-writing-practice)
+  - [Writing embed quick start](#writing-embed-quick-start)
+  - [Advanced: postMessage relay mode](#advanced-postmessage-relay-mode)
+- [5. The response envelope](#5-the-response-envelope)
+- [6. Idempotency](#6-idempotency)
+- [7. Timeouts and cancellation](#7-timeouts-and-cancellation)
+- [8. Errors](#8-errors)
+- [9. Integration checklist](#9-integration-checklist)
+- [10. Getting help](#10-getting-help)
+- [Public API versioning and migration](#public-api-versioning-and-migration)
+- [Deprecation headers](#deprecation-headers)
+- [Grading behavior changes](#grading-behavior-changes)
+
 ## Sandbox quickstart
 
 Use a Customer Sandbox API key with `writing.grade` to try Writing or
@@ -384,6 +412,20 @@ check the Web Session. Clear the cookie if the session is invalid. An
 invalid session alone does not establish closure.
 
 ## AIHUB account registration and email verification
+
+Registration may include `legal_acceptance` with the current
+`terms_of_service_version` and `privacy_policy_version`. A Self-serve
+Organization request may include `terms_of_service_version`. These fields are
+optional during the initial rollout; a supplied stale version returns `409
+LEGAL_ACCEPTANCE_REQUIRED`. `GET /v1/me` and `/v2/me` expose current versions,
+the latest account-scoped accepted version for each document, and
+`requires_acceptance`. Signed-in users can accept one or both current versions
+with `POST /v1/me/legal-acceptances` or `/v2/me/legal-acceptances`.
+An empty request body is refused with `400 INVALID_REQUEST`. Repeating an
+acceptance for the same document version is idempotent and preserves the
+original `accepted_at`. If configuration rolls back to a previously accepted
+version, `requires_acceptance` remains `false` because acceptance history is
+append-only and status checks for the current version's existence.
 
 `POST /v1/auth/register` creates an AIHUB User Account that stays pending until
 its email is verified, and sends a verification link to that address.
@@ -1202,6 +1244,7 @@ active identity verification. See
 | `/v2/ielts/writing/long-writing-exercises`                          | Optional at start                              | Required          |   256 KB |           35s |
 | `/v2/ielts/writing/micro-exercises/grade`                           | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/writing/practice-exercises/{exercise_id}/grades`         | Optional at start                              | Required          |   256 KB |           20s |
+| `/v2/ielts/writing/embed-sessions`                                  | Required; plain ID or JWT by Organization mode | New exercise only |   256 KB |           45s |
 | `/v2/ielts/speaking/grading-jobs`                                   | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
 | `/v2/ielts/speaking/grading-jobs/{job_id}`                          | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/speaking/questions/grade`                                | Optional at start                              | None              |   26 MiB |          300s |
@@ -1222,8 +1265,9 @@ them. An `Idempotency-Key` is required: the same key replays the original
 grade, and a new key creates a new grade record. The response is the immutable
 grade: `grade_id`, `exercise_id`, `question_no`, `score` (1–10 practice score),
 `feedback`, `created_at`, `answer_sha256` (SHA-256 of the exact UTF-8 answer)
-and `outcome`. Practice attempt responses can be `unverified` (only for
-`short_writing`, which this route refused with `400` before 2.27.0) with
+and `outcome`. Practice attempt responses can be `unverified` (for `short_writing`
+and `long_writing`; `short_writing` attempts were refused with `400` before
+2.27.0) with
 `verified_score: null`, and add `grade_verification` (the selected grade per
 question and a reason for each unselected one) and `aggregate_tenths` (the
 half-up mean of the selected scores in tenths); `reported_score` is never
@@ -1886,7 +1930,8 @@ decimal.
 Repeating the same key and body replays the original attempt; reusing the
 key with a changed body is `409 IDEMPOTENCY_CONFLICT`, and an intentional
 resubmission uses a new key. Submission spends no provider quota. Attempts
-against `short_writing` exercises are not accepted; use the grade route.
+against `short_writing` and `long_writing` exercises are accepted and verified
+against successful grades stored before the attempt.
 
 Read the history with
 `GET /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` (same
@@ -1910,14 +1955,8 @@ non-blank alternatives (2.26.0 accepted none or a blank one). An attempt
 against a stored key with a blank alternative now fails with a server error
 instead of grading an empty answer as correct.
 
-For the hosted iframe, register the parent page origins per Organization
-and Environment with your operator (origin registration is an audited
-operator command, at most 20 origins). Learners open
-`GET /embed/writing-micro/v1/?e=<embed_id>&parent=<origin>` in an iframe;
-the entry is served only when `parent` exactly matches a registered origin
-for that configuration, and any other case returns `404`. In the relay mode,
-the browser never calls AIHUB directly: messages relay through your backend,
-which holds the API key and calls the routes above.
+To embed Writing practice exercises in your page, see
+[Embedded Writing practice](#embedded-writing-practice).
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that
@@ -1950,6 +1989,346 @@ Compared with `/v1`, `/v2` does not return `language`, `summary` as one string,
 `suggestions` now sit inside each criterion and `progress` is new. `/v1` Writing
 stays available alongside `/v2`; its `Deprecation` and `Sunset` headers carry
 its retirement dates.
+
+---
+
+## Embedded Writing practice
+
+You can embed AIHUB's hosted Writing practice UI in a single `<iframe>` so
+learners answer, grade, and submit exercises without a message relay on your
+page. That flow is called **session mode**. If you serve the iframe under your
+own domain or want every browser call to pass through your backend, use the
+[advanced `postMessage` relay mode](#advanced-postmessage-relay-mode).
+
+Session mode is available in Sandbox and in Production.
+
+### Writing embed quick start
+
+Four steps take one learner from your backend to a finished attempt:
+
+#### 1. Register your page's origin
+
+An Organization owner or admin can register the page origin in the Console,
+separately for Production and Sandbox. Contact AIHUB support if Console access
+is unavailable. No operator approval or proof of domain ownership is required.
+
+- Each Organization and Environment can register up to **20** origins.
+- An origin must be exact lowercase `https://host[:port]` with a lowercase ASCII
+  DNS host or plain IPv4 address. DNS labels are 1–63 letters, digits, or
+  hyphens, start and end with a letter or digit, and total at most 253
+  characters. IPv6, a trailing dot, empty labels, wildcards, policy separators,
+  paths, queries, and fragments are refused.
+- In Sandbox only, `http://localhost:<port>` is accepted for local development.
+- AIHUB returns your public `embed_id` (it also appears as `e=` in every
+  `iframe_url`).
+- Removing an origin stops open iframe sessions on that origin from working.
+
+#### 2. Create a session from your backend
+
+Call `POST /v2/ielts/writing/embed-sessions` from your server with an API key
+that has `writing.exercise` and the learner's identity (`X-User-Identity`, or a
+Signed User Assertion if your Organization requires one). Never call this route
+from the browser.
+
+Send **either** new-exercise inputs **or** a retained `exercise_id`. Never mix
+both forms and never send extra fields. Omit `parent_origin` only when your
+Organization has exactly one registered origin for that Environment.
+
+**Option A: Create a new exercise and open it**
+
+Include a fresh `Idempotency-Key` header. It is required for this form.
+Optional `reference` accepts `prompt`, `question_type`, `comments`, and (for
+Task 1 only) `image_url` on `https://s3.wispace.app`. Objective,
+`short_writing`, and `long_writing` exercises are all supported.
+
+```bash
+curl -sS --max-time 60 -X POST 'https://api.aihubproduction.com/v2/ielts/writing/embed-sessions' \
+  -H "X-API-Key: $SANDBOX_API_KEY" \
+  -H 'X-User-Identity: student_456' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "topic": "Climate change",
+    "writing_task": 2,
+    "criterion": "task_response",
+    "error_code": "TR01",
+    "parent_origin": "https://app.example.com"
+  }'
+```
+
+Repeating the same `Idempotency-Key` and body replays the same `exercise_id`
+with a **new** `iframe_url` and token without spending extra quota, even after
+the previous token has expired.
+
+**Option B: Reopen an existing exercise**
+
+Pass the learner's retained `exercise_id` (returned by an earlier session call,
+a practice-session create, or a Long Writing create). `Idempotency-Key` is not
+needed for this form; AIHUB ignores it and issues a new token on every call
+without spending quota.
+
+```bash
+curl -sS --max-time 60 -X POST 'https://api.aihubproduction.com/v2/ielts/writing/embed-sessions' \
+  -H "X-API-Key: $SANDBOX_API_KEY" \
+  -H 'X-User-Identity: student_456' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "exercise_id": "11111111-1111-4111-8111-111111111111",
+    "parent_origin": "https://app.example.com"
+  }'
+```
+
+**Response (`201 Created`, `Cache-Control: no-store`)**
+
+Both forms return the same envelope:
+
+```json
+{
+  "data": {
+    "iframe_url": "https://sandbox.aihubproduction.com/embed/writing-micro/v1/?e=emb_01J00000000000000000000001&parent=https%3A%2F%2Fapp.example.com&mode=session#token=<43-char-token>",
+    "exercise_id": "11111111-1111-4111-8111-111111111111",
+    "expires_at": "2026-12-27T07:00:00.000Z"
+  },
+  "meta": {
+    "request_id": "req_01J00000000000000000000001"
+  }
+}
+```
+
+Use `data.iframe_url` verbatim. Do not parse or rebuild it. Store
+`data.exercise_id` with the learner so you can reopen the exercise and read its
+history later.
+
+#### 3. Render one iframe tag
+
+```html
+<iframe
+  src="<iframe_url>"
+  title="Writing practice"
+  referrerpolicy="no-referrer"
+  style="width: 100%; height: 900px; border: 0"
+></iframe>
+```
+
+- `src` (required): the exact `iframe_url` returned by AIHUB. The query string
+  (`e`, `parent`, `mode=session`) selects the frame policy. The `#token=...`
+  fragment holds the bearer token and stays in place so reloading the frame
+  reopens the exercise.
+- `title` (recommended): accessible label for screen readers.
+- `style` (recommended): give the frame a size, because browsers default to
+  300 by 150 pixels. The content scrolls inside a fixed height. To fit the
+  content instead, listen for the iframe's [`resize` message](#messages).
+- `referrerpolicy="no-referrer"` (optional): keeps your page path and query out
+  of the `Referer` header.
+- No `allow` permissions are needed (the iframe does not use camera,
+  microphone, clipboard, fullscreen, or popups).
+- No `sandbox` attribute is required. If you add `sandbox`, include at least
+  `allow-scripts allow-same-origin` so the script can run and call its own
+  AIHUB origin. AIHUB omits `X-Frame-Options` and enforces
+  `Content-Security-Policy: frame-ancestors <parent>`.
+
+**Treat `iframe_url` as a secret.** It expires four hours after creation.
+Create a fresh session per learner and per visit. Never log `iframe_url`, write
+it to a database, send it to analytics, or cache it.
+
+The iframe warns the learner once about five minutes before expiry (or
+immediately if less time remains). At expiry, or after a `401`, it stops
+grading and submitting while keeping typed answers visible, and asks the learner
+to reopen the exercise from your page. Unsent typed answers are lost on reload.
+Replacing only the `#token=...` fragment on an already-loaded iframe reloads it
+with the new session.
+
+#### 4. Read results from your backend
+
+Read authoritative attempt records with your API key (`writing.exercise`) and
+the same learner identity:
+
+```bash
+curl -sS --max-time 30 \
+  'https://api.aihubproduction.com/v2/ielts/writing/practice-exercises/11111111-1111-4111-8111-111111111111/attempts?limit=20' \
+  -H "X-API-Key: $SANDBOX_API_KEY" \
+  -H 'X-User-Identity: student_456'
+```
+
+The response lists `attempts` newest first and returns `next_cursor` (`null` on
+the last page; `limit` is 1–200, default 20). To fetch the stored exercise
+snapshot, call `GET /v2/ielts/writing/practice-exercises/{exercise_id}`.
+
+In session mode, the iframe posts `attempt.completed` with
+`{ "exercise_id": "...", "attempt_id": "..." }` after storing an attempt. Treat
+that message only as a hint to refresh your backend view. Never trust a browser
+message as proof of a score or completed attempt.
+
+### Session expiry, quota, limits, and Sandbox
+
+| Topic     | Details                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Expiry    | Fixed **4 hours** from creation, with no extension. Reloading works until then. A session also stops early when its creating API key is revoked, rotated, expired, loses `writing.exercise`, or changes Environment/Organization; when the Organization is suspended; when `parent_origin` is removed; when the learner is erased; or when the exercise is missing. There is no early-logout route: remove the iframe.                                                                                 |
+| Quota     | New-exercise creation and in-iframe writing grading spend the creating Organization's monthly quota, billing, and `rate_limit_rpm`. Reopening by `exercise_id`, loading the exercise, submitting attempts, and loading question images spend **no quota**. Replayed creates and replayed grades spend no extra quota. Unbilled failures spend no quota.                                                                                                                                                |
+| Limits    | Max **20** registered origins per Organization and Environment. Session calls: **30 req/min per session** across exercise load, attempt submit, and grade; **120 req/min per session** dedicated to question images (both Environments, separate from the 30 req/min limit, Organization `rate_limit_rpm`, and Sandbox 120 req/min key bucket). Per exercise across all sessions: **5 provider grades per question per rolling 24 hours** and **20 attempts per rolling 24 hours** (replays excluded). |
+| Content   | Iframe load returns up to the **20** newest attempt summaries (history route supports up to 200 per page). Answer limits: **1,500** chars (`short_writing`), **4,000** chars (`long_writing`), **2,000** chars (objective). Request bodies: max **256 KiB**. Question images: JPEG, PNG, or WebP, max **10 MiB**. `reference.image_url` (Task 1 only): max **2,048** chars, HTTPS port 443 on `https://s3.wispace.app` only.                                                                           |
+| Timeouts  | Backend `POST /v2/ielts/writing/embed-sessions`: **45 s** (use at least 60 s client timeout). Iframe client timeouts: **15 s** for exercise load, attempt submit (backend **10 s**), and question images; **25 s** for writing grading (backend **20 s**).                                                                                                                                                                                                                                             |
+| Sandbox   | Backend calls work on `https://api.aihubproduction.com` with your Sandbox key. Because iframe calls carry no API key, Sandbox `iframe_url` values use `https://sandbox.aihubproduction.com` (Production uses `https://api.aihubproduction.com`). In Sandbox, session creation and grading keep the **5 req/min per API key** cap; exercise loads and attempt submits share a separate **120 req/min per creating API key** bucket across its sessions.                                                 |
+| Same-host | Session mode only runs on AIHUB's host. If you reverse-proxy the iframe under your own domain, use [relay mode](#advanced-postmessage-relay-mode).                                                                                                                                                                                                                                                                                                                                                     |
+
+In Sandbox, creating a new exercise and grading from the iframe each use one
+dispatch of your
+[shared Sandbox allowance](#shared-sandbox-allowance) instead of the monthly
+quota. The default allowance is small, so ask AIHUB to raise it before you test
+with a class. When it runs out, these calls return `429 QUOTA_EXCEEDED`; opening
+stored exercises and submitting attempts still work.
+
+The iframe never receives answer keys or grading rubrics. In session mode,
+AIHUB returns only display fields: `meta` (`type`, `exercise_id`, and optional
+`id`, `topic`, `instruction`, `difficulty`, `number_of_questions`) and each
+question's `questions_no`, `question_text`, `has_image`, and optional `options`,
+`text_for_annotation`, and `hint`. It never sends `correct`, `explanation`,
+`question_image`, `sample_answer`, `ai_grading_rubric`, `note`, `ai_grading`,
+`error_code`, or `rationale_for_exercise`. Attempt results contain totals only:
+`{ correct_count, total }` for objective exercises, `{ aggregate }` (1–10, one
+decimal) for verified writing attempts, or `null` for unverified writing
+attempts.
+
+The table below summarizes errors returned by session creation, iframe entry
+loads, and iframe session calls. See [Errors](#8-errors) for the common error
+envelope and retry rules.
+
+| HTTP | Error code(s)                                                                                                                                                                             | When it happens                                                                                                                                                                                                                                                           | What to do                                                                                                  |
+| ---: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+|  400 | `INVALID_REQUEST`                                                                                                                                                                         | Invalid body, both or neither request form, unknown field, unregistered or missing `parent_origin`, missing/invalid `Idempotency-Key` (new exercise, submit, or grade), `reference.image_url` outside `https://s3.wispace.app`, invalid task/criterion, or rejected input | Fix the request before retrying                                                                             |
+|  401 | `UNAUTHORIZED`, `USER_IDENTITY_REQUIRED`, `INVALID_USER_IDENTITY`                                                                                                                         | On session creation: missing/invalid API key or learner identity. On any iframe session call: one `401 UNAUTHORIZED` covers missing, malformed, unknown, expired, or stopped sessions (revoked key, suspended Org, removed origin, erasure, missing exercise)             | Create: fix credentials. Iframe: create a new session and reopen                                            |
+|  403 | `FORBIDDEN`, `ENVIRONMENT_NOT_ALLOWED`, `PRODUCTION_ACCESS_REQUIRED`                                                                                                                      | Embed sessions are disabled for this tier, API key lacks `writing.exercise`, key is not allowed in this Environment, or Production quota is `0` on a new-exercise create                                                                                                  | Check key scope and Environment, use Sandbox, or ask AIHUB to enable access                                 |
+|  404 | `NOT_FOUND` (empty body on entry load)                                                                                                                                                    | On `exercise_id` create: unknown, invalid, or foreign exercise. On `/embed/writing-micro/v1/`: missing/unregistered `e` or `parent`, or missing bundle. On question image: invalid number, no image, external/disallowed/wrong-env/revoked image, or missing object       | Check `exercise_id` and learner owner; verify registered origin; iframe shows a placeholder for missing art |
+|  409 | `IDEMPOTENCY_CONFLICT`, `WRITING_SESSION_CONFLICT`, `WRITING_GENERATION_IN_PROGRESS`, `WRITING_SESSION_RESTART_REQUIRED`                                                                  | Reused key with a different body or an identical request still in flight (create, submit, or grade); Sandbox session bound to a paused upstream; or practice-session conflict                                                                                             | Wait for `Retry-After` if retryable and resend same key/body; otherwise use a new key or session            |
+|  429 | `RATE_LIMITED`, `CONCURRENCY_LIMIT`, `QUOTA_EXCEEDED`                                                                                                                                     | Organization, API-key, Sandbox, per-session, image, retry-budget, 5-grades/24h, or 20-attempts/24h limit hit; too many concurrent graded calls; or monthly quota exhausted                                                                                                | Honor `Retry-After` / `retry_after_ms`; wait before retrying                                                |
+|  502 | `AI_SERVICE_ERROR`, `AI_SERVICE_CONTRACT_VIOLATION`                                                                                                                                       | Provider error, or unexpected response shape (for example score outside 1–10 or empty comment on grade). Grade failures do not consume the 5/24h limit or quota                                                                                                           | Retry `AI_SERVICE_ERROR` only when `retryable` is true; report contract violations with `request_id`        |
+|  503 | `AI_SERVICE_THROTTLED`, `AI_SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE`, `REDIS_UNAVAILABLE`, `SERVICE_OVERLOADED`, `WRITING_CHART_STORAGE_UNAVAILABLE`, `IDENTITY_PROVIDER_UNAVAILABLE` | Upstream, database, Redis, identity provider, or chart storage unavailable, saturated load shedding on graded calls, or too many simultaneous iframe requests queued past the wait bound                                                                                  | Retry with backoff after `Retry-After` / `retry_after_ms`                                                   |
+|  504 | `AI_SERVICE_TIMEOUT`                                                                                                                                                                      | New-exercise creation (45 s) or writing grade (20 s) exceeded its budget. Unbilled unless background completion finishes                                                                                                                                                  | Retry with the same `Idempotency-Key` and body after backoff                                                |
+|  500 | `INTERNAL_ERROR`                                                                                                                                                                          | Unexpected server fault (`retryable: false`)                                                                                                                                                                                                                              | Do not retry automatically; report with `request_id`                                                        |
+
+Note: if you pass `mode=session` to `/embed/writing-micro/v1/` on a tier where
+session mode is disabled, AIHUB still returns `200` with `connect-src 'none'`
+(relay-mode policy), so the browser blocks the iframe's session requests.
+
+### Advanced: postMessage relay mode
+
+Use relay mode when you serve the iframe under your own domain through a reverse
+proxy, or when you want every AIHUB API call to stay on your backend. In relay
+mode the iframe holds no credential and sends `connect-src 'none'`, so the
+browser blocks all direct network calls from the frame.
+
+#### Entry URL and reverse proxy
+
+Open:
+
+```text
+https://<host>/embed/writing-micro/v1/?e=<embed_id>&parent=<origin>
+```
+
+Do not include `mode=session` or `#token=...`.
+
+If you serve the iframe through a reverse proxy on your own domain:
+
+- Register your parent page's origins with AIHUB as usual.
+- Forward AIHUB's `Content-Security-Policy` (`frame-ancestors`) unchanged.
+- Do not add `X-Frame-Options`.
+- Check `event.origin` against your iframe's origin, not AIHUB's.
+
+#### Message envelope and checks
+
+Every message in both directions uses this JSON envelope:
+
+```json
+{
+  "protocol": "wispace-micro",
+  "version": 1,
+  "type": "ready",
+  "message_id": "550e8400-e29b-41d4-a716-446655440000",
+  "correlation_id": "optional-parent-or-iframe-message-id",
+  "revision": 0,
+  "payload": {}
+}
+```
+
+- Check `event.origin` equals the exact expected origin and `event.source`
+  equals the iframe's `contentWindow` (or `window.parent` inside the frame).
+- Always pass an explicit `targetOrigin` to `postMessage`, including `ready`.
+- Keep serialized UTF-8 payloads at or below **256 KiB**. Oversized,
+  malformed, and unknown-type messages are dropped silently.
+- Increment `revision` on each `init`. The iframe drops messages for older
+  revisions.
+- Match `grade.result` and `attempt.submit.result` to their request using
+  `correlation_id` set to the request's `message_id`.
+- Each `grade.request` and `attempt.submit.request` carries a fresh UUID
+  `idempotency_key`. Persist it as pending on your backend before calling AIHUB,
+  and send the same key on retry after a `retryable: true` `error` (the iframe
+  reuses its key only for an unchanged retry after a retryable `error`, with no
+  durable browser storage).
+- Breaking changes will move to `version: 2`, with both versions supported
+  during migration. Within version 1, message types are only added.
+
+#### Messages
+
+| Direction        | Type                     | Payload                                                                                                                                                                                                                       |
+| ---------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Iframe to parent | `ready`                  | `{}`. Sent once on load in relay mode only (never sent in session mode).                                                                                                                                                      |
+| Parent to iframe | `init`                   | Practice-session exercise: `{ meta, exercise, planned_types }`. Standalone Long Writing: `{ variant: "standalone", exercise_id, meta, exercise, attempts }` (only `long_writing` may use it; bundles before 1.1.0 ignore it). |
+| Iframe to parent | `grade.request`          | `{ exercise_id?, question_no, user_answer, idempotency_key }`.                                                                                                                                                                |
+| Parent to iframe | `grade.result`           | `{ question_no?, score, comment }` (also accepted wrapped in `{ result: ... }`). Formatted bold, italic, and flat lists render from bundle 1.1.1; feedback stays under its question after submit from 1.1.2.                  |
+| Iframe to parent | `attempt.submit.request` | `{ exercise_id?, answers, idempotency_key }`. Answer shapes match `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` above.                                                                                   |
+| Parent to iframe | `attempt.submit.result`  | `{ attempt_id, status, correct_count?, total?, aggregate?, server_receipt_time? }` (also accepted wrapped in `{ result: ... }`).                                                                                              |
+| Parent to iframe | `error`                  | `{ code, retryable, retry_after_ms }` (`retry_after_ms` in milliseconds, or `null`).                                                                                                                                          |
+| Iframe to parent | `error`                  | Sent only when the parent sends a `version` other than `1`: `{ code: "UNSUPPORTED_VERSION", retryable: false, retry_after_ms: null }`, with `correlation_id` set to the rejected `message_id`.                                |
+| Iframe to parent | `resize`                 | `{ width, height }`. Resize the iframe container to fit.                                                                                                                                                                      |
+| Iframe to parent | `attempt.completed`      | Session mode only: `{ exercise_id, attempt_id }`. Hint to refresh from your backend; never sent in relay mode.                                                                                                                |
+
+In session mode, the iframe ignores **all** parent messages (`init`, results,
+and errors included) and sends only `resize` and `attempt.completed`.
+
+#### Fields to remove before sending `init`
+
+AIHUB's API-key exercise routes return full answer keys so your backend can
+store or inspect them. Before sending `init` to the browser, strip:
+
+- `correct` from every question (for objective questions this holds the answer
+  key; for writing questions it holds `sample_answer`, `ai_grading_rubric`, and
+  `note`).
+- `explanation` from every question.
+- Any `sample_answer`, `ai_grading_rubric`, or `note` fields if present anywhere
+  else in your payload.
+
+#### Field mapping from AIHUB responses
+
+| AIHUB route                                                        | `postMessage` target         | Mapping                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v2/ielts/writing/practice-exercises/{exercise_id}/grades`   | `grade.result`               | Rename `data.feedback` to `comment`. Copy `data.score` (and optionally `data.question_no`).                                                                                                                                                                                        |
+| `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` | `attempt.submit.result`      | Flatten `data.verified_score.correct_count` and `data.verified_score.total` to top-level `correct_count` and `total` (objective), or `data.verified_score.aggregate` to top-level `aggregate` (writing). Include `data.attempt_id`, `data.status`, and `data.server_receipt_time`. |
+| `GET /v2/ielts/writing/practice-exercises/{exercise_id}/attempts`  | `init.attempts` (standalone) | Pass newest first as `{ attempt_id, status, aggregate, server_receipt_time }`, mapping `verified_score.aggregate` to `aggregate` (`null` when unverified). Unknown fields are dropped.                                                                                             |
+
+Answer formats follow the attempt route described in
+[Creating and grading Writing exercises](#creating-and-grading-writing-exercises):
+`"A"`–`"D"` for single choice, distinct letter sets for multiple choice, exact
+option text for `choose_from_list`, one string per `gap_filling` question,
+UTF-16 `{ start, end }` spans for `annotation`, and option-position letters
+(continuing past `"D"`) for `reorder`.
+
+#### Image restriction
+
+- **Relay mode:** The frame CSP sets `img-src 'self' data:; connect-src 'none'`.
+  The bundle only accepts `data:image/...` URLs and relative paths on the
+  iframe's own origin. External `question_image` URLs (including
+  `https://s3.wispace.app/...`, unless your iframe is served from that origin)
+  are blocked and render `"Image unavailable."`. Proxy images through your
+  iframe origin as relative paths, or send inline `data:image/...` URLs within
+  the 256 KiB message cap.
+- **Session mode:** External `question_image` URLs are never sent or fetched.
+  When a question has `has_image: true`, the iframe loads
+  `GET /embed/writing-micro/v1/session/questions/{question_no}/image` with its
+  session token and displays it as a `data:` URL. AIHUB serves only JPEG, PNG,
+  or WebP images up to 10 MiB from its own chart bucket for that Environment
+  (excluding revoked charts) or single-segment 16-character lowercase hex keys
+  from the shared public `ielts-task1` bucket. Anything else returns `404` and
+  shows a placeholder without blocking answers.
 
 ---
 

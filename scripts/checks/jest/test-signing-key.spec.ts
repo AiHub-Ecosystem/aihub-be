@@ -54,8 +54,11 @@ describe('test signing key', () => {
         );
         expect(result.error).toBeUndefined();
         expect(result.status).toBe(0);
+        // Parallel workers print to stderr, a single process to stdout.
         return [
-          ...result.stdout.matchAll(/fixture-fingerprint:([a-f0-9]{64})/g),
+          ...`${result.stdout}${result.stderr}`.matchAll(
+            /fixture-fingerprint:([a-f0-9]{64})/g,
+          ),
         ].map((match) => match[1] ?? '');
       };
       const first = run();

@@ -292,7 +292,7 @@ export function rethrowIdentityConfigWriteFailure(error: unknown): never {
  * its metadata. Only those fields are inspected; query text and values stay
  * inside the error boundary.
  */
-function isIssuerConflict(error: unknown): boolean {
+export function isIssuerConflict(error: unknown): boolean {
   if (!isRecord(error)) {
     return false;
   }

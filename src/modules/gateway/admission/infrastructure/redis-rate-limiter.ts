@@ -59,7 +59,9 @@ export class RedisRateLimiter implements RateLimiterPort {
         REDIS_RATE_LIMIT_SCRIPT,
         2,
         organizationRateLimitKey(request.organizationId),
-        sandboxApiKeyRateLimitKey(request.apiKeyId),
+        request.sandboxBucket === 'embed'
+          ? sandboxEmbedRateLimitKey(request.apiKeyId)
+          : sandboxApiKeyRateLimitKey(request.apiKeyId),
         String(stableOffsetMs(request.organizationId, RATE_WINDOW_MS)),
         String(request.rateLimitRpm),
         request.sandboxRateLimitRpm === undefined
@@ -136,6 +138,7 @@ local function consume_rate(key, offset)
 end
 `;
 
+/** One EVAL spends the Organization window and at most one Sandbox window. */
 export const REDIS_RATE_LIMIT_SCRIPT = `${REDIS_RATE_WINDOW}
 local organization_count, organization_reset = consume_rate(KEYS[1], tonumber(ARGV[1]))
 local sandbox_count = 0
@@ -161,6 +164,15 @@ export function organizationRateLimitKey(organizationId: string): string {
 /** Reuses the existing per-key bucket for the separate Sandbox ceiling. */
 export function sandboxApiKeyRateLimitKey(apiKeyId: string): string {
   return `aihub:v2:rl:${apiKeyId}`;
+}
+
+/**
+ * The Sandbox embed bound is one bucket per creating API key, so a caller
+ * cannot raise it by opening more sessions. Its own namespace keeps the bucket
+ * apart from the per-key cap bucket.
+ */
+export function sandboxEmbedRateLimitKey(apiKeyId: string): string {
+  return `aihub:v2:rl:embed:${apiKeyId}`;
 }
 
 function verifiedStandaloneRateReply(

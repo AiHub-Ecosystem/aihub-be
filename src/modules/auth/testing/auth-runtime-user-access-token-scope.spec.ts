@@ -13,6 +13,7 @@ import {
   type UserAccessTokenIssuerPort,
   type UserAccessTokenVerifierPort,
 } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import { InvitationCredentialsModule } from '@/modules/identity/invitations/invitation-credentials.module';
 import {
   RUNTIME_SECRET_PROVIDER,
   type RuntimeSecretProvider,
@@ -38,6 +39,7 @@ describe('Auth runtime User Access JWT scope', () => {
       imports: [
         LoggerModule.forRoot({ pinoHttp: { level: 'silent' } }),
         AuthRuntimeModule,
+        InvitationCredentialsModule,
       ],
     })
       .overrideProvider(AUTH_SECURITY_EVENT_RECORDER)
@@ -56,6 +58,7 @@ describe('Auth runtime User Access JWT scope', () => {
       imports: [
         LoggerModule.forRoot({ pinoHttp: { level: 'silent' } }),
         AuthRuntimeModule,
+        InvitationCredentialsModule,
       ],
     })
       .overrideProvider(AUTH_SECURITY_EVENT_RECORDER)

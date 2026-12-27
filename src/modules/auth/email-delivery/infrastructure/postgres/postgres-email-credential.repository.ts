@@ -1,6 +1,7 @@
 import type {
   EmailCredentialActionabilityPort,
   EmailCredentialState,
+  FindInvitationCredential,
 } from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
 import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 
@@ -16,15 +17,14 @@ interface CredentialState {
 }
 
 const CREDENTIAL = { expiresAt: true, consumedAt: true } as const;
-const INVITATION_CREDENTIAL = {
-  ...CREDENTIAL,
-  organization: { select: { status: true } },
-} as const;
 
 export class PostgresEmailCredentialRepository
   implements EmailCredentialActionabilityPort
 {
-  constructor(private readonly client: AuthSqlClient) {}
+  constructor(
+    private readonly client: AuthSqlClient,
+    private readonly findInvitation: FindInvitationCredential<AuthSqlClient>,
+  ) {}
 
   /**
    * Only the hash is read back, so a dispatch decision cannot leak a raw token,
@@ -93,10 +93,7 @@ export class PostgresEmailCredentialRepository
           select: CREDENTIAL,
         });
       case 'organization_invite_email':
-        return this.client.organizationInvitation.findUnique({
-          where,
-          select: INVITATION_CREDENTIAL,
-        });
+        return this.findInvitation(this.client, tokenHash);
       default:
         return Promise.resolve(null);
     }

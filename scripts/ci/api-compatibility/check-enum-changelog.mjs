@@ -129,12 +129,13 @@ export function extensibleResponseEnums(document) {
 /**
  * Throws unless each value the candidate adds to an extensible response enum
  * is named under `### Added` in the changelog entry for the candidate's
- * contract version.
+ * contract version, or for one of the `shipped` versions it is released with.
  * @param {OpenApiDocument} baseDocument
  * @param {OpenApiDocument} candidateDocument
  * @param {string} changelog
  * @param {number} major
  * @param {string} version
+ * @param {string[]} [shipped]
  */
 export function requireAddedEnumValues(
   baseDocument,
@@ -142,6 +143,7 @@ export function requireAddedEnumValues(
   changelog,
   major,
   version,
+  shipped = [version],
 ) {
   const before = extensibleResponseEnums(baseDocument);
   /** @type {Array<[string, string]>} */
@@ -154,10 +156,12 @@ export function requireAddedEnumValues(
   }
   if (added.length === 0) return;
 
-  const listed = addedText(sectionFor(changelog, version));
+  const listed = shipped
+    .map((entry) => addedText(sectionFor(changelog, entry)))
+    .join('\n');
   const entries = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)]
     .map((match) => match[1])
-    .filter((entry) => entry !== undefined && entry !== version);
+    .filter((entry) => entry !== undefined && !shipped.includes(entry));
   const missing = added
     .filter(([, value]) => !names(listed, value))
     .map(([path, value]) => {

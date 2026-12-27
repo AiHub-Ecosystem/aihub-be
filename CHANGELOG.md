@@ -9,6 +9,63 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.41.0] - Unreleased
+
+### Added
+
+- Active Organization owners and admins can list, add, and remove Production
+  and Sandbox Writing iframe origins through the Organization management API.
+  Origins are exact and capped at 20 per environment; the 21st returns
+  `409 ORGANIZATION_CREATION_LIMIT_REACHED`, and removal stops existing iframe
+  sessions on that origin (#2625, ADR-0254 decision 28, ADR-0283).
+
+## [2.40.2] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/embed-sessions` is no longer marked as Sandbox-only.
+  Request and response shapes are unchanged. The description also states that
+  the `exercise_id` form ignores `Idempotency-Key` (#2598, ADR-0283).
+
+## [2.40.1] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/embed-sessions` now opens `short_writing` and
+  `long_writing` exercises for both the `exercise_id` form and the
+  new-exercise form; the temporary objective-only refusal added in 2.40.0 is
+  removed (#2596, ADR-0283).
+- Learners can grade `short_writing` and `long_writing` questions from the
+  Writing iframe with `POST /embed/writing-micro/v1/session/grades` (up to five
+  provider grades per question per exercise in any rolling 24 hours across all
+  sessions; past the limit returns `429 RATE_LIMITED` with `Retry-After`).
+  Session attempt summaries now return `score: { aggregate }` (1 to 10, one
+  decimal) or `score: null` when unverified for writing exercises, while
+  objective types keep `score: { correct_count, total }`.
+
+## [2.40.0] - Unreleased
+
+### Changed
+
+- `POST /v2/ielts/writing/embed-sessions` now also accepts new-exercise inputs
+  (`topic`, `writing_task`, `criterion`, `error_code`, and optional
+  `reference`) to create, retain, and open an exercise in one call, alongside
+  the existing `exercise_id` form (never both). `Idempotency-Key` is required
+  for the new-exercise form and optional for `exercise_id`; replays return the
+  same `exercise_id` with a fresh iframe URL and token without dispatching
+  again or spending additional quota, including after token expiry.
+  `reference.image_url` must use the AIHUB chart host (`https://s3.wispace.app`).
+  Until #2596 enables writing exercises in the iframe, a generated
+  `short_writing` or `long_writing` exercise is retained and metered
+  (`billableRequests: 0`, outcome `client_error`) but refused with
+  `400 INVALID_REQUEST` and `details.exercise_id` (#2595, ADR-0283).
+
+## [2.39.0] - Unreleased
+
+### Added
+
+- Optional `legal_acceptance` with `terms_of_service_version` and `privacy_policy_version` on registration, and `terms_of_service_version` on Self-serve Organization creation. Current-user responses expose `requires_acceptance`; `POST /me/legal-acceptances` records current versions. Mismatched versions return `409` (`LEGAL_ACCEPTANCE_REQUIRED`) (#737, ADR-0285).
+
 ## [2.38.0] - Unreleased
 
 ### Added
@@ -40,6 +97,19 @@ out.
   now documented as bound to the Organization it was issued under as well as to
   its filters: replaying it under a different Organization, or with different
   filters, is rejected (#2406). The matching `/v2` change ships as 2.37.1.
+
+## [1.34.0] - Unreleased
+
+### Added
+
+- Optional `legal_acceptance` with `terms_of_service_version` and `privacy_policy_version` on registration, and `terms_of_service_version` on Self-serve Organization creation. Current-user responses expose `requires_acceptance`; `POST /me/legal-acceptances` records current versions. Mismatched versions return `409` (`LEGAL_ACCEPTANCE_REQUIRED`) (#737, ADR-0285).
+
+## [1.35.0] - Unreleased
+
+### Added
+
+- The `/v1` Organization Writing iframe origin routes match contract 2.41.0
+  (#2625, ADR-0254 decision 28, ADR-0283).
 
 ## [2.37.0] - Unreleased
 

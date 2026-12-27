@@ -454,6 +454,7 @@ model Organization {
   notificationEvents         NotificationEvent[]
   speakingV2ResultOwnerships SpeakingV2ResultOwnership[]
   createdByUserAccount     UserAccount?                @relation("organization_created_by", fields: [createdByUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  legalAcceptances         LegalAcceptance[]
 
   @@index([createdByUserAccountId], map: "organizations_created_by_idx", where: raw("(created_by_user_account_id IS NOT NULL)"))
   @@map("organizations")
@@ -1061,6 +1062,7 @@ model WritingPracticeExercise {
   attempts WritingPracticeAttempt[]
   grades   WritingPracticeGrade[]
   embedSessions WritingEmbedSession[]
+  embedGradeReservations WritingEmbedGradeReservation[]
 }
 
 /// Immutable Writing practice-session attempt (#2412, ADR-0254 decisions 11
@@ -1153,6 +1155,30 @@ model WritingEmbedSession {
   @@index([expiresAt], map: "writing_embed_sessions_expiry_idx")
   @@index([exerciseId], map: "writing_embed_sessions_exercise_idx")
   @@map("writing_embed_sessions")
+}
+
+/// Durable per-question reservation ledger for Writing embed-session grades
+/// (#2596, ADR-0283 decision 11). Uncommitted rows carry a short lease so a
+/// crash never blocks a learner for 24 hours; committed rows expire 24 hours
+/// after `reserved_at`. Daily cleanup removes expired rows and learner
+/// exercise deletion cascades.
+/// @owner writing
+model WritingEmbedGradeReservation {
+  reservationId  String                  @id @map("reservation_id")
+  exerciseId     String                  @map("exercise_id")
+  exercise       WritingPracticeExercise @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction)
+  environment    String
+  organizationId String                  @map("organization_id")
+  endUserId      String                  @map("end_user_id")
+  questionNo     Int                     @map("question_no")
+  state          String
+  reservedAt     DateTime                @map("reserved_at") @db.Timestamptz(6)
+  expiresAt      DateTime                @map("expires_at") @db.Timestamptz(6)
+  consumedAt     DateTime?               @map("consumed_at") @db.Timestamptz(6)
+
+  @@index([exerciseId, questionNo, reservedAt(sort: Desc)], map: "writing_embed_grade_reservations_window_idx")
+  @@index([expiresAt], map: "writing_embed_grade_reservations_expiry_idx")
+  @@map("writing_embed_grade_reservations")
 }
 
 /// The durable per-request usage record.
@@ -1248,8 +1274,27 @@ model UserAccount {
   statusAuditsAsActor  UserAccountStatusAudit[] @relation("actor_status_audits")
   apiKeysCreated       ApiKey[]                    @relation("ApiKeyCreatedBy")
   apiKeysLastRotated   ApiKey[]                    @relation("ApiKeyLastRotatedBy")
+  legalAcceptances     LegalAcceptance[]
 
   @@map("user_accounts")
+}
+
+/// Append-only evidence of acceptance of a Legal Document Version.
+/// @owner auth
+model LegalAcceptance {
+  id              String       @id
+  userAccountId   String       @map("user_account_id")
+  organizationId  String?      @map("organization_id")
+  scope           String
+  documentKind    String       @map("document_kind")
+  documentVersion String       @map("document_version")
+  acceptedAt      DateTime     @map("accepted_at") @db.Timestamptz(6)
+  userAccount     UserAccount  @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  organization    Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([userAccountId, scope, documentKind, acceptedAt(sort: Desc), id(sort: Desc)], map: "legal_acceptances_account_idx")
+  @@index([organizationId, acceptedAt(sort: Desc), id(sort: Desc)], map: "legal_acceptances_organization_idx", where: raw("organization_id IS NOT NULL"))
+  @@map("legal_acceptances")
 }
 
 /// A stored Avatar, one per account.

@@ -71,6 +71,8 @@ x-app-environment: &app-environment
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
   AIHUB_ALLOW_UNAUTHENTICATED_DEV: "false"
   AIHUB_RUNTIME_SECRET_SOURCE: agent-file
+  AIHUB_TERMS_VERSION: ${AIHUB_TERMS_VERSION:?AIHUB_TERMS_VERSION is required}
+  AIHUB_PRIVACY_POLICY_VERSION: ${AIHUB_PRIVACY_POLICY_VERSION:?AIHUB_PRIVACY_POLICY_VERSION is required}
   AIHUB_RUNTIME_SECRETS_FILE: /run/secrets/aihub/runtime-secrets.json
   AIHUB_AUTH_MFA_SECRETS_FILE: ${AIHUB_AUTH_MFA_SECRETS_FILE:?AIHUB_AUTH_MFA_SECRETS_FILE is required}
   AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: /run/secrets/aihub/connection-secrets.json
@@ -86,6 +88,9 @@ x-app-environment: &app-environment
   AIHUB_EMAIL_SEND_RATE_LIMIT: ${AIHUB_EMAIL_SEND_RATE_LIMIT:?AIHUB_EMAIL_SEND_RATE_LIMIT is required}
   AIHUB_EMAIL_SEND_RATE_DURATION_MS: ${AIHUB_EMAIL_SEND_RATE_DURATION_MS:?AIHUB_EMAIL_SEND_RATE_DURATION_MS is required}
   AIHUB_EMAIL_DAILY_SEND_BUDGET: ${AIHUB_EMAIL_DAILY_SEND_BUDGET:?AIHUB_EMAIL_DAILY_SEND_BUDGET is required}
+  # Shared AI Service recovery ramp (ADR-0201); blank leaves the gate off.
+  # The Redis URL comes from the Vault connection bundle, not the environment.
+  AIHUB_BREAKER_RECOVERY_PHASES: ${AIHUB_BREAKER_RECOVERY_PHASES:-}
   AIHUB_TRUSTED_PROXY_IP: ${AIHUB_TRUSTED_PROXY_IP:?AIHUB_TRUSTED_PROXY_IP is required}
   AIHUB_USER_ACCESS_ISSUER: ${AIHUB_USER_ACCESS_ISSUER:?AIHUB_USER_ACCESS_ISSUER is required}
   # Applies to both tiers and every blue-green application slot.
@@ -581,6 +586,9 @@ services:
       AIHUB_DEPLOY_DIR_CONFIGURED: ${AIHUB_DEPLOY_DIR:+true}
       APP_DIR: /run/aihub-app
       AIHUB_RESTORE_FENCE_MARKER: /run/aihub-app/.aihub-restore-fence
+      # Replayed closures must use Sandbox Avatar storage, not the inherited Production bucket.
+      SEAWEEDFS_USER_ASSET_BUCKET: ${SEAWEEDFS_SANDBOX_USER_ASSET_BUCKET:-}
+      SEAWEEDFS_USER_ASSET_STAGING_BUCKET: ${SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET:-}
     volumes:
       - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
       - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
