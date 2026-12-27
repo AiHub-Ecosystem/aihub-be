@@ -20,6 +20,7 @@ import {
 } from '@/modules/content-proxy/application/random-selection';
 import {
   LegacyContentTransport,
+  PRACTICE_CONTENT_FAILURE_MESSAGE,
   isValidTotalPages,
 } from './legacy-content-transport';
 
@@ -94,8 +95,13 @@ async function fetchPracticeTestPage(
   if (!isLegacyPracticeTestsResponse(raw)) {
     throw new AppError({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
-      message: `Legacy backend returned malformed ${resource} payload`,
+      message: PRACTICE_CONTENT_FAILURE_MESSAGE,
       retryable: false,
+      diagnostic:
+        `content_proxy:legacy_backend:malformed_resource:${resource}`.slice(
+          0,
+          400,
+        ),
     });
   }
   return { totalPages: raw.total_pages, items: raw.items };
@@ -176,8 +182,9 @@ export async function fetchReadingTests(
 function contractViolation(): AppError {
   return new AppError({
     code: 'AI_SERVICE_CONTRACT_VIOLATION',
-    message: 'Legacy backend returned malformed test detail',
+    message: PRACTICE_CONTENT_FAILURE_MESSAGE,
     retryable: false,
+    diagnostic: 'content_proxy:legacy_backend:malformed_test_detail',
   });
 }
 
@@ -196,6 +203,9 @@ async function fetchTestDetail(
         code: 'NOT_FOUND',
         message: 'Practice test not found',
         retryable: false,
+        ...(error.diagnostic === undefined
+          ? {}
+          : { diagnostic: error.diagnostic }),
       });
     }
     throw error;

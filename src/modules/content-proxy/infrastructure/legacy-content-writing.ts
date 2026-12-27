@@ -7,7 +7,10 @@ import {
   WritingTask2TemplatesResponseSchema,
 } from '@/contracts/writing/v2/templates';
 import { pickAtMostOne } from '@/modules/content-proxy/application/random-selection';
-import { LegacyContentTransport } from './legacy-content-transport';
+import {
+  LegacyContentTransport,
+  PRACTICE_CONTENT_FAILURE_MESSAGE,
+} from './legacy-content-transport';
 
 interface LegacyWritingItem {
   readonly id: number;
@@ -74,8 +77,10 @@ export async function fetchWritingTask1Templates(
   if (!Array.isArray(raw) || !raw.every(isLegacyWritingItem)) {
     throw new AppError({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
-      message: 'Legacy backend returned malformed WritingTemplate payload',
+      message: PRACTICE_CONTENT_FAILURE_MESSAGE,
       retryable: false,
+      diagnostic:
+        'content_proxy:legacy_backend:malformed_resource:WritingTemplate',
     });
   }
   const mapped = raw.map((item) => ({
@@ -108,8 +113,10 @@ export async function fetchWritingTask2Templates(
   if (!Array.isArray(raw) || !raw.every(isLegacyWritingItem)) {
     throw new AppError({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
-      message: 'Legacy backend returned malformed WritingTemplate payload',
+      message: PRACTICE_CONTENT_FAILURE_MESSAGE,
       retryable: false,
+      diagnostic:
+        'content_proxy:legacy_backend:malformed_resource:WritingTemplate',
     });
   }
   const mapped = raw.map((item) => ({

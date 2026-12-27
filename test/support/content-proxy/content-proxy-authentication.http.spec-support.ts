@@ -111,6 +111,7 @@ export const fixtures = new Map(
 );
 
 export async function createApp(scope: 'production' | 'sandbox') {
+  let upstreamResponse: (() => Response) | undefined;
   const state = {
     consumed: [] as string[],
     evidence: [] as unknown[],
@@ -160,6 +161,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
     const headers = new Headers(init?.headers);
     expect(headers.has('x-api-key')).toBe(false);
     expect(headers.get('x-internal-key')).toBe('test-internal-key');
+    if (upstreamResponse !== undefined) return upstreamResponse();
     if (url.pathname.startsWith('/v1/reading/tests/')) {
       expect(url.searchParams.get('includePassages')).toBe('true');
     }
@@ -240,6 +242,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
     app,
     state,
     reset() {
+      upstreamResponse = undefined;
       state.consumed.length = 0;
       state.evidence.length = 0;
       state.usage.length = 0;
@@ -247,6 +250,9 @@ export async function createApp(scope: 'production' | 'sandbox') {
       state.lookupBudgetCalls = 0;
       state.sandboxLookupCalls = 0;
       limiter = new RedisContentRateLimiter('', () => 1_000);
+    },
+    setUpstreamResponse(response: () => Response) {
+      upstreamResponse = response;
     },
     request(route: string, apiKey?: string) {
       return app.inject({

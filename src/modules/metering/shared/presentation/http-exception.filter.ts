@@ -190,6 +190,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
         request_id: requestId,
         diagnostic: exception.diagnostic,
       });
+    } else if (
+      exception instanceof AppError &&
+      exception.diagnostic?.startsWith('content_proxy:') === true
+    ) {
+      this.logger.warn({
+        event: 'content_proxy_failure',
+        request_id: requestId,
+        error_code: exception.code,
+        diagnostic: exception.diagnostic.slice(0, 400),
+      });
     }
 
     // A request whose id never validated cannot be identified, so there is

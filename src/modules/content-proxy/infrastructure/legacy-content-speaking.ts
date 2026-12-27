@@ -10,6 +10,7 @@ import {
 } from '@/modules/content-proxy/application/random-selection';
 import {
   LegacyContentTransport,
+  PRACTICE_CONTENT_FAILURE_MESSAGE,
   isValidTotalPages,
 } from './legacy-content-transport';
 
@@ -63,8 +64,10 @@ async function fetchSpeakingPage(
   if (!isLegacySpeakingResponse(raw)) {
     throw new AppError({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
-      message: 'Legacy backend returned malformed SpeakingLibrary payload',
+      message: PRACTICE_CONTENT_FAILURE_MESSAGE,
       retryable: false,
+      diagnostic:
+        'content_proxy:legacy_backend:malformed_resource:SpeakingLibrary',
     });
   }
   return { totalPages: raw.totalPages, items: raw.items };
