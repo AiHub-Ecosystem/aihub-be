@@ -80,11 +80,13 @@ child_pid=
 selected_object=
 selected_restore_point=
 loss_window_seconds=
+fail_detail=
 
 log_line() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$1" | tee -a "$LOG_FILE"; }
 
 fail() {
   local reason=$1 extra=
+  [[ -n "$fail_detail" ]] && extra+=" detail=$fail_detail"
   [[ -n "$selected_object" ]] && extra+=" object=$selected_object"
   [[ -n "$selected_restore_point" ]] && extra+=" restore_point=$selected_restore_point"
   [[ -n "$loss_window_seconds" ]] && extra+=" loss_window_seconds=$loss_window_seconds"
@@ -125,9 +127,10 @@ trap 'on_signal INT 130' INT
 trap 'on_signal TERM 143' TERM
 
 # Backgrounding and waiting lets bash run INT/TERM traps immediately instead of
-# deferring them until a long-running child command finishes.
+# deferring them until a long-running child command finishes. Without job
+# control bash redirects background stdin to /dev/null unless <&0 is explicit.
 run_interruptible() {
-  "$@" &
+  "$@" <&0 &
   child_pid=$!
   local rc=0
   wait "$child_pid" || rc=$?
@@ -401,7 +404,7 @@ fi
 pairs="$(complete_dump_pairs <"$plain_dir/listing")"
 if [[ -z "$pairs" ]]; then
   if grep -Eq '\.dump\.age$' "$plain_dir/listing"; then
-    fail manifest_missing
+    fail_detail=manifest_missing
   fi
   fail no_dump
 fi
@@ -505,7 +508,7 @@ done
 rc=0
 run_interruptible timeout --signal=TERM --kill-after=10s "${STEP_TIMEOUT_SECONDS}s" \
   sudo -n docker exec "$container" pg_restore -U postgres -d rehearsal \
-  --no-owner --no-privileges /backup.dump \
+  --exit-on-error --no-owner --no-privileges /backup.dump \
   >/dev/null 2>"$plain_dir/restore.err" || rc=$?
 if (( rc == 124 )); then
   fail restore_timeout

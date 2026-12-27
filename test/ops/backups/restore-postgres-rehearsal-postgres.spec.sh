@@ -170,6 +170,19 @@ done
 
 "$real_docker" exec "$source_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
   -c 'CREATE DATABASE aihub_sandbox;' >/dev/null
+# Provision Production-shaped roles, grants, RLS policies (no TO <role> clause,
+# matching migrations 0108 and 0115), empty publications, pg_stat_statements,
+# and aihub_monitoring so CI proves a real dump restores into a plain container
+# with --exit-on-error --no-owner --no-privileges.
+"$real_docker" exec -i "$source_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+CREATE ROLE aihub_production_owner LOGIN;
+CREATE ROLE aihub_production_runtime LOGIN;
+CREATE ROLE aihub_sandbox_owner LOGIN;
+CREATE ROLE aihub_sandbox_runtime LOGIN;
+CREATE ROLE aihub_sandbox_reader LOGIN;
+CREATE ROLE aihub_email_budget LOGIN;
+CREATE ROLE aihub_monitoring LOGIN;
+SQL
 for db in aihub aihub_sandbox; do
   "$real_docker" exec -i "$source_container" psql -U postgres -d "$db" -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
 CREATE TABLE schema_migrations (
@@ -189,7 +202,46 @@ INSERT INTO public.events VALUES (1, '2026-06-01'), (2, '2027-06-01');
 CREATE SCHEMA audit_probe;
 CREATE TABLE audit_probe.entries (id integer PRIMARY KEY);
 INSERT INTO audit_probe.entries VALUES (10), (20);
+CREATE FUNCTION public.aihub_current_organization() RETURNS text LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  RETURN current_setting('aihub.organization_id', true);
+END
+$$;
+CREATE TABLE public.organization_identity_configs (organization_id text PRIMARY KEY);
+INSERT INTO public.organization_identity_configs VALUES ('org_probe');
+CREATE POLICY organization_identity_configs_tenant_isolation
+  ON public.organization_identity_configs FOR ALL
+  USING (organization_id = public.aihub_current_organization())
+  WITH CHECK (organization_id = public.aihub_current_organization());
+ALTER TABLE public.organization_identity_configs ENABLE ROW LEVEL SECURITY;
+CREATE TABLE public.end_user_erasure_workflows (operation_id text PRIMARY KEY, status text NOT NULL);
+CREATE TABLE public.end_user_erasure_steps (id text PRIMARY KEY, operation_id text NOT NULL, environment text NOT NULL, status text NOT NULL);
+CREATE POLICY end_user_erasure_steps_access ON public.end_user_erasure_steps FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY end_user_erasure_steps_sandbox_update ON public.end_user_erasure_steps AS RESTRICTIVE FOR UPDATE
+  USING (current_user <> 'aihub_sandbox_reader' OR environment = 'sandbox')
+  WITH CHECK (current_user <> 'aihub_sandbox_reader' OR environment = 'sandbox');
+ALTER TABLE public.end_user_erasure_steps ENABLE ROW LEVEL SECURITY;
+CREATE POLICY end_user_erasure_workflows_access ON public.end_user_erasure_workflows FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY end_user_erasure_workflows_sandbox_update ON public.end_user_erasure_workflows AS RESTRICTIVE FOR UPDATE
+  USING (current_user <> 'aihub_sandbox_reader' OR status IN ('in_progress', 'action_required'))
+  WITH CHECK (current_user <> 'aihub_sandbox_reader' OR status IN ('in_progress', 'action_required'));
+ALTER TABLE public.end_user_erasure_workflows ENABLE ROW LEVEL SECURITY;
 SQL
+done
+"$real_docker" exec -i "$source_container" psql -U postgres -d aihub -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+GRANT SELECT ON public.items TO aihub_sandbox_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.items TO aihub_production_runtime;
+CREATE PUBLICATION aihub_email_delivery;
+SQL
+"$real_docker" exec -i "$source_container" psql -U postgres -d aihub_sandbox -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.items TO aihub_sandbox_runtime;
+CREATE PUBLICATION aihub_sandbox_email_delivery;
+SQL
+"$real_docker" exec -i "$source_container" psql -U postgres -d aihub -v ON_ERROR_STOP=1 \
+  <"$repository_root/ops/monitoring/postgres-snapshot.sql" >/dev/null
+for db in aihub aihub_sandbox; do
+  "$real_docker" exec -i "$source_container" psql -U postgres -d "$db" -v ON_ERROR_STOP=1 \
+    <"$repository_root/ops/monitoring/postgres-statements.sql" >/dev/null
 done
 
 common_env=(

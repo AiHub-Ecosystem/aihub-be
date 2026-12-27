@@ -2001,13 +2001,13 @@ It checks:
 
 - **Pair selection and freshness:** only complete `.dump.age`/`.manifest.age`
   pairs are eligible (`hourly`, `daily`, `monthly` take the newest complete
-  pair; `random-daily` takes a random complete pair from `daily/`). No dump
-  fails with `reason=no_dump`; a dump without a matching manifest fails with
-  `reason=manifest_missing`. Freshness against the pair's Restore point is
-  bounded to `8400` s (hourly), `93600` s (daily), and `2764800` s (monthly);
-  exceeding the bound fails with `reason=stale_dump`. For `random-daily`, the
-  pair must lie in the past and within the 30-day retention plus one day
-  (`2678400` s).
+  pair; `random-daily` takes a random complete pair from `daily/`). No eligible
+  complete pair fails with `reason=no_dump` (with `detail=manifest_missing`
+  when dumps exist without a matching manifest). Freshness against the pair's
+  Restore point is bounded to `8400` s (hourly), `93600` s (daily), and
+  `2764800` s (monthly); exceeding the bound fails with `reason=stale_dump`.
+  For `random-daily`, the pair must lie in the past and within the 30-day
+  retention plus one day (`2678400` s).
 - **Manifest and ciphertext integrity (before restoring):** decrypts the
   manifest, requires `schema_version` `1`, checks `database`, `dump_object`,
   and `restore_point` against the selected object, and verifies the encrypted
@@ -2169,11 +2169,12 @@ these guarded commands through the ordinary app one-offs during a restore.
 
    When no `pg_stat_statements`/`aihub_monitoring` entries need filtering,
    stream the custom-format dump directly over SSH into `pg_restore` reading
-   stdin:
+   stdin (use `--exit-on-error` so restore stops on the first failure; a
+   non-zero exit means dropping `aihub_restore` and starting again):
 
    ```sh
    ssh -T <user>@<host> \
-     'sudo -n docker exec -i aihub-production-aihub-postgres-1 pg_restore --no-owner --no-acl --role=aihub_production_owner -d aihub_restore' \
+     'sudo -n docker exec -i aihub-production-aihub-postgres-1 pg_restore --exit-on-error --no-owner --no-acl --role=aihub_production_owner -d aihub_restore' \
      <"$work_dir/backup.dump"
    ```
 
@@ -2182,17 +2183,24 @@ these guarded commands through the ordinary app one-offs during a restore.
    and every `aihub_monitoring` entry), run `pg_restore -l` and
    `pg_restore -L ... -f -` on the **workstation** (`-L` requires a seekable
    file, so filtering happens locally) and stream the resulting SQL over SSH
-   into `psql` inside the database container:
+   into `psql` inside the database container. Run the block with
+   `set -euo pipefail` and `--single-transaction` so a truncated `pg_restore`
+   stream cannot leave `psql` exiting `0` with a partial database; a non-zero
+   exit on either side of the pipe means dropping `aihub_restore` and starting
+   again:
 
    ```sh
-   pg_restore -l "$work_dir/backup.dump" >"$work_dir/toc.txt"
-   grep -v 'EXTENSION pg_stat_statements' "$work_dir/toc.txt" \
-     | grep -v 'aihub_monitoring' >"$work_dir/toc.filtered"
-   {
-     printf 'SET ROLE aihub_production_owner;\n'
-     pg_restore --no-owner --no-acl -L "$work_dir/toc.filtered" -f - "$work_dir/backup.dump"
-   } | ssh -T <user>@<host> \
-     'sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -U postgres -d aihub_restore -v ON_ERROR_STOP=1'
+   (
+     set -euo pipefail
+     pg_restore -l "$work_dir/backup.dump" >"$work_dir/toc.txt"
+     grep -v 'EXTENSION pg_stat_statements' "$work_dir/toc.txt" \
+       | grep -v 'aihub_monitoring' >"$work_dir/toc.filtered"
+     {
+       printf 'SET ROLE aihub_production_owner;\n'
+       pg_restore --no-owner --no-acl -L "$work_dir/toc.filtered" -f - "$work_dir/backup.dump"
+     } | ssh -T <user>@<host> \
+       'sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -U postgres -d aihub_restore -v ON_ERROR_STOP=1 --single-transaction'
+   )
    ```
 
    Replace `aihub-production-aihub-postgres-1` with the host's

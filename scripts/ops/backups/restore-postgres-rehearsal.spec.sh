@@ -180,7 +180,14 @@ case "$cmd" in
         exit 0
         ;;
       psql)
-        cat >/dev/null
+        received_sql="$(cat)"
+        expected_snapshot="$(cat -- "$SNAPSHOT_SQL_PATH")"
+        if [[ "$received_sql" != *"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"* ||
+          "$received_sql" != *"$expected_snapshot"* ||
+          "$received_sql" != *"ROLLBACK;"* ]]; then
+          echo 'psql stub did not receive backup-snapshot.sql on stdin' >&2
+          exit 91
+        fi
         cat -- "$FAKE_ACTUAL_SNAPSHOT"
         ;;
       *) exit 9 ;;
@@ -274,6 +281,7 @@ run_rehearsal() { # [env vars...] db tier
     FAKE_PLAIN_DIR="$state_dir/plain.dir" \
     FAKE_REMOVED_CONTAINERS="$state_dir/removed.containers" \
     FAKE_ACTUAL_SNAPSHOT="$state_dir/actual.out" \
+    SNAPSHOT_SQL_PATH="$repository_root/scripts/ops/backups/backup-snapshot.sql" \
     FAKE_RESTORE_STARTED="$state_dir/restore.started" \
     FAKE_ROW_SENTINEL="$row_sentinel" \
     REAL_STAT="$real_stat" \
@@ -385,14 +393,16 @@ reset_state
 run_expect_fail 1 bash "$script" aihub random-daily
 assert_contains "$log_file" 'reason=no_dump'
 
-# 5. Missing manifest fails manifest_missing; a newer orphan dump does not block
-# selecting an older complete pair.
-# Would fail if complete_dump_pairs accepted unpaired dumps or missing manifest logged no_dump.
+# 5. Dumps without a matching manifest fail reason=no_dump with
+# detail=manifest_missing; a newer orphan dump does not block selecting an
+# older complete pair.
+# Would fail if complete_dump_pairs accepted unpaired dumps or missing manifest
+# omitted reason=no_dump or detail=manifest_missing.
 reset_state
 mkdir -p "$bucket/hourly/aihub"
 printf 'age-encrypted:orphan\n' >"$bucket/hourly/aihub/aihub-$(stamp_ago 60).dump.age"
 run_expect_fail 1 bash "$script" aihub hourly
-assert_contains "$log_file" 'reason=manifest_missing'
+assert_contains "$log_file" 'reason=no_dump detail=manifest_missing'
 
 complete_stamp="$(stamp_ago 300)"
 write_pair hourly aihub "$complete_stamp"
@@ -520,6 +530,7 @@ rm -f -- "$state_dir/restore.started" "$state_dir/plain.dir" "$state_dir/contain
   export FAKE_POSTGRES_IMAGE="$state_dir/postgres.image" FAKE_POSTGRES_RUN_ARGS="$state_dir/postgres.args"
   export FAKE_PLAIN_DIR="$state_dir/plain.dir" FAKE_REMOVED_CONTAINERS="$state_dir/removed.containers"
   export FAKE_ACTUAL_SNAPSHOT="$state_dir/actual.out" FAKE_RESTORE_STARTED="$state_dir/restore.started"
+  export SNAPSHOT_SQL_PATH="$repository_root/scripts/ops/backups/backup-snapshot.sql"
   export FAKE_RESTORE_SLEEP=15 FAKE_ROW_SENTINEL="$row_sentinel"
   export REAL_STAT="$real_stat"
   exec bash "$script" aihub hourly <<<"$key_sentinel"
@@ -531,10 +542,12 @@ plain_path="$(<"$state_dir/plain.dir")"
 container_name="$(<"$state_dir/container.name")"
 [[ -f "$plain_path/backup.dump" ]] || fail_test 'expected plaintext dump to exist during restore'
 kill -TERM "$rehearsal_pid"
+trap - ERR
 set +e
 wait "$rehearsal_pid"
 term_rc=$?
 set -e
+trap 'printf "Restore rehearsal spec failed at line %s\n" "$LINENO" >&2' ERR
 assert_eq "$term_rc" 143 'TERM did not terminate rehearsal with 143'
 [[ ! -e "$plain_path" ]] || fail_test "TERM left plaintext directory behind: $plain_path"
 assert_contains "$state_dir/removed.containers" "$container_name"
