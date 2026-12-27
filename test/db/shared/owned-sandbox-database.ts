@@ -64,6 +64,11 @@ export async function createOwnedSandboxDatabase(
     const closeConnections = async () => {
       const current = pool;
       pool = undefined;
+      // pg-pool resolves end() before its sockets close, so the forced drop can
+      // still terminate a leaving backend; only that error is expected here.
+      current?.on('error', (error: Error & { code?: string }) => {
+        if (error.code !== '57P01') throw error;
+      });
       await current?.end();
     };
     const reopen = () => {
