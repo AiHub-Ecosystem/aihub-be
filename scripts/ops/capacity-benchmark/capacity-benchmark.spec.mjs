@@ -12,6 +12,7 @@ import {
 import { runProcess } from './runner/capacity-benchmark-process.mjs';
 import {
   adaptiveConcurrencyChecks,
+  appMetricsAreQuiet,
   appendStreamingMarkerChunk,
   authAndGradingWorkload,
   contentionJobsFitLoadWindow,
@@ -119,6 +120,13 @@ await test('sums queued requests across every downstream pool origin', () => {
     10,
   );
   assert.equal(parseDownstreamQueued(''), 0);
+});
+
+await test('treats missing pressure and queue metrics as quiet', () => {
+  assert.equal(appMetricsAreQuiet([], []), true);
+  assert.equal(appMetricsAreQuiet([0, 0], []), true);
+  assert.equal(appMetricsAreQuiet([1], []), false);
+  assert.equal(appMetricsAreQuiet([], [1]), false);
 });
 
 await test('reports nearest-rank p95 for in-process contention probes', () => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   adaptiveConcurrencyChecks,
+  appMetricsAreQuiet,
   appendStreamingMarkerChunk,
   contentionJobsFitLoadWindow,
   goodputCountsBySecond,
@@ -1005,6 +1006,7 @@ async function waitForHealthyApp() {
  */
 async function waitForQuietApp(containerId) {
   const script = `
+    const appMetricsAreQuiet = ${appMetricsAreQuiet.toString()};
     const values = (text, name) => text.split('\\n')
       .filter((line) => line.startsWith(name + '{') || line.startsWith(name + ' '))
       .map((line) => Number(line.slice(line.lastIndexOf(' ') + 1)));
@@ -1014,7 +1016,7 @@ async function waitForQuietApp(containerId) {
         const text = await (await fetch('http://127.0.0.1:3000/metrics')).text();
         const pressure = values(text, 'aihub_process_pressure_active');
         const queued = values(text, 'aihub_downstream_pool_queued');
-        if (pressure.length > 0 && [...pressure, ...queued].every((value) => value === 0)) return;
+        if (appMetricsAreQuiet(pressure, queued)) return;
         if (Date.now() > deadline) {
           throw new Error('AIHUB did not go quiet: pressure ' + pressure + ', queued ' + queued);
         }
