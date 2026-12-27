@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import { Controller, Get, Inject, Query, Req, Res } from '@nestjs/common';
 import type { Static } from '@sinclair/typebox';
@@ -21,6 +23,9 @@ import {
   WRITING_EMBED_CONFIG_REPOSITORY,
   type WritingEmbedConfigRepositoryPort,
 } from '@/modules/writing/grading/application/writing-embed-config.port';
+
+export const WRITING_EMBED_ENTRY_PATH = '/embed/writing-micro/v1';
+export const WRITING_EMBED_WILDCARD_PATH = `${WRITING_EMBED_ENTRY_PATH}/*`;
 
 type WritingEmbedEntryQuery = Static<typeof WritingEmbedEntryQuerySchema>;
 
@@ -48,33 +53,37 @@ function contentTypeFor(key: string, stored: string | undefined): string {
   );
 }
 
-function bundleKey(path: string | string[]): string | undefined {
-  const key = (Array.isArray(path) ? path.join('/') : path).replace(
-    /^\/+|\/+$/g,
-    '',
-  );
+function toReplyBody(body: Uint8Array | Readable): Buffer | Readable {
+  if (body instanceof Uint8Array && !Buffer.isBuffer(body)) {
+    return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  }
+  return body;
+}
+
+export function writingEmbedBundleKeyFromPath(
+  pathname: string,
+): string | undefined {
+  const key = pathname
+    .replace(`${WRITING_EMBED_ENTRY_PATH}/`, '')
+    .replace(/^\/+|\/+$/g, '');
   if (key.length === 0) return undefined;
-  const segments = key.split('/');
-  const decoded = segments.map((segment) => {
+  const decoded = key.split('/').map((segment) => {
     try {
       return decodeURIComponent(segment);
     } catch {
       return segment;
     }
   });
-  if (
-    decoded.some(
-      (segment) =>
-        segment.length === 0 ||
-        segment === '.' ||
-        segment === '..' ||
-        segment.includes('/') ||
-        segment.includes('\\'),
-    )
-  ) {
-    return undefined;
-  }
-  return decoded.join('/');
+  return decoded.some(
+    (segment) =>
+      segment.length === 0 ||
+      segment === '.' ||
+      segment === '..' ||
+      segment.includes('/') ||
+      segment.includes('\\'),
+  )
+    ? undefined
+    : decoded.join('/');
 }
 
 /**
@@ -97,7 +106,7 @@ export class WritingEmbedController {
     private readonly sessions: WritingEmbedSessions,
   ) {}
 
-  @Get('embed/writing-micro/v1')
+  @Get(WRITING_EMBED_ENTRY_PATH.slice(1))
   async entry(
     @Req() request: AuthenticatedRequest,
     @Res() reply: FastifyReply,
@@ -156,16 +165,16 @@ export class WritingEmbedController {
         'Cache-Control',
         sessionMode ? 'no-store, no-transform' : 'no-store',
       )
-      .send(object.body);
+      .send(toReplyBody(object.body));
   }
 
-  @Get('embed/writing-micro/v1/*')
+  @Get(WRITING_EMBED_WILDCARD_PATH.slice(1))
   async asset(
     @Req() request: AuthenticatedRequest,
     @Res() reply: FastifyReply,
   ): Promise<void> {
     const rawPath = request.raw.url?.split('?')[0] ?? '';
-    const key = bundleKey(rawPath.replace('/embed/writing-micro/v1/', ''));
+    const key = writingEmbedBundleKeyFromPath(rawPath);
     if (key === undefined) {
       // The documented entry URL ends in a slash; that path lands here with
       // an empty key, so serve the entry instead of denying it.
@@ -192,7 +201,7 @@ export class WritingEmbedController {
       .status(200)
       .header('Content-Type', contentTypeFor(key, object.contentType))
       .header('Cache-Control', IMMUTABLE_CACHE)
-      .send(object.body);
+      .send(toReplyBody(object.body));
   }
 
   private environmentOf(

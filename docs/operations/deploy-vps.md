@@ -621,7 +621,12 @@ versioned assets are served with `Cache-Control: public, max-age=31536000, immut
 a version in Sandbox first, set `AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION` and
 leave the shared pin alone. After Sandbox acceptance, move the shared pin to that
 version and empty the Sandbox one, so Sandbox follows Production again. A changed
-pin applies when the app container is recreated.
+pin applies when the app container is recreated. Each process caches immutable
+bundle files (including `index.html`, up to 4 MiB per cached file, 64 files, and
+16 MiB total) in memory after the first read and limits `/embed/` requests to 8
+active plus 392 queued for at most 7 s before answering retryable
+`503 SERVICE_OVERLOADED` with `Retry-After`; the 400 in-flight capacity matches
+nginx's `/embed/` `limit_conn 400` (ADR-0283 decision 19).
 
 #### Rolling back the bundle
 

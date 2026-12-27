@@ -34,6 +34,7 @@ import {
 } from '@/modules/metering/public/metering-finalizer';
 import { WritingEmbedSessionGrades } from '@/modules/writing/grading/application/embed-session/writing-embed-session-grades';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
+import { releaseWritingEmbedPermit } from '@/modules/writing/grading/presentation/embed-session/writing-embed-concurrency-gate';
 import { WritingEmbedSessionGuard } from '@/modules/writing/grading/presentation/writing-embed-session.guard';
 
 const STORED_GRADE = 'writing.practiceExercises.grades.create' as const;
@@ -99,18 +100,31 @@ export class WritingEmbedSessionGradeController {
           questionNo: gradeBody.question_no,
           userAnswer: gradeBody.user_answer,
         },
-        async (scopedKey, dispatchInput, resultHooks) =>
-          this.gradedRequest.execute(
+        async (scopedKey, dispatchInput, resultHooks) => {
+          const gatedResultHooks = {
+            ...resultHooks,
+            beforeDispatch: async () => {
+              try {
+                return resultHooks.beforeDispatch === undefined
+                  ? async () => undefined
+                  : await resultHooks.beforeDispatch();
+              } finally {
+                releaseWritingEmbedPermit(request.raw);
+              }
+            },
+          };
+          return await this.gradedRequest.execute(
             createGradedPipelineContext(
               request,
               reply,
               STORED_GRADE,
               () => ({ input: dispatchInput }),
               undefined,
-              () => resultHooks,
+              () => gatedResultHooks,
               { idempotencyKey: scopedKey },
             ),
-          ),
+          );
+        },
       );
       await completeGradedResponse({
         request,
@@ -132,6 +146,7 @@ export class WritingEmbedSessionGradeController {
         meta: { request_id: String(request.id) },
       };
     } finally {
+      releaseWritingEmbedPermit(request.raw);
       await completeGradedPipelineResponse(result);
     }
   }
