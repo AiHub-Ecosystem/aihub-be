@@ -2101,6 +2101,7 @@ history later.
   src="<iframe_url>"
   title="Writing practice"
   referrerpolicy="no-referrer"
+  style="width: 100%; height: 900px; border: 0"
 ></iframe>
 ```
 
@@ -2109,6 +2110,9 @@ history later.
   fragment holds the bearer token and stays in place so reloading the frame
   reopens the exercise.
 - `title` (recommended): accessible label for screen readers.
+- `style` (recommended): give the frame a size, because browsers default to
+  300 by 150 pixels. The content scrolls inside a fixed height. To fit the
+  content instead, listen for the iframe's [`resize` message](#messages).
 - `referrerpolicy="no-referrer"` (optional): keeps your page path and query out
   of the `Referer` header.
 - No `allow` permissions are needed (the iframe does not use camera,
