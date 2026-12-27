@@ -169,5 +169,15 @@
       "the `response_ids` request property's maxItems was set to `512`",
       "removed `subschema #1, subschema #2` from the request body `anyOf` list"
     ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.39.0",
+    "candidateVersion": "2.40.0",
+    "decision": "docs/adr/0283-writing-embed-sessions-let-the-iframe-call-aihub.md",
+    "changes": [
+      "removed the request property `exercise_id`",
+      "removed the request property `parent_origin`"
+    ]
   }
 ]

@@ -9,6 +9,7 @@ import {
   type RateLimitRequest,
 } from '@/modules/gateway/admission/application/rate-limiter.port';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
+import { GRADED_PIPELINE_ENGINE } from '@/modules/gateway/public/graded-pipeline';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
@@ -29,7 +30,10 @@ import { ListWritingPracticeAttempts } from '@/modules/writing/grading/applicati
 import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
 import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
-import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import {
+  WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+  WritingPracticeExerciseSnapshots,
+} from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingEmbedConfig } from '@/modules/writing/grading/domain/writing-embed-config';
 import { CreateWritingEmbedSessionController } from '@/modules/writing/grading/presentation/create-writing-embed-session.controller';
 import { WritingEmbedSessionController } from '@/modules/writing/grading/presentation/writing-embed-session.controller';
@@ -215,9 +219,23 @@ describe('Writing embed session route and guard', () => {
         expires_at: session.expiresAt.toISOString(),
       })),
     };
+    const rateLimiter = {
+      consume: jest.fn(async () => ({
+        allowed: true,
+        standing: { limit: key.rateLimitRpm, remaining: 99, resetInMs: 1_000 },
+      })),
+    };
     const moduleBuilder = Test.createTestingModule({
       controllers: [CreateWritingEmbedSessionController],
-      providers: [{ provide: WritingEmbedSessions, useValue: service }],
+      providers: [
+        { provide: WritingEmbedSessions, useValue: service },
+        { provide: GRADED_PIPELINE_ENGINE, useValue: { execute: jest.fn() } },
+        {
+          provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+          useValue: { hooksFor: jest.fn() },
+        },
+        { provide: RATE_LIMITER, useValue: rateLimiter },
+      ],
     })
       .overrideGuard(ApiKeyGuard)
       .useValue(apiKeyGuard)
@@ -299,6 +317,11 @@ describe('Writing embed session route and guard', () => {
       ],
       providers: [
         { provide: WritingEmbedSessions, useValue: service },
+        { provide: GRADED_PIPELINE_ENGINE, useValue: { execute: jest.fn() } },
+        {
+          provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+          useValue: { hooksFor: jest.fn() },
+        },
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
         { provide: API_KEY_AUTHENTICATOR, useValue: authenticator },
         {
@@ -839,6 +862,11 @@ describe('Writing embed session route and guard', () => {
       controllers: [WritingEmbedSessionController],
       providers: [
         { provide: WritingEmbedSessions, useValue: service },
+        { provide: GRADED_PIPELINE_ENGINE, useValue: { execute: jest.fn() } },
+        {
+          provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+          useValue: { hooksFor: jest.fn() },
+        },
         { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
         {
           provide: API_KEY_AUTHENTICATOR,

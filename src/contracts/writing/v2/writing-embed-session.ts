@@ -1,12 +1,36 @@
 import { type Static, Type } from '@sinclair/typebox';
+import { CreatePracticeSessionExerciseRequestSchema } from './exercises';
 
-export const CreateWritingEmbedSessionRequestSchema = Type.Object(
-  {
-    exercise_id: Type.String({ minLength: 1, maxLength: 64 }),
-    parent_origin: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
-  },
-  { additionalProperties: false },
+const { topic, writing_task, criterion, error_code, reference } =
+  CreatePracticeSessionExerciseRequestSchema.properties;
+
+const ParentOriginSchema = Type.Optional(
+  Type.String({ minLength: 1, maxLength: 512 }),
 );
+
+export const CreateWritingEmbedSessionRequestSchema = Type.Union([
+  Type.Object(
+    {
+      exercise_id: Type.String({ minLength: 1, maxLength: 64 }),
+      parent_origin: ParentOriginSchema,
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      topic,
+      writing_task,
+      criterion,
+      error_code,
+      reference,
+      parent_origin: ParentOriginSchema,
+    },
+    { additionalProperties: false },
+  ),
+]);
+export type CreateWritingEmbedSessionRequest = Static<
+  typeof CreateWritingEmbedSessionRequestSchema
+>;
 
 export const WritingEmbedSessionResponseEnvelopeSchema = Type.Object(
   {

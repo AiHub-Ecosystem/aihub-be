@@ -33,6 +33,38 @@ export interface WritingEmbedSessionRuntime {
   readonly enabled: boolean;
 }
 
+export interface WritingEmbedSessionTarget {
+  readonly embedId: string;
+  readonly parentOrigin: string;
+}
+
+export interface WritingEmbedSessionCreated {
+  readonly iframe_url: string;
+  readonly exercise_id: string;
+  readonly expires_at: string;
+}
+
+/**
+ * Shared objective-only refusal for both embed-session creation forms (#2595).
+ * Remove this check when #2596 enables short_writing and long_writing sessions.
+ */
+export function assertEmbedSessionExerciseTypeSupported(
+  type: unknown,
+  exerciseId?: string,
+): void {
+  if (!isObjectiveExerciseType(type)) {
+    throw new AppError({
+      code: 'INVALID_REQUEST',
+      message:
+        'Writing embed sessions currently support objective exercises only',
+      retryable: false,
+      ...(exerciseId === undefined
+        ? {}
+        : { details: { exercise_id: exerciseId } }),
+    });
+  }
+}
+
 export class WritingEmbedSessions {
   constructor(
     private readonly configs: WritingEmbedConfigRepositoryPort,
@@ -48,23 +80,33 @@ export class WritingEmbedSessions {
     readonly apiKeyHash: string;
     readonly exerciseId: string;
     readonly parentOrigin?: string;
-  }): Promise<{ iframe_url: string; exercise_id: string; expires_at: string }> {
+  }): Promise<WritingEmbedSessionCreated> {
     this.requireEnabled();
     const exercise = await this.snapshots.get(input.owner, input.exerciseId);
-    if (!isObjectiveExerciseType(exercise.meta.type)) {
-      throw new AppError({
-        code: 'INVALID_REQUEST',
-        message:
-          'Writing embed sessions currently support objective exercises only',
-        retryable: false,
-      });
-    }
-    const environment = input.owner.environment;
+    assertEmbedSessionExerciseTypeSupported(
+      exercise.meta.type,
+      input.exerciseId,
+    );
+    const target = await this.prepareCreate(input.owner, input.parentOrigin);
+    return await this.issueSession({
+      owner: input.owner,
+      apiKeyHash: input.apiKeyHash,
+      exerciseId: input.exerciseId,
+      target,
+    });
+  }
+
+  async prepareCreate(
+    owner: WritingPracticeExerciseOwner,
+    parentOrigin?: string,
+  ): Promise<WritingEmbedSessionTarget> {
+    this.requireEnabled();
+    const environment = owner.environment;
     const config = isWritingEmbedEnvironment(environment)
-      ? await this.configs.findConfig(input.owner.organizationId, environment)
+      ? await this.configs.findConfig(owner.organizationId, environment)
       : undefined;
     const parent =
-      input.parentOrigin ??
+      parentOrigin ??
       (config?.origins.length === 1 ? config.origins[0] : undefined);
     if (
       config === undefined ||
@@ -77,14 +119,42 @@ export class WritingEmbedSessions {
         'writing-embed-parent-origin',
       );
     }
+    return { embedId: config.embedId, parentOrigin: parent };
+  }
+
+  async issueForExercise(input: {
+    readonly owner: WritingPracticeExerciseOwner;
+    readonly apiKeyHash: string;
+    readonly exerciseId: string;
+    readonly exerciseType: unknown;
+    readonly target: WritingEmbedSessionTarget;
+  }): Promise<WritingEmbedSessionCreated> {
+    assertEmbedSessionExerciseTypeSupported(
+      input.exerciseType,
+      input.exerciseId,
+    );
+    return await this.issueSession({
+      owner: input.owner,
+      apiKeyHash: input.apiKeyHash,
+      exerciseId: input.exerciseId,
+      target: input.target,
+    });
+  }
+
+  private async issueSession(input: {
+    readonly owner: WritingPracticeExerciseOwner;
+    readonly apiKeyHash: string;
+    readonly exerciseId: string;
+    readonly target: WritingEmbedSessionTarget;
+  }): Promise<WritingEmbedSessionCreated> {
     const issued = issuer.issue(new Date());
     await this.sessions.insert({
       ...input.owner,
       tokenHash: issued.hash,
       apiKeyHash: input.apiKeyHash,
       exerciseId: input.exerciseId,
-      embedId: config.embedId,
-      parentOrigin: parent,
+      embedId: input.target.embedId,
+      parentOrigin: input.target.parentOrigin,
       expiresAt: issued.expiresAt,
     });
     const host = PUBLIC_API_SERVERS.find(
@@ -95,8 +165,8 @@ export class WritingEmbedSessions {
         'Writing embed session environment has no public host',
       );
     const url = new URL(`https://${host}/embed/writing-micro/v1/`);
-    url.searchParams.set('e', config.embedId);
-    url.searchParams.set('parent', parent);
+    url.searchParams.set('e', input.target.embedId);
+    url.searchParams.set('parent', input.target.parentOrigin);
     url.searchParams.set('mode', 'session');
     url.hash = `token=${issued.raw}`;
     return {

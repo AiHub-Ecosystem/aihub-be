@@ -203,6 +203,12 @@
       "path": "src/cli/clients/writing/writing-privacy-erasure-client.ts",
       "fingerprint": "5f409b5b2a3d469a:1",
       "reason": "Intended operator-configured provider call: the Writing URL and token come from deployment configuration, never from learner data, and the client logs neither."
+    },
+    {
+      "ruleId": "js/insufficient-password-hash",
+      "path": "src/modules/writing/grading/application/embed-session/writing-embed-session-uuid.ts",
+      "fingerprint": "527996421b1aaf46:1",
+      "reason": "Derives a deterministic practice-session identifier from the owner tuple, Idempotency-Key and validated request inputs (ADR-0283 decision 2); no password, API key or token reaches it, and the digest is not a stored or compared secret."
     }
   ]
 }

@@ -21,9 +21,9 @@ export const WRITING_EMBED_SESSION_PUBLIC_ROUTES = {
       description: 'The response contains a short-lived bearer token.',
     },
     openApi: {
-      summary: 'Open a retained Writing exercise in an embed session',
+      summary: 'Open a Writing exercise in an embed session',
       description:
-        'Sandbox-only for the initial rollout. Requires an API key with `writing.exercise` and a registered parent origin. Embed sessions are disabled by default per tier; a disabled tier returns `403 FORBIDDEN`. Repeating this call for the same retained exercise is safe and returns that exercise ID with a new iframe URL and token.',
+        'Sandbox-only for the initial rollout. Requires an API key with `writing.exercise` and a registered parent origin. Embed sessions are disabled by default per tier; a disabled tier returns `403 FORBIDDEN`. Accepts either an owned retained `exercise_id` or new-exercise inputs (`topic`, `writing_task`, `criterion`, `error_code`, and optional `reference`), never both. `Idempotency-Key` is required for the new-exercise form and optional for the `exercise_id` form; repeating the same call returns the same `exercise_id` with a new iframe URL and token without spending additional quota, including after the previous token expired. `reference.image_url` must use the AIHUB chart host (`https://s3.wispace.app`). Until objective-only restrictions are lifted, a generated `short_writing` or `long_writing` exercise is retained and metered (`billableRequests: 0`, outcome `client_error`) but refused with `400 INVALID_REQUEST` and `details.exercise_id`.',
       successDescription:
         'A short-lived iframe URL, retained exercise ID, and fixed expiration time.',
     },
@@ -34,10 +34,11 @@ export const WRITING_EMBED_SESSION_PUBLIC_ROUTES = {
     organizationResolution: 'caller',
     successStatus: 201,
     publishedIdentityScope: 'user',
-    idempotency: 'none',
+    idempotency: 'optional',
     requestSchema: CreateWritingEmbedSessionRequestSchema,
     responseSchema: WritingEmbedSessionResponseEnvelopeSchema,
-    errorStatuses: [400, 401, 403, 404, 429, 500, 503],
+    errorStatuses: [400, 401, 403, 404, 409, 429, 500, 502, 503, 504],
+    timeoutMs: 45_000,
   },
 } as const;
 

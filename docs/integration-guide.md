@@ -1931,7 +1931,16 @@ operator command, at most 20 origins). Learners open
 the entry is served only when `parent` exactly matches a registered origin
 for that configuration, and any other case returns `404`. In the relay mode,
 the browser never calls AIHUB directly: messages relay through your backend,
-which holds the API key and calls the routes above.
+which holds the API key and calls the routes above. In session mode (Sandbox
+only for the initial rollout, off by default), call
+`POST /v2/ielts/writing/embed-sessions` with either a retained `exercise_id` or
+new-exercise inputs (`topic`, `writing_task`, `criterion`, `error_code`, and
+optional `reference` with `image_url` limited to `https://s3.wispace.app`) and
+an `Idempotency-Key` (required for new exercises, optional for `exercise_id`);
+because the provider chooses the exercise type and AIHUB cannot limit it, the
+new-exercise form can generate, meter, and retain a `short_writing` or
+`long_writing` exercise whose session is refused until writing grading in the
+iframe ships (#2596), so Production stays off until then.
 
 In Sandbox, creating an iframe session with your API key remains limited to 5
 requests per minute per key. The iframe's exercise-read and attempt-submit
