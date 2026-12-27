@@ -1,7 +1,7 @@
-import process from 'node:process';
 import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { createCliAvatarStorage } from '@/cli/clients/storage/avatar-storage';
+import { userAccountErasureScope } from '@/cli/commands/users/user-account-erasure-scope';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { internalError } from '@/common/errors/app-error';
 import {
@@ -20,10 +20,7 @@ import type {
   UserAccountErasureStatusReader,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
-import {
-  avatarBucketFor,
-  createOperatorAvatarErasure,
-} from '@/modules/avatar/public/avatar-erasure';
+import { createOperatorAvatarErasure } from '@/modules/avatar/public/avatar-erasure';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   eraseAccountInvitations,
@@ -59,30 +56,6 @@ export interface EraseUserAccountCliInput extends ErasureCreationInput {
   readonly userAccountId: string;
   readonly erasureRepository?: EraseUserAccountPort;
   readonly emit?: (line: string) => void;
-}
-
-export function userAccountErasureScope(runtimeScope: string): {
-  runtime_scope: 'production' | 'sandbox';
-  bucket: string;
-} {
-  if (
-    (runtimeScope !== 'production' && runtimeScope !== 'sandbox') ||
-    process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() !== runtimeScope
-  ) {
-    throw internalError(
-      'Account erasure requires a matching explicit runtime scope',
-    );
-  }
-  const bucket = avatarBucketFor(
-    runtimeScope,
-    process.env['SEAWEEDFS_USER_ASSET_BUCKET'],
-  );
-  if (bucket === undefined) {
-    throw internalError(
-      'Account erasure Avatar bucket does not match runtime scope',
-    );
-  }
-  return { runtime_scope: runtimeScope, bucket };
 }
 
 export async function createErasure(input: ErasureCreationInput): Promise<{
