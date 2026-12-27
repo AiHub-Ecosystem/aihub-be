@@ -2,6 +2,7 @@ import { SpeakingV2WorkflowEngine } from '@/modules/speaking/grading/application
 import {
   FOREIGN_RESULT_ID,
   SpeakingV2Harness,
+  expectForeignResultRefused,
   multipartPayload,
   payloadJson,
 } from '../../../../../test/support/speaking/speaking-v2.controller.spec-support';
@@ -78,7 +79,7 @@ describe('Speaking v2 HTTP flow', () => {
       });
 
       it('refuses a result for another resource and records no ownership', async () => {
-        await harness.expectForeignResultRefused(() => read(ownedId));
+        await expectForeignResultRefused(harness, () => read(ownedId));
 
         expect(harness.ownership.holds(kind, FOREIGN_RESULT_ID)).toBe(false);
         expect(harness.meteringFinalized).toEqual([

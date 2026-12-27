@@ -225,31 +225,6 @@ export class SpeakingV2Harness {
     );
   }
 
-  /**
-   * Sends a request while the provider answers for another resource, and
-   * checks that nothing of that result is returned or recorded as owned.
-   */
-  async expectForeignResultRefused(
-    send: () => Promise<SentResponse>,
-  ): Promise<void> {
-    this.resultIdOverride = FOREIGN_RESULT_ID;
-    const record = jest.spyOn(this.ownership, 'record');
-    try {
-      const response = await send();
-
-      expect(response.statusCode).toBe(502);
-      expect(payloadJson(response)).toMatchObject({
-        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
-      });
-      expect(response.payload).not.toContain(FOREIGN_RESULT_ID);
-      expect(response.payload).not.toContain('overall_feedback');
-      expect(this.providerCalls).toBe(1);
-      expect(record).not.toHaveBeenCalled();
-    } finally {
-      record.mockRestore();
-    }
-  }
-
   async init(
     options:
       | { readonly admission?: 'stub' }
@@ -480,5 +455,31 @@ export class SpeakingV2Harness {
     this.ownership.failWrites = false;
     this.meteringFinalized.length = 0;
     this.seedStoredResults();
+  }
+}
+
+/**
+ * Sends a request while the provider answers for another resource, and
+ * checks that nothing of that result is returned or recorded as owned.
+ */
+export async function expectForeignResultRefused(
+  harness: SpeakingV2Harness,
+  send: () => Promise<SentResponse>,
+): Promise<void> {
+  harness.resultIdOverride = FOREIGN_RESULT_ID;
+  const record = jest.spyOn(harness.ownership, 'record');
+  try {
+    const response = await send();
+
+    expect(response.statusCode).toBe(502);
+    expect(payloadJson(response)).toMatchObject({
+      error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+    });
+    expect(response.payload).not.toContain(FOREIGN_RESULT_ID);
+    expect(response.payload).not.toContain('overall_feedback');
+    expect(harness.providerCalls).toBe(1);
+    expect(record).not.toHaveBeenCalled();
+  } finally {
+    record.mockRestore();
   }
 }

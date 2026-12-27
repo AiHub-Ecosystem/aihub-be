@@ -3,6 +3,7 @@ import { SPEAKING_V2_MAX_RESULT_IDS } from '@/contracts/speaking/v2/requests';
 import {
   FOREIGN_RESULT_ID,
   SpeakingV2Harness,
+  expectForeignResultRefused,
   headerOf,
   multipartPayload,
   payloadJson,
@@ -226,7 +227,7 @@ describe('Speaking v2 HTTP flow', () => {
       });
 
       it('refuses a result for another resource and records no ownership', async () => {
-        await harness.expectForeignResultRefused(() => send(payload));
+        await expectForeignResultRefused(harness, () => send(payload));
 
         expect(harness.ownership.holds(kind, FOREIGN_RESULT_ID)).toBe(false);
         expect(harness.ownership.holds(kind, requestedId)).toBe(false);
