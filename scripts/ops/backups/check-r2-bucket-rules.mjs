@@ -349,9 +349,10 @@ async function main() {
     return;
   }
 
-  const expected = JSON.parse(
-    readFileSync(join(process.cwd(), EXPECTED_RULES_PATH), 'utf8'),
-  );
+  const expected =
+    /** @type {{ lifecycle: { rules: readonly unknown[] }, lock: { rules: readonly unknown[] } }} */ (
+      JSON.parse(readFileSync(join(process.cwd(), EXPECTED_RULES_PATH), 'utf8'))
+    );
   const accountId = (process.env['R2_ACCOUNT_ID'] ?? '').trim();
   const bucket = (process.env['R2_BUCKET'] ?? '').trim();
   const token = (process.env['CLOUDFLARE_API_TOKEN'] ?? '').trim();

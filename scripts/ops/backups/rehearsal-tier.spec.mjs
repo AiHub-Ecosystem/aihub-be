@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { selectRehearsalTier } from './rehearsal-tier.mjs';
 
-test('rotates hourly -> daily -> monthly -> random-daily across a year boundary', () => {
+void test('rotates hourly -> daily -> monthly -> random-daily across a year boundary', () => {
   assert.equal(selectRehearsalTier({ now: '2026-12-28T03:37:00Z' }), 'hourly');
   assert.equal(selectRehearsalTier({ now: '2027-01-03T23:59:59Z' }), 'hourly');
   assert.equal(selectRehearsalTier({ now: '2027-01-04T03:37:00Z' }), 'daily');
@@ -15,7 +15,7 @@ test('rotates hourly -> daily -> monthly -> random-daily across a year boundary'
   assert.equal(selectRehearsalTier({ now: '2027-01-25T03:37:00Z' }), 'hourly');
 });
 
-test('wraps consistently for dates before the anchor Monday', () => {
+void test('wraps consistently for dates before the anchor Monday', () => {
   assert.equal(
     selectRehearsalTier({ now: '2026-12-21T03:37:00Z' }),
     'random-daily',
@@ -23,7 +23,7 @@ test('wraps consistently for dates before the anchor Monday', () => {
   assert.equal(selectRehearsalTier({ now: '2026-12-14T03:37:00Z' }), 'monthly');
 });
 
-test('returns an explicit valid tier without consulting the rotation', () => {
+void test('returns an explicit valid tier without consulting the rotation', () => {
   assert.equal(
     selectRehearsalTier({ now: '2026-12-28T03:37:00Z', tier: 'monthly' }),
     'monthly',
@@ -34,7 +34,7 @@ test('returns an explicit valid tier without consulting the rotation', () => {
   );
 });
 
-test('rejects unknown tiers and invalid timestamps', () => {
+void test('rejects unknown tiers and invalid timestamps', () => {
   assert.throws(
     () => selectRehearsalTier({ tier: 'quarterly' }),
     /Invalid rehearsal tier/,

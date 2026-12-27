@@ -10,9 +10,10 @@ import {
 } from './check-r2-bucket-rules.mjs';
 
 const TOKEN = 'cf-secret-token-sentinel';
-const expected = JSON.parse(
-  readFileSync(join(process.cwd(), EXPECTED_RULES_PATH), 'utf8'),
-);
+const expected =
+  /** @type {{ lifecycle: { rules: readonly unknown[] }, lock: { rules: readonly unknown[] } }} */ (
+    JSON.parse(readFileSync(join(process.cwd(), EXPECTED_RULES_PATH), 'utf8'))
+  );
 
 // Fixtures built from the live Cloudflare CLI shapes recorded in #2454.
 const liveLifecycle = [
@@ -98,7 +99,7 @@ function makeOkFetch(lifecycleRules, lockRules) {
   };
 }
 
-test('accepts equal rules and reordered rules regardless of rule id', async () => {
+void test('accepts equal rules and reordered rules regardless of rule id', async () => {
   assert.deepEqual(
     compareBucketRules(expected, {
       lifecycle: liveLifecycle,
@@ -123,7 +124,7 @@ test('accepts equal rules and reordered rules regardless of rule id', async () =
   assert.deepEqual(reordered, { ok: true, reason: 'ok', problems: [] });
 });
 
-test('fails on missing lock rules (including today with only lock-journal)', () => {
+void test('fails on missing lock rules (including today with only lock-journal)', () => {
   const problems = compareBucketRules(expected, {
     lifecycle: liveLifecycle,
     lock: [liveLocks[3]],
@@ -135,7 +136,7 @@ test('fails on missing lock rules (including today with only lock-journal)', () 
   ]);
 });
 
-test('fails on a disabled rule', () => {
+void test('fails on a disabled rule', () => {
   const problems = compareBucketRules(expected, {
     lifecycle: liveLifecycle.map((rule) =>
       rule.id === 'expire-daily' ? { ...rule, enabled: false } : rule,
@@ -147,7 +148,7 @@ test('fails on a disabled rule', () => {
   ]);
 });
 
-test('fails on a changed retention age', () => {
+void test('fails on a changed retention age', () => {
   const problems = compareBucketRules(expected, {
     lifecycle: liveLifecycle,
     lock: liveLocks.map((rule) =>
@@ -160,7 +161,7 @@ test('fails on a changed retention age', () => {
   assert.match(problems[0] ?? '', /lock: different rule lock:journal\//);
 });
 
-test('fails on an extra rule', () => {
+void test('fails on an extra rule', () => {
   const problems = compareBucketRules(expected, {
     lifecycle: [
       ...liveLifecycle,
@@ -176,7 +177,7 @@ test('fails on an extra rule', () => {
   assert.deepEqual(problems, ['lifecycle: extra rule lifecycle:delete:tmp/']);
 });
 
-test('reports API errors as reason=api_error without leaking the token', async () => {
+void test('reports API errors as reason=api_error without leaking the token', async () => {
   const httpError = await checkBucketRules({
     expected,
     accountId: 'acct',
@@ -212,7 +213,7 @@ test('reports API errors as reason=api_error without leaking the token', async (
   assert.equal(envelopeError.problems.join(' ').includes(TOKEN), false);
 });
 
-test('reports request timeout as reason=timeout without leaking the token', async () => {
+void test('reports request timeout as reason=timeout without leaking the token', async () => {
   const outcome = await checkBucketRules({
     expected,
     accountId: 'acct',
@@ -231,7 +232,7 @@ test('reports request timeout as reason=timeout without leaking the token', asyn
   assert.equal(outcome.problems.join(' ').includes(TOKEN), false);
 });
 
-test('reports response body timeout during json() as reason=timeout', async () => {
+void test('reports response body timeout during json() as reason=timeout', async () => {
   const outcome = await checkBucketRules({
     expected,
     accountId: 'acct',
