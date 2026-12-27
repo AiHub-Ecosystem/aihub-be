@@ -37,7 +37,7 @@ modes, onboarding, request formats, retries, and error codes.
 
 ## Local Development
 
-Use Node.js 22.22.3 or newer and Bun 1.4. The full local setup, environment
+Use Node.js 22.22.3 or newer and Bun 1.5. The full local setup, environment
 configuration, and demo requests are in the [local demo guide](docs/local-demo.md).
 
 ```bash

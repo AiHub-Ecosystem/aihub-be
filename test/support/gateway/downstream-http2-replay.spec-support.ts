@@ -36,6 +36,11 @@ export function createHttp2Harness(actions: readonly AttemptAction[]) {
   const executions: string[] = [];
   const protocols: string[] = [];
   const sessions: Http2Session[] = [];
+  // `goaway-below` is used up when its session opens. HTTP/2 lets a server
+  // ignore the streams it excluded, and runtimes differ on whether they emit
+  // them, so those streams are never counted as attempts.
+  const excludingSessions = new Set<Http2Session | undefined>();
+  let nextAction = 0;
   let goawayCount = 0;
   const streamWaiters: Array<{ count: number; resolve: () => void }> = [];
   const goawayResponses: Array<{
@@ -54,26 +59,28 @@ export function createHttp2Harness(actions: readonly AttemptAction[]) {
   server.on('session', (session) => {
     sessions.push(session);
     session.on('error', () => undefined);
-    if (actions[attempts.length] === 'goaway-below') {
+    if (actions[nextAction] === 'goaway-below') {
+      nextAction += 1;
       goawayCount += 1;
+      excludingSessions.add(session);
       session.goaway(http2Constants.NGHTTP2_NO_ERROR, 0);
     }
   });
   server.on('stream', (stream, headers) => {
-    const attempt = attempts.length + 1;
-    const action = actions[attempt - 1] ?? 'success';
-    attempts.push(`${headers[':method']} ${headers[':path']}`);
-    streamIds.push(streamIdOf(stream));
-    for (const waiter of streamWaiters.splice(0)) {
-      if (attempt >= waiter.count) waiter.resolve();
-      else streamWaiters.push(waiter);
-    }
-
     stream.on('error', () => undefined);
-    if (action === 'goaway-below') {
+    if (excludingSessions.has(stream.session)) {
       stream.resume();
       return;
     }
+    const action = actions[nextAction] ?? 'success';
+    nextAction += 1;
+    attempts.push(`${headers[':method']} ${headers[':path']}`);
+    streamIds.push(streamIdOf(stream));
+    for (const waiter of streamWaiters.splice(0)) {
+      if (attempts.length >= waiter.count) waiter.resolve();
+      else streamWaiters.push(waiter);
+    }
+
     if (action === 'refused') {
       stream.close(http2Constants.NGHTTP2_REFUSED_STREAM);
       return;
@@ -218,7 +225,3 @@ export const retryBudget: DownstreamRetryBudgetPort = {
   recordFirstAttempt: async () => true,
   reserveRetry: async () => 'admitted',
 };
-
-// Bun's HTTP/2 server shim does not deliver REFUSED_STREAM resets to Undici.
-export const describeWithNativeHttp2RefusedStream =
-  process.versions['bun'] === undefined ? describe : describe.skip;
