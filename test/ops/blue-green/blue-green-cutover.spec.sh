@@ -116,3 +116,28 @@ apply_line="$(grep -n '^apply_slots' "$events" | head -n 1 | cut -d: -f1)"
 assert_contains "$events" 'probe_window cutover-smoke-production' "post-cutover public smoke must remain"
 
 printf 'blue-green cutover spec: dependency probe gates apply_slots\n'
+
+# #2205: Production deploy runs both migrations before either cutover.
+eval "$(extract deploy scripts/ops/blue-green/blue-green-host.sh)"
+preflight() { :; }
+capture_running_app_baseline() { :; }
+edge_monitor_start() { :; }
+edge_monitor_stop() { :; }
+probe_all() { :; }
+deploy_tier() { fail 'cutover attempted after migration failure'; }
+sandbox_enabled=true
+migration_stub() {
+  printf '%s\n' "${!#}" >>"$events"
+  [[ "${!#}" != "$failed_service" ]]
+}
+compose=(migration_stub)
+for failed_tier in production sandbox; do
+  reset_scenario
+  failed_service=migrate
+  if [[ "$failed_tier" == sandbox ]]; then failed_service=migrate-sandbox; fi
+  if deploy production >"$test_root/output" 2>&1; then fail 'migration failure must stop deploy'; fi
+  assert_contains "$test_root/output" "$failed_tier migration failed" 'failed migration tier'
+  if [[ "$failed_tier" == production ]]; then
+    assert_lacks "$events" migrate-sandbox 'Sandbox migration must wait for Production success'
+  fi
+done

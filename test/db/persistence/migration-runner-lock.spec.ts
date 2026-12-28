@@ -112,9 +112,18 @@ function environment(databaseUrl: string, waitMs: number): NodeJS.ProcessEnv {
 function startRunner(
   cwd: string,
   databaseUrl: string,
-  options: { readonly waitMs?: number } = {},
+  options: { readonly waitMs?: number; readonly fault?: string } = {},
 ): { result: Promise<RunnerResult> } {
-  const child = spawn(process.execPath, [MIGRATOR_PATH], {
+  const args =
+    options.fault === undefined
+      ? [MIGRATOR_PATH]
+      : [
+          '--require',
+          resolve('test/db/persistence/migration-disconnect.cjs'),
+          MIGRATOR_PATH,
+          options.fault,
+        ];
+  const child = spawn(process.execPath, args, {
     cwd,
     env: environment(databaseUrl, options.waitMs ?? 10_000),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -209,7 +218,7 @@ async function expectProgress(db: Client, complete: boolean) {
   expect(probe.rows.map((row) => row.id)).toEqual(complete ? [1, 2] : [1]);
 }
 
-describe('migration runner whole-run database lock (#951)', () => {
+describe('migration runner serialization and recovery (#951, #2205)', () => {
   it('serializes concurrent runners on a fresh database before schema_migrations bootstrap', async () => {
     await withFreshDatabase(async (databaseUrl, db) => {
       await withMigrationWorkdir(TWO_MIGRATIONS, async (cwd) => {
@@ -350,30 +359,134 @@ describe('migration runner whole-run database lock (#951)', () => {
     });
   });
 
-  it('rolls back a failed SQL migration, releases the lock, and allows retry', async () => {
-    await withFreshDatabase(async (databaseUrl, db) => {
-      await withMigrationWorkdir(
-        {
-          '0001_init': `${TWO_MIGRATIONS['0001_init']} SELECT 1 / 0;`,
-        },
-        async (cwd) => {
-          const failed = await startRunner(cwd, databaseUrl).result;
-          expect(failed.status).toBe(1);
-          expect(failed.stderr).toContain(
-            'Migration failed: 0001_init.sql: division by zero',
+  it.each(['before-commit', 'after-commit'])(
+    'resolves an unconfirmed COMMIT from the ledger on retry: %s',
+    async (fault) => {
+      await withFreshDatabase(async (databaseUrl, db) => {
+        await withMigrationWorkdir(TWO_MIGRATIONS, async (cwd) => {
+          const failed = await startRunner(cwd, databaseUrl, { fault }).result;
+          expectFailure(failed, 'COMMIT');
+          expect(failed.stderr).toContain('commit outcome unknown');
+          expect(failed.stderr).toContain('schema_migrations');
+          expect(failed.stdout).not.toContain('Applied');
+          if (fault === 'before-commit') await expectUnapplied(db);
+          else await expectProgress(db, false);
+
+          const retry = await startRunner(cwd, databaseUrl, { waitMs: 0 })
+            .result;
+          expect(retry.status).toBe(0);
+          expect(retry.stdout.includes('Applied 0001_init.sql')).toBe(
+            fault === 'before-commit',
           );
-          await expectUnapplied(db);
-        },
-      );
+          expect(retry.stdout).toContain('Applied 0002_second.sql');
+          expect(retry.stdout).toContain('Database migration complete');
+          const rows = await db.query(
+            'SELECT id FROM migration_lock_probe ORDER BY id',
+          );
+          expect(rows.rows).toEqual([{ id: 1 }, { id: 2 }]);
+        });
+      });
+    },
+  );
+
+  it.each([
+    ['DDL', '57P01', 'SELECT pg_terminate_backend(pg_backend_pid());'],
+    [
+      'COMMIT',
+      '23505',
+      'CREATE TABLE deferred_probe (id int UNIQUE DEFERRABLE INITIALLY DEFERRED); INSERT INTO deferred_probe VALUES (1), (1);',
+    ],
+    ['DDL', 'P0001', "DO $$ BEGIN RAISE EXCEPTION 'SQL-CANARY'; END $$;"],
+    [
+      'write-ledger',
+      '23514',
+      'ALTER TABLE schema_migrations ADD CONSTRAINT reject_entry CHECK (false);',
+    ],
+  ])(
+    'reports %s failure with SQLSTATE %s without leaking SQL or claiming an unknown commit',
+    async (phase, code, sql) => {
+      await withFreshDatabase(async (databaseUrl, db) => {
+        await withMigrationWorkdir(
+          { '0001_init': TWO_MIGRATIONS['0001_init'] + sql },
+          async (cwd) => {
+            const failed = await startRunner(cwd, databaseUrl).result;
+            expectFailure(failed, phase);
+            expect(failed.stderr).not.toContain('commit outcome unknown');
+            expect(failed.stderr).toContain(`SQLSTATE ${code}`);
+            await expectUnapplied(db);
+          },
+        );
+      });
+    },
+  );
+
+  it('handles an idle session error while waiting for the runner lock', async () => {
+    await withFreshDatabase(async (databaseUrl, db) => {
+      await db.query('SELECT pg_advisory_lock($1, $2)', MIGRATION_LOCK_KEY);
       await withMigrationWorkdir(TWO_MIGRATIONS, async (cwd) => {
-        const retry = await startRunner(cwd, databaseUrl, { waitMs: 0 }).result;
-        expect(retry.status).toBe(0);
-        expect(retry.stdout).toContain('Applied 0001_init.sql');
-        expect(retry.stdout).toContain('Applied 0002_second.sql');
+        const failed = await startRunner(cwd, databaseUrl, {
+          fault: 'idle',
+          waitMs: 1500,
+        }).result;
+        expectFailure(failed, 'lock');
+        expect(failed.stderr).toContain('ECONNRESET');
+        expect(failed.stderr).not.toContain('Another migration run');
       });
     });
   });
+
+  it('fails on close after acknowledged commits without reporting uncertainty', async () => {
+    await withFreshDatabase(async (databaseUrl) => {
+      await withMigrationWorkdir(TWO_MIGRATIONS, async (cwd) => {
+        const failed = await startRunner(cwd, databaseUrl, { fault: 'close' })
+          .result;
+        expectFailure(failed, 'close');
+        expect(failed.stdout).toContain('Applied 0002_second.sql');
+        expect(failed.stderr).not.toContain('commit outcome unknown');
+      });
+    });
+  });
+
+  it.each(['normal', 'rollback'])(
+    'preserves a failed SQL migration, releases the lock, and allows retry: %s',
+    async (fault) => {
+      await withFreshDatabase(async (databaseUrl, db) => {
+        await withMigrationWorkdir(
+          {
+            '0001_init': `${TWO_MIGRATIONS['0001_init']} SELECT 1 / 0;`,
+          },
+          async (cwd) => {
+            const failed = await startRunner(cwd, databaseUrl, { fault })
+              .result;
+            expectFailure(failed, 'DDL');
+            expect(failed.stderr).toContain(
+              'Migration failed: 0001_init.sql: division by zero',
+            );
+            await expectUnapplied(db);
+          },
+        );
+        await withMigrationWorkdir(TWO_MIGRATIONS, async (cwd) => {
+          const retry = await startRunner(cwd, databaseUrl, { waitMs: 0 })
+            .result;
+          expect(retry.status).toBe(0);
+          expect(retry.stdout).toContain('Applied 0001_init.sql');
+          expect(retry.stdout).toContain('Applied 0002_second.sql');
+        });
+      });
+    },
+  );
 });
+
+function expectFailure(result: RunnerResult, phase: string) {
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(`phase=${phase}`);
+  const file = phase === 'lock' || phase === 'close' ? '' : ' 0001_init.sql:';
+  expect(result.stderr).toContain(`Migration failed:${file}`);
+  expect(result.stdout).not.toContain('Database migration complete');
+  expect(result.stderr + result.stdout).not.toMatch(
+    /Unhandled|SQL-CANARY|secret-canary|postgres:\/\/|CREATE TABLE/,
+  );
+}
 
 async function expectUnapplied(db: Client): Promise<void> {
   const result = await db.query<{ count: string; probe: string | null }>(`

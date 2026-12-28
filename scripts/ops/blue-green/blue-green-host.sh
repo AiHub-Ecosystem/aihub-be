@@ -1913,6 +1913,7 @@ resume_production() {
 
 deploy() {
   local tier="${1:-all}"
+  local migration_failure=''
   [[ "$tier" == all || "$tier" == production || "$tier" == sandbox ]] || {
     printf 'deploy tier must be production, sandbox, or all\n' >&2
     return 2
@@ -1926,17 +1927,16 @@ deploy() {
   if [[ "$tier" != sandbox ]]; then
     compose_migrate=("${compose[@]}" --profile migration)
     edge_monitor_start 0 migration
-    migration_status=0
-    "${compose_migrate[@]}" run --pull always --no-deps --rm migrate </dev/null || migration_status=$?
-    if [[ "$sandbox_enabled" == true && "$migration_status" -eq 0 ]]; then
+    "${compose_migrate[@]}" run --pull always --no-deps --rm migrate </dev/null || migration_failure='production migration failed'
+    if [[ "$sandbox_enabled" == true && -z "$migration_failure" ]]; then
       compose_sandbox_migrate=("${compose[@]}" --profile migration)
-      "${compose_sandbox_migrate[@]}" run --pull always --no-deps --rm migrate-sandbox </dev/null || migration_status=$?
+      "${compose_sandbox_migrate[@]}" run --pull always --no-deps --rm migrate-sandbox </dev/null || migration_failure='sandbox migration failed'
     fi
     edge_monitor_stop
-    capture_resources after-migrations || migration_status=1
-    if [[ "$migration_status" -ne 0 ]]; then
+    capture_resources after-migrations || migration_failure="${migration_failure:-resource capture failed after migrations}"
+    if [[ -n "$migration_failure" ]]; then
       capture_resources failed-migration || true
-      printf 'a migration failed\n' >&2
+      printf '%s\n' "$migration_failure" >&2
       return 1
     fi
     if [[ -n "$edge_monitor_failures" ]]; then
