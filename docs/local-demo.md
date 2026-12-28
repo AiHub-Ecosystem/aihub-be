@@ -201,7 +201,8 @@ The script performs all of the following:
 5. Creates a development API key scoped to `writing.grade` and
    `speaking.grade`, recorded with `DEMO_OPERATOR_USERNAME` as the actor.
 6. Appends `DEMO_ORG_ID` and `DEMO_API_KEY` to `.env`.
-7. Prints the API key and one initial `X-User-Identity`.
+7. Confirms the credentials were appended to `.env`, and shows how to read
+   `DEMO_API_KEY` and generate a fresh assertion.
 
 The generated private key represents the private key that a real customer's
 backend would hold. AIHUB verifies assertions with the public JWKS; it does not
@@ -237,8 +238,8 @@ Expected response:
 
 ## 5. Prepare request credentials
 
-Copy the `DEMO_API_KEY` value from the bootstrap output or from `.env` into a
-local shell variable. Do not commit it or put it in browser code.
+Copy the `DEMO_API_KEY` value from `.env` into a local shell variable. Do not
+commit it or put it in browser code.
 
 PowerShell:
 

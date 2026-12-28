@@ -74,7 +74,7 @@ if (actor.length === 0) {
 }
 
 // Signs once to force the key pair and JWKS to exist before identity:set.
-const assertion = run(['scripts/cli/dev-sign-assertion.mjs']);
+run(['scripts/cli/dev-sign-assertion.mjs']);
 
 const organizationId = cli(
   'org:create',
@@ -118,6 +118,6 @@ appendFileSync(
 console.error(
   `\nOrganization ${organizationId} ready. Credentials appended to ${ENV_FILE}.`,
 );
-console.error(`X-API-Key:        ${apiKey}`);
-console.error(`X-User-Identity: ${assertion}`);
-console.error('\nNew assertions later: bun run dev:assertion');
+console.error(
+  `\nUse DEMO_API_KEY from ${ENV_FILE}; make a fresh assertion with\n  bun run dev:assertion <user-id>`,
+);
