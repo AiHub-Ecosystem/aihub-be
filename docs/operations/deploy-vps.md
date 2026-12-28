@@ -1942,19 +1942,32 @@ failed flush does not remove the fence: `restore-fence.sh status` shows
 `security_journal_flush=failed`, warns that acts from about the last minute may
 be missing, and `~/aihub-restore.log` records the failure.
 
-| Bucket prefix   | Written by                           | Kept (R2 lifecycle rule) |
-| --------------- | ------------------------------------ | ------------------------ |
-| `hourly/<db>/`  | every run                            | 2 days (48 pairs)        |
-| `daily/<db>/`   | the 00 UTC run                       | 30 days                  |
-| `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                 |
-| `journal/<db>/` | every minute when rows are unshipped | 400 days                 |
+| Bucket prefix   | Written by                           | Kept at least (R2 lock) |
+| --------------- | ------------------------------------ | ----------------------- |
+| `hourly/<db>/`  | every run                            | 2 days (48 pairs)       |
+| `daily/<db>/`   | the 00 UTC run                       | 30 days                 |
+| `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                |
+| `journal/<db>/` | every minute when rows are unshipped | 400 days                |
 
-Retention is enforced by the four lifecycle rules on the bucket (plus the
-7-day multipart abort rule), not by the script. Today only `journal/` has an
-R2 object-lock rule (400 days); lock rules for `hourly/` (2 days), `daily/`
-(30 days), and `monthly/` (365 days) are the target in
-`ops/backups/r2-bucket-rules.json` and remain open under `#2450`. The **backup
-RPO is about one hour**; Security journal shipping runs every minute.
+These periods are a **minimum**. Each prefix has an R2 bucket lock rule for its
+period, so no object credential can overwrite or delete an object before then,
+and a lifecycle rule of the same length that deletes it afterwards. Deletion is
+asynchronous: R2 usually removes an object within 24 hours after the period
+ends. The expected rules, including the 7-day multipart abort rule, are in
+`ops/backups/r2-bucket-rules.json`. The lock protects against the host's
+credential, not against an account administrator, who can remove a rule. The
+**backup RPO is about one hour**; Security journal shipping runs every minute.
+
+A backup whose object name already exists in a locked prefix fails visibly; it
+never replaces the object.
+
+**Verified on 2026-12-28 (#2450).** The backup job's credential, used from the
+Production host through the pinned `rclone`, created a small object under
+`hourly/lock-probe/`. Overwriting it and deleting it were both refused with
+`409 ObjectLockedByBucketPolicy`, and its content was unchanged. The hourly and
+daily backups of both databases kept succeeding after the rules were enabled.
+To repeat the check, use a new object under `hourly/lock-probe/`, never a real
+backup; the lifecycle rule removes it.
 
 Host setup, once:
 
@@ -2050,11 +2063,8 @@ because a schedule cannot wait for ADR-0267 approval):
   job fails if any report fails.
 - **Daily bucket-rule drift check:** daily at `04:43` UTC (`43 4 * * *`),
   running `scripts/ops/backups/check-r2-bucket-rules.mjs` against
-  `ops/backups/r2-bucket-rules.json`. Because the `hourly/`, `daily/`, and
-  `monthly/` object-lock rules do not exist yet (`#2450` is open), this check
-  is **expected to fail until the owner creates those three lock rules**.
-  `report` records `backup-bucket-rules success|failure` over forced-command
-  SSH.
+  `ops/backups/r2-bucket-rules.json`. `report` records
+  `backup-bucket-rules success|failure` over forced-command SSH.
 - **Recorder and alert windows:** CD installs
   `scripts/ops/backups/record-restore-rehearsal.sh` on the host and removes
   the retired `restore-postgres-rehearsal.sh` after sync succeeds. The
@@ -2123,9 +2133,9 @@ host reachability/tunnel, and `~/aihub-restore-rehearsal-record.log`.
 
 **Setup order:** (1) deploy `main` so `record-restore-rehearsal.sh` is
 installed and `restore-postgres-rehearsal.sh` is removed from the host,
-(2) create the three `#2450` object-lock rules (`hourly/`, `daily/`,
-`monthly/`) in Cloudflare R2 so `backup-bucket-rules` does not immediately fail
-and escalate to critical `AIHUBScheduledJobStale` after 24 hours, (3) create
+(2) confirm that the bucket has the lock rules in
+`ops/backups/r2-bucket-rules.json`, or `backup-bucket-rules` fails immediately
+and escalates to critical `AIHUBScheduledJobStale` after 24 hours, (3) create
 the `restore-rehearsal` Environment, secrets, and `authorized_keys` entry,
 (4) append the rehearsal public key to `AGE_RECIPIENT` in
 `~/.aihub-backup.env`, (5) wait for a backup pair written with that recipient,
