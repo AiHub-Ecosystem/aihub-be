@@ -1997,7 +1997,8 @@ restore_active_after_rollback_failure() {
   fi
   apply_slots "$api_slot" "$sandbox_slot" || return 1
   probe_window 10 "" "recover-active" || return 1
-  probe_container_dependencies "$id" true
+  probe_container_dependencies "$id" true || return 1
+  rollback_routes_confirmed=true
 }
 
 rollback_sandbox_to_disabled() {
@@ -2066,6 +2067,7 @@ rollback() {
   [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
   IFS=$'\t' read -r _ _ _ old_slot old_sha new_slot new_sha _image <<<"$line"
   if [[ "$tier" == sandbox && "$old_slot" == disabled ]]; then
+    rollback_routes_confirmed=false
     rollback_sandbox_to_disabled "$new_slot" "$new_sha"
     return $?
   fi
@@ -2110,6 +2112,7 @@ rollback() {
   active_api="$current_api"
   rate_transition="$(rate_transition_required "$tier" "$active_id" "$AIHUB_IMAGE")" || return 1
   if [[ "$rate_transition" == true ]]; then
+    rollback_routes_confirmed=false
     write_image_env "$AIHUB_IMAGE"
     rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha"
     return $?
@@ -2121,7 +2124,9 @@ rollback() {
   # nginx still points at the slot being replaced, so probing the edge here would
   # only re-confirm the failure that triggered this rollback; it is validated
   # after apply_slots instead.
+  rollback_routes_confirmed=false
   apply_slots "$current_api" "$current_sandbox" || return 1
+  rollback_routes_confirmed=true
   logging_override="$(mktemp "$STATE_DIR/manual-rollback-logging.XXXXXX.yml")" || return 1
   write_app_logging_override "$candidate_service" "$logging_override" || {
     rm -f -- "$logging_override"
@@ -2157,6 +2162,8 @@ rollback() {
   else
     nginx_override_sandbox="$rollback_nginx_config"
   fi
+  # The files can show the original slots even if nginx recovery probes fail.
+  rollback_routes_confirmed=false
   if ! apply_slots "$current_api" "$current_sandbox"; then
     if restore_active_after_rollback_failure "$active_service" "$active_id" "$active_api" "$active_sandbox"; then
       "${compose[@]}" stop "$candidate_service" || return 1
@@ -2300,11 +2307,26 @@ case "$COMMAND" in
     ;;
   rollback)
     assert_gate_transition || exit 1
+    retained_state=
+    # CD and earlier attempts own their saved schedules until a verified rollout.
+    if [[ ! -e .aihub-host-jobs-state && ! -L .aihub-host-jobs-state ]]; then
+      retained_state="$(./scripts/ops/blue-green/blue-green-host.sh status)" || retained_state=
+    fi
+    if ! ./scripts/ops/host-jobs/install-host-jobs.sh suspend; then
+      printf 'rollback stopped before routing: inspect the managed crontab and running AIHUB jobs before retrying\n' >&2
+      exit 1
+    fi
+    rollback_routes_confirmed=true
+    rollback_code=0
     if rollback "$TIER"; then
       [[ ! -f "$GATE_FILE" ]] || clear_gate
     else
-      exit $?
+      rollback_code=$?
+      [[ "$rollback_routes_confirmed" == true ]] || retained_state=
     fi
+    ./scripts/ops/host-jobs/finish-host-jobs.sh rollback "$retained_state" ||
+      printf 'host-job reconciliation failed; inspect the suspension and retry CD after recovery\n' >&2
+    exit "$rollback_code"
     ;;
   status)
     assert_gate_transition || exit 1

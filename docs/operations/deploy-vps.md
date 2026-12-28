@@ -1545,7 +1545,7 @@ commands and helper files may not match the tier image. A retry resumes the
 valid saved suspension, finishes the rollout, then installs the schedule when
 all active tiers match the target revision.
 
-When CD suspends the schedule, the host immediately writes
+When CD or a manual rollback suspends the schedule, the host immediately writes
 `aihub_host_jobs_suspended{reason="deployment"} 1` to
 `~/.aihub-host-job-metrics/host-jobs-suspended.prom`. A mixed-revision outcome
 changes the reason to `mixed_revisions` while preserving the suspension time.
@@ -3925,7 +3925,12 @@ cd "$APP_DIR"
 APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status
 ```
 
-Then run exactly one command for the affected tier. For Production:
+The rollback command suspends the managed crontab block and waits up to 15
+minutes for running jobs to drain before applying any route. If suspension or
+drain fails, inspect the crontab and running jobs before retrying. Routes stay
+unchanged. A rollback that finds an existing suspension leaves it in place.
+
+Run exactly one command for the affected tier. For Production:
 
 ```bash
 APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh rollback production
@@ -3960,7 +3965,7 @@ Retention rules:
 Selection:
 
 - Manual `rollback` picks the retained inputs of the target revision before it
-  changes anything. If they are missing, it stops with nothing changed.
+  changes routes. If they are missing, it stops with both slots unchanged.
 - If only the nginx config is retained, or nothing is, set
   `AIHUB_ROLLBACK_UNRETAINED=true` to accept the current Compose file and the
   current nginx template for that one rollback. Use it only after reviewing both.
@@ -3968,19 +3973,25 @@ Selection:
   back to the current templates. It needs the retained nginx config of the
   release being restored, and the deploy refuses to start without it.
 - If a manual rollback fails, the helper restores the live nginx configs it
-  saved before the attempt, for both tiers.
+  saved before the attempt, for both tiers. After a refusal or confirmed recovery,
+  it restores a schedule it suspended only if the original slots and revisions
+  are unchanged and aligned, the installed wrapper passes `report` on every
+  active tier, and the suspended crontab is unchanged. Unconfirmed recovery or
+  a failed check leaves jobs suspended. Check `AIHUBHostJobsSuspended` and the
+  rollback output before retrying CD.
 
 After rolling back one tier:
 
-- The two tiers now run different revisions, and the scheduled host jobs stay
-  suspended until they match again. To roll the lagging tier forward, re-run the
+- If the tiers run different revisions, the suspension metric shows
+  `reason="mixed_revisions"` and the wrapper refuses dispatch. A changed release
+  needs a verified CD rollout before jobs resume, even when only Production is
+  enabled. To roll the lagging tier forward, re-run the
   CD run of the revision the other tier already runs. It skips the cutover of the
   tier that is current, runs `blue-green-host.sh resume production` to reopen the
   caller-IP gate, deploys the lagging tier, and reinstalls the host jobs. If that
   run fails and the message says the gate is unresolved, re-run it again; if the
-  host jobs stay suspended with a pending rollout, finish the recovery and run
-  `./scripts/ops/host-jobs/install-host-jobs.sh restore` from the deployment
-  directory. Deploying a new revision also works, and deploys both tiers.
+  host jobs stay suspended with a pending rollout, finish recovery before
+  retrying CD. Deploying a new revision also works, and deploys both tiers.
 - CD refuses to replace a revision that its CI run did not test against. CI reads
   both active revisions from the host when it runs, so a new revision whose CI
   started before the rollback can be refused, even if it is already waiting for

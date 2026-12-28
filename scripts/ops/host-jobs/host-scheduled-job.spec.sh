@@ -119,7 +119,7 @@ export FAKE_BACKUP_CALLS="$test_root/backup-calls"
 cat >"$app_dir/scripts/ops/blue-green/blue-green-host.sh" <<'STUB'
 #!/usr/bin/env bash
 printf 'production active_slot=b sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa service=app-slot-b\n'
-printf 'sandbox active_slot=a sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb service=app-sandbox\n'
+printf 'sandbox active_slot=a sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa service=app-sandbox\n'
 STUB
 chmod 755 "$app_dir/scripts/ops/blue-green/blue-green-host.sh"
 
@@ -132,9 +132,9 @@ chmod 755 "$bin_dir/sudo"
 
 cat >"$bin_dir/flock" <<'STUB'
 #!/usr/bin/env bash
-[[ "${1:-}" == -n && ( "${2:-}" == 9 || "${2:-}" == 8 ) ]] || exit 99
+[[ "${1:-}" == -n && ( "${2:-}" == 9 || "${2:-}" == 7 ) ]] || exit 99
 [[ "${FAKE_FLOCK_BUSY:-false}" == true ]] && exit 1
-[[ "${1:-}" == -n && "${2:-}" == 8 && "${FAKE_HOST_FLOCK_BUSY:-false}" == true ]] && exit 1
+[[ "${1:-}" == -n && "${2:-}" == 7 && "${FAKE_HOST_FLOCK_BUSY:-false}" == true ]] && exit 1
 if [[ -n "${REAL_FLOCK:-}" ]]; then
   exec "$REAL_FLOCK" "$@"
 fi
@@ -175,6 +175,8 @@ while (($#)); do
   fi
   shift
 done
+# Rollback also uses inspect and compose stop outside wrapper dispatch.
+[[ -n "$service" ]] || exit 0
 command_args=("$@")
 for ((index = 0; index < ${#command_args[@]}; index += 1)); do
   if [[ "${command_args[index]}" == --timeout-seconds ]]; then
@@ -509,6 +511,7 @@ cat >"$bin_dir/pgrep" <<'STUB'
 #!/usr/bin/env bash
 [[ "${1:-}" == -f && "${2:-}" == *host-scheduled-job* ]]
 printf '%s\n' "$2" >"$FAKE_PGREP_PATTERN_FILE"
+[[ ${FAKE_PGREP_ERROR:-false} != true ]] || exit 2
 if [[ -e "${FAKE_BACKUP_ACTIVE_FILE:-}" ]]; then
   [[ "$2" == *backup-postgres* ]] && exit 0
   exit 1
@@ -789,6 +792,161 @@ AIHUB_HOST_JOB_METRICS_DIR="$test_root/metrics" APP_DIR="$app_dir" \
   cccccccccccccccccccccccccccccccccccccccc
 assert_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB MANAGED JOBS'
 [[ ! -e "$test_root/metrics/host-jobs-suspended.prom" ]]
+
+# Exercise the documented rollback command, including nested status calls under
+# the deployment lock. Substitute host I/O below the real rollback state machine.
+(
+  export APP_DIR="$app_dir" AIHUB_HOST_JOB_METRICS_DIR="$test_root/metrics"
+  export FAKE_EXPECT_SUSPENDED_CRON=true
+  jobs="$app_dir/scripts/ops/host-jobs"
+  cli="$app_dir/scripts/ops/blue-green/blue-green-host.sh"
+  metric="$AIHUB_HOST_JOB_METRICS_DIR/host-jobs-suspended.prom"
+  saved="$app_dir/.aihub-host-jobs-state/crontab"
+  history="$app_dir/.aihub-deploy-state/releases.tsv"
+  mkdir -p "$(dirname "$history")"
+  cp "$repository_root"/scripts/ops/blue-green/*.sh "$(dirname "$cli")/"
+  cat >"$app_dir/.env.production" <<'ENV'
+AIHUB_PRODUCTION_HOST=production.test
+AIHUB_SANDBOX_ENABLED=true
+AIHUB_SANDBOX_HOST=sandbox.test
+AIHUB_SANDBOX_ORG_IDS=test
+ENV
+  cat >"$app_dir/host-fixture.sh" <<'HOST'
+active_slot() { cat "$2"; }
+container_id() { printf '%s' "$1"; }
+container_revision() {
+  case "$1" in
+    *-slot-b) printf '%040d' 2 ;;
+    *) printf '%040d' 1 ;;
+  esac
+}
+check_vault_agent() { :; }
+compose_override_supported() { :; }
+select_rollback_inputs() {
+  if [[ ${EDIT_CRON:-false} == true ]]; then
+    echo '0 1 * * * unrelated-job' >>"$FAKE_CRONTAB_FILE"
+    return 1
+  fi
+}
+rollback_image() { printf 'ghcr.io/aihub-ecosystem/aihub-be@sha256:%064d' 1; }
+ensure_local_image() { :; }
+snapshot_live_configs() { :; }
+container_running() { :; }
+rate_transition_required() { printf false; }
+write_app_logging_override() { :; }
+start_candidate() { :; }
+verify_container_release_identity() { :; }
+apply_slots() {
+  if grep -q 'BEGIN AIHUB' "$FAKE_CRONTAB_FILE" || [[ ! -s "$FAKE_PGREP_PATTERN_FILE" || $(cat "$FAKE_PGREP_REMAINING_FILE") != 0 ]]; then
+    echo 'route applied before suspension and drain' >&2
+    exit 90
+  fi
+  printf '%s' "$1" >"$API_CONFIG"
+  printf '%s' "$2" >"$SANDBOX_CONFIG"
+}
+probe_window() {
+  case "${FAIL_PROBES:-}:$3" in
+    all:* | smoke:rollback-smoke-*) return 1 ;;
+  esac
+}
+probe_container_dependencies() { :; }
+container_ready() { :; }
+candidate_state_safe() { :; }
+app_containers_safe() { :; }
+drain_old_slot() { :; }
+capture_resources() { :; }
+HOST
+  sed -e 's|^readonly API_CONFIG=.*|readonly API_CONFIG=production.slot|' \
+    -e 's|^readonly SANDBOX_CONFIG=.*|readonly SANDBOX_CONFIG=sandbox.slot|' \
+    -e '/^case "\$COMMAND" in/i source ./host-fixture.sh' \
+    "$repository_root/scripts/ops/blue-green/blue-green-host.sh" >"$cli"
+  chmod 755 "$cli"
+  cat >"$bin_dir/flock" <<'LOCK'
+#!/usr/bin/env bash
+[[ -n "$REAL_FLOCK" ]] || exit 0
+if [[ $1 == -E ]]; then exec "$REAL_FLOCK" -n 8; fi
+exec "$REAL_FLOCK" "$@"
+LOCK
+  cp "$FAKE_CRONTAB_FILE" "$test_root/installed"
+  printf b >"$app_dir/production.slot"
+  printf b >"$app_dir/sandbox.slot"
+  for tier in production sandbox; do
+    printf 'now\tdeploy\t%s\ta\t%040d\tb\t%040d\n' "$tier" 1 2 >>"$history"
+  done
+  for tier in production sandbox; do
+    rm -f "$FAKE_PGREP_PATTERN_FILE"
+    printf 1 >"$FAKE_PGREP_REMAINING_FILE"
+    "$cli" rollback "$tier"
+    [[ $(cat "$app_dir/$tier.slot") == a ]]
+    assert_contains "$metric" 'reason="mixed_revisions"'
+    assert_not_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB'
+    assert_contains "$FAKE_CRONTAB_FILE" 'snapshot.sh'
+    cmp "$test_root/installed" "$saved"
+    : >"$FAKE_DOCKER_CALLS"
+    if "$jobs/host-scheduled-job.sh" registration-sweep; then exit 1; fi
+    [[ ! -s "$FAKE_DOCKER_CALLS" ]]
+    printf b >"$app_dir/$tier.slot"
+    "$jobs/finish-host-jobs.sh" finish success "$(printf '%040d' 2)"
+    cmp "$test_root/installed" "$FAKE_CRONTAB_FILE"
+    [[ ! -e "$metric" && ! -e "$saved" ]]
+  done
+
+  if FAKE_CRONTAB_FAIL_ONCE=true FAKE_CRONTAB_FAIL_FILE="$test_root/refused" \
+    "$cli" rollback production >"$test_root/refusal" 2>&1; then exit 1; fi
+  assert_contains "$test_root/refusal" 'could not suspend'
+  [[ $(cat "$app_dir/production.slot") == b ]]
+  cmp "$test_root/installed" "$FAKE_CRONTAB_FILE"
+
+  if FAKE_PGREP_ERROR=true "$cli" rollback sandbox >"$test_root/drain" 2>&1; then exit 1; fi
+  assert_contains "$test_root/drain" 'cannot verify scheduled host jobs drained'
+  [[ $(cat "$app_dir/sandbox.slot") == b ]]
+  cmp "$test_root/installed" "$FAKE_CRONTAB_FILE"
+
+  mv "$history" "$history.saved"
+  : >"$FAKE_DOCKER_CALLS"
+  if "$cli" rollback production; then exit 1; fi
+  assert_contains "$FAKE_DOCKER_CALLS" 'app-slot-b timeout=180'
+  assert_contains "$FAKE_DOCKER_CALLS" 'app-sandbox-slot-b timeout=180'
+  cmp "$test_root/installed" "$FAKE_CRONTAB_FILE"
+  [[ ! -e "$metric" ]]
+  if FAKE_DOCKER_FAIL_SERVICE=app-slot-b "$cli" rollback production >"$test_root/smoke" 2>&1; then exit 1; fi
+  assert_contains "$test_root/smoke" 'installed scheduled-job smoke failed'
+  [[ -s "$metric" && -s "$saved" ]]
+  assert_not_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB'
+  # A subsequent refusal cannot lift another operation's suspension.
+  if "$cli" rollback sandbox; then exit 1; fi
+  cmp "$test_root/installed" "$saved"
+  assert_not_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB'
+  mv "$history.saved" "$history"
+  "$cli" rollback sandbox
+  assert_contains "$metric" 'reason="mixed_revisions"'
+  cmp "$test_root/installed" "$saved"
+  printf b >"$app_dir/sandbox.slot"
+  "$jobs/finish-host-jobs.sh" finish success "$(printf '%040d' 2)"
+
+  if FAIL_PROBES=smoke "$cli" rollback production; then exit 1; fi
+  [[ $(cat "$app_dir/production.slot") == b && ! -e "$metric" ]]
+  cmp "$test_root/installed" "$FAKE_CRONTAB_FILE"
+
+  # Route files look aligned again, but even the recovery probe failed.
+  if FAIL_PROBES=all "$cli" rollback production; then exit 1; fi
+  [[ $(cat "$app_dir/production.slot") == b && -s "$metric" ]]
+  assert_not_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB'
+  "$jobs/finish-host-jobs.sh" finish success "$(printf '%040d' 2)"
+  cmp "$test_root/installed" "$FAKE_CRONTAB_FILE"
+  [[ ! -e "$metric" ]]
+
+  # An unrelated edit after suspension must survive automatic recovery.
+  if EDIT_CRON=true "$cli" rollback production >"$test_root/edited" 2>&1; then exit 1; fi
+  assert_contains "$test_root/edited" 'crontab changed during rollback'
+  assert_contains "$FAKE_CRONTAB_FILE" 'unrelated-job'
+  assert_not_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB'
+  [[ -s "$metric" ]]
+  "$jobs/finish-host-jobs.sh" finish success "$(printf '%040d' 2)"
+  assert_contains "$FAKE_CRONTAB_FILE" 'unrelated-job'
+  assert_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB'
+  [[ ! -e "$metric" ]]
+)
 
 # While the restore fence holds, the wrapper and the installer
 # install/restore refuse before any side effect; suspend stays allowed (#2436).

@@ -158,7 +158,14 @@ drain_host_jobs() {
   local app_dir_pattern="${APP_DIR//./\\.}"
   local job_pattern="$app_dir_pattern/scripts/ops/host-jobs/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-jobs/container-watchdog\\.sh|$app_dir_pattern/scripts/ops/backups/backup-postgres\\.sh([[:space:]]|$)|$app_dir_pattern/scripts/ops/backups/ship-security-journal\\.sh([[:space:]]|$)|(^|/)aihub-ops-job\\.sh([[:space:]]|$)|(^|/)aihub-avatar-sweep\\.sh([[:space:]]|$)"
   local drain_deadline=$((SECONDS + 900))
-  while pgrep -f "$job_pattern" >/dev/null; do
+  local code
+  while true; do
+    pgrep -f "$job_pattern" >/dev/null || {
+      code=$?
+      [[ "$code" != 1 ]] || return 0
+      printf 'cannot verify scheduled host jobs drained: pgrep exited %s\n' "$code" >&2
+      return 1
+    }
     if ((SECONDS >= drain_deadline)); then
       printf 'scheduled host jobs did not drain within 15 minutes\n' >&2
       return 1
@@ -244,6 +251,14 @@ case "$command" in
       exit 0
     fi
     validate_suspension_state || exit 1
+    if [[ ${2:-} == --if-unchanged ]]; then
+      filter_managed_crontab "$state_dir/crontab" "$filtered"
+      write_kept_lines
+      verify_crontab "$next" || {
+        printf 'crontab changed during rollback; inspect the saved schedule before restoring AIHUB jobs\n' >&2
+        exit 1
+      }
+    fi
     if ! restore_suspended_crontab; then
       printf 'could not restore the saved crontab; backup retained at %s\n' "$state_dir" >&2
       exit 1

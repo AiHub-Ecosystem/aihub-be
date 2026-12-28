@@ -150,16 +150,19 @@ else
   lock_status=$?
   if [[ "$lock_status" == 1 ]]; then
     log_line "$(date -u +%FT%TZ) $JOB skipped reason=already_running"
+    # A skipped report is not a successful pre-activation smoke.
+    [[ "$JOB" != report || ! -d .aihub-host-jobs-state ]] || exit 1
     exit 0
   fi
   log_line "$(date -u +%FT%TZ) $JOB failed reason=job_lock_error exit=$lock_status"
   exit 1
 fi
-if ! exec 8>"$lock_dir/host-jobs.lock"; then
+# Keep fd 8 for the deploy lock inherited by status during rollback smoke.
+if ! exec 7>"$lock_dir/host-jobs.lock"; then
   log_line "$(date -u +%FT%TZ) $JOB failed reason=host_lock_unavailable"
   exit 1
 fi
-if flock -n 8; then
+if flock -n 7; then
   :
 else
   lock_status=$?
@@ -173,19 +176,6 @@ fi
 
 tmp_dir="$(mktemp -d)" || exit 1
 trap 'rm -rf -- "$tmp_dir"' EXIT
-
-snapshot_prune_status=0
-if [[ "$JOB" == prune && "$prune_dry_run" == false ]]; then
-  if timeout --signal=TERM --kill-after=5s 900s \
-    "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh" \
-    >"$tmp_dir/snapshot-prune.out" 2>"$tmp_dir/snapshot-prune.err"; then
-    log_line "$(date -u +%FT%TZ) prune deploy_log_snapshots=success"
-  else
-    code=$?
-    snapshot_prune_status=1
-    log_line "$(date -u +%FT%TZ) prune deploy_log_snapshots=failed exit=$code"
-  fi
-fi
 
 log_stderr_tail() {
   local timestamp=$1 tier=$2 service=$3 code=$4 stderr_file=$5 line
@@ -217,6 +207,31 @@ else
   log_stderr_tail "$(date -u +%FT%TZ)" deployment unresolved "$code" "$tmp_dir/status.err"
   record_job_result failure
   exit 1
+fi
+
+# Check both tiers before dispatching even the first command.
+if ! awk '
+  $1 == "production" { production++; prod=$3 }
+  $1 == "sandbox" { sandbox++; other=$3; disabled=($0 == "sandbox disabled") }
+  END { exit !(production == 1 && sandbox == 1 && prod ~ /^sha=[a-f0-9]+$/ &&
+              length(prod) == 44 && (disabled || prod == other)) }
+' <<<"$deployment_status"; then
+  log_line "$(date -u +%FT%TZ) $JOB failed reason=mixed_or_unknown_revisions"
+  record_job_result failure
+  exit 1
+fi
+
+snapshot_prune_status=0
+if [[ "$JOB" == prune && "$prune_dry_run" == false ]]; then
+  if timeout --signal=TERM --kill-after=5s 900s \
+    "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh" \
+    >"$tmp_dir/snapshot-prune.out" 2>"$tmp_dir/snapshot-prune.err"; then
+    log_line "$(date -u +%FT%TZ) prune deploy_log_snapshots=success"
+  else
+    code=$?
+    snapshot_prune_status=1
+    log_line "$(date -u +%FT%TZ) prune deploy_log_snapshots=failed exit=$code"
+  fi
 fi
 
 compose=(sudo -n docker compose --env-file .env.production)
