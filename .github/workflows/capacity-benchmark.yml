@@ -6,12 +6,14 @@ on:
       profile:
         description: >-
           Quick: 32/64 RPS once. Full: 8/16/32/64 RPS three times.
+          CPU profile: 32/64 RPS once with Node CPU profiling enabled.
           Isolation: offender/victim arms between controls, three times.
           Pressure: the victim alone while AIHUB runs short of CPU or heap, three times.
         required: true
         type: choice
         options:
           - quick
+          - cpu-profile
           - full
           - isolation
           - pressure
@@ -34,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repetition: ${{ fromJSON(inputs.profile == 'quick' && '[1]' || '[1,2,3]') }}
+        repetition: ${{ fromJSON((inputs.profile == 'quick' || inputs.profile == 'cpu-profile') && '[1]' || '[1,2,3]') }}
 
     steps:
       - name: Check out repository
@@ -77,6 +79,8 @@ jobs:
           BENCHMARK_STUB_LATENCY_MS: 2000
           BENCHMARK_STUB_ERROR_RATE: 0
           BENCHMARK_MAX_VUS: 256
+          BENCHMARK_CPU_PROFILE_ENABLED: ${{ inputs.profile == 'cpu-profile' && 'true' || 'false' }}
+          BENCHMARK_NODE_OPTIONS: ${{ inputs.profile == 'cpu-profile' && '--cpu-prof --cpu-prof-dir=/tmp/aihub-cpu-profile' || '' }}
         run: bun run capacity:benchmark
 
       - name: Upload raw run
@@ -115,7 +119,7 @@ jobs:
 
       - name: Summarize repetitions
         env:
-          BENCHMARK_REPETITIONS: ${{ inputs.profile == 'quick' && '1' || '3' }}
+          BENCHMARK_REPETITIONS: ${{ (inputs.profile == 'quick' || inputs.profile == 'cpu-profile') && '1' || '3' }}
           PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail

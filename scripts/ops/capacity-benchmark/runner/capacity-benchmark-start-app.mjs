@@ -1,5 +1,10 @@
 import { Buffer } from 'node:buffer';
+import { mkdir } from 'node:fs/promises';
 import process from 'node:process';
+
+if (process.env.BENCHMARK_CPU_PROFILE_ENABLED === 'true') {
+  await mkdir('/tmp/aihub-cpu-profile', { recursive: true });
+}
 
 const encodedKey = process.env.AIHUB_BENCHMARK_JWT_PRIVATE_KEY_B64;
 if (encodedKey === undefined || encodedKey.length === 0) {

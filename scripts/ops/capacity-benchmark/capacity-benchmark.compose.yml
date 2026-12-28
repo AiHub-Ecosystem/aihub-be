@@ -80,6 +80,8 @@ services:
       - ./probes/runtime-pressure-probe.mjs:/benchmark/runtime-pressure-probe.mjs:ro
     environment:
       NODE_ENV: test
+      BENCHMARK_CPU_PROFILE_ENABLED: ${BENCHMARK_CPU_PROFILE_ENABLED:-false}
+      NODE_OPTIONS: ${BENCHMARK_NODE_OPTIONS:-}
       PORT: 3000
       UV_THREADPOOL_SIZE: ${BENCHMARK_ARGON2_THREADPOOL_SIZE:-4}
       AIHUB_AUTH_ARGON2_MAX_CONCURRENCY: ${BENCHMARK_ARGON2_MAX_CONCURRENCY:-2}
