@@ -1,8 +1,44 @@
 # Capacity benchmark baseline
 
-This is the baseline record that `docs/operations/capacity-benchmark.md` ("When to rerun") compares new runs against. A new baseline replaces this file in the same change that records it. It describes this workload on the recorded GitHub-hosted runner only. It is not an exact capacity claim for the shared 2-vCPU Production host.
+This file records the measurements that `docs/operations/capacity-benchmark.md` ("When to rerun") compares new runs against. The latest measurement is first; the 2026-10-21 baseline remains below as history. These records describe the workload on the recorded GitHub-hosted runners only. They are not exact capacity claims for the shared 2-vCPU Production host.
 
-## Run
+## Latest measurement — 2026-12-28
+
+### Run
+
+- Recorded 2026-12-28 from the `full` profile, [run 52218335901](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/52218335901), and `isolation` profile, [run 52218528664](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/52218528664). Both ran commit `310a9248c32986cbfe6ab64118b33b6b4143e59e`.
+- Each profile used three parallel GitHub-hosted `ubuntu-24.04` VMs with 4 logical CPUs. Full runners: R1 Intel Xeon 6975P-C, 15.33 GiB; R2 AMD EPYC 9V74 80-Core, 15.61 GiB; R3 AMD EPYC 9V45 96-Core, 15.61 GiB. Isolation runners: R1 Intel Xeon 6975P-C, 15.33 GiB; R2 AMD EPYC 7763 64-Core, 15.61 GiB; R3 AMD EPYC 9V45 96-Core, 15.61 GiB.
+- All three full repetition artifacts completed. The `Repetition summary` step failed with `benchmark repetitions must be complete and comparable`: its integer-GiB comparison rounds R1's 15.33 GiB to 15 and R2/R3's 15.61 GiB to 16. Values below are from the individual repetition artifacts.
+
+### Results
+
+| Full profile evidence                                  |     R1 |     R2 |     R3 | Requirement                                    | Result            |
+| ------------------------------------------------------ | -----: | -----: | -----: | ---------------------------------------------- | ----------------- |
+| Mixed grading at 32 RPS, aggregate goodput (RPS)       |  19.55 |  19.49 |  19.56 | At least 15 on every normal-speed runner       | Pass              |
+| Mixed grading at 64 RPS, aggregate goodput (RPS)       |  19.42 |  19.18 |  19.43 | At least 15 on every normal-speed runner       | Pass              |
+| Mixed grading at 96 RPS, aggregate goodput (RPS)       |  19.04 |  18.62 |  19.02 | At least 15 on every normal-speed runner       | Pass              |
+| Login-only at 32 RPS, accepted sign-ins per second     |   8.93 |   8.80 |  10.13 | At least 1.6 to count a runner as normal speed | Pass              |
+| Grading with sign-in at 32 RPS, accepted sign-in share |   100% |   100% |   100% | 100% on every runner                           | Pass              |
+| Grading with sign-in at 64 RPS, accepted sign-in share | 83.91% | 83.36% | 81.53% | Mean at least 75%                              | Pass; mean 82.93% |
+
+At 64 RPS with sign-in, the grading routes returned `503 DATABASE_UNAVAILABLE` 349, 361, and 356 times in R1, R2, and R3. They also returned `503 IDENTITY_PROVIDER_UNAVAILABLE` 29, 24, and 17 times, so total unavailable grading responses were 378, 385, and 373. The artifacts do not explain the `DATABASE_UNAVAILABLE` responses.
+
+The same 64 RPS stage recorded 2,734, 2,827, and 1,888 `503 SERVICE_OVERLOADED` responses. These are process-pressure refusals; the full profile artifacts do not include the exact process-pressure start counts.
+
+| Isolation profile evidence                                   | R1            | R2            | R3            | ADR-0279 p95 ratio bound | Result |
+| ------------------------------------------------------------ | ------------- | ------------- | ------------- | -----------------------: | ------ |
+| `same_operation`, accepted share / max p95-to-control ratio  | 1.000 / 1.008 | 1.000 / 1.008 | 1.000 / 1.008 |                     1.05 | Pass   |
+| `tenant_slow`, accepted share / max p95-to-control ratio     | 1.000 / 1.116 | 1.000 / 1.156 | 1.000 / 1.110 |                     1.20 | Pass   |
+| `aggregation_max`, accepted share / max p95-to-control ratio | 1.000 / 1.007 | 1.000 / 1.016 | 1.000 / 1.008 |                     1.05 | Pass   |
+| `jwks_max`, accepted share / max p95-to-control ratio        | 1.000 / 1.006 | 1.000 / 1.020 | 1.000 / 1.009 |                     1.05 | Pass   |
+
+The isolation summary labels `tenant_slow` as breached against its default 1.05 tolerance; all three required `tenant_slow` ratios are within ADR-0279's 1.20 bound.
+
+The seven-day Production count-only observation is incomplete: 2 process-pressure starts have been counted so far. This does not yet satisfy ADR-0280's required observation.
+
+## Historical baseline — 2026-10-21
+
+### Run
 
 - Recorded 2026-10-21 from the `full` profile, [run 39611997452](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/39611997452). Its artifacts expire on 2026-11-20; this file is the lasting copy.
 - Commit `2e8d1106265192c01197a6cd597610a1ced6b2df`. Its application code matches `main` at `5842e96a`; the commit changes only the benchmark harness.
@@ -20,7 +56,7 @@ The invalidation inputs at this commit:
 - Gateway Redis `commandTimeout` of 200 ms.
 - Argon2id `m=65536,t=3,p=1` with a concurrency cap of 2, `UV_THREADPOOL_SIZE=4`, and a queue of 8 with a 1 s wait.
 
-## Results
+### Results
 
 - **Highest passing mixed-grading rate: 8 RPS** in all three repetitions. Every grading route recorded at least 1,000 samples and 0 errors, with p99 between 2,328 and 2,356 ms.
 - **First ceiling: mixed grading at 16 RPS, the downstream connection pool.**
@@ -57,7 +93,7 @@ The invalidation inputs at this commit:
   - Neither `REDIS_UNAVAILABLE` nor `RETRY_BUDGET_UNAVAILABLE` appeared.
 - **Stub limitation.** The stub's Speaking fixture carries no `usage` field, so the usage report flags Speaking as 100% incomplete during the contention stage. This comes from the benchmark, not from Production.
 
-## p99 spread across repetitions
+### p99 spread across repetitions
 
 The table below is the run's `repetitions-summary.md`.
 
