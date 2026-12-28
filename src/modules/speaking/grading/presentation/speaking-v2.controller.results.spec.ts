@@ -1,6 +1,8 @@
 import { SpeakingV2WorkflowEngine } from '@/modules/speaking/grading/application/speaking-v2-workflow-engine';
 import {
+  FOREIGN_RESULT_ID,
   SpeakingV2Harness,
+  expectForeignResultRefused,
   multipartPayload,
   payloadJson,
 } from '../../../../../test/support/speaking/speaking-v2.controller.spec-support';
@@ -24,6 +26,83 @@ describe('Speaking v2 HTTP flow', () => {
       error: { code: 'NOT_FOUND', retryable: false },
     });
   });
+
+  // #2173: a stored result is bound to the ID the caller asked for and AIHUB
+  // authorized. Schema validation alone accepts a result for another ID.
+  describe.each([
+    {
+      operation: 'speaking.v2.response-get',
+      path: 'responses',
+      kind: 'response' as const,
+      ownedId: 'resp-1',
+      idField: 'response_id',
+    },
+    {
+      operation: 'speaking.v2.part-get',
+      path: 'parts',
+      kind: 'part' as const,
+      ownedId: 'part-1',
+      idField: 'part_result_id',
+    },
+    {
+      operation: 'speaking.v2.test-get',
+      path: 'tests',
+      kind: 'test' as const,
+      ownedId: 'test-1',
+      idField: 'test_id',
+    },
+  ])(
+    'binds a $operation result to the requested $idField',
+    ({ operation, path, kind, ownedId, idField }) => {
+      const read = (id: string) =>
+        harness.app.inject({
+          method: 'GET',
+          url: `/v2/ielts/speaking/${path}/${id}`,
+        });
+
+      it('returns and meters a matching result unchanged', async () => {
+        const response = await read(ownedId);
+
+        expect(response.statusCode).toBe(200);
+        expect(payloadJson(response)).toMatchObject({
+          data: { meta: { [idField]: ownedId } },
+          meta: { operation },
+        });
+        expect(harness.providerCalls).toBe(1);
+        expect(harness.meteringFinalized).toEqual([
+          expect.objectContaining({
+            operation,
+            outcome: 'success',
+            httpStatus: 200,
+          }),
+        ]);
+      });
+
+      it('refuses a result for another resource and records no ownership', async () => {
+        await expectForeignResultRefused(harness, () => read(ownedId));
+
+        expect(harness.ownership.holds(kind, FOREIGN_RESULT_ID)).toBe(false);
+        expect(harness.meteringFinalized).toEqual([
+          expect.objectContaining({
+            operation,
+            outcome: 'downstream_error',
+            httpStatus: 502,
+            errorCode: 'AI_SERVICE_CONTRACT_VIOLATION',
+          }),
+        ]);
+      });
+
+      it('refuses an unowned ID before asking the provider', async () => {
+        const response = await read('unowned');
+
+        expect(response.statusCode).toBe(404);
+        expect(payloadJson(response)).toMatchObject({
+          error: { code: 'NOT_FOUND' },
+        });
+        expect(harness.providerCalls).toBe(0);
+      });
+    },
+  );
 
   it('delegates all grading routes to the Speaking v2 workflow', async () => {
     const workflow = harness.app.get(SpeakingV2WorkflowEngine);

@@ -11,10 +11,10 @@ export function currentSpeakingV2Fixture(
   return body;
 }
 
-/** The captured aggregation with its redacted resource ID set to `id`. */
-export function aggregationResultFor(
+/** The captured result with its redacted resource ID set to `id`. */
+export function resultWithId(
   name: string,
-  idField: 'part_result_id' | 'test_id',
+  idField: 'response_id' | 'part_result_id' | 'test_id',
   id: unknown,
 ): Record<string, unknown> {
   const body = currentSpeakingV2Fixture(name);
