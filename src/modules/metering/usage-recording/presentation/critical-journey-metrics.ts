@@ -26,6 +26,14 @@ export function recordCriticalJourneyMetrics(request: {
   if (journey === undefined) return;
 
   requests.inc({ journey, outcome: request.outcome });
+  // When a downstream call fails without a recorded wait, totalMs mixes
+  // gateway and provider time, so overhead is unknown.
+  if (
+    request.outcome === 'downstream_error' &&
+    request.downstreamMs === undefined
+  ) {
+    return;
+  }
   const seconds = secondsOf(
     Math.max(0, (request.totalMs ?? Number.NaN) - (request.downstreamMs ?? 0)),
   );
