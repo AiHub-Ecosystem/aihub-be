@@ -2154,6 +2154,11 @@ and (6) run the first rehearsal and bucket-rule check by hand with
   `restore-rehearsal` with a link to it until the next 00 UTC day-01 monthly
   pair is written (a manual `tier=daily` or `tier=hourly` run only proves that
   tier, not monthly).
+- `random-daily` picks any daily pair of the last 30 days, so for 30 days after
+  the recipient was added it can pick one that the rehearsal key cannot decrypt.
+  The recipient was added on 2026-12-28 after that day's daily run, so the first
+  readable daily pair is 2026-12-29. If the run in the week of 2027-01-18 fails
+  to decrypt an older pair, start it again by hand with `tier=random-daily`.
 
 ##### Real restore: fence, replace, validate, lift (#2436)
 
@@ -4552,7 +4557,8 @@ GitHub runner ---> Cloudflare <--- cloudflared on the production host ---> sshd
 - SSH keys and strict host-key checking are the same on both routes. SSH is
   encrypted from the runner to the host, so Cloudflare carries it but cannot read
   it.
-- A Cloudflare Access policy admits only the service token `aihub-be-cd`.
+- A Cloudflare Access policy admits only two service tokens: `aihub-be-cd`, and
+  `aihub-be-restore-rehearsal` for the rehearsal reports.
   `cloudflared` checks that decision again before it contacts sshd.
 - The tunnel helps CI and CD only. It does not change how API callers reach the
   host.
@@ -4589,7 +4595,9 @@ uses direct SSH. In Cloudflare Zero Trust, rotate the client secret of
 `aihub-be-cd` and keep the previous one valid for a few hours. Set
 `VPS_TUNNEL_CLIENT_SECRET` in the `production` environment, then confirm that the
 next CI run on `main` logs `SSH route: tunnel.` If the token has leaked, do not
-keep the previous secret valid.
+keep the previous secret valid. `aihub-be-restore-rehearsal` expires on
+**2027-12-28**; rotate it the same way, with the secret in the
+`restore-rehearsal` environment.
 
 **Deploy while the tunnel is down.** Nothing needs changing, because the job uses
 direct SSH. If direct SSH also fails, continue below.
