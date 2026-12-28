@@ -721,13 +721,16 @@ export function metricValue(metrics, name, statistic = 'max') {
 }
 
 /**
- * Missing series are quiet when pressure is disabled or no request is queued.
+ * Pressure must be enabled, but an absent queue series means no requests queued.
  * @param {number[]} pressure
  * @param {number[]} queued
  * @returns {boolean}
  */
 export function appMetricsAreQuiet(pressure, queued) {
-  return [...pressure, ...queued].every((value) => value === 0);
+  return (
+    pressure.length > 0 &&
+    [...pressure, ...queued].every((value) => value === 0)
+  );
 }
 
 /** @param {string} text @param {string} prefix @returns {unknown} */

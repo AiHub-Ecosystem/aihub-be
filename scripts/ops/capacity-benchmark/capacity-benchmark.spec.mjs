@@ -122,9 +122,10 @@ await test('sums queued requests across every downstream pool origin', () => {
   assert.equal(parseDownstreamQueued(''), 0);
 });
 
-await test('treats missing pressure and queue metrics as quiet', () => {
-  assert.equal(appMetricsAreQuiet([], []), true);
+await test('requires pressure metrics and allows an absent queue series', () => {
+  assert.equal(appMetricsAreQuiet([], []), false);
   assert.equal(appMetricsAreQuiet([0, 0], []), true);
+  assert.equal(appMetricsAreQuiet([0, 0], [0, 0]), true);
   assert.equal(appMetricsAreQuiet([1], []), false);
   assert.equal(appMetricsAreQuiet([], [1]), false);
 });
