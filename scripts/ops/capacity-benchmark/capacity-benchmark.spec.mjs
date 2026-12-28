@@ -31,6 +31,7 @@ import {
   parseDockerImageIdentity,
   parseDockerStats,
   parseProcessPressureCpuHistogramSample,
+  pressureCpuHistogramThresholds,
   summarizeGradedPathTimings,
   summarizeProcessPressureCpuHistogram,
   summarizeRepetitions,
@@ -710,6 +711,12 @@ await test('reads tagged k6 metrics and Docker resource samples', () => {
       'aihub_process_pressure_event_loop_cpu_cores_bucket{le="0.025"} 4',
     ),
     { part: 'bucket', le: '0.025', value: 4 },
+  );
+  assert.deepEqual(
+    pressureCpuHistogramThresholds()[
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:+Inf}'
+    ],
+    ['max>=0'],
   );
   assert.deepEqual(
     summarizeProcessPressureCpuHistogram({

@@ -11,6 +11,7 @@ import {
   hasOneUserPerVu,
   isGradingRouteName,
   parseProcessPressureCpuHistogramSample,
+  pressureCpuHistogramThresholds,
   task1PayloadFromFixture,
 } from '../support/capacity-benchmark-utils.mjs';
 
@@ -222,7 +223,7 @@ export const options = {
  */
 function reportedSeries() {
   /** @type {Record<string, string[]>} */
-  const series = {};
+  const series = pressureCpuHistogramThresholds();
   for (const route of gradingRoutes) {
     for (const { id } of credentials.organizations) {
       const tags = `{organization:${id},route:${route}}`;

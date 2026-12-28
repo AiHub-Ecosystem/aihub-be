@@ -720,6 +720,31 @@ export function metricValue(metrics, name, statistic = 'max') {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+export const pressureCpuHistogramBucketBounds = [
+  '0.001',
+  '0.0025',
+  '0.005',
+  '0.01',
+  '0.025',
+  '0.05',
+  '0.1',
+  '0.2',
+  '0.5',
+  '1',
+  '1.5',
+  '2',
+  '+Inf',
+];
+
+export function pressureCpuHistogramThresholds() {
+  return Object.fromEntries(
+    pressureCpuHistogramBucketBounds.map((le) => [
+      `benchmark_process_pressure_event_loop_cpu_cores_bucket{le:${le}}`,
+      ['max>=0'],
+    ]),
+  );
+}
+
 /** @param {string} line @returns {{part: 'bucket', le: string, value: number} | {part: 'count' | 'sum', value: number} | null} */
 export function parseProcessPressureCpuHistogramSample(line) {
   const match = line.match(
