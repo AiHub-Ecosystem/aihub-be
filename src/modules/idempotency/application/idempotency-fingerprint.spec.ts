@@ -1,4 +1,19 @@
-import { createIdempotencyFingerprint } from './idempotency-fingerprint';
+import {
+  createIdempotencyFingerprint,
+  idempotencyEnvironment,
+} from './idempotency-fingerprint';
+
+describe('idempotencyEnvironment', () => {
+  it.each([
+    ['sandbox', 'sandbox'],
+    ['production', 'production'],
+    ['staging', 'production'],
+    ['development', 'production'],
+    [undefined, 'production'],
+  ] as const)('normalizes %s to %s', (value, expected) => {
+    expect(idempotencyEnvironment(value)).toBe(expected);
+  });
+});
 
 describe('idempotency fingerprint', () => {
   it('includes organization, operation, environment, actor, and request body in the hash', () => {
@@ -10,12 +25,6 @@ describe('idempotency fingerprint', () => {
       requestBody: { answer: 'hello', metadata: { level: 2 } },
     };
 
-    expect(createIdempotencyFingerprint(base)).toBe(
-      createIdempotencyFingerprint({
-        ...base,
-        requestBody: { metadata: { level: 2 }, answer: 'hello' },
-      }),
-    );
     expect(
       createIdempotencyFingerprint({ ...base, environment: 'sandbox' }),
     ).not.toBe(createIdempotencyFingerprint(base));

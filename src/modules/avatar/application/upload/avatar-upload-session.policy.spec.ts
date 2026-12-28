@@ -8,7 +8,11 @@ describe('avatarUploadSessionPolicy', () => {
     const policy = avatarUploadSessionPolicy();
     const owner = policy.owner({ userId: USER } as never, ASSET);
 
-    expect(owner).toMatchObject({ assetId: ASSET, endUserId: USER });
+    expect(owner).toMatchObject({
+      assetId: ASSET,
+      endUserId: USER,
+      environment: 'production',
+    });
     expect(owner.organizationId).toBeUndefined();
     expect(policy.stagingKey(owner)).toBe(
       `users/${USER}/avatar/${ASSET}/original`,
