@@ -6,6 +6,7 @@ import {
 const THRESHOLDS: ProcessPressureThresholds = {
   eventLoopEnterMs: 200,
   eventLoopExitMs: 100,
+  eventLoopMinCpuCores: 0,
   heapEnterRatio: 0.9,
   heapExitRatio: 0.75,
   holdMs: 20_000,
@@ -15,11 +16,15 @@ function policy(thresholds: ProcessPressureThresholds = THRESHOLDS) {
   return new ProcessPressurePolicy(thresholds);
 }
 
+function sample(eventLoopMs: number, heapRatio: number, processCpuCores = 0) {
+  return { eventLoopMs, heapRatio, processCpuCores };
+}
+
 /** A policy whose event-loop signal became active at 0 ms. */
 function activePolicy(heapRatio = 0.5) {
   const subject = policy();
-  subject.observe({ eventLoopMs: 250, heapRatio }, -1_000);
-  subject.observe({ eventLoopMs: 250, heapRatio }, 0);
+  subject.observe(sample(250, heapRatio), -1_000);
+  subject.observe(sample(250, heapRatio), 0);
   return subject;
 }
 
@@ -27,8 +32,10 @@ function eventLoopAt(
   subject: ProcessPressurePolicy,
   eventLoopMs: number,
   nowMs: number,
+  processCpuCores = 0,
 ): boolean {
-  return subject.observe({ eventLoopMs, heapRatio: 0 }, nowMs).event_loop;
+  return subject.observe(sample(eventLoopMs, 0, processCpuCores), nowMs)
+    .event_loop;
 }
 
 describe('ProcessPressurePolicy', () => {
@@ -40,7 +47,7 @@ describe('ProcessPressurePolicy', () => {
     });
 
     expect(subject.isEnabled()).toBe(false);
-    expect(subject.observe({ eventLoopMs: 10_000, heapRatio: 1 }, 0)).toEqual({
+    expect(subject.observe(sample(10_000, 1), 0)).toEqual({
       event_loop: false,
       heap: false,
     });
@@ -63,6 +70,32 @@ describe('ProcessPressurePolicy', () => {
     expect(eventLoopAt(subject, 700, 61_000)).toBe(true);
   });
 
+  it('requires both stalls to meet the CPU minimum in their own sample', () => {
+    const subject = policy({ ...THRESHOLDS, eventLoopMinCpuCores: 0.5 });
+
+    expect(eventLoopAt(subject, 300, 0, 0.49)).toBe(false);
+    expect(eventLoopAt(subject, 199, 1_000, 1)).toBe(false);
+    expect(eventLoopAt(subject, 200, 2_000, 0.5)).toBe(false);
+    expect(eventLoopAt(subject, 300, 3_000, 0.01)).toBe(false);
+    expect(eventLoopAt(subject, 300, 4_000, Infinity)).toBe(false);
+    expect(eventLoopAt(subject, 200, 62_000, 0.5)).toBe(true);
+  });
+
+  it('low CPU cannot extend confirmation or bypass delay-based recovery', () => {
+    const subject = policy({ ...THRESHOLDS, eventLoopMinCpuCores: 0.5 });
+    eventLoopAt(subject, 200, 0, 1);
+    expect(eventLoopAt(subject, 200, 1_000, 1)).toBe(true);
+    expect(eventLoopAt(subject, 20, 40_000)).toBe(true);
+    expect(eventLoopAt(subject, 300, 60_000)).toBe(true);
+    expect(eventLoopAt(subject, 20, 61_000)).toBe(true);
+    expect(eventLoopAt(subject, 20, 81_000)).toBe(false);
+    expect(eventLoopAt(subject, 200, 82_000, 1)).toBe(false);
+    expect(subject.observe(sample(300, 0.95), 83_000)).toEqual({
+      event_loop: false,
+      heap: true,
+    });
+  });
+
   it('starts again on one stall soon after recovering', () => {
     const subject = activePolicy();
     eventLoopAt(subject, 20, 1_000);
@@ -74,68 +107,75 @@ describe('ProcessPressurePolicy', () => {
   it('keeps a signal active between exit and enter thresholds', () => {
     const subject = activePolicy();
 
-    expect(
-      subject.observe({ eventLoopMs: 150, heapRatio: 0.5 }, 1_000),
-    ).toEqual({ event_loop: true, heap: false });
+    expect(subject.observe(sample(150, 0.5), 1_000)).toEqual({
+      event_loop: true,
+      heap: false,
+    });
   });
 
   it('recovers only after the hold period below the exit threshold', () => {
     const subject = activePolicy();
 
-    expect(subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 1_000)).toEqual(
-      { event_loop: true, heap: false },
-    );
-    expect(
-      subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 20_999),
-    ).toEqual({ event_loop: true, heap: false });
-    expect(
-      subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 21_000),
-    ).toEqual({ event_loop: false, heap: false });
+    expect(subject.observe(sample(99, 0.5), 1_000)).toEqual({
+      event_loop: true,
+      heap: false,
+    });
+    expect(subject.observe(sample(99, 0.5), 20_999)).toEqual({
+      event_loop: true,
+      heap: false,
+    });
+    expect(subject.observe(sample(99, 0.5), 21_000)).toEqual({
+      event_loop: false,
+      heap: false,
+    });
   });
 
   it('restarts the hold when a sample rises back above the exit threshold', () => {
     const subject = activePolicy();
-    subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 1_000);
-    subject.observe({ eventLoopMs: 150, heapRatio: 0.5 }, 2_000);
+    subject.observe(sample(99, 0.5), 1_000);
+    subject.observe(sample(150, 0.5), 2_000);
 
-    expect(subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 3_000)).toEqual(
-      { event_loop: true, heap: false },
-    );
-    expect(
-      subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 22_999),
-    ).toEqual({ event_loop: true, heap: false });
-    expect(
-      subject.observe({ eventLoopMs: 99, heapRatio: 0.5 }, 23_000),
-    ).toEqual({ event_loop: false, heap: false });
+    expect(subject.observe(sample(99, 0.5), 3_000)).toEqual({
+      event_loop: true,
+      heap: false,
+    });
+    expect(subject.observe(sample(99, 0.5), 22_999)).toEqual({
+      event_loop: true,
+      heap: false,
+    });
+    expect(subject.observe(sample(99, 0.5), 23_000)).toEqual({
+      event_loop: false,
+      heap: false,
+    });
   });
 
   it('tracks heap pressure independently of event-loop pressure', () => {
     const subject = policy();
 
-    expect(subject.observe({ eventLoopMs: 0, heapRatio: 0.95 }, 0)).toEqual({
+    expect(subject.observe(sample(0, 0.95), 0)).toEqual({
       event_loop: false,
       heap: true,
     });
-    expect(subject.observe({ eventLoopMs: 0, heapRatio: 0.7 }, 1_000)).toEqual({
+    expect(subject.observe(sample(0, 0.7), 1_000)).toEqual({
       event_loop: false,
       heap: true,
     });
-    expect(subject.observe({ eventLoopMs: 0, heapRatio: 0.7 }, 20_999)).toEqual(
-      { event_loop: false, heap: true },
-    );
-    expect(subject.observe({ eventLoopMs: 0, heapRatio: 0.7 }, 21_000)).toEqual(
-      { event_loop: false, heap: false },
-    );
+    expect(subject.observe(sample(0, 0.7), 20_999)).toEqual({
+      event_loop: false,
+      heap: true,
+    });
+    expect(subject.observe(sample(0, 0.7), 21_000)).toEqual({
+      event_loop: false,
+      heap: false,
+    });
   });
 
   it('ignores a non-finite sample', () => {
     const subject = activePolicy(0.95);
 
-    expect(
-      subject.observe(
-        { eventLoopMs: Number.NaN, heapRatio: Number.NaN },
-        1_000,
-      ),
-    ).toEqual({ event_loop: true, heap: true });
+    expect(subject.observe(sample(Number.NaN, Number.NaN), 1_000)).toEqual({
+      event_loop: true,
+      heap: true,
+    });
   });
 });

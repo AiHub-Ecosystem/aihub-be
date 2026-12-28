@@ -7,6 +7,7 @@ import type {
 export interface ProcessPressureThresholds {
   readonly eventLoopEnterMs: number;
   readonly eventLoopExitMs: number;
+  readonly eventLoopMinCpuCores: number;
   readonly heapEnterRatio: number;
   readonly heapExitRatio: number;
   readonly holdMs: number;
@@ -54,10 +55,13 @@ export class ProcessPressurePolicy {
     );
   }
 
-  observe(
-    sample: Pick<ProcessPressureSample, 'eventLoopMs' | 'heapRatio'>,
-    nowMs: number,
-  ): ProcessPressureState {
+  observe(sample: ProcessPressureSample, nowMs: number): ProcessPressureState {
+    const minCpu = this.thresholds.eventLoopMinCpuCores;
+    // CPU qualifies a stall for entry only. Recovery still needs low delay.
+    const cpuQualifies =
+      minCpu === 0 ||
+      (Number.isFinite(sample.processCpuCores) &&
+        sample.processCpuCores >= minCpu);
     return {
       event_loop: this.observeSignal(
         this.eventLoop,
@@ -66,6 +70,7 @@ export class ProcessPressurePolicy {
         this.thresholds.eventLoopExitMs,
         nowMs,
         EVENT_LOOP_CONFIRM_MS,
+        cpuQualifies,
       ),
       heap: this.observeSignal(
         this.heap,
@@ -84,10 +89,11 @@ export class ProcessPressurePolicy {
     exit: number,
     nowMs: number,
     confirmWithinMs = Infinity,
+    canEnter = true,
   ): boolean {
     if (enter <= 0 || !Number.isFinite(value)) return state.active;
 
-    if (value >= enter) {
+    if (canEnter && value >= enter) {
       state.active ||= nowMs - state.lastHighAt <= confirmWithinMs;
       state.lastHighAt = nowMs;
       state.belowSince = undefined;

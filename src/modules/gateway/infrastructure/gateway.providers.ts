@@ -263,6 +263,8 @@ export const GATEWAY_PROVIDERS: Provider[] = [
             configuration.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS,
           eventLoopExitMs:
             configuration.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS,
+          eventLoopMinCpuCores:
+            configuration.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_MIN_CPU_CORES,
           heapEnterRatio: configuration.AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO,
           heapExitRatio: configuration.AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO,
           holdMs: configuration.AIHUB_PROCESS_PRESSURE_HOLD_MS,

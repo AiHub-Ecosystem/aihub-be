@@ -56,6 +56,15 @@ or more within 60 s, and stops after 20 s below 120 ms (ADR-0280).
 `docker-compose.production.yml` sets these defaults on the Production app
 services only.
 
+`AIHUB_PROCESS_PRESSURE_EVENT_LOOP_MIN_CPU_CORES` defaults to `0` (no CPU
+filter). A positive value up to 2 requires **each** of the two stalls to reach
+that many CPU cores in the same sample. CPU does not affect recovery, heap
+pressure or which stalls enter the CPU histogram. The 2026-12-28 amendment to
+ADR-0280 is proposed. Leave the minimum unset until calibration and approval.
+First observe the chosen value for at least seven days in count-only mode on
+a build that retains saturation shedding. Do not use the shedding-removal
+build for that observation.
+
 In the application `AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
 `AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO` default to `0`, and a zero enter
 threshold disables its signal, so Sandbox and the heap signal stay off until
