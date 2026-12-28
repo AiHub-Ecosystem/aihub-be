@@ -782,7 +782,114 @@ cmp -s "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
   cmp <(cat "$test_root/live" "$test_root/legacy") "$FAKE_CRONTAB_FILE"
   cp "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
 )
-# A plain restore runs the catch-up, but the restore after a fence lift does
+# Drive the real wrapper with a fixed UTC clock and the installed cron entries.
+(
+  export APP_DIR="$app_dir" AIHUB_HOST_JOB_METRICS_DIR="$test_root/daily-metrics"
+  export AIHUB_HOST_JOB_LOG="$test_root/daily.log" FAKE_DOCKER_CALLS="$test_root/daily-calls"
+  installer="$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
+  mkdir "$test_root/clock"
+  cat >"$test_root/clock/date" <<'STUB'
+#!/usr/bin/env bash
+if [[ $* == +%s ]]; then exec /usr/bin/date -u -d "$FAKE_NOW" +%s; fi
+exec /usr/bin/date "$@"
+STUB
+  chmod +x "$test_root/clock/date"
+  export PATH="$test_root/clock:$PATH"
+  wait_for_log() {
+    for ((n=0; n<200; n++)); do
+      if grep -Fq "$1" "$AIHUB_HOST_JOB_LOG"; then return; fi
+      sleep 0.05
+    done
+    assert_contains "$AIHUB_HOST_JOB_LOG" "$1"
+  }
+
+  # The deploy returns while the first job is blocked. The second waits its turn.
+  : >"$AIHUB_HOST_JOB_LOG"
+  FAKE_NOW='2026-12-25 23:58' "$installer" suspend
+  FAKE_NOW='2026-12-26 01:22' "$installer" suspend
+  exec 8>"$test_root/deploy.lock"
+  "$REAL_FLOCK" -n 8
+  FAKE_NOW='2026-12-26 01:36' FAKE_DOCKER_BLOCK_SERVICE=app-slot-b \
+    FAKE_DOCKER_BLOCK_STARTED="$test_root/daily-start" FAKE_DOCKER_BLOCK_RELEASE="$test_root/daily-release" \
+    "$REAL_TIMEOUT" 8s "$installer" restore
+  exec 8>&-
+  "$REAL_FLOCK" -n "$test_root/deploy.lock" true
+  wait_for_log 'notification-sweep catch-up scheduled_at=2026-12-26T01:15:00Z'
+  for ((n=0; n<100; n++)); do
+    [[ ! -e "$test_root/daily-start" ]] || break
+    sleep 0.05
+  done
+  [[ -e "$test_root/daily-start" && ! -e "$app_dir/.aihub-host-jobs-state" ]]
+  [[ $(wc -l <"$FAKE_DOCKER_CALLS") == 1 ]]
+  : >"$test_root/daily-release"
+  wait_for_log 'registration-sweep catch-up scheduled_at=2026-12-26T01:35:00Z exit=0'
+  [[ $(wc -l <"$FAKE_DOCKER_CALLS") == 4 ]]
+  [[ $(grep -c 'notifications:sweep' "$FAKE_DOCKER_CALLS") == 2 ]]
+  [[ $(grep -c 'registrations:sweep' "$FAKE_DOCKER_CALLS") == 2 ]]
+
+  # An unrelated entry and a more frequent job are both due in this window.
+  : >"$FAKE_DOCKER_CALLS"
+  : >"$AIHUB_HOST_JOB_LOG"
+  sed -i '1i 3 2 * * * unrelated' "$FAKE_CRONTAB_FILE"
+  FAKE_NOW='2026-12-26 02:00:01' "$installer" suspend
+  FAKE_NOW='2026-12-26 02:06' "$installer" restore
+  [[ ! -s "$FAKE_DOCKER_CALLS" ]]
+
+  # Changing the candidate's time must change install catch-up. Smoke still runs.
+  candidate="$app_dir/.aihub-host-jobs-candidate/aihub.crontab"
+  cp "$candidate" "$test_root/original-template"
+  # Never turn a dry run into a bare, mutating wrapper invocation.
+  sed -i 's/^0 2 /7 5 /; s/^30 2 /6 5 /; s/prune >/prune --dry-run true >/' "$candidate"
+  FAKE_NOW='2026-12-26 05:06' "$installer" suspend
+  FAKE_NOW='2026-12-26 05:08' "$installer" install
+  wait_for_log 'quota catch-up scheduled_at=2026-12-26T05:07:00Z exit=0'
+  [[ $(grep -c 'quota:reconcile' "$FAKE_DOCKER_CALLS") == 2 ]]
+  [[ $(wc -l <"$FAKE_DOCKER_CALLS") == 6 ]]
+  cp "$test_root/original-template" "$candidate"
+
+  # Restore follows the actual saved schedule. A busy host defers work; a real
+  # failure is logged once, and does not undo recovery or rerun either tier.
+  : >"$FAKE_DOCKER_CALLS"
+  FAKE_NOW='2026-12-27 05:07' "$installer" suspend
+  exec 6>"$HOME/.aihub-host-job-locks/host-jobs.lock"
+  "$REAL_FLOCK" -n 6
+  FAKE_NOW='2026-12-27 05:08' FAKE_DOCKER_FAIL_SERVICE=app-slot-b "$installer" restore 6>&-
+  wait_for_log 'quota deferred reason=host_job_active'
+  [[ ! -s "$FAKE_DOCKER_CALLS" ]]
+  exec 6>&-
+  wait_for_log 'quota catch-up scheduled_at=2026-12-27T05:07:00Z exit=1'
+  [[ $(wc -l <"$FAKE_DOCKER_CALLS") == 2 && ! -e "$app_dir/.aihub-host-jobs-state" ]]
+  assert_contains "$FAKE_CRONTAB_FILE" '7 5 * * *'
+
+  : >"$FAKE_DOCKER_CALLS"
+  : >"$AIHUB_HOST_JOB_LOG"
+  FAKE_NOW='2026-12-28 05:06' "$installer" suspend
+  : >"$app_dir/.aihub-restore-fence"
+  if FAKE_NOW='2026-12-28 05:08' "$installer" restore; then exit 1; fi
+  [[ -d "$app_dir/.aihub-host-jobs-state" && ! -s "$FAKE_DOCKER_CALLS" ]]
+  rm "$app_dir/.aihub-restore-fence"
+  # The fence may also be raised while a deferred worker waits for the lock.
+  FAKE_NOW='2026-12-28 05:08' FAKE_HOST_FLOCK_BUSY=true "$installer" restore
+  wait_for_log 'quota deferred reason=host_job_active'
+  : >"$app_dir/.aihub-restore-fence"
+  wait_for_log 'quota catch-up scheduled_at=2026-12-28T05:07:00Z stopped reason=suspended_or_fenced'
+  [[ ! -s "$FAKE_DOCKER_CALLS" ]]
+  rm "$app_dir/.aihub-restore-fence"
+  : >"$AIHUB_HOST_JOB_LOG"
+  FAKE_NOW='2026-12-28 05:09' "$installer" install
+  [[ $(wc -l <"$FAKE_DOCKER_CALLS") == 4 ]]
+  assert_not_contains "$AIHUB_HOST_JOB_LOG" 'catch-up'
+  # Multiple missed days still owe one run per job. The end is exclusive.
+  : >"$FAKE_DOCKER_CALLS"
+  FAKE_NOW='2026-12-28 05:10' "$installer" suspend
+  FAKE_NOW='2026-12-30 02:00' "$installer" restore
+  wait_for_log 'ttl-audit catch-up scheduled_at=2026-12-30T01:45:00Z exit=0'
+  assert_contains "$AIHUB_HOST_JOB_LOG" 'quota catch-up scheduled_at=2026-12-29T02:00:00Z exit=0'
+  [[ $(grep -c 'quota:reconcile' "$FAKE_DOCKER_CALLS") == 2 ]]
+  cp "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
+)
+
+# A plain restore runs the backup catch-up, but the restore after a fence lift does
 # not: lift takes its own mandatory backup (#2451 story 38).
 : >"$FAKE_BACKUP_CALLS"
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend

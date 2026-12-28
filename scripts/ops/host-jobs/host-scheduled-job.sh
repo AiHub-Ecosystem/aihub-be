@@ -150,6 +150,7 @@ else
   lock_status=$?
   if [[ "$lock_status" == 1 ]]; then
     log_line "$(date -u +%FT%TZ) $JOB skipped reason=already_running"
+    [[ -z ${AIHUB_HOST_JOB_CATCH_UP_AT:-} ]] || exit 75
     # A skipped report is not a successful pre-activation smoke.
     [[ "$JOB" != report || ! -d .aihub-host-jobs-state ]] || exit 1
     exit 0
@@ -168,10 +169,16 @@ else
   lock_status=$?
   if [[ "$lock_status" == 1 ]]; then
     log_line "$(date -u +%FT%TZ) $JOB deferred reason=host_job_active"
+    [[ -z ${AIHUB_HOST_JOB_CATCH_UP_AT:-} ]] || exit 75
   else
     log_line "$(date -u +%FT%TZ) $JOB failed reason=host_lock_error exit=$lock_status"
   fi
   exit 1
+fi
+
+if [[ -n ${AIHUB_HOST_JOB_CATCH_UP_AT:-} ]]; then
+  [[ ! -e .aihub-host-jobs-state && ! -L .aihub-host-jobs-state ]] || exit 1
+  aihub_refuse_if_restore_fenced || exit 1
 fi
 
 tmp_dir="$(mktemp -d)" || exit 1

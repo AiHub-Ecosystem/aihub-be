@@ -90,7 +90,7 @@ record_suspension() {
   [[ -e "$suspension_metric" ]] && return 0
   mkdir -p -- "$metrics_dir" && chmod 755 "$metrics_dir" || return 1
   local now tmp
-  now=$(date +%s)
+  now=${1:-$(date +%s)}
   tmp="$suspension_metric.tmp"
   {
     printf 'aihub_host_jobs_suspended{reason="deployment"} 1\n'
@@ -169,6 +169,7 @@ restore_suspended_crontab() {
     return 1
   fi
   if [[ -f "$state_dir/crontab-present" ]]; then
+    resumed_at=$(date +%s) || return 1
     crontab "$next" && verify_crontab "$next"
   elif [[ $had_crontab == true ]]; then
     # Only remove the empty crontab created by suspend.
@@ -198,6 +199,71 @@ drain_host_jobs() {
     fi
     sleep 1
   done
+}
+
+# Read only bare daily calls to the installed wrapper inside the verified block.
+# UTC days have fixed length. A long suspension owes one run per job, at its
+# latest missed slot, even when the window crosses midnight.
+daily_jobs_due() {
+  awk -v since="$1" -v until="$2" -v wrapper="'$wrapper'" '
+    /^# BEGIN AIHUB MANAGED JOBS$/ { inside = 1; next }
+    /^# END AIHUB MANAGED JOBS$/ { inside = 0; next }
+    !inside || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $1 > 59 || $2 > 23 { next }
+    $3 == "*" && $4 == "*" && $5 == "*" {
+      slot = until - (until % 86400) + $2 * 3600 + $1 * 60
+      if (slot >= until) slot -= 86400
+      if (slot < since) next
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*[[:space:]]+/, "")
+      if (index($0, wrapper) != 1) next
+      $0 = substr($0, length(wrapper) + 1)
+      if ($0 !~ /^[[:space:]]/ || !(NF == 1 || (NF == 3 && $2 == ">/dev/null" && $3 == "2>&1"))) next
+      if ($1 ~ /^[a-z][a-z0-9-]*$/ && slot > latest[$1]) latest[$1] = slot
+    }
+    END { for (job in latest) printf "%.0f %s\n", latest[job], job }
+  ' "$readback" | sort -n
+}
+
+run_daily_catch_up() {
+  trap - EXIT
+  trap '' HUP
+  local slot job scheduled deadline code
+  while read -r slot job; do
+    scheduled=$(date -u -d "@$slot" +%FT%TZ)
+    deadline=$((SECONDS + 5400))
+    printf '%s %s catch-up scheduled_at=%s starting\n' "$(date -u +%FT%TZ)" "$job" "$scheduled"
+    while true; do
+      if [[ -e "$state_dir" || -L "$state_dir" ]] || ! aihub_refuse_if_restore_fenced; then
+        printf '%s %s catch-up scheduled_at=%s stopped reason=suspended_or_fenced\n' "$(date -u +%FT%TZ)" "$job" "$scheduled"
+        return 0
+      fi
+      code=0
+      AIHUB_HOST_JOB_CATCH_UP_AT="$scheduled" "$wrapper" "$job" </dev/null >/dev/null || code=$?
+      # Only a lock deferral is safe to retry; a failed command may have written.
+      (( code == 75 && SECONDS < deadline )) || break
+      sleep 5
+    done
+    printf '%s %s catch-up scheduled_at=%s exit=%s\n' "$(date -u +%FT%TZ)" "$job" "$scheduled" "$code"
+  done <<<"$1"
+}
+
+finish_suspension() {
+  local since='' due='' log=${AIHUB_HOST_JOB_LOG:-$HOME/aihub-ops-job.log}
+  if [[ -d "$state_dir" ]]; then
+    if [[ -s "$readback" ]]; then
+      since=$(awk '$1 == "aihub_host_jobs_suspended_since_timestamp_seconds" { print $2 }' "$suspension_metric") || since=''
+      if [[ $since =~ ^[1-9][0-9]*$ ]]; then
+        due=$(daily_jobs_due "$since" "$resumed_at") || printf 'warning: cannot determine missed daily jobs\n' >&2
+      else
+        printf 'warning: cannot determine missed daily jobs without a suspension timestamp\n' >&2
+      fi
+    fi
+    rm -rf -- "$state_dir"
+  fi
+  clear_suspension
+  [[ -n "$due" ]] || return 0
+  # Drop the SSH streams and inherited rollback lock. The worker owns no
+  # installer temp files and its result cannot change the committed release.
+  run_daily_catch_up "$due" </dev/null >>"$log" 2>&1 8>&- &
 }
 
 # #2451: after the schedule is installed or restored, one catch-up backup runs
@@ -243,18 +309,19 @@ case "$command" in
       : >"$state_dir/crontab-present"
       chmod 600 "$state_dir/crontab-present"
     fi
+    suspended_at=$(date +%s)
     if ! crontab "$next" || ! verify_crontab "$next"; then
       if restore_suspended_crontab; then
         rm -rf -- "$state_dir"
         clear_suspension
       else
         printf 'could not restore the saved crontab; backup retained at %s\n' "$state_dir" >&2
-        record_suspension || true
+        record_suspension "$suspended_at" || true
       fi
       printf 'could not suspend AIHUB host jobs\n' >&2
       exit 1
     fi
-    record_suspension || {
+    record_suspension "$suspended_at" || {
       if restore_suspended_crontab; then rm -rf -- "$state_dir"; fi
       printf 'could not record the AIHUB host-job suspension\n' >&2
       exit 1
@@ -281,8 +348,7 @@ case "$command" in
       printf 'could not restore the saved crontab; backup retained at %s\n' "$state_dir" >&2
       exit 1
     fi
-    rm -rf -- "$state_dir"
-    clear_suspension
+    finish_suspension
     printf 'restored the previous AIHUB host-job schedule\n'
     run_backup_catch_up
     exit 0
@@ -413,6 +479,7 @@ else
   printf 'installed scheduled-job smoke failed\n' >&2
   exit "$code"
 fi
+resumed_at=$(date +%s)
 crontab "$next"
 crontab -l >"$readback"
 if ! cmp -s "$next" "$readback"; then
@@ -420,9 +487,6 @@ if ! cmp -s "$next" "$readback"; then
   exit 1
 fi
 transaction_active=false
-if [[ -d "$state_dir" ]]; then
-  rm -rf -- "$state_dir"
-fi
-clear_suspension
+finish_suspension
 printf 'installed AIHUB scheduled jobs from %s\n' "$APP_DIR"
 run_backup_catch_up

@@ -1636,7 +1636,7 @@ grep -E ' prune ' ~/aihub-ops-job.log | tail -n 3
 
 No two jobs start in the same minute, and `host-scheduled-job.spec.sh` fails
 when a schedule change makes two start together. Two jobs started in the same
-minute race for the host lock, and the loser is deferred, not retried: from
+minute race for the host lock. Ordinary cron runs do not retry a deferral: from
 2026-10-15 to 2026-10-17 a sweep every 15 minutes made the nightly `prune` lose
 on two nights in a row.
 
@@ -1664,9 +1664,9 @@ It holds a nonblocking per-job `flock` and one host-wide job lock across both
 deployments. A second invocation of the same job logs
 `skipped reason=already_running` and exits without starting a command. A
 different job that finds the host lock held logs
-`deferred reason=host_job_active`, exits non-zero, and must be rerun manually;
-this policy permits at most one scheduled maintenance job across Production
-and Sandbox at a time. Rerun a missed report window with explicit `--from` and
+`deferred reason=host_job_active` and exits non-zero. Only the daily catch-up
+worker retries lock contention. For ordinary cron runs, rerun the deferred
+job manually. Rerun a missed report window with explicit `--from` and
 `--to` timestamps. Locks release automatically when the wrapper exits. The VPS
 needs `flock` (util-linux) and `timeout` (coreutils).
 
@@ -1934,7 +1934,22 @@ stale; it rechecks freshness under the backup lock and refuses while the
 restore fence holds. A failed catch-up is reported but does not undo the
 installed schedule. The Restore fence's post-lift backup stays the only
 mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
-so that restore takes no catch-up.
+so that restore skips the backup catch-up.
+
+After `install` or `restore` ends a suspension, the installer reads the verified
+managed crontab for daily `host-scheduled-job.sh` entries. It compares each
+fixed UTC start with the original suspension timestamp (inclusive) and the
+schedule's return (exclusive). A background worker runs each due job once, in
+order of its latest missed start. Hourly and more frequent jobs wait for cron.
+The deployment does not wait for the worker.
+
+The wrapper takes its usual per-job and host locks. The worker retries a busy
+lock every five seconds for up to 90 minutes per job, and stops if another
+suspension or restore fence appears. A command failure is logged once and the
+worker moves on. Neither failure nor lock exhaustion rolls back the schedule
+or changes the release result. Check `~/aihub-ops-job.log` for `catch-up`,
+`scheduled_at` (UTC) and the exit status (`75` means lock contention persisted).
+The usual job logs and metrics record each run that reached the CLI.
 
 `ship-security-journal.sh` runs every minute from the managed crontab. It
 uploads bounded batches to `journal/<database>/<UTC stamp>-<random>.jsonl.age`
