@@ -25,6 +25,7 @@ import {
   parseDockerImageIdentity,
   parseDockerStats,
   summarizeGradedPathTimings,
+  summarizeProcessPressureCpuHistogram,
   taggedMetricValues,
 } from '../support/capacity-benchmark-utils.mjs';
 import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
@@ -41,7 +42,7 @@ import { runIsolationProfile } from './capacity-isolation.mjs';
 /** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles}} ProbeResult */
 /** @typedef {{count: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, errorCount: number, acceptedLatencyMs: Percentiles, goodput?: RouteGoodput, goodputBySecond?: number[], timingsByPath?: Record<string, PathTimings>}} BenchmarkRoute */
 /** @typedef {{organizationId: string, route: string, count: number, errorCount: number, p99Ms: number | null}} BenchmarkOrganizationLatency */
-/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, completedRateRps?: number, droppedIterations?: number, routes: Record<string, BenchmarkRoute>, organizations?: BenchmarkOrganizationLatency[], probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {minimumSamples?: number, status?: string, routes?: Record<string, {count?: number, status: string}>, paths?: Record<string, Record<string, {count?: number, status: string}>>}}} BenchmarkRun */
+/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, completedRateRps?: number, droppedIterations?: number, routes: Record<string, BenchmarkRoute>, organizations?: BenchmarkOrganizationLatency[], probes: {health: ProbeResult, readiness: ProbeResult}, processPressureEventLoopCpu?: ReturnType<typeof summarizeProcessPressureCpuHistogram>, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {minimumSamples?: number, status?: string, routes?: Record<string, {count?: number, status: string}>, paths?: Record<string, Record<string, {count?: number, status: string}>>}}} BenchmarkRun */
 /** @typedef {Record<string, {values?: Record<string, unknown>}>} MetricSet */
 /** @typedef {{totalMs: number[], admissionMs: number[], completionMs: number[], paths: Record<string, {admissionMs: number[], completionMs: number[]}>, errorsByCode: Record<string, number>}} RequestTiming */
 /** @typedef {BenchmarkRoute & {path: string, errorsByCode: Record<string, number>, transportErrorCount: number, correctedTotalMs: PathPercentiles, admissionMs: PathPercentiles, completionMs: PathPercentiles, timingsByPath: Record<string, PathTimings>, downstreamMs: Percentiles, gatewayTotalMs: Percentiles, responseShare?: number | null}} RouteResult */
@@ -1317,6 +1318,9 @@ async function runK6({
     eventLoopLagPeakSeconds: metricValue(
       summary.metrics,
       'benchmark_event_loop_lag_seconds',
+    ),
+    processPressureEventLoopCpu: summarizeProcessPressureCpuHistogram(
+      summary.metrics,
     ),
     postgresPoolWaitingPeak: poolWaitingPeaks(summary.metrics),
     downstreamQueuedPeak: downstreamQueuePeaks(summary.metrics),

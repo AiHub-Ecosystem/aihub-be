@@ -720,6 +720,46 @@ export function metricValue(metrics, name, statistic = 'max') {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** @param {string} line @returns {{part: 'bucket', le: string, value: number} | {part: 'count' | 'sum', value: number} | null} */
+export function parseProcessPressureCpuHistogramSample(line) {
+  const match = line.match(
+    /^aihub_process_pressure_event_loop_cpu_cores_(bucket|count|sum)(?:\{le="([^"]+)"\})?\s+([0-9.eE+-]+)$/,
+  );
+  if (match === null) return null;
+  const [, part, le, rawValue] = match;
+  const value = Number(rawValue);
+  if (!Number.isFinite(value)) return null;
+  if (part === 'bucket') return le === undefined ? null : { part, le, value };
+  return part === 'count' ? { part, value } : { part: 'sum', value };
+}
+
+/** @param {Record<string, {values?: Record<string, unknown>} | undefined>} metrics */
+export function summarizeProcessPressureCpuHistogram(metrics) {
+  const buckets = Object.fromEntries(
+    taggedMetricValues(
+      metrics,
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket',
+    ).flatMap(({ labels, values }) =>
+      typeof values.max === 'number' &&
+      Number.isFinite(values.max) &&
+      labels.le !== undefined
+        ? [[labels.le, values.max]]
+        : [],
+    ),
+  );
+  return {
+    count: metricValue(
+      metrics,
+      'benchmark_process_pressure_event_loop_cpu_cores_count',
+    ),
+    sum: metricValue(
+      metrics,
+      'benchmark_process_pressure_event_loop_cpu_cores_sum',
+    ),
+    buckets,
+  };
+}
+
 /** @param {string} text @param {string} prefix @returns {unknown} */
 export function jsonAfterPrefix(text, prefix) {
   const line = text.split(/\r?\n/).find((item) => item.includes(prefix));

@@ -485,6 +485,14 @@ histogram_quantile(0.50, sum by (job, instance, slot, le) (
 
 Check that the selected seven-day range includes deploys before using it to compare the observed stalls.
 
+For the proposed, unaccepted ADR-0280 amendment, use the cumulative bucket
+counts for Production and the benchmark arms with AIHUB at 1.5 CPU and 1 CPU.
+For a candidate bucket boundary `X`, require at least 20 observations in each
+set, at least 95% of Production observations at or below the largest bucket
+boundary below `X`, and at most 5% of the observations in each benchmark arm at
+or below `X`. Fewer than 20 observations makes the comparison inconclusive.
+This proposed 5% tail tolerance allows isolated outliers; `X` remains unchosen.
+
 ### Metering write failures
 
 `AIHUBMeteringWriteFailed` fires on any increase of `aihub_metering_write_failed_total`, per `job` and `reason`. The caller got their response, but the `usage_records` row was not confirmed: `error` means the insert was rejected, `timeout` means it exceeded 100 ms and may still land. `usage:report` reads only rows that exist, so a green report does not show that every graded request has a row.

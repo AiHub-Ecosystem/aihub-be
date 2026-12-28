@@ -27,6 +27,11 @@ call is part of the run. API keys, session tokens, and passwords are created
 inside the temporary Docker volume and are removed when Compose tears the
 project down.
 
+The benchmark-only AIHUB service uses the 200 ms event-loop enter and 120 ms
+exit thresholds in count-only mode. It records qualifying process CPU samples
+without changing request refusal behavior. Each stage result includes the
+histogram count, sum, and cumulative bucket counts.
+
 The stub returns the checked-in AI Writing Task 1 and Task 2 response fixtures
 and the checked-in AI Speaking response fixture for both Speaking transports.
 Its fixed delay and deterministic error rate are configurable. It serves AI

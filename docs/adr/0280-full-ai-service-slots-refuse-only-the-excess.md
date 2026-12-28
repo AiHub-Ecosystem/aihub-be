@@ -324,10 +324,23 @@ least 200 ms and AIHUB used at least `X` of one core during that same second.
 2. Run the capacity benchmark on GitHub-hosted runners with AIHUB limited to
    1.5 CPU and 1 CPU. Use the Production observations and both benchmark runs
    to choose `X`.
-3. If the Production and benchmark CPU observation sets overlap, reject this
-   amendment and take the sign-in-pressure option in the 2026-12-26 amendment.
-4. If they do not overlap, restart the seven-day count-only observation with
-   the chosen rule. Keep shedding on until that observation ends.
+3. Compare the Production distribution with each benchmark CPU limit using the
+   histogram's cumulative bucket counts. Require at least 20 qualifying samples
+   in Production and in each benchmark set. A candidate bucket boundary `X`
+   must have at least 95% of Production samples at or below the largest bucket
+   boundary below `X`, and at most 5% of samples at or below `X` in each
+   benchmark set. Thus at least 95% of Production samples are below `X` and at
+   least 95% of benchmark samples are above it. Up to 5% of either distribution
+   may fall on the other side, so one outlier does not reject the amendment. If
+   any set has fewer than 20 samples, the evidence is
+   inconclusive; extend the Production observation or collect more benchmark
+   samples. If no boundary meets the criterion, reject this amendment and take
+   the sign-in-pressure option in the 2026-12-26 amendment. `X` remains
+   unchosen.
+4. If the owner accepts this criterion and it passes, restart the seven-day
+   count-only observation with the chosen rule. Keep shedding on until that
+   observation ends. The owner should confirm or change the proposed 5% tail
+   tolerance and 20-sample minimum before accepting this amendment.
 
 ### Known risks
 
