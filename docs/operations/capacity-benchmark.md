@@ -88,6 +88,13 @@ repetitions in the Actions summary and artifact. Its runner is 4-vCPU; record
 that shape when comparing the measured 1.5-CPU AIHUB container with the shared
 2-vCPU Production host. The result is not an exact Production capacity claim.
 
+The workflow's `cpu-profile` profile runs the 32 and 64 requests-per-second
+stages once and enables Node's built-in CPU profiler in the AIHUB container.
+After graceful shutdown, the runner uploads the `.cpuprofile` with the raw
+results. The profile spans startup and all workload scenarios, so use its
+timestamps with the stage metrics before attributing a hotspot to one route.
+Profiler overhead makes this a CPU attribution run, not a latency baseline.
+
 Each stage starts only after AIHUB sheds nothing and no downstream pool has a
 queue, so one stage's overload does not refuse the next stage's requests. The
 run fails if that takes more than two minutes. The recovery stage does not wait.

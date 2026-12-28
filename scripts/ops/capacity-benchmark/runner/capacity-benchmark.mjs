@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -81,6 +81,7 @@ const stubLatencyMs = positiveInteger(
 const stubErrorRate = Number(process.env.BENCHMARK_STUB_ERROR_RATE ?? '0');
 const maxVUs = positiveInteger(process.env.BENCHMARK_MAX_VUS ?? '256');
 const profile = process.env.BENCHMARK_PROFILE ?? 'baseline';
+const cpuProfileEnabled = process.env.BENCHMARK_CPU_PROFILE_ENABLED === 'true';
 const stubLongLatencyMs = positiveInteger(
   process.env.BENCHMARK_STUB_LONG_LATENCY_MS ?? '8000',
 );
@@ -201,6 +202,8 @@ let recovery;
 /** @type {Awaited<ReturnType<typeof runJobContention>> | undefined} */
 let contention;
 let argon2Contention;
+/** @type {string | undefined} */
+let appContainerId;
 
 try {
   process.stdout.write('Building the isolated benchmark images...\n');
@@ -223,7 +226,7 @@ try {
   ]);
   await dockerCompose(['run', '--rm', '--no-deps', 'seed']);
   await dockerCompose(['up', '-d', 'aihub']);
-  const appContainerId = await waitForHealthyApp();
+  appContainerId = await waitForHealthyApp();
   const dockerInfo = await readDockerInfo();
   statsWatcher = watchDockerStats(appContainerId);
   hostWatcher = watchHostResources();
@@ -261,6 +264,42 @@ try {
 } finally {
   statsWatcher?.stop();
   hostWatcher?.stop();
+  if (cpuProfileEnabled && appContainerId !== undefined) {
+    try {
+      await dockerCompose(['stop', '--timeout', '30', 'aihub'], {
+        timeout: 45_000,
+      });
+      const cpuProfileDirectory = path.join(artifactDirectory, 'cpu-profile');
+      await mkdir(cpuProfileDirectory, { recursive: true });
+      await runProcess(
+        'docker',
+        [
+          'cp',
+          `${appContainerId}:/tmp/aihub-cpu-profile/.`,
+          cpuProfileDirectory,
+        ],
+        { env: benchmarkEnvironment, timeout: 30_000 },
+      );
+      const profiles = (await readdir(cpuProfileDirectory)).filter((file) =>
+        file.endsWith('.cpuprofile'),
+      );
+      if (profiles.length === 0) {
+        process.stderr.write(
+          'CPU profile capture failed: Node CPU profile was not written by the AIHUB process.\n',
+        );
+        process.exitCode = 1;
+      } else {
+        process.stdout.write(
+          `Captured ${profiles.length} Node CPU profile(s).\n`,
+        );
+      }
+    } catch (error) {
+      process.stderr.write(
+        `CPU profile capture failed: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      process.exitCode = 1;
+    }
+  }
   process.stdout.write('Cleaning up benchmark Compose project...\n');
   await dockerCompose(['down', '--volumes', '--remove-orphans'], {
     timeout: 60_000,

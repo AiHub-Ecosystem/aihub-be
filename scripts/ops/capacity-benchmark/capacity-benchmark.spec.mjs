@@ -815,6 +815,31 @@ await test('every path the Compose stack and image build name still exists', () 
   const seed =
     'scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs';
   assert.ok(compose.includes(seed));
+  assert.ok(
+    compose.includes(
+      'BENCHMARK_CPU_PROFILE_ENABLED: ${BENCHMARK_CPU_PROFILE_ENABLED:-false}',
+    ),
+  );
+  assert.ok(compose.includes('NODE_OPTIONS: ${BENCHMARK_NODE_OPTIONS:-}'));
   assert.ok(kept.includes(seed));
   for (const file of kept) assert.ok(existsSync(new URL(file, root)), file);
+});
+
+await test('CPU profile workflow collects Node profiles from one isolated run', () => {
+  const root = new URL('../../../', import.meta.url);
+  const workflow = readFileSync(
+    new URL('.github/workflows/capacity-benchmark.yml', root),
+    'utf8',
+  );
+  const runner = readFileSync(
+    new URL(
+      'scripts/ops/capacity-benchmark/runner/capacity-benchmark.mjs',
+      root,
+    ),
+    'utf8',
+  );
+  assert.match(workflow, /- cpu-profile/);
+  assert.match(workflow, /--cpu-prof --cpu-prof-dir=\/tmp\/aihub-cpu-profile/);
+  assert.match(runner, /dockerCompose\(\['stop', '--timeout', '30', 'aihub'\]/);
+  assert.match(runner, /\.endsWith\('\.cpuprofile'\)/);
 });
