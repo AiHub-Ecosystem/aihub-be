@@ -1,4 +1,11 @@
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  constants,
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+} from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 // Directory names are schema_migrations keys (ADR-0088). Freeze the exact
@@ -40,6 +47,10 @@ const historicalGroups = new Map([
 ]);
 
 const root = 'prisma/migrations';
+const readFlags =
+  constants.O_RDONLY |
+  (constants.O_NOFOLLOW ?? 0) |
+  (constants.O_NONBLOCK ?? 0);
 const directories = readdirSync(root, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -62,8 +73,13 @@ for (const name of directories) {
 
   const path = `${root}/${name}/migration.sql`;
   try {
-    if (!lstatSync(path).isFile()) throw new Error('expected a regular file');
-    readFileSync(path);
+    const fd = openSync(path, readFlags);
+    try {
+      if (!fstatSync(fd).isFile()) throw new Error('expected a regular file');
+      readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   } catch (error) {
     errors.push(
       `Cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`,

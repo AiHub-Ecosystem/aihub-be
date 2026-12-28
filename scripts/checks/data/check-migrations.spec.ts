@@ -106,7 +106,10 @@ describe('migration directory checks', () => {
     'scripts/checks/data/check-migration-directories.mjs',
   );
 
-  function check(names: string[], missingSql?: string) {
+  function check(
+    names: string[],
+    sql: 'file' | 'missing' | 'directory' = 'file',
+  ) {
     const created = mkdirSync(temporaryRoot, { recursive: true }) !== undefined;
     const root = mkdtempSync(join(temporaryRoot, 'migration-dirs-'));
     try {
@@ -116,8 +119,9 @@ describe('migration directory checks', () => {
       for (const name of names) {
         const dir = join(migrations, name);
         mkdirSync(dir);
-        if (name !== missingSql)
-          writeFileSync(join(dir, 'migration.sql'), 'SELECT 1;');
+        const path = join(dir, 'migration.sql');
+        if (sql === 'file') writeFileSync(path, 'SELECT 1;');
+        if (sql === 'directory') mkdirSync(path);
       }
       return spawnSync(process.execPath, [script], {
         cwd: root,
@@ -150,11 +154,16 @@ describe('migration directory checks', () => {
     expect(result.stderr).toContain(error);
   });
 
-  it('identifies the directory missing migration.sql', () => {
-    const result = check(['0001_start'], '0001_start');
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('0001_start/migration.sql');
-  });
+  it.each(['missing', 'directory'] as const)(
+    'identifies an invalid migration.sql (%s)',
+    (sql) => {
+      const result = check(['0001_start'], sql);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        'Cannot read prisma/migrations/0001_start/migration.sql',
+      );
+    },
+  );
 
   it('accepts only the exact historical names for a reused prefix', () => {
     const history = Array.from(
