@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import process, { loadEnvFile } from 'node:process';
 
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 
 if (existsSync('.env')) {
   loadEnvFile('.env');
@@ -57,6 +57,29 @@ if (databaseUrl === undefined || databaseUrl.trim().length === 0) {
 }
 
 const MIGRATIONS_DIR = 'prisma/migrations';
+// PostgreSQL scopes advisory locks to the connected database. The two-int key
+// is fixed so every runner invocation on the same database interlocks.
+const MIGRATION_LOCK_KEY = [0x41494842, 0x4d494752];
+const DEFAULT_MIGRATION_LOCK_WAIT_MS = 30_000;
+const MIGRATION_LOCK_POLL_MS = 100;
+
+/** @returns {number} */
+function migrationLockWaitMs() {
+  const raw = process.env.AIHUB_MIGRATION_LOCK_WAIT_MS?.trim() ?? '';
+  if (raw === '') return DEFAULT_MIGRATION_LOCK_WAIT_MS;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error(
+      'AIHUB_MIGRATION_LOCK_WAIT_MS must be a non-negative integer',
+    );
+  }
+  return parsed;
+}
+
+/** @param {number} ms @returns {Promise<void>} */
+async function sleep(ms) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /** @param {Pool} pool @returns {Promise<Array<{filename: string, path: string}>>} */
 async function pendingMigrations(pool) {
@@ -80,21 +103,53 @@ async function pendingMigrations(pool) {
 const runtimeDatabaseScope =
   process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() ?? '';
 
-const pool = new Pool({
+const connectionOptions = {
   connectionString: databaseUrl,
   application_name:
     'aihub-be:' +
     (runtimeDatabaseScope === '' ? 'production' : runtimeDatabaseScope) +
     ':migration',
-  max: 1,
   connectionTimeoutMillis: 1_000,
   idleTimeoutMillis: 30_000,
   statement_timeout: 300_000,
   lock_timeout: 30_000,
   idle_in_transaction_session_timeout: 60_000,
-});
+};
+const lockClient = new Client(connectionOptions);
+let lockHeld = false;
+/** @type {Pool | undefined} */
+let pool;
 
 try {
+  // A session-level advisory lock owns the whole run: it starts before table
+  // bootstrap, spans the applied-file read and every file transaction, and is
+  // released by unlock or by session end when the process dies.
+  await lockClient.connect();
+  const waitMs = migrationLockWaitMs();
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const acquired =
+      /** @type {import('pg').QueryResult<{acquired: boolean}>} */ (
+        await lockClient.query(
+          'SELECT pg_try_advisory_lock($1, $2) AS acquired',
+          MIGRATION_LOCK_KEY,
+        )
+      );
+    if (acquired.rows[0]?.acquired) {
+      lockHeld = true;
+      break;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error(
+        `Another migration run holds the lock on this database (waited ${waitMs}ms)`,
+      );
+    }
+    await sleep(Math.min(MIGRATION_LOCK_POLL_MS, remaining));
+  }
+
+  pool = new Pool({ ...connectionOptions, max: 1 });
+
   // Bootstraps itself rather than living as migration 0001, so a fresh
   // database and one that predates this tracking table both converge here.
   await pool.query(`
@@ -146,5 +201,11 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await pool.end();
+  if (lockHeld) {
+    await lockClient
+      .query('SELECT pg_advisory_unlock($1, $2)', MIGRATION_LOCK_KEY)
+      .catch(() => undefined);
+  }
+  await lockClient.end().catch(() => undefined);
+  await pool?.end();
 }
