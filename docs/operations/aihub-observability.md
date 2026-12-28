@@ -732,7 +732,15 @@ The [SLO declaration](slo.md) defines the 30-day objectives, exact queries,
 and burn-rate windows. Fast-burn rules are critical at 14.4x across 5-minute
 and 1-hour windows; sustained-burn rules are warning at 6x across 30-minute
 and 6-hour windows. Gateway alerts carry `journey`; AI Service alerts carry
-`provider` (`ai-writing` or `ai-speaking`).
+`provider` (`ai-writing` or `ai-speaking`). Provider rules cover every catalog
+operation for that provider (`writing\..+` for AI Writing; `speaking\..+`
+excluding `speaking\.gradingJobs\..+` for AI Speaking), exclude
+`transport="worker"` from latency, use a 30-second bound for deadlines of
+60 seconds or less and 90 seconds for longer deadlines. Provider alerts and
+gateway latency alerts (per journey) require at least 3 bad requests in the
+long window (`> 2.5` against `rate() * window`); gateway availability alerts
+stay ratio-only. Histogram matchers use Prometheus 3 decimal bounds
+(`le="1.0"`, `le="30.0"`, `le="90.0"`).
 
 For a gateway alert, inspect `aihub:critical_journey:gateway_error_ratio:*`
 or `aihub:critical_journey:gateway_slow_ratio:*` for the affected journey.

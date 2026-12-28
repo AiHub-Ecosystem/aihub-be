@@ -21,6 +21,7 @@ describe('public route families', () => {
 describe('criticalJourneyForRequest', () => {
   it('identifies graded, authentication, organization, and API-key journeys', () => {
     const grade = OPERATION_CATALOG['writing.task1.grade'];
+    const exercise = OPERATION_CATALOG['writing.v2.micro-exercises.create'];
     const login = PUBLIC_ROUTES['auth.login'];
     const organization = PUBLIC_ROUTES['organizations.create'];
     const apiKey = PUBLIC_ROUTES['organizations.apiKeys.create'];
@@ -32,6 +33,23 @@ describe('criticalJourneyForRequest', () => {
         'writing.task1.grade',
       ),
     ).toBe('graded_request');
+    expect(
+      criticalJourneyForRequest(
+        exercise.method,
+        exercise.path,
+        'writing.v2.micro-exercises.create',
+      ),
+    ).toBe('graded_request');
+    for (const id of [
+      'speaking.v2.response-get',
+      'speaking.v2.part-get',
+      'speaking.v2.test-get',
+    ] as const) {
+      const read = OPERATION_CATALOG[id];
+      expect(
+        criticalJourneyForRequest(read.method, read.path, id),
+      ).toBeUndefined();
+    }
     expect(criticalJourneyForRequest(login.method, login.path, undefined)).toBe(
       'authentication',
     );

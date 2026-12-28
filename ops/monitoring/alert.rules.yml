@@ -321,7 +321,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "c16f5bd9f72778615401093101492162468e0284832b1ac4bbf5710e800881b9"
+          rules_sha256: "b1c5d9fd5b7e2d924ca4e70624030e0b2d7995865592d4f76198b2a45f0b7e62"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -449,14 +449,14 @@ groups:
           description: "A {{ $labels.kind }} email on {{ $labels.job }} used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
 
-      # p95 above 12s is more than 5% of samples above the le="12" bucket, which
+      # p95 above 12s is more than 5% of samples above the le="12.0" bucket, which
       # needs no quantile interpolation. Ten samples keep one slow reset quiet.
       # A stalled queue produces no samples; AIHUBEmailOutboxQueueAgeAboveBound covers it.
       - alert: AIHUBEmailPasswordResetHandoffSlow
         expr: |
           (
             sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_count{kind="password_reset_email"}[5m]))
-            - sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_bucket{kind="password_reset_email",le="12"}[5m]))
+            - sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_bucket{kind="password_reset_email",le="12.0"}[5m]))
           )
           / sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_count{kind="password_reset_email"}[5m])) > 0.05
           and sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_count{kind="password_reset_email"}[5m])) >= 10
@@ -975,63 +975,87 @@ groups:
         expr: |
           (
             sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[5m]))
-            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1"}[5m]))
+            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1.0"}[5m]))
           )
           / sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[5m]))
       - record: aihub:critical_journey:gateway_slow_ratio:rate1h
         expr: |
           (
             sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[1h]))
-            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1"}[1h]))
+            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1.0"}[1h]))
           )
           / sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[1h]))
       - record: aihub:critical_journey:gateway_slow_ratio:rate30m
         expr: |
           (
             sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[30m]))
-            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1"}[30m]))
+            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1.0"}[30m]))
           )
           / sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[30m]))
       - record: aihub:critical_journey:gateway_slow_ratio:rate6h
         expr: |
           (
             sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[6h]))
-            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1"}[6h]))
+            - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1.0"}[6h]))
           )
           / sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[6h]))
 
       - record: aihub:ai_service:downstream_errors:rate5m
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome="downstream_error"}[5m]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome="downstream_error"}[5m]))
       - record: aihub:ai_service:downstream_errors:rate1h
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome="downstream_error"}[1h]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome="downstream_error"}[1h]))
       - record: aihub:ai_service:downstream_errors:rate30m
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome="downstream_error"}[30m]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome="downstream_error"}[30m]))
       - record: aihub:ai_service:downstream_errors:rate6h
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome="downstream_error"}[6h]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome="downstream_error"}[6h]))
       - record: aihub:ai_service:requests:rate5m
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome=~"success|downstream_error"}[5m]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome=~"success|downstream_error"}[5m]))
       - record: aihub:ai_service:requests:rate1h
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome=~"success|downstream_error"}[1h]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome=~"success|downstream_error"}[1h]))
       - record: aihub:ai_service:requests:rate30m
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome=~"success|downstream_error"}[30m]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome=~"success|downstream_error"}[30m]))
       - record: aihub:ai_service:requests:rate6h
-        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",outcome=~"success|downstream_error"}[6h]))
-      - record: aihub:ai_service:slow_requests:rate5m
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[5m])) - sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",le="30"}[5m]))
-      - record: aihub:ai_service:slow_requests:rate1h
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[1h])) - sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",le="30"}[1h]))
-      - record: aihub:ai_service:slow_requests:rate30m
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[30m])) - sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",le="30"}[30m]))
-      - record: aihub:ai_service:slow_requests:rate6h
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[6h])) - sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json",le="30"}[6h]))
+        expr: sum by (operation) (rate(aihub_requests_total{job="aihub-production-app",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",outcome=~"success|downstream_error"}[6h]))
       - record: aihub:ai_service:latency_requests:rate5m
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[5m]))
+        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}[5m]))
       - record: aihub:ai_service:latency_requests:rate1h
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[1h]))
+        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}[1h]))
       - record: aihub:ai_service:latency_requests:rate30m
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[30m]))
+        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}[30m]))
       - record: aihub:ai_service:latency_requests:rate6h
-        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade|speaking\\.grading|speaking\\.grading-json"}[6h]))
+        expr: sum by (operation) (rate(aihub_downstream_duration_seconds_count{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}[6h]))
+      - record: aihub:ai_service:slow_requests:rate5m
+        expr: |
+          aihub:ai_service:latency_requests:rate5m
+          - (
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[5m]))
+            or
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[5m]))
+          )
+      - record: aihub:ai_service:slow_requests:rate1h
+        expr: |
+          aihub:ai_service:latency_requests:rate1h
+          - (
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[1h]))
+            or
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[1h]))
+          )
+      - record: aihub:ai_service:slow_requests:rate30m
+        expr: |
+          aihub:ai_service:latency_requests:rate30m
+          - (
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[30m]))
+            or
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[30m]))
+          )
+      - record: aihub:ai_service:slow_requests:rate6h
+        expr: |
+          aihub:ai_service:latency_requests:rate6h
+          - (
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[6h]))
+            or
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[6h]))
+          )
 
       - alert: AIHUBGatewayAvailabilityFastBurn
         expr: (aihub:critical_journey:gateway_error_ratio:rate5m / 0.005 > 14.4) and (aihub:critical_journey:gateway_error_ratio:rate1h / 0.005 > 14.4)
@@ -1053,8 +1077,14 @@ groups:
           summary: "AIHUB gateway availability SLO is burning steadily"
           description: "The {{ $labels.journey }} journey is consuming its 30-day gateway availability budget at more than 6x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+      # Gateway latency and provider alerts require at least 3 bad requests in
+      # the long window so one or two events at low traffic do not page; > 2.5
+      # accounts for rate() extrapolation (two stay below 2.5, three exceed it).
       - alert: AIHUBGatewayLatencyFastBurn
-        expr: (aihub:critical_journey:gateway_slow_ratio:rate5m / 0.05 > 14.4) and (aihub:critical_journey:gateway_slow_ratio:rate1h / 0.05 > 14.4)
+        expr: |
+          (aihub:critical_journey:gateway_slow_ratio:rate5m / 0.05 > 14.4)
+          and (aihub:critical_journey:gateway_slow_ratio:rate1h / 0.05 > 14.4)
+          and ((sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[1h])) - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1.0"}[1h]))) * 3600 > 2.5)
         for: 0m
         labels:
           severity: critical
@@ -1064,7 +1094,10 @@ groups:
           description: "The {{ $labels.journey }} journey is exceeding 1 second of gateway overhead and consuming its latency budget at more than 14.4x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBGatewayLatencySlowBurn
-        expr: (aihub:critical_journey:gateway_slow_ratio:rate30m / 0.05 > 6) and (aihub:critical_journey:gateway_slow_ratio:rate6h / 0.05 > 6)
+        expr: |
+          (aihub:critical_journey:gateway_slow_ratio:rate30m / 0.05 > 6)
+          and (aihub:critical_journey:gateway_slow_ratio:rate6h / 0.05 > 6)
+          and ((sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app"}[6h])) - sum by (journey) (rate(aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",le="1.0"}[6h]))) * 21600 > 2.5)
         for: 0m
         labels:
           severity: warning
@@ -1074,8 +1107,12 @@ groups:
           description: "The {{ $labels.journey }} journey is exceeding 1 second of gateway overhead and consuming its latency budget at more than 6x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
 
+      # Same > 2.5 long-window minimum (3 bad requests) as gateway latency above.
       - alert: AIHUBAIWritingAvailabilityFastBurn
-        expr: ((sum(aihub:ai_service:downstream_errors:rate5m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:requests:rate5m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.01 > 14.4) and ((sum(aihub:ai_service:downstream_errors:rate1h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:requests:rate1h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.01 > 14.4)
+        expr: |
+          ((sum(aihub:ai_service:downstream_errors:rate5m{operation=~"writing\\..+"}) / sum(aihub:ai_service:requests:rate5m{operation=~"writing\\..+"})) / 0.01 > 14.4)
+          and ((sum(aihub:ai_service:downstream_errors:rate1h{operation=~"writing\\..+"}) / sum(aihub:ai_service:requests:rate1h{operation=~"writing\\..+"})) / 0.01 > 14.4)
+          and (sum(aihub:ai_service:downstream_errors:rate1h{operation=~"writing\\..+"}) * 3600 > 2.5)
         for: 0m
         labels:
           severity: critical
@@ -1086,7 +1123,10 @@ groups:
           description: "AI Writing downstream errors are consuming the 30-day provider success budget at more than 14.4x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBAIWritingAvailabilitySlowBurn
-        expr: ((sum(aihub:ai_service:downstream_errors:rate30m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:requests:rate30m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.01 > 6) and ((sum(aihub:ai_service:downstream_errors:rate6h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:requests:rate6h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.01 > 6)
+        expr: |
+          ((sum(aihub:ai_service:downstream_errors:rate30m{operation=~"writing\\..+"}) / sum(aihub:ai_service:requests:rate30m{operation=~"writing\\..+"})) / 0.01 > 6)
+          and ((sum(aihub:ai_service:downstream_errors:rate6h{operation=~"writing\\..+"}) / sum(aihub:ai_service:requests:rate6h{operation=~"writing\\..+"})) / 0.01 > 6)
+          and (sum(aihub:ai_service:downstream_errors:rate6h{operation=~"writing\\..+"}) * 21600 > 2.5)
         for: 0m
         labels:
           severity: warning
@@ -1097,7 +1137,10 @@ groups:
           description: "AI Writing downstream errors are consuming the 30-day provider success budget at more than 6x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBAIWritingLatencyFastBurn
-        expr: ((sum(aihub:ai_service:slow_requests:rate5m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:latency_requests:rate5m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.05 > 14.4) and ((sum(aihub:ai_service:slow_requests:rate1h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:latency_requests:rate1h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.05 > 14.4)
+        expr: |
+          ((sum(aihub:ai_service:slow_requests:rate5m{operation=~"writing\\..+"}) / sum(aihub:ai_service:latency_requests:rate5m{operation=~"writing\\..+"})) / 0.05 > 14.4)
+          and ((sum(aihub:ai_service:slow_requests:rate1h{operation=~"writing\\..+"}) / sum(aihub:ai_service:latency_requests:rate1h{operation=~"writing\\..+"})) / 0.05 > 14.4)
+          and (sum(aihub:ai_service:slow_requests:rate1h{operation=~"writing\\..+"}) * 3600 > 2.5)
         for: 0m
         labels:
           severity: critical
@@ -1105,10 +1148,13 @@ groups:
           provider: ai-writing
         annotations:
           summary: "AI Writing downstream latency SLO is burning fast"
-          description: "More than 30 seconds of AI Writing downstream wait is consuming the 30-day latency budget at more than 14.4x."
+          description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBAIWritingLatencySlowBurn
-        expr: ((sum(aihub:ai_service:slow_requests:rate30m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:latency_requests:rate30m{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.05 > 6) and ((sum(aihub:ai_service:slow_requests:rate6h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"}) / sum(aihub:ai_service:latency_requests:rate6h{operation=~"writing\\.task1\\.grade|writing\\.task2\\.grade"})) / 0.05 > 6)
+        expr: |
+          ((sum(aihub:ai_service:slow_requests:rate30m{operation=~"writing\\..+"}) / sum(aihub:ai_service:latency_requests:rate30m{operation=~"writing\\..+"})) / 0.05 > 6)
+          and ((sum(aihub:ai_service:slow_requests:rate6h{operation=~"writing\\..+"}) / sum(aihub:ai_service:latency_requests:rate6h{operation=~"writing\\..+"})) / 0.05 > 6)
+          and (sum(aihub:ai_service:slow_requests:rate6h{operation=~"writing\\..+"}) * 21600 > 2.5)
         for: 0m
         labels:
           severity: warning
@@ -1116,11 +1162,14 @@ groups:
           provider: ai-writing
         annotations:
           summary: "AI Writing downstream latency SLO is burning steadily"
-          description: "More than 30 seconds of AI Writing downstream wait is consuming the 30-day latency budget at more than 6x."
+          description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 6x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
 
       - alert: AIHUBAISpeakingAvailabilityFastBurn
-        expr: ((sum(aihub:ai_service:downstream_errors:rate5m{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:requests:rate5m{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.01 > 14.4) and ((sum(aihub:ai_service:downstream_errors:rate1h{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:requests:rate1h{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.01 > 14.4)
+        expr: |
+          ((sum(aihub:ai_service:downstream_errors:rate5m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:requests:rate5m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.01 > 14.4)
+          and ((sum(aihub:ai_service:downstream_errors:rate1h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:requests:rate1h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.01 > 14.4)
+          and (sum(aihub:ai_service:downstream_errors:rate1h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) * 3600 > 2.5)
         for: 0m
         labels:
           severity: critical
@@ -1131,7 +1180,10 @@ groups:
           description: "AI Speaking downstream errors are consuming the 30-day provider success budget at more than 14.4x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBAISpeakingAvailabilitySlowBurn
-        expr: ((sum(aihub:ai_service:downstream_errors:rate30m{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:requests:rate30m{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.01 > 6) and ((sum(aihub:ai_service:downstream_errors:rate6h{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:requests:rate6h{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.01 > 6)
+        expr: |
+          ((sum(aihub:ai_service:downstream_errors:rate30m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:requests:rate30m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.01 > 6)
+          and ((sum(aihub:ai_service:downstream_errors:rate6h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:requests:rate6h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.01 > 6)
+          and (sum(aihub:ai_service:downstream_errors:rate6h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) * 21600 > 2.5)
         for: 0m
         labels:
           severity: warning
@@ -1142,7 +1194,10 @@ groups:
           description: "AI Speaking downstream errors are consuming the 30-day provider success budget at more than 6x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBAISpeakingLatencyFastBurn
-        expr: ((sum(aihub:ai_service:slow_requests:rate5m{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:latency_requests:rate5m{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.05 > 14.4) and ((sum(aihub:ai_service:slow_requests:rate1h{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:latency_requests:rate1h{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.05 > 14.4)
+        expr: |
+          ((sum(aihub:ai_service:slow_requests:rate5m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:latency_requests:rate5m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.05 > 14.4)
+          and ((sum(aihub:ai_service:slow_requests:rate1h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:latency_requests:rate1h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.05 > 14.4)
+          and (sum(aihub:ai_service:slow_requests:rate1h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) * 3600 > 2.5)
         for: 0m
         labels:
           severity: critical
@@ -1150,10 +1205,13 @@ groups:
           provider: ai-speaking
         annotations:
           summary: "AI Speaking downstream latency SLO is burning fast"
-          description: "More than 30 seconds of AI Speaking downstream wait is consuming the 30-day latency budget at more than 14.4x."
+          description: "AI Speaking downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - alert: AIHUBAISpeakingLatencySlowBurn
-        expr: ((sum(aihub:ai_service:slow_requests:rate30m{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:latency_requests:rate30m{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.05 > 6) and ((sum(aihub:ai_service:slow_requests:rate6h{operation=~"speaking\\.grading|speaking\\.grading-json"}) / sum(aihub:ai_service:latency_requests:rate6h{operation=~"speaking\\.grading|speaking\\.grading-json"})) / 0.05 > 6)
+        expr: |
+          ((sum(aihub:ai_service:slow_requests:rate30m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:latency_requests:rate30m{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.05 > 6)
+          and ((sum(aihub:ai_service:slow_requests:rate6h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) / sum(aihub:ai_service:latency_requests:rate6h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"})) / 0.05 > 6)
+          and (sum(aihub:ai_service:slow_requests:rate6h{operation=~"speaking\\..+",operation!~"speaking\\.gradingJobs\\..+"}) * 21600 > 2.5)
         for: 0m
         labels:
           severity: warning
@@ -1161,5 +1219,5 @@ groups:
           provider: ai-speaking
         annotations:
           summary: "AI Speaking downstream latency SLO is burning steadily"
-          description: "More than 30 seconds of AI Speaking downstream wait is consuming the 30-day latency budget at more than 6x."
+          description: "AI Speaking downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 6x."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
