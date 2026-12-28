@@ -45,16 +45,12 @@ export async function findCompletedWritingReplay(
     return undefined;
   }
 
-  try {
-    return await idempotency.findCompletedReplay({
-      organizationId,
-      operation,
-      environment,
-      actorId,
-      idempotencyKey,
-      requestBody,
-    });
-  } catch {
-    return undefined;
-  }
+  return idempotency.findCompletedReplay({
+    organizationId,
+    operation,
+    environment,
+    actorId,
+    idempotencyKey,
+    requestBody,
+  });
 }

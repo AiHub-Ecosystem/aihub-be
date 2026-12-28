@@ -2467,7 +2467,9 @@ At exhausted Production monthly quota, an admitted retry with the same key and
 body still returns a completed Writing result without grading, billing, or
 consuming another quota unit. The retry budget refusal takes precedence. New
 keys, in-flight requests, and a reused key with a different body do not bypass
-the exhausted quota.
+the exhausted quota. If AIHUB cannot check for the stored result, it answers
+retryable `503 DATABASE_UNAVAILABLE`. Retry with the same key and body after
+`Retry-After`.
 
 Reusing a key with a **different** body returns `409 IDEMPOTENCY_CONFLICT`.
 That is deliberate: silently returning the earlier result for a different

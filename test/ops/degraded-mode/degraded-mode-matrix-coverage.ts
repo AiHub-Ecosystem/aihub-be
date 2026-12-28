@@ -384,6 +384,23 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       },
     ],
   },
+  'PostgreSQL / Completed-replay lookup at exhausted quota fails': {
+    tests: [
+      {
+        file: 'src/modules/gateway/graded-request/application/completed-writing-replay.spec.ts',
+        titles: ['propagates a lookup failure instead of reporting no replay'],
+      },
+      {
+        file: 'src/modules/gateway/graded-request/application/graded-pipeline-engine.spec.ts',
+        titles: [
+          'surfaces a retryable DATABASE_UNAVAILABLE when the completed-replay lookup fails at exhausted quota',
+          'surfaces a retryable DATABASE_UNAVAILABLE when the completed-replay lookup fails at zero Production quota',
+          'refuses with QUOTA_EXCEEDED and increments the quota rejection metric when the replay store finds no match',
+          'keeps invalid input behind an exhausted quota',
+        ],
+      },
+    ],
+  },
   'Vault and runtime secrets / Required secret is missing, malformed, or incomplete at startup':
     {
       tests: [
