@@ -492,12 +492,22 @@ cat >"$bin_dir/crontab" <<'STUB'
 set -euo pipefail
 case "${1:-}" in
   -l)
-    [[ -f "$FAKE_CRONTAB_FILE" ]] || exit 1
+    if [[ ${FAKE_CRONTAB_READ_ERROR:-false} == true ]]; then exit 1; fi
+    if [[ ! -f "$FAKE_CRONTAB_FILE" ]]; then
+      printf 'no crontab for %s\n' "$(id -un)" >&2
+      exit 1
+    fi
     cat "$FAKE_CRONTAB_FILE"
+    if [[ -f ${FAKE_CRONTAB_EDIT:-} ]]; then
+      mv "$FAKE_CRONTAB_EDIT" "$FAKE_CRONTAB_FILE"
+    fi
     ;;
   -r) rm -f "$FAKE_CRONTAB_FILE" ;;
   *)
     cp "$1" "$FAKE_CRONTAB_FILE"
+    if [[ ${FAKE_CRONTAB_APPEND:-false} == true ]]; then
+      printf '0 7 * * * concurrent-job\n' >>"$FAKE_CRONTAB_FILE"
+    fi
     if [[ "${FAKE_CRONTAB_FAIL_ONCE:-false}" == true && ! -e "$FAKE_CRONTAB_FAIL_FILE" ]]; then
       : >"$FAKE_CRONTAB_FAIL_FILE"
       exit 7
@@ -668,6 +678,7 @@ APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" su
   >"$test_root/suspend-retry.out"
 assert_contains "$test_root/suspend-retry.out" 'already suspended and drained'
 cmp -s "$test_root/crontab.before-suspend" "$app_dir/.aihub-host-jobs-state/crontab"
+cp "$FAKE_CRONTAB_FILE" "$test_root/suspended"
 
 printf '0 2 * * * /home/operator/aihub-ops-job.sh quota\n' >"$FAKE_CRONTAB_FILE"
 set +e
@@ -691,9 +702,86 @@ set -e
 [[ "$suspend_status" == 1 ]]
 assert_contains "$test_root/suspend-unsafe-retry.out" 'managed jobs remain in the crontab'
 assert_contains "$FAKE_CRONTAB_FILE" '# BEGIN AIHUB MANAGED JOBS'
+cp "$FAKE_CRONTAB_FILE" "$test_root/conflicting"
+cp "$test_root/suspended" "$FAKE_CRONTAB_FILE"
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
 cmp -s "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
 [[ ! -e "$app_dir/.aihub-host-jobs-state" ]]
+
+# Failed CD on the aligned previous release uses the same recovery as manual restore.
+(
+  export APP_DIR="$app_dir" AIHUB_HOST_JOB_METRICS_DIR="$test_root/metrics"
+  jobs="$app_dir/scripts/ops/host-jobs"
+  saved="$app_dir/.aihub-host-jobs-state/crontab"
+  metric="$AIHUB_HOST_JOB_METRICS_DIR/host-jobs-suspended.prom"
+  sed -n '/^# BEGIN AIHUB MANAGED JOBS$/,$p' "$test_root/crontab.before-suspend" >"$test_root/managed"
+  printf '# shared schedule\n5 4 * * * edited\n0 6 * * * added\n' >"$test_root/live"
+  for mode in manual failed-deploy; do
+    recover=("$jobs/install-host-jobs.sh" restore)
+    if [[ $mode == failed-deploy ]]; then
+      recover=("$jobs/finish-host-jobs.sh" finish failure bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)
+    fi
+    printf '0 2 * * * edited\n0 3 * * * removed\n' >"$FAKE_CRONTAB_FILE"
+    cat "$test_root/managed" >>"$FAKE_CRONTAB_FILE"
+    "$jobs/install-host-jobs.sh" suspend
+    cp "$test_root/live" "$FAKE_CRONTAB_FILE"
+    "$jobs/install-host-jobs.sh" suspend
+    "${recover[@]}"
+    cmp <(cat "$test_root/live" "$test_root/managed") "$FAKE_CRONTAB_FILE"
+    [[ ! -e "$saved" && ! -e "$metric" ]]
+
+    rm "$FAKE_CRONTAB_FILE"
+    "$jobs/install-host-jobs.sh" suspend
+    "${recover[@]}"
+    [[ ! -e "$FAKE_CRONTAB_FILE" && ! -e "$saved" && ! -e "$metric" ]]
+    "$jobs/install-host-jobs.sh" suspend
+    cp "$test_root/live" "$FAKE_CRONTAB_FILE"
+    "${recover[@]}"
+    cmp "$test_root/live" "$FAKE_CRONTAB_FILE"
+    [[ ! -e "$saved" && ! -e "$metric" ]]
+
+    cp "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
+    "$jobs/install-host-jobs.sh" suspend
+    cat "$test_root/live" "$test_root/conflicting" >"$FAKE_CRONTAB_FILE"
+    if "${recover[@]}" >"$test_root/conflict.out" 2>&1; then exit 1; fi
+    assert_contains "$test_root/conflict.out" 'inspect'
+    cmp <(cat "$test_root/live" "$test_root/conflicting") "$FAKE_CRONTAB_FILE"
+    cmp "$test_root/crontab.before-suspend" "$saved"
+    [[ -s "$metric" ]]
+    cp "$test_root/suspended" "$FAKE_CRONTAB_FILE"
+    "${recover[@]}"
+    cmp "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
+    [[ ! -e "$saved" && ! -e "$metric" ]]
+  done
+
+  "$jobs/install-host-jobs.sh" suspend
+  if FAKE_CRONTAB_READ_ERROR=true "$jobs/install-host-jobs.sh" restore; then exit 1; fi
+  cmp "$test_root/suspended" "$FAKE_CRONTAB_FILE"
+  cp "$test_root/live" "$test_root/edit"
+  if FAKE_CRONTAB_EDIT="$test_root/edit" "$jobs/install-host-jobs.sh" restore; then exit 1; fi
+  cmp "$test_root/live" "$FAKE_CRONTAB_FILE"
+  if FAKE_CRONTAB_APPEND=true "$jobs/install-host-jobs.sh" restore; then exit 1; fi
+  assert_contains "$FAKE_CRONTAB_FILE" 'concurrent-job'
+  cmp "$test_root/crontab.before-suspend" "$saved"
+  [[ -s "$metric" ]]
+  rm "$FAKE_CRONTAB_FILE"
+  "$jobs/install-host-jobs.sh" restore
+  cmp "$test_root/managed" "$FAKE_CRONTAB_FILE"
+
+  printf '0 2 * * * /home/operator/aihub-ops-job.sh quota\n' >"$test_root/legacy"
+  cat "$test_root/legacy" "$test_root/crontab.before" >"$FAKE_CRONTAB_FILE"
+  "$jobs/install-host-jobs.sh" suspend
+  for conflict in '# BEGIN AIHUB MANAGED JOBS' "0 2 * * * '$jobs/host-scheduled-job.sh' quota"; do
+    printf '%s\n' "$conflict" >"$FAKE_CRONTAB_FILE"
+    if "$jobs/install-host-jobs.sh" restore; then exit 1; fi
+    cmp <(printf '%s\n' "$conflict") "$FAKE_CRONTAB_FILE"
+    [[ -s "$saved" && -s "$metric" ]]
+  done
+  cp "$test_root/live" "$FAKE_CRONTAB_FILE"
+  "$jobs/install-host-jobs.sh" restore
+  cmp <(cat "$test_root/live" "$test_root/legacy") "$FAKE_CRONTAB_FILE"
+  cp "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
+)
 # A plain restore runs the catch-up, but the restore after a fence lift does
 # not: lift takes its own mandatory backup (#2451 story 38).
 : >"$FAKE_BACKUP_CALLS"

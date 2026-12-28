@@ -1555,12 +1555,21 @@ deployment first, then retry CD; a successful restore or install clears the
 metric. To restore manually, confirm there is no pending blue-green recovery and
 the active tiers have the intended revision, then run
 `APP_DIR=<deployment-dir> ./scripts/ops/host-jobs/install-host-jobs.sh restore`.
-A damaged suspension backup fails closed and remains at
-`.aihub-host-jobs-state/`; inspect it before manual recovery.
+Manual restore and recovery after a failed deploy keep unrelated jobs as they
+are now, including additions, edits and removals made during suspension. If the
+crontab changed, restore appends only the saved AIHUB block and legacy AIHUB
+jobs. A newly created unrelated crontab stays in place.
+
+Coordinate with other crontab writers before restoring. The installer rechecks
+the live crontab before writing and verifies the result, but another writer can
+still race the replacement. On damaged state, conflicting AIHUB entries or a
+failed check, inspect `crontab -l` and `.aihub-host-jobs-state/crontab` privately.
+Resolve conflicting entries, confirm the active revisions again and retry.
+Keep the backup until recovery succeeds. Never install the full backup by hand.
 
 If deployment-file synchronization fails after the pause, CD restores the
 previous Compose file and host deployment helper, then checks active tier
-revisions before restoring the saved crontab. It keeps the schedule suspended
+revisions before restoring the AIHUB jobs. It keeps the schedule suspended
 when revisions remain mixed. If recovery cannot be confirmed, the saved crontab
 remains in `.aihub-host-jobs-state/` for operator recovery.
 

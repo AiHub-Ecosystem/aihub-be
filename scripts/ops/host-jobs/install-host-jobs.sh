@@ -35,12 +35,12 @@ readback="$tmp_dir/readback"
 had_crontab=false
 
 read_crontab() {
-  if crontab -l >"$current" 2>"$tmp_dir/crontab.err"; then
+  if LC_ALL=C crontab -l >"$current" 2>"$tmp_dir/crontab.err"; then
     had_crontab=true
   else
     local code=$?
-    if [[ "$code" != 1 || -s "$current" ]]; then
-      cat "$tmp_dir/crontab.err" >&2
+    if [[ "$code" != 1 || -s "$current" || $(<"$tmp_dir/crontab.err") != "no crontab for $(id -un)" ]]; then
+      printf 'cannot read the current crontab; inspect crontab -l before retrying\n' >&2
       return "$code"
     fi
     had_crontab=false
@@ -48,26 +48,24 @@ read_crontab() {
 }
 
 filter_managed_crontab() {
-  awk '
+  awk -v managed="${3:-/dev/null}" '
     /^# BEGIN AIHUB MANAGED JOBS$/ {
       if (inside || seen_begin) invalid = 1
       seen_begin = 1
       inside = 1
-      next
     }
     /^# END AIHUB MANAGED JOBS$/ {
       if (!inside || seen_end) invalid = 1
       seen_end = 1
       inside = 0
+      print > managed
       next
     }
-    inside { next }
-    /\/aihub-ops-job\.sh([[:space:]]|$)/ { next }
-    /\/aihub-avatar-sweep\.sh([[:space:]]|$)/ { next }
+    inside || /\/aihub-(ops-job|avatar-sweep)\.sh([[:space:]]|$)/ { print > managed; next }
     { print }
     END { if (inside || invalid) exit 1 }
   ' "$1" >"$2" || {
-    printf 'existing crontab has malformed AIHUB markers\n' >&2
+    printf 'inspect the crontab for malformed AIHUB markers before retrying\n' >&2
     return 1
   }
 }
@@ -77,7 +75,7 @@ filter_managed_crontab() {
 # install would add one more.
 write_kept_lines() {
   awk 'NF { while (blanks > 0) { print ""; blanks-- } print; next } { blanks++ }' \
-    "$filtered" >"$next"
+    "$filtered" >"$next" || return 1
   if [[ -s "$next" ]]; then
     printf '\n' >>"$next"
   fi
@@ -132,21 +130,49 @@ validate_suspension_state() {
 }
 
 restore_suspended_crontab() {
-  if [[ -f "$state_dir/crontab-present" ]]; then
-    crontab "$state_dir/crontab" || return 1
-    if crontab -l >"$readback" 2>/dev/null; then
-      cmp -s "$state_dir/crontab" "$readback"
-    else
-      local code=$?
-      [[ "$code" == 1 && ! -s "$state_dir/crontab" && ! -s "$readback" ]]
-    fi
+  local saved="$state_dir/crontab" managed="$tmp_dir/managed" live="$tmp_dir/live"
+  filter_managed_crontab "$saved" "$filtered" "$managed" || return 1
+  write_kept_lines || return 1
+  read_crontab || return 1
+  local unchanged=false
+  if [[ $had_crontab == true ]] && cmp -s "$current" "$next"; then unchanged=true; fi
+  if [[ ${1:-} == --if-unchanged && $unchanged == false ]]; then
+    printf 'crontab changed during rollback; inspect the saved schedule before restoring AIHUB jobs\n' >&2
+    return 1
+  fi
+  # A failed suspend may have left the original schedule in place.
+  if [[ -f "$state_dir/crontab-present" ]] && cmp -s "$current" "$saved"; then
+    return 0
+  fi
+  filter_managed_crontab "$current" "$filtered" || return 1
+  if ! cmp -s "$current" "$filtered" ||
+    grep -Eq '^[[:space:]]*# *(BEGIN|END) AIHUB MANAGED JOBS' "$current" ||
+    grep -Fq -- "$wrapper" "$current"; then
+    printf 'inspect conflicting live AIHUB jobs and the saved schedule before retrying restore\n' >&2
+    return 1
+  fi
+  if [[ $unchanged == true ]]; then
+    # Preserve the original placement only when the suspended schedule is unchanged.
+    cp "$saved" "$next" || return 1
+  elif [[ -s "$managed" ]]; then
+    cat "$current" "$managed" >"$next" || return 1
   else
-    crontab -r >/dev/null 2>&1 || true
-    if crontab -l >"$readback" 2>/dev/null; then
-      [[ ! -s "$readback" ]]
-    else
-      [[ "$?" == 1 && ! -s "$readback" ]]
-    fi
+    return 0
+  fi
+
+  # Narrow the race with other writers. crontab has no conditional replace.
+  local present=$had_crontab
+  mv "$current" "$live" || return 1
+  read_crontab || return 1
+  if [[ $present != "$had_crontab" ]] || ! cmp -s "$live" "$current"; then
+    printf 'crontab changed during restore; inspect live jobs and retry when edits stop\n' >&2
+    return 1
+  fi
+  if [[ -f "$state_dir/crontab-present" ]]; then
+    crontab "$next" && verify_crontab "$next"
+  elif [[ $had_crontab == true ]]; then
+    # Only remove the empty crontab created by suspend.
+    [[ ! -s "$current" ]] && crontab -r && read_crontab && [[ $had_crontab == false ]]
   fi
 }
 
@@ -251,21 +277,13 @@ case "$command" in
       exit 0
     fi
     validate_suspension_state || exit 1
-    if [[ ${2:-} == --if-unchanged ]]; then
-      filter_managed_crontab "$state_dir/crontab" "$filtered"
-      write_kept_lines
-      verify_crontab "$next" || {
-        printf 'crontab changed during rollback; inspect the saved schedule before restoring AIHUB jobs\n' >&2
-        exit 1
-      }
-    fi
-    if ! restore_suspended_crontab; then
+    if ! restore_suspended_crontab "${2:-}"; then
       printf 'could not restore the saved crontab; backup retained at %s\n' "$state_dir" >&2
       exit 1
     fi
     rm -rf -- "$state_dir"
     clear_suspension
-    printf 'restored the previous AIHUB host-job crontab\n'
+    printf 'restored the previous AIHUB host-job schedule\n'
     run_backup_catch_up
     exit 0
     ;;
