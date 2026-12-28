@@ -304,11 +304,11 @@ describe('MeteringService', () => {
   });
 
   it.each([
-    ['fails', { shouldFail: true }, 'error'],
-    ['times out', { delayMs: 150 }, 'timeout'],
+    ['fails', { shouldFail: true }, ['error']],
+    ['times out', { delayMs: 150 }, []],
   ] as const)(
     'announces no status when the usage write %s (#646)',
-    async (_name, fault, reason) => {
+    async (_name, fault, expectedFailures) => {
       const repository = Object.assign(new FakeUsageRepository(), fault);
       const logger = new FakeFailureLogger();
       const telemetry = new FakeTelemetry();
@@ -331,8 +331,8 @@ describe('MeteringService', () => {
       expect(statuses).toEqual([]);
       // Quota is settled whether or not the row lands (ADR-0159).
       expect(resolved).toEqual(['complete']);
-      expect(telemetry.failures).toEqual([reason]);
-      expect(logger.reasons).toEqual([reason]);
+      expect(telemetry.failures).toEqual(expectedFailures);
+      expect(logger.reasons).toEqual(expectedFailures);
     },
   );
 

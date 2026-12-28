@@ -61,8 +61,17 @@ export class FakeUsageRepository implements UsageRepositoryPort {
   readonly records: UsageRecord[] = [];
   shouldFail = false;
   delayMs = 0;
+  attempts = 0;
+  onInsert:
+    | ((record: UsageRecord, attempt: number) => Promise<void>)
+    | undefined;
 
   async insert(record: UsageRecord): Promise<void> {
+    this.attempts += 1;
+    if (this.onInsert !== undefined) {
+      await this.onInsert(record, this.attempts);
+      return;
+    }
     if (this.delayMs > 0) {
       // real-timer-ok: the test measures a real metering deadline against a late write
       await new Promise((resolve) => setTimeout(resolve, this.delayMs));
@@ -77,10 +86,14 @@ export class FakeUsageRepository implements UsageRepositoryPort {
 export class FakeFailureLogger implements MeteringFailureLoggerPort {
   readonly records: UsageRecord[] = [];
   readonly reasons: Array<'timeout' | 'error' | undefined> = [];
+  throwOnWriteFailed = false;
 
   writeFailed(record: UsageRecord, reason?: 'timeout' | 'error'): void {
     this.records.push(record);
     this.reasons.push(reason);
+    if (this.throwOnWriteFailed) {
+      throw new Error('failure logger threw');
+    }
   }
 }
 
@@ -91,6 +104,8 @@ export class FakeQuotaCounter implements QuotaCounterPort {
   readonly occurredAt: Date[] = [];
   private readonly seen = new Set<string>();
   shouldFail = false;
+  releaseShouldFail = false;
+  releaseThrowsSync = false;
 
   read(): Promise<number> {
     return Promise.resolve(0);
@@ -110,8 +125,15 @@ export class FakeQuotaCounter implements QuotaCounterPort {
     return 'counted';
   }
 
-  async release(input: QuotaCounterSpendRequest): Promise<void> {
+  release(input: QuotaCounterSpendRequest): Promise<void> {
     this.releases.push(input.requestId);
+    if (this.releaseThrowsSync) {
+      throw new Error('quota release threw synchronously');
+    }
+    if (this.releaseShouldFail) {
+      return Promise.reject(new Error('quota release unavailable'));
+    }
+    return Promise.resolve();
   }
 }
 
@@ -136,6 +158,7 @@ export class FakeTelemetry implements MeteringTelemetryPort {
   readonly failures: Array<Exclude<MeteringWriteOutcome, 'success'>> = [];
   readonly billedUndelivered: OperationId[] = [];
   readonly undeliveredWriteFailures: OperationId[] = [];
+  throwOnWriteFailed = false;
 
   writeDurationSeconds(outcome: MeteringWriteOutcome, seconds: number): void {
     this.durations.push({ outcome, seconds });
@@ -143,6 +166,9 @@ export class FakeTelemetry implements MeteringTelemetryPort {
 
   writeFailed(reason: Exclude<MeteringWriteOutcome, 'success'>): void {
     this.failures.push(reason);
+    if (this.throwOnWriteFailed) {
+      throw new Error('telemetry writeFailed threw');
+    }
   }
 
   recordBilledUndelivered(operation: OperationId): void {
