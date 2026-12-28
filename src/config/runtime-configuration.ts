@@ -178,6 +178,13 @@ const fields = {
     minValue: 0,
     maxValue: 2_147_483_647,
   },
+  AIHUB_PROCESS_PRESSURE_EVENT_LOOP_MIN_CPU_CORES: {
+    kind: 'number',
+    fractional: true,
+    defaultValue: 0,
+    minValue: 0,
+    maxValue: 2, // Largest finite stall CPU histogram boundary.
+  },
   AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO: {
     kind: 'number',
     fractional: true,
@@ -583,6 +590,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',
     'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS',
     'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS',
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_MIN_CPU_CORES',
     'AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO',
     'AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO',
     'AIHUB_PROCESS_PRESSURE_HOLD_MS',
