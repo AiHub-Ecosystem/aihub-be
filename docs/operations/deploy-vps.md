@@ -1545,7 +1545,7 @@ commands and helper files may not match the tier image. A retry resumes the
 valid saved suspension, finishes the rollout, then installs the schedule when
 all active tiers match the target revision.
 
-When CD suspends the schedule, the host immediately writes
+When CD or a manual rollback suspends the schedule, the host immediately writes
 `aihub_host_jobs_suspended{reason="deployment"} 1` to
 `~/.aihub-host-job-metrics/host-jobs-suspended.prom`. A mixed-revision outcome
 changes the reason to `mixed_revisions` while preserving the suspension time.
@@ -1555,12 +1555,21 @@ deployment first, then retry CD; a successful restore or install clears the
 metric. To restore manually, confirm there is no pending blue-green recovery and
 the active tiers have the intended revision, then run
 `APP_DIR=<deployment-dir> ./scripts/ops/host-jobs/install-host-jobs.sh restore`.
-A damaged suspension backup fails closed and remains at
-`.aihub-host-jobs-state/`; inspect it before manual recovery.
+Manual restore and recovery after a failed deploy keep unrelated jobs as they
+are now, including additions, edits and removals made during suspension. If the
+crontab changed, restore appends only the saved AIHUB block and legacy AIHUB
+jobs. A newly created unrelated crontab stays in place.
+
+Coordinate with other crontab writers before restoring. The installer rechecks
+the live crontab before writing and verifies the result, but another writer can
+still race the replacement. On damaged state, conflicting AIHUB entries or a
+failed check, inspect `crontab -l` and `.aihub-host-jobs-state/crontab` privately.
+Resolve conflicting entries, confirm the active revisions again and retry.
+Keep the backup until recovery succeeds. Never install the full backup by hand.
 
 If deployment-file synchronization fails after the pause, CD restores the
 previous Compose file and host deployment helper, then checks active tier
-revisions before restoring the saved crontab. It keeps the schedule suspended
+revisions before restoring the AIHUB jobs. It keeps the schedule suspended
 when revisions remain mixed. If recovery cannot be confirmed, the saved crontab
 remains in `.aihub-host-jobs-state/` for operator recovery.
 
@@ -1627,7 +1636,7 @@ grep -E ' prune ' ~/aihub-ops-job.log | tail -n 3
 
 No two jobs start in the same minute, and `host-scheduled-job.spec.sh` fails
 when a schedule change makes two start together. Two jobs started in the same
-minute race for the host lock, and the loser is deferred, not retried: from
+minute race for the host lock. Ordinary cron runs do not retry a deferral: from
 2026-10-15 to 2026-10-17 a sweep every 15 minutes made the nightly `prune` lose
 on two nights in a row.
 
@@ -1655,9 +1664,9 @@ It holds a nonblocking per-job `flock` and one host-wide job lock across both
 deployments. A second invocation of the same job logs
 `skipped reason=already_running` and exits without starting a command. A
 different job that finds the host lock held logs
-`deferred reason=host_job_active`, exits non-zero, and must be rerun manually;
-this policy permits at most one scheduled maintenance job across Production
-and Sandbox at a time. Rerun a missed report window with explicit `--from` and
+`deferred reason=host_job_active` and exits non-zero. Only the daily catch-up
+worker retries lock contention. For ordinary cron runs, rerun the deferred
+job manually. Rerun a missed report window with explicit `--from` and
 `--to` timestamps. Locks release automatically when the wrapper exits. The VPS
 needs `flock` (util-linux) and `timeout` (coreutils).
 
@@ -1925,7 +1934,22 @@ stale; it rechecks freshness under the backup lock and refuses while the
 restore fence holds. A failed catch-up is reported but does not undo the
 installed schedule. The Restore fence's post-lift backup stays the only
 mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
-so that restore takes no catch-up.
+so that restore skips the backup catch-up.
+
+After `install` or `restore` ends a suspension, the installer reads the verified
+managed crontab for daily `host-scheduled-job.sh` entries. It compares each
+fixed UTC start with the original suspension timestamp (inclusive) and the
+schedule's return (exclusive). A background worker runs each due job once, in
+order of its latest missed start. Hourly and more frequent jobs wait for cron.
+The deployment does not wait for the worker.
+
+The wrapper takes its usual per-job and host locks. The worker retries a busy
+lock every five seconds for up to 90 minutes per job, and stops if another
+suspension or restore fence appears. A command failure is logged once and the
+worker moves on. Neither failure nor lock exhaustion rolls back the schedule
+or changes the release result. Check `~/aihub-ops-job.log` for `catch-up`,
+`scheduled_at` (UTC) and the exit status (`75` means lock contention persisted).
+The usual job logs and metrics record each run that reached the CLI.
 
 `ship-security-journal.sh` runs every minute from the managed crontab. It
 uploads bounded batches to `journal/<database>/<UTC stamp>-<random>.jsonl.age`
@@ -1942,19 +1966,32 @@ failed flush does not remove the fence: `restore-fence.sh status` shows
 `security_journal_flush=failed`, warns that acts from about the last minute may
 be missing, and `~/aihub-restore.log` records the failure.
 
-| Bucket prefix   | Written by                           | Kept (R2 lifecycle rule) |
-| --------------- | ------------------------------------ | ------------------------ |
-| `hourly/<db>/`  | every run                            | 2 days (48 pairs)        |
-| `daily/<db>/`   | the 00 UTC run                       | 30 days                  |
-| `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                 |
-| `journal/<db>/` | every minute when rows are unshipped | 400 days                 |
+| Bucket prefix   | Written by                           | Kept at least (R2 lock) |
+| --------------- | ------------------------------------ | ----------------------- |
+| `hourly/<db>/`  | every run                            | 2 days (48 pairs)       |
+| `daily/<db>/`   | the 00 UTC run                       | 30 days                 |
+| `monthly/<db>/` | the 00 UTC run on day 01             | 365 days                |
+| `journal/<db>/` | every minute when rows are unshipped | 400 days                |
 
-Retention is enforced by the four lifecycle rules on the bucket (plus the
-7-day multipart abort rule), not by the script. Today only `journal/` has an
-R2 object-lock rule (400 days); lock rules for `hourly/` (2 days), `daily/`
-(30 days), and `monthly/` (365 days) are the target in
-`ops/backups/r2-bucket-rules.json` and remain open under `#2450`. The **backup
-RPO is about one hour**; Security journal shipping runs every minute.
+These periods are a **minimum**. Each prefix has an R2 bucket lock rule for its
+period, so no object credential can overwrite or delete an object before then,
+and a lifecycle rule of the same length that deletes it afterwards. Deletion is
+asynchronous: R2 usually removes an object within 24 hours after the period
+ends. The expected rules, including the 7-day multipart abort rule, are in
+`ops/backups/r2-bucket-rules.json`. The lock protects against the host's
+credential, not against an account administrator, who can remove a rule. The
+**backup RPO is about one hour**; Security journal shipping runs every minute.
+
+A backup whose object name already exists in a locked prefix fails visibly; it
+never replaces the object.
+
+**Verified on 2026-12-28 (#2450).** The backup job's credential, used from the
+Production host through the pinned `rclone`, created a small object under
+`hourly/lock-probe/`. Overwriting it and deleting it were both refused with
+`409 ObjectLockedByBucketPolicy`, and its content was unchanged. The hourly and
+daily backups of both databases kept succeeding after the rules were enabled.
+To repeat the check, use a new object under `hourly/lock-probe/`, never a real
+backup; the lifecycle rule removes it.
 
 Host setup, once:
 
@@ -2050,11 +2087,8 @@ because a schedule cannot wait for ADR-0267 approval):
   job fails if any report fails.
 - **Daily bucket-rule drift check:** daily at `04:43` UTC (`43 4 * * *`),
   running `scripts/ops/backups/check-r2-bucket-rules.mjs` against
-  `ops/backups/r2-bucket-rules.json`. Because the `hourly/`, `daily/`, and
-  `monthly/` object-lock rules do not exist yet (`#2450` is open), this check
-  is **expected to fail until the owner creates those three lock rules**.
-  `report` records `backup-bucket-rules success|failure` over forced-command
-  SSH.
+  `ops/backups/r2-bucket-rules.json`. `report` records
+  `backup-bucket-rules success|failure` over forced-command SSH.
 - **Recorder and alert windows:** CD installs
   `scripts/ops/backups/record-restore-rehearsal.sh` on the host and removes
   the retired `restore-postgres-rehearsal.sh` after sync succeeds. The
@@ -2123,9 +2157,9 @@ host reachability/tunnel, and `~/aihub-restore-rehearsal-record.log`.
 
 **Setup order:** (1) deploy `main` so `record-restore-rehearsal.sh` is
 installed and `restore-postgres-rehearsal.sh` is removed from the host,
-(2) create the three `#2450` object-lock rules (`hourly/`, `daily/`,
-`monthly/`) in Cloudflare R2 so `backup-bucket-rules` does not immediately fail
-and escalate to critical `AIHUBScheduledJobStale` after 24 hours, (3) create
+(2) confirm that the bucket has the lock rules in
+`ops/backups/r2-bucket-rules.json`, or `backup-bucket-rules` fails immediately
+and escalates to critical `AIHUBScheduledJobStale` after 24 hours, (3) create
 the `restore-rehearsal` Environment, secrets, and `authorized_keys` entry,
 (4) append the rehearsal public key to `AGE_RECIPIENT` in
 `~/.aihub-backup.env`, (5) wait for a backup pair written with that recipient,
@@ -2144,6 +2178,11 @@ and (6) run the first rehearsal and bucket-rule check by hand with
   `restore-rehearsal` with a link to it until the next 00 UTC day-01 monthly
   pair is written (a manual `tier=daily` or `tier=hourly` run only proves that
   tier, not monthly).
+- `random-daily` picks any daily pair of the last 30 days, so for 30 days after
+  the recipient was added it can pick one that the rehearsal key cannot decrypt.
+  The recipient was added on 2026-12-28 after that day's daily run, so the first
+  readable daily pair is 2026-12-29. If the run in the week of 2027-01-18 fails
+  to decrypt an older pair, start it again by hand with `tier=random-daily`.
 
 ##### Real restore: fence, replace, validate, lift (#2436)
 
@@ -3910,7 +3949,12 @@ cd "$APP_DIR"
 APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status
 ```
 
-Then run exactly one command for the affected tier. For Production:
+The rollback command suspends the managed crontab block and waits up to 15
+minutes for running jobs to drain before applying any route. If suspension or
+drain fails, inspect the crontab and running jobs before retrying. Routes stay
+unchanged. A rollback that finds an existing suspension leaves it in place.
+
+Run exactly one command for the affected tier. For Production:
 
 ```bash
 APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh rollback production
@@ -3945,7 +3989,7 @@ Retention rules:
 Selection:
 
 - Manual `rollback` picks the retained inputs of the target revision before it
-  changes anything. If they are missing, it stops with nothing changed.
+  changes routes. If they are missing, it stops with both slots unchanged.
 - If only the nginx config is retained, or nothing is, set
   `AIHUB_ROLLBACK_UNRETAINED=true` to accept the current Compose file and the
   current nginx template for that one rollback. Use it only after reviewing both.
@@ -3953,19 +3997,25 @@ Selection:
   back to the current templates. It needs the retained nginx config of the
   release being restored, and the deploy refuses to start without it.
 - If a manual rollback fails, the helper restores the live nginx configs it
-  saved before the attempt, for both tiers.
+  saved before the attempt, for both tiers. After a refusal or confirmed recovery,
+  it restores a schedule it suspended only if the original slots and revisions
+  are unchanged and aligned, the installed wrapper passes `report` on every
+  active tier, and the suspended crontab is unchanged. Unconfirmed recovery or
+  a failed check leaves jobs suspended. Check `AIHUBHostJobsSuspended` and the
+  rollback output before retrying CD.
 
 After rolling back one tier:
 
-- The two tiers now run different revisions, and the scheduled host jobs stay
-  suspended until they match again. To roll the lagging tier forward, re-run the
+- If the tiers run different revisions, the suspension metric shows
+  `reason="mixed_revisions"` and the wrapper refuses dispatch. A changed release
+  needs a verified CD rollout before jobs resume, even when only Production is
+  enabled. To roll the lagging tier forward, re-run the
   CD run of the revision the other tier already runs. It skips the cutover of the
   tier that is current, runs `blue-green-host.sh resume production` to reopen the
   caller-IP gate, deploys the lagging tier, and reinstalls the host jobs. If that
   run fails and the message says the gate is unresolved, re-run it again; if the
-  host jobs stay suspended with a pending rollout, finish the recovery and run
-  `./scripts/ops/host-jobs/install-host-jobs.sh restore` from the deployment
-  directory. Deploying a new revision also works, and deploys both tiers.
+  host jobs stay suspended with a pending rollout, finish recovery before
+  retrying CD. Deploying a new revision also works, and deploys both tiers.
 - CD refuses to replace a revision that its CI run did not test against. CI reads
   both active revisions from the host when it runs, so a new revision whose CI
   started before the rollback can be refused, even if it is already waiting for
@@ -4542,7 +4592,8 @@ GitHub runner ---> Cloudflare <--- cloudflared on the production host ---> sshd
 - SSH keys and strict host-key checking are the same on both routes. SSH is
   encrypted from the runner to the host, so Cloudflare carries it but cannot read
   it.
-- A Cloudflare Access policy admits only the service token `aihub-be-cd`.
+- A Cloudflare Access policy admits only two service tokens: `aihub-be-cd`, and
+  `aihub-be-restore-rehearsal` for the rehearsal reports.
   `cloudflared` checks that decision again before it contacts sshd.
 - The tunnel helps CI and CD only. It does not change how API callers reach the
   host.
@@ -4579,7 +4630,9 @@ uses direct SSH. In Cloudflare Zero Trust, rotate the client secret of
 `aihub-be-cd` and keep the previous one valid for a few hours. Set
 `VPS_TUNNEL_CLIENT_SECRET` in the `production` environment, then confirm that the
 next CI run on `main` logs `SSH route: tunnel.` If the token has leaked, do not
-keep the previous secret valid.
+keep the previous secret valid. `aihub-be-restore-rehearsal` expires on
+**2027-12-28**; rotate it the same way, with the secret in the
+`restore-rehearsal` environment.
 
 **Deploy while the tunnel is down.** Nothing needs changing, because the job uses
 direct SSH. If direct SSH also fails, continue below.

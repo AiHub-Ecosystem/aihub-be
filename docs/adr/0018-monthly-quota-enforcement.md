@@ -1,6 +1,6 @@
 # ADR-0018: Organization monthly quota uses a heuristic Redis gate
 
-- Status: Accepted; production replay handling amended by #659/#632; sandbox dispatch budgets amended by ADR-0056; graded Redis-control outage timing amended by [ADR-0116](0116-post-result-grading-completion-timing.md); outage wording corrected and Hard stop defined by [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)
+- Status: Accepted; production replay handling amended by #659/#632; sandbox dispatch budgets amended by ADR-0056; graded Redis-control outage timing amended by [ADR-0116](0116-post-result-grading-completion-timing.md); outage wording corrected and Hard stop defined by [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md); replay-store outages at exhausted and zero quota amended by #2364
 - Related issue: #51
 - Related issue: #53
 
@@ -13,3 +13,7 @@ ADR-0056 adds an independent, durable dispatch allowance for sandbox traffic: 25
 ## Amendment for #659 and #632 (2026-10-20)
 
 This amendment supersedes the original production replay rule above. At exhausted monthly quota, AIHUB admits a completed Writing replay only when the same Organization, operation, idempotency key, and request body match a durable completed record. The Organization retry budget is checked first; an over-budget repeat receives `429 RATE_LIMITED` with `Retry-After`. An admitted replay returns the stored result without dispatch, billing, or another quota increment. A new key, pending duplicate, or body mismatch remains refused at exhausted quota. When a hard-stop quota counter is unavailable, a confirmed completed Writing replay is still served; if the durable idempotency match cannot be confirmed, the existing fail-closed `QUOTA_EXCEEDED` response remains.
+
+## Amendment for #2364 (2026-12-28)
+
+This amendment supersedes the final clause of the #659/#632 amendment above ("if the durable idempotency match cannot be confirmed, the existing fail-closed `QUOTA_EXCEEDED` response remains"). A confirmed absence of a completed Writing replay keeps the refusal (`429 QUOTA_EXCEEDED` and its rejection metric). When the replay store cannot answer the lookup, AIHUB returns the store's own error instead of reporting no replay: retryable `503 DATABASE_UNAVAILABLE` (with the shared outage retry hint) when PostgreSQL is unavailable, or non-retryable `500 INTERNAL_ERROR` for any other store fault. The request still fails closed with no concurrency permit, no quota rejection metric, no dispatch, and no charge. The same rule applies to the zero Production quota check of [ADR-0271](0271-a-zero-production-quota-means-no-production-access.md) (`403 PRODUCTION_ACCESS_REQUIRED` only on confirmed absence). Invalid request bodies keep quota-first precedence without querying the replay store.

@@ -31,7 +31,10 @@ import {
   overloadRate,
   parseDockerImageIdentity,
   parseDockerStats,
+  parseProcessPressureCpuHistogramSample,
+  pressureCpuHistogramThresholds,
   summarizeGradedPathTimings,
+  summarizeProcessPressureCpuHistogram,
   summarizeRepetitions,
   taggedMetricValues,
   task1PayloadFromFixture,
@@ -713,6 +716,35 @@ await test('reads tagged k6 metrics and Docker resource samples', () => {
   );
   assert.throws(() => parseDockerStats('{"CPUPerc":"12.5%","MemUsage":42}'));
   assert.deepEqual(
+    parseProcessPressureCpuHistogramSample(
+      'aihub_process_pressure_event_loop_cpu_cores_bucket{le="0.025"} 4',
+    ),
+    { part: 'bucket', le: '0.025', value: 4 },
+  );
+  assert.deepEqual(
+    pressureCpuHistogramThresholds()[
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:+Inf}'
+    ],
+    ['value>=0'],
+  );
+  assert.deepEqual(
+    summarizeProcessPressureCpuHistogram({
+      benchmark_process_pressure_event_loop_cpu_cores_count: {
+        values: { max: 4 },
+      },
+      benchmark_process_pressure_event_loop_cpu_cores_sum: {
+        values: { max: 0.042 },
+      },
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:0.025}': {
+        values: { max: 3 },
+      },
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:+Inf}': {
+        values: { max: 4 },
+      },
+    }),
+    { count: 4, sum: 0.042, buckets: { 0.025: 3, '+Inf': 4 } },
+  );
+  assert.deepEqual(
     parseDockerImageIdentity(
       'postgres:16-alpine',
       'sha256:abc ["postgres@sha256:def"]',
@@ -770,6 +802,17 @@ await test('bounds k6 stage processes after their duration and graceful stop', (
   assert.equal(k6ProcessTimeoutMs(667), 762_000);
 });
 
+await test('the benchmark exercises process-pressure refusals at the ADR-0280 thresholds', () => {
+  const compose = readFileSync(
+    new URL('./capacity-benchmark.compose.yml', import.meta.url),
+    'utf8',
+  );
+  assert.deepEqual(compose.match(/AIHUB_PROCESS_PRESSURE_.*$/gm)?.sort(), [
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: "200"',
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS: "120"',
+  ]);
+});
+
 await test('every path the Compose stack and image build name still exists', () => {
   // #2423: a folder split once left five mounts and two image exceptions
   // pointing at moved files, and nothing failed until the stack was started.
@@ -792,6 +835,31 @@ await test('every path the Compose stack and image build name still exists', () 
   const seed =
     'scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs';
   assert.ok(compose.includes(seed));
+  assert.ok(
+    compose.includes(
+      'BENCHMARK_CPU_PROFILE_ENABLED: ${BENCHMARK_CPU_PROFILE_ENABLED:-false}',
+    ),
+  );
+  assert.ok(compose.includes('NODE_OPTIONS: ${BENCHMARK_NODE_OPTIONS:-}'));
   assert.ok(kept.includes(seed));
   for (const file of kept) assert.ok(existsSync(new URL(file, root)), file);
+});
+
+await test('CPU profile workflow collects Node profiles from one isolated run', () => {
+  const root = new URL('../../../', import.meta.url);
+  const workflow = readFileSync(
+    new URL('.github/workflows/capacity-benchmark.yml', root),
+    'utf8',
+  );
+  const runner = readFileSync(
+    new URL(
+      'scripts/ops/capacity-benchmark/runner/capacity-benchmark.mjs',
+      root,
+    ),
+    'utf8',
+  );
+  assert.match(workflow, /- cpu-profile/);
+  assert.match(workflow, /--cpu-prof --cpu-prof-dir=\/tmp\/aihub-cpu-profile/);
+  assert.match(runner, /dockerCompose\(\['stop', '--timeout', '30', 'aihub'\]/);
+  assert.match(runner, /\.endsWith\('\.cpuprofile'\)/);
 });

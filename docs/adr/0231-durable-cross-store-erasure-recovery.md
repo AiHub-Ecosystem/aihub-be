@@ -259,6 +259,9 @@ accepted decisions D1–D8 and D4′ in the implementation session on 2026-12-15
 - **Logs retention:** the `logs` step completes 30 days after
   `fence_started_at` with the retention evidence from the personal data
   inventory, while the fence holds until then.
+- **Live-job gate on job erasure (2026-12-28, #2259):** `speaking_grading_jobs`
+  shares the live-job gate with `usage_records`, so the gate now enforces
+  section 3, step 3 (settle dispatched work and metering before erasing jobs).
 
 ## Amendment (2026-12-23, #2259): Sandbox reaches the workflow
 

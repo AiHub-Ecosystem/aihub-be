@@ -112,4 +112,23 @@ describe('AppError', () => {
       },
     });
   });
+
+  it('hides direct INTERNAL_ERROR wording, cause, and diagnostic while keeping retryability', () => {
+    const error = new AppError({
+      code: 'INTERNAL_ERROR',
+      message: 'Object storage bulkhead exhausted',
+      retryable: true,
+      diagnostic: 'object_storage:bulkhead_exhausted',
+      cause: new Error('raw storage response'),
+    });
+
+    expect(error.toEnvelope('req-direct')).toEqual({
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'Internal server error',
+        request_id: 'req-direct',
+        retryable: true,
+      },
+    });
+  });
 });

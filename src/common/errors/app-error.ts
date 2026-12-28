@@ -74,7 +74,10 @@ export class AppError extends Error {
   toEnvelope(requestId: string): ErrorEnvelope {
     return createErrorEnvelope({
       code: this.code,
-      message: this.publicMessage ?? this.message,
+      message:
+        this.code === 'INTERNAL_ERROR'
+          ? (this.publicMessage ?? 'Internal server error')
+          : (this.publicMessage ?? this.message),
       requestId,
       retryable: this.retryable,
       ...(this.retryAfterMs === undefined

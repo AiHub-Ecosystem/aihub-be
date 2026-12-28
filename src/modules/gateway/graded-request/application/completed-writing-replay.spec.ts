@@ -64,12 +64,13 @@ describe('findCompletedWritingReplay', () => {
     expect(findCompletedReplay).not.toHaveBeenCalled();
   });
 
-  it('treats a lookup failure as no confirmed replay', async () => {
+  it('propagates a lookup failure instead of reporting no replay', async () => {
+    const failure = new Error('store');
     const service = {
-      findCompletedReplay: jest.fn().mockRejectedValue(new Error('store')),
+      findCompletedReplay: jest.fn().mockRejectedValue(failure),
     } as unknown as IdempotencyServicePort;
-    await expect(
-      findCompletedWritingReplay(service, attempt),
-    ).resolves.toBeUndefined();
+    await expect(findCompletedWritingReplay(service, attempt)).rejects.toBe(
+      failure,
+    );
   });
 });

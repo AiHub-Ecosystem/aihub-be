@@ -2,6 +2,7 @@ import {
   ProcessPressureSampler,
   eventLoopSampleMs,
   heapSampleRatio,
+  processCpuSampleCores,
 } from './process-pressure-sampler';
 
 function delayUsage(heapUsed: number, heapLimit: number) {
@@ -27,6 +28,32 @@ describe('process pressure sampling', () => {
 
   it('reports no heap ratio without a positive limit', () => {
     expect(heapSampleRatio(delayUsage(900, 0))).toBe(0);
+  });
+
+  it('measures process CPU against the wall time of each sample interval', () => {
+    let cpuUsage = { user: 0, system: 0 };
+    let nowNanoseconds = 0n;
+    const monitor = {
+      percentile: jest.fn(() => 0),
+      reset: jest.fn(),
+      enable: jest.fn(),
+      disable: jest.fn(),
+    };
+    const sampler = new ProcessPressureSampler(
+      () => monitor,
+      () => delayUsage(1, 2),
+      () => cpuUsage,
+      () => nowNanoseconds,
+    );
+
+    cpuUsage = { user: 10_000, system: 0 };
+    nowNanoseconds = 1_000_000_000n;
+    expect(sampler.sample().processCpuCores).toBeCloseTo(0.01);
+
+    cpuUsage = { user: 20_000, system: 0 };
+    nowNanoseconds = 3_000_000_000n;
+    expect(sampler.sample().processCpuCores).toBeCloseTo(0.005);
+    expect(processCpuSampleCores(cpuUsage, cpuUsage, 0n)).toBe(0);
   });
 
   it('keeps one monitor of its own across reads and resets each window', () => {

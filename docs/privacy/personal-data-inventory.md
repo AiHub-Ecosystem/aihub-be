@@ -344,8 +344,8 @@ defined in ADR-0223. [ADR-0223](../adr/0223-resend-delivery-event-receiver.md)
 
 - Since [#281](https://github.com/AiHub-Ecosystem/aihub-be/issues/281), an
   hourly job dumps `aihub` and `aihub_sandbox`, encrypts each dump with `age`
-  on the host to every recipient in `AGE_RECIPIENT` (custodians and, once
-  configured, the dedicated rehearsal key), and copies it to Cloudflare R2. R2
+  on the host to every recipient in `AGE_RECIPIENT` (custodians and, since
+  2026-12-28, the dedicated rehearsal key), and copies it to Cloudflare R2. R2
   lifecycle rules keep 48 hourly dumps, 30 days of daily dumps, and 365 days of
   monthly dumps; `age` private keys never reach the Production host. Deleting a
   live row does not remove a dump already made: an erased value can persist in

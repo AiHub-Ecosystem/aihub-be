@@ -16,6 +16,15 @@ import type { SeaweedFsRuntimeSecrets } from '@/modules/secrets/application/runt
 
 const MAX_CONCURRENT_OBJECT_STORAGE_REQUESTS = 16;
 
+export function objectStorageBulkheadExhausted(): AppError {
+  return new AppError({
+    code: 'INTERNAL_ERROR',
+    message: 'Object storage bulkhead exhausted',
+    retryable: false,
+    diagnostic: 'object_storage:bulkhead_exhausted',
+  });
+}
+
 export interface SeaweedFsS3ClientOptions {
   readonly endpoint?: string | undefined;
   readonly region?: string | undefined;
@@ -82,12 +91,7 @@ export function createSeaweedFsS3Client(
   client.middlewareStack.add(
     (next) => async (args) => {
       if (inFlight >= MAX_CONCURRENT_OBJECT_STORAGE_REQUESTS) {
-        throw new AppError({
-          code: 'INTERNAL_ERROR',
-          message: 'Object storage bulkhead exhausted',
-          retryable: false,
-          diagnostic: 'object_storage:bulkhead_exhausted',
-        });
+        throw objectStorageBulkheadExhausted();
       }
       inFlight += 1;
       let holdPermitForBody = false;

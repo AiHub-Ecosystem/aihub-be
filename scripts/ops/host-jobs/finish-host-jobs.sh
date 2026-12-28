@@ -33,21 +33,27 @@ trap report_suspension EXIT
 if [[ "$command" == report ]]; then
   exit 0
 fi
-[[ "$command" == finish ]] || {
-  printf 'usage: %s [finish|report]\n' "$0" >&2
+[[ "$command" == finish || "$command" == rollback ]] || {
+  printf 'usage: %s [finish|rollback|report]\n' "$0" >&2
   exit 2
 }
 
-deploy_outcome=${2:?deployment outcome is required}
-target_sha=${3:?target revision is required}
-[[ "$deploy_outcome" == success || "$deploy_outcome" == failure ]] || {
-  printf 'deployment outcome must be success or failure\n' >&2
-  exit 2
-}
-[[ "$target_sha" =~ ^[a-f0-9]{40}$ ]] || {
-  printf 'target revision is invalid; AIHUB host jobs remain suspended\n' >&2
-  exit 1
-}
+if [[ "$command" == rollback ]]; then
+  retained_state=${2:-}
+  target_summary='manual rollback'
+else
+  deploy_outcome=${2:?deployment outcome is required}
+  target_sha=${3:?target revision is required}
+  [[ "$deploy_outcome" == success || "$deploy_outcome" == failure ]] || {
+    printf 'deployment outcome must be success or failure\n' >&2
+    exit 2
+  }
+  [[ "$target_sha" =~ ^[a-f0-9]{40}$ ]] || {
+    printf 'target revision is invalid; AIHUB host jobs remain suspended\n' >&2
+    exit 1
+  }
+  target_summary="target=${target_sha:0:12}"
+fi
 
 cd "$APP_DIR"
 state="$(./scripts/ops/blue-green/blue-green-host.sh status)"
@@ -89,14 +95,26 @@ for sha in "${active_shas[@]}"; do
   fi
   if [[ "$sha" != "${active_shas[0]}" ]]; then
     reason=mixed_revisions
-    printf 'active AIHUB tiers run mixed revisions (%starget=%s); host jobs remain suspended until CD retry aligns tiers\n' \
-      "$revision_summary" "${target_sha:0:12}" >&2
+    printf 'active AIHUB tiers run mixed revisions (%s%s); host jobs remain suspended until CD retry aligns tiers\n' \
+      "$revision_summary" "$target_summary" >&2
+    [[ "$command" != rollback ]] || exit 0
     exit 1
   fi
 done
 
 installer=${AIHUB_HOST_JOB_INSTALLER:-"$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh"}
-if [[ "${active_shas[0]}" == "$target_sha" ]]; then
+if [[ "$command" == rollback ]]; then
+  # A report smoke alone cannot prove a different release supports every job.
+  if [[ "$state" != "$retained_state" ]] || grep -Eq '^(route_withdrawn|rate_counter_maintenance)=' <<<"$state"; then
+    printf 'AIHUB host jobs remain suspended until CD verifies the active release and wrapper\n' >&2
+    exit 0
+  fi
+  ./scripts/ops/host-jobs/host-scheduled-job.sh report || {
+    printf 'installed scheduled-job smoke failed; AIHUB host jobs remain suspended\n' >&2
+    exit 1
+  }
+  "$installer" restore --if-unchanged
+elif [[ "${active_shas[0]}" == "$target_sha" ]]; then
   "$installer" install
 elif [[ "$deploy_outcome" == success ]]; then
   printf 'successful deployment does not expose the target revision; AIHUB host jobs remain suspended\n' >&2

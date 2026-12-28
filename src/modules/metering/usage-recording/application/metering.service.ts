@@ -4,7 +4,10 @@ import {
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
 import { isUsableCount } from '@/common/counts/is-usable-count';
-import type { QuotaCounterPort } from '@/modules/metering/quota/application/quota-counter.port';
+import type {
+  QuotaCounterPort,
+  QuotaCounterSpendRequest,
+} from '@/modules/metering/quota/application/quota-counter.port';
 import type { MeteringDownstreamId } from '@/modules/metering/usage-recording/application/metering-downstream';
 import type {
   MeteringFinalizeInput,
@@ -201,18 +204,17 @@ export class MeteringService implements MeteringFinalizerPort {
       }
     }
     input.onRecordResolved?.(record.meteringStatus);
-    const outcome = await this.writeBounded(record);
+    const outcome = await this.writeBounded(
+      record,
+      counted ? spend : undefined,
+    );
     // Announced only for a row the insert confirmed (#646), and so also after
     // the quota mutation that can still change the status.
     if (outcome === 'landed') {
       input.onStatusWritten?.(record.meteringStatus);
     }
     if (outcome === 'failed' && counted) {
-      try {
-        await this.quotaCounter.release(spend);
-      } catch {
-        // Compensation failure is visible as quota drift; the scrubber heals it.
-      }
+      await this.releaseQuota(spend);
     }
     // Stamped only once the write outcome is known: an abort landing during
     // the write must not record an Undelivered response beside a record that
@@ -275,9 +277,10 @@ export class MeteringService implements MeteringFinalizerPort {
 
   private async writeBounded(
     record: UsageRecord,
+    releaseSpend: QuotaCounterSpendRequest | undefined,
   ): Promise<MeteringWriteResult> {
     const startedAt = performance.now();
-    const outcome = await this.runBounded(async () =>
+    const { outcome, inFlight } = await this.runBounded(async () =>
       this.repository.insert(record),
     );
     this.telemetry.writeDurationSeconds(
@@ -291,14 +294,19 @@ export class MeteringService implements MeteringFinalizerPort {
     if (outcome === 'landed') {
       return outcome;
     }
-    this.telemetry.writeFailed(outcome === 'failed' ? 'error' : 'timeout');
-    this.logLost(record, outcome === 'failed' ? 'error' : 'timeout');
+    if (outcome === 'timeout') {
+      void this.followTimedOutWrite(record, inFlight, releaseSpend);
+      return outcome;
+    }
+    this.telemetry.writeFailed('error');
+    this.logLost(record, 'error');
     return outcome;
   }
 
-  private async runBounded(
-    run: () => Promise<void>,
-  ): Promise<MeteringWriteResult> {
+  private async runBounded(run: () => Promise<void>): Promise<{
+    readonly outcome: MeteringWriteResult;
+    readonly inFlight: Promise<{ readonly kind: 'landed' | 'failed' }>;
+  }> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = Symbol('timedOut');
     const timeout = new Promise<typeof timedOut>((resolve) => {
@@ -312,11 +320,48 @@ export class MeteringService implements MeteringFinalizerPort {
       .catch((_error: unknown) => ({ kind: 'failed' as const }));
     try {
       const outcome = await Promise.race([landed, timeout]);
-      return outcome === timedOut ? 'timeout' : outcome.kind;
+      return {
+        outcome: outcome === timedOut ? 'timeout' : outcome.kind,
+        inFlight: landed,
+      };
     } finally {
       if (timer !== undefined) {
         clearTimeout(timer);
       }
+    }
+  }
+
+  private async followTimedOutWrite(
+    record: UsageRecord,
+    inFlight: Promise<{ readonly kind: 'landed' | 'failed' }>,
+    releaseSpend: QuotaCounterSpendRequest | undefined,
+  ): Promise<void> {
+    const first = await inFlight;
+    if (first.kind === 'landed') {
+      return;
+    }
+    try {
+      await this.repository.insert(record);
+      return;
+    } catch {
+      // The repeat also failed; report the timeout loss once and release below.
+    }
+    try {
+      this.telemetry.writeFailed('timeout');
+    } catch {
+      // Metrics must never disrupt background settlement.
+    }
+    this.logLost(record, 'timeout');
+    if (releaseSpend !== undefined) {
+      await this.releaseQuota(releaseSpend);
+    }
+  }
+
+  private async releaseQuota(spend: QuotaCounterSpendRequest): Promise<void> {
+    try {
+      await this.quotaCounter.release(spend);
+    } catch {
+      // Compensation failure is visible as quota drift; the scrubber heals it.
     }
   }
 

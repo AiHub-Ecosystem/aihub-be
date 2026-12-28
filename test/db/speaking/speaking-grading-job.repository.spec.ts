@@ -1886,5 +1886,11 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await expect(
       workerRepository.findOwned(owner(job), job.jobId),
     ).resolves.toBeUndefined();
+    await expect(
+      ownership.countByEndUser({
+        organizationId: job.organizationId,
+        endUserId: job.endUserId,
+      }),
+    ).resolves.toBe(0);
   });
 });

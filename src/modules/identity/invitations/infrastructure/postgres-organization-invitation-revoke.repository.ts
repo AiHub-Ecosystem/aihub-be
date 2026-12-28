@@ -6,7 +6,10 @@ import type {
   RevokeOrganizationInvitationInput,
   RevokeOrganizationInvitationResult,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
-import { mayRevokeOrganizationInvitation } from '@/modules/identity/invitations/application/organization-invitation.revocation-policy';
+import {
+  INVITATION_REVOCATION_FORBIDDEN_MESSAGE,
+  mayRevokeOrganizationInvitation,
+} from '@/modules/identity/invitations/application/organization-invitation.revocation-policy';
 import {
   forbidden,
   organizationSuspensionClosesSurface,
@@ -178,7 +181,7 @@ export class PostgresOrganizationInvitationRevokeRepository
                 denial: 'insufficient_authority',
               };
             }
-            throw forbidden('Organization invitation revocation is forbidden');
+            throw forbidden(INVITATION_REVOCATION_FORBIDDEN_MESSAGE);
           }
 
           if (

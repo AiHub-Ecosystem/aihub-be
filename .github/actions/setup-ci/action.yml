@@ -1,0 +1,47 @@
+name: Setup CI
+description: Set up Node, the pinned Bun, the Bun package cache, and dependencies for a CI job.
+
+# Version sources (do not bump either here):
+# - Node: the workflow's existing pin, `node-version: 22` below.
+# - Bun: the shared install-bun action, which installs the exact version
+#   recorded from the packageManager pin in package.json (ADR-0230).
+# Cache policy (#1797): there are deliberately no restore-keys. Only the
+# single designated writer job saves the exact-lockfile cache; every other
+# job restores only. A lockfile change is a cold install until the writer
+# saves the new entry, and correctness never depends on the cache:
+# `bun install --frozen-lockfile` succeeds on a miss.
+
+inputs:
+  save-cache:
+    description: Save the Bun package cache after restoring it. Only the single designated writer job sets this.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+
+    - name: Set up Bun
+      uses: ./.github/actions/install-bun
+
+    - name: Restore Bun packages and save on miss (cache writer)
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+    - name: Restore Bun packages
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile

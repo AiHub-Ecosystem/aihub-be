@@ -54,7 +54,10 @@ export class ProcessPressurePolicy {
     );
   }
 
-  observe(sample: ProcessPressureSample, nowMs: number): ProcessPressureState {
+  observe(
+    sample: Pick<ProcessPressureSample, 'eventLoopMs' | 'heapRatio'>,
+    nowMs: number,
+  ): ProcessPressureState {
     return {
       event_loop: this.observeSignal(
         this.eventLoop,

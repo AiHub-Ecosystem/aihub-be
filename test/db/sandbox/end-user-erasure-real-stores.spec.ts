@@ -1,13 +1,23 @@
+import { Blob } from 'node:buffer';
+import type { OperationContractMap } from '@/catalog/operations/operation-contract';
 import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
+import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { operatorErasureSteps } from '@/cli/clients/operator/operator-end-user-erasure-steps';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import type {
+  CommandFor,
+  GradingOrchestratorPort,
+} from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
   type EndUserErasureStoreSteps,
   endUserErasureStepExecutors,
@@ -16,13 +26,28 @@ import {
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
+import { dispatchSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/dispatch-speaking-grading-job';
+import type {
+  NewSpeakingGradingJob,
+  SpeakingGradingJob,
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
+import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import { insertSpeakingGradingJob } from '@/modules/speaking/grading-jobs/infrastructure/postgres/insert-speaking-grading-job';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
+import { INERT_QUOTA_COUNTER } from '../../support/metering/metering.service.spec-support';
 import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
+import {
+  FakeAudioRepository,
+  FakeQueue,
+  SPEAKING_QUESTION_RESULT,
+  speakingJobMeteringTelemetry,
+} from '../../support/speaking/speaking-grading-jobs.fixtures';
 import {
   createSandboxTestPool,
   createTestPool,
@@ -408,6 +433,203 @@ describe('end-user erasure sweep with real stores', () => {
     expect(after.rows).toEqual([{ actor_id: null }]);
   });
 
+  it('holds a running dispatched Speaking job until the worker finishes and the settle window passes', async () => {
+    const speakingJobs = new PostgresSpeakingGradingJobRepository(
+      client,
+      releaseSandboxDispatchReservations,
+      { read: async () => 0 },
+    );
+    const usageRepository = new PostgresUsageRepository(client);
+    const started = await store.start({
+      ...SUBJECT,
+      reason: 'live-job-gate-proof',
+      requestedBy: 'operator',
+    });
+    // Lift the control-plane Speaking provider hold in the fixture only.
+    await pool.query(
+      `UPDATE end_user_erasure_steps
+       SET status = 'completed'
+       WHERE operation_id = $1 AND environment = 'control_plane'
+         AND step_name = 'speaking_provider'`,
+      [started.operationId],
+    );
+    const partResultId = `part_${ulid()}`;
+    const subjectJob = await seedRunningJob(speakingJobs, SUBJECT, {
+      request: { part: 1, questionId: 'question-1', partResultId },
+    });
+    // Another End-User in the same Organization stays live for the whole test
+    // and must not hold this subject.
+    const otherUserJob = await seedRunningJob(speakingJobs, OTHER_USER);
+
+    const dispatched = deferred();
+    const releaseWorker = deferred();
+    const orchestrator: GradingOrchestratorPort = {
+      async execute<K extends keyof OperationContractMap>(
+        command: CommandFor<K>,
+      ): Promise<DispatchResult<OperationContractMap[K]['output']>> {
+        if (command.operation !== 'speaking.v2.question-grading') {
+          throw new Error(`unexpected operation: ${command.operation}`);
+        }
+        await command.onBeforeDownstreamSend?.();
+        dispatched.resolve();
+        await releaseWorker.promise;
+        const result: DispatchResult<SpeakingV2QuestionResult> = {
+          operation: 'speaking.v2.question-grading',
+          data: SPEAKING_QUESTION_RESULT,
+          downstreamMs: 100,
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+          models: [{ provider: 'provider-y', name: 'model-x' }],
+          aiProcessingMs: 90,
+        };
+        return result;
+      },
+    };
+    const worker = dispatchSpeakingGradingJob(
+      {
+        repository: speakingJobs,
+        queue: new FakeQueue(),
+        audioRepository: new FakeAudioRepository(),
+        audioStorage: {
+          readObject: async () => {
+            throw new Error('unused after dispatch');
+          },
+        },
+        concurrencyLimiter: {
+          acquire: async () => ({ allowed: false, retryAfterMs: 1_000 }),
+        },
+        orchestrator,
+        finalizer: new MeteringService(
+          usageRepository,
+          undefined,
+          INERT_QUOTA_COUNTER,
+        ),
+        meteringTelemetry: speakingJobMeteringTelemetry,
+        recordOutcome: () => undefined,
+        sandboxBudget: { release: async () => undefined },
+      },
+      () => new Date(),
+      subjectJob,
+      {
+        blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }),
+        filename: 'test.wav',
+        contentType: 'audio/wav',
+      },
+      new Date(Date.now() + 3_600_000),
+      new Date(),
+    );
+    const stepStatus = async (stepName: string) =>
+      (await store.status(SUBJECT))?.steps.find(
+        (step) =>
+          step.environment === 'production' && step.stepName === stepName,
+      )?.status;
+
+    try {
+      await dispatched.promise;
+      await sweepAll(['production']);
+
+      const duringJob = await speakingJobs.findOwned(
+        { ...SUBJECT, environment: 'production' },
+        subjectJob.jobId,
+      );
+      expect(duringJob?.status).toBe('running');
+      expect(duringJob?.dispatchStartedAt).toBeInstanceOf(Date);
+      expect(await stepStatus('speaking_grading_jobs')).toBe('held');
+      expect(await stepStatus('speaking_result_ownership')).toBe('pending');
+      expect(await stepStatus('usage_records')).toBe('held');
+    } finally {
+      releaseWorker.resolve();
+      await worker;
+    }
+
+    // The late worker finishes after the sweep held both steps, writing the
+    // result ownership rows and a usage row carrying the subject's ID.
+    expect(
+      await speakingJobs.findOwned(
+        { ...SUBJECT, environment: 'production' },
+        subjectJob.jobId,
+      ),
+    ).toMatchObject({ status: 'succeeded' });
+    const ownershipBefore = await pool.query<{ kind: string; id: string }>(
+      `SELECT kind, id FROM speaking_v2_result_ownership
+       WHERE organization_id = $1 AND environment = 'production'
+         AND end_user_id = $2
+       ORDER BY kind, id`,
+      [ORG, SUBJECT.endUserId],
+    );
+    expect(ownershipBefore.rows).toEqual([
+      { kind: 'part', id: partResultId },
+      { kind: 'response', id: SPEAKING_QUESTION_RESULT.meta.response_id },
+    ]);
+    const usageBefore = await pool.query<{ actor_id: string | null }>(
+      `SELECT actor_id FROM usage_records WHERE request_id = $1`,
+      [subjectJob.jobId],
+    );
+    expect(usageBefore.rows).toEqual([{ actor_id: SUBJECT.endUserId }]);
+
+    // Even once not_before expires, a freshly finished job stays inside the
+    // two-minute settle window and continues holding both steps.
+    await clearHeldNotBefore(started.operationId);
+    await sweepAll(['production']);
+    expect(await stepStatus('speaking_grading_jobs')).toBe('held');
+    expect(await stepStatus('usage_records')).toBe('held');
+
+    // Simulate the two-minute settle window passing with fixture timestamps.
+    await pool.query(
+      `UPDATE speaking_grading_jobs
+       SET completed_at = now() - $2 * interval '1 millisecond'
+       WHERE job_id = $1`,
+      [
+        subjectJob.jobId,
+        SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs + 1_000,
+      ],
+    );
+    await clearHeldNotBefore(started.operationId);
+    await sweepAll(['production']);
+
+    for (const stepName of [
+      'speaking_grading_jobs',
+      'speaking_result_ownership',
+      'usage_records',
+    ] as const) {
+      expect(await stepStatus(stepName)).toBe('completed');
+    }
+    expect(
+      await speakingJobs.findOwned(
+        { ...SUBJECT, environment: 'production' },
+        subjectJob.jobId,
+      ),
+    ).toBeUndefined();
+    const ownershipAfter = await pool.query(
+      `SELECT 1 FROM speaking_v2_result_ownership
+       WHERE organization_id = $1 AND end_user_id = $2`,
+      [ORG, SUBJECT.endUserId],
+    );
+    expect(ownershipAfter.rowCount).toBe(0);
+    const usageForSubject = await pool.query<{
+      request_id: string;
+      actor_id: string | null;
+    }>(
+      `SELECT request_id, actor_id FROM usage_records
+       WHERE organization_id = $1 AND request_id = $2`,
+      [ORG, subjectJob.jobId],
+    );
+    expect(usageForSubject.rows).toEqual([
+      { request_id: subjectJob.jobId, actor_id: null },
+    ]);
+    const retainedActor = await pool.query(
+      `SELECT 1 FROM usage_records
+       WHERE organization_id = $1 AND actor_id = $2`,
+      [ORG, SUBJECT.endUserId],
+    );
+    expect(retainedActor.rowCount).toBe(0);
+    expect(
+      await speakingJobs.findOwned(
+        { ...OTHER_USER, environment: 'production' },
+        otherUserJob.jobId,
+      ),
+    ).toMatchObject({ status: 'running' });
+  });
+
   it('keeps another subject row for the usage store', async () => {
     await store.start({
       ...SUBJECT,
@@ -658,6 +880,61 @@ describe('end-user erasure sweep with real stores', () => {
   });
 
   type Runtime = ReturnType<typeof createFixturePrismaClient>;
+
+  function deferred(): {
+    readonly promise: Promise<void>;
+    readonly resolve: () => void;
+  } {
+    let resolve = (): void => undefined;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve: () => resolve() };
+  }
+
+  async function seedRunningJob(
+    repository: PostgresSpeakingGradingJobRepository,
+    owner: ErasureSubject,
+    overrides: Partial<NewSpeakingGradingJob> = {},
+  ): Promise<SpeakingGradingJob> {
+    const now = new Date();
+    const job: NewSpeakingGradingJob = {
+      jobId: `sgj_${ulid()}`,
+      organizationId: owner.organizationId,
+      endUserId: owner.endUserId,
+      environment: 'production',
+      identityMode: 'declared_id',
+      apiKeyId: `ak_${owner.organizationId}`,
+      maxConcurrent: 3,
+      quotaTracked: false,
+      quotaUnverified: false,
+      audioAssetId: `aud_${ulid()}`,
+      request: { part: 1, questionId: 'question-1' },
+      createdAt: now,
+      ...overrides,
+    };
+    await repository.create(job);
+    const claimed = await repository.claim({
+      jobId: job.jobId,
+      now,
+      leaseExpiresAt: new Date(now.getTime() + 60_000),
+      expireBefore: new Date(now.getTime() - 15 * 60_000),
+    });
+    if (claimed === undefined) {
+      throw new Error(`expected a claim for ${job.jobId}`);
+    }
+    return claimed;
+  }
+
+  async function clearHeldNotBefore(operationId: string): Promise<void> {
+    await pool.query(
+      `UPDATE end_user_erasure_steps
+       SET not_before = now() - interval '1 second'
+       WHERE operation_id = $1 AND environment = 'production'
+         AND status = 'held'`,
+      [operationId],
+    );
+  }
 
   /**
    * Every erased Postgres store gets a row for each subject. Rows are

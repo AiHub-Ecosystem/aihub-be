@@ -100,6 +100,89 @@ describe('migration fixture cleanup', () => {
   });
 });
 
+describe('migration directory checks', () => {
+  const script = join(
+    repositoryRoot,
+    'scripts/checks/data/check-migration-directories.mjs',
+  );
+
+  function check(
+    names: string[],
+    sql: 'file' | 'missing' | 'directory' = 'file',
+  ) {
+    const created = mkdirSync(temporaryRoot, { recursive: true }) !== undefined;
+    const root = mkdtempSync(join(temporaryRoot, 'migration-dirs-'));
+    try {
+      const migrations = join(root, 'prisma/migrations');
+      mkdirSync(migrations, { recursive: true });
+      writeFileSync(join(migrations, 'migration_lock.toml'), '');
+      for (const name of names) {
+        const dir = join(migrations, name);
+        mkdirSync(dir);
+        const path = join(dir, 'migration.sql');
+        if (sql === 'file') writeFileSync(path, 'SELECT 1;');
+        if (sql === 'directory') mkdirSync(path);
+      }
+      return spawnSync(process.execPath, [script], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      removeTemporaryRootIfCreated(temporaryRoot, created);
+    }
+  }
+
+  it('accepts a contiguous sequence and ignores files beside the directories', () => {
+    expect(check(['0002_step_2', '0001_start']).status).toBe(0);
+  });
+
+  it.each([
+    { names: [], error: '0001' },
+    { names: ['001_start'], error: 'Invalid migration directory' },
+    { names: ['0001_start', '0002_Bad'], error: '0002_Bad' },
+    { names: ['0000_zero', '0001_start'], error: '0000' },
+    { names: ['0002_second'], error: '0001' },
+    { names: ['0001_start', '0003_third'], error: '0002' },
+    {
+      names: ['0001_start', '0001_other'],
+      error: 'Duplicate migration prefix 0001',
+    },
+  ])('rejects $names', ({ names, error }) => {
+    const result = check(names);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(error);
+  });
+
+  it.each(['missing', 'directory'] as const)(
+    'identifies an invalid migration.sql (%s)',
+    (sql) => {
+      const result = check(['0001_start'], sql);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        'Cannot read prisma/migrations/0001_start/migration.sql',
+      );
+    },
+  );
+
+  it('accepts only the exact historical names for a reused prefix', () => {
+    const history = Array.from(
+      { length: 62 },
+      (_, i) => `${String(i + 1).padStart(4, '0')}_step`,
+    );
+    history.push(
+      '0063_api_key_handling_attribution',
+      '0063_speaking_grading_jobs',
+    );
+    expect(check(history).status).toBe(0);
+    const result = check([...history, '0063_new']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('0063_new');
+    expect(check(history.slice(0, -1)).status).toBe(1);
+    expect(check([...history.slice(0, -1), '0063_replaced']).status).toBe(1);
+  });
+});
+
 describe('Squawk migration policy', () => {
   it('rejects destructive and write-blocking migration statements in a new migration path', () => {
     const result = runSquawk({

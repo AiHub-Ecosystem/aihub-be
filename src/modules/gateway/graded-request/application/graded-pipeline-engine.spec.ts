@@ -1,6 +1,7 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
+import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';
 import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
@@ -33,6 +34,42 @@ const input = {
   essay: 'A clear response.',
   image_url: 'https://example.com/chart.png',
 };
+
+async function rejectedQuotaCount(): Promise<number> {
+  const line = (await getMetrics())
+    .split('\n')
+    .find((sample) =>
+      sample.startsWith('aihub_rejected_total{reason="quota"} '),
+    );
+  return Number(line?.split(' ').at(-1) ?? 0);
+}
+
+function expectDatabaseUnavailable(error: unknown): void {
+  expect(error).toMatchObject({
+    code: 'DATABASE_UNAVAILABLE',
+    httpStatus: 503,
+    retryable: true,
+  });
+  if (!(error instanceof AppError)) {
+    throw new Error('expected AppError');
+  }
+  expect(error.retryAfterMs).toBeGreaterThanOrEqual(1_000);
+  expect(error.retryAfterMs).toBeLessThan(2_000);
+}
+
+function replayOutageRepository() {
+  const repository = new FakeRepository();
+  repository.completedMatch = {
+    responseStatus: 200,
+    responseBody: { operation, data: { accepted: true } },
+  };
+  const findCompletedMatch = jest
+    .spyOn(repository, 'findCompletedMatch')
+    .mockRejectedValue(
+      Object.assign(new Error('connection failure'), { code: '08006' }),
+    );
+  return { repository, findCompletedMatch };
+}
 
 function pipelineContext<K extends OperationId = typeof operation>(
   overrides: Partial<GradedPipelineContext<K>> & {
@@ -502,8 +539,12 @@ describe('GradedPipelineEngine', () => {
     expect(execute).not.toHaveBeenCalled();
   });
   it('keeps invalid input behind an exhausted quota', async () => {
+    const findCompletedReplay = jest.fn();
     const { engine } = engineWith({
       admission: { consume: async () => ({ stage: 'quota', quota: 10 }) },
+      idempotency: {
+        findCompletedReplay,
+      } as unknown as IdempotencyServicePort,
     });
     const context = pipelineContext({
       prepareInput: jest.fn().mockRejectedValue(
@@ -518,6 +559,81 @@ describe('GradedPipelineEngine', () => {
     await expect(engine.execute(context)).rejects.toMatchObject({
       code: 'QUOTA_EXCEEDED',
     });
+    expect(findCompletedReplay).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a retryable DATABASE_UNAVAILABLE when the completed-replay lookup fails at exhausted quota', async () => {
+    const { repository, findCompletedMatch } = replayOutageRepository();
+    const acquire = jest.fn();
+    const execute = jest.fn();
+    const { engine } = engineWith({
+      admission: { consume: async () => ({ stage: 'quota', quota: 10 }) },
+      concurrency: { acquire },
+      idempotency: new IdempotencyService(repository),
+      orchestrator: { execute } as unknown as GradingOrchestratorPort,
+    });
+    const context = pipelineContext();
+    const quotaBefore = await rejectedQuotaCount();
+
+    const error = await engine
+      .execute(context)
+      .catch((cause: unknown) => cause);
+
+    expectDatabaseUnavailable(error);
+    expect(findCompletedMatch).toHaveBeenCalledTimes(1);
+    expect(acquire).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    expect(await rejectedQuotaCount()).toBe(quotaBefore);
+    expect(context.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces a retryable DATABASE_UNAVAILABLE when the completed-replay lookup fails at zero Production quota', async () => {
+    const { repository, findCompletedMatch } = replayOutageRepository();
+    const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
+    const count = jest.fn(async () => 0);
+    const acquire = jest.fn();
+    const execute = jest.fn();
+    const { engine } = engineWith({
+      admission: { consume },
+      reservations: { count },
+      concurrency: { acquire },
+      idempotency: new IdempotencyService(repository),
+      orchestrator: { execute } as unknown as GradingOrchestratorPort,
+    });
+    const base = pipelineContext();
+    const context = {
+      ...base,
+      authenticated: { ...base.authenticated, monthlyRequestQuota: 0 },
+    };
+    const quotaBefore = await rejectedQuotaCount();
+
+    const error = await engine
+      .execute(context)
+      .catch((cause: unknown) => cause);
+
+    expectDatabaseUnavailable(error);
+    expect(findCompletedMatch).toHaveBeenCalledTimes(1);
+    expect(count).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    expect(acquire).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    expect(await rejectedQuotaCount()).toBe(quotaBefore);
+    expect(context.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses with QUOTA_EXCEEDED and increments the quota rejection metric when the replay store finds no match', async () => {
+    const repository = new FakeRepository();
+    const { engine } = engineWith({
+      admission: { consume: async () => ({ stage: 'quota', quota: 10 }) },
+      idempotency: new IdempotencyService(repository),
+    });
+    const quotaBefore = await rejectedQuotaCount();
+
+    await expect(engine.execute(pipelineContext())).rejects.toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+    });
+    expect(repository.completedMatchInputs).toHaveLength(1);
+    expect(await rejectedQuotaCount()).toBe(quotaBefore + 1);
   });
 
   it('serves a confirmed completed Writing replay through an exhausted or zero quota', async () => {

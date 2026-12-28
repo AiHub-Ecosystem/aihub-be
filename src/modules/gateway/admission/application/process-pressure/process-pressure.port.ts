@@ -9,6 +9,8 @@ export interface ProcessPressureSample {
   readonly eventLoopMs: number;
   /** V8 heap used over the heap limit, in `[0, 1]`. */
   readonly heapRatio: number;
+  /** Process CPU cores used during this sample interval, where `1` is one core. */
+  readonly processCpuCores: number;
 }
 
 /**

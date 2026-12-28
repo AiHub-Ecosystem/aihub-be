@@ -27,6 +27,14 @@ call is part of the run. API keys, session tokens, and passwords are created
 inside the temporary Docker volume and are removed when Compose tears the
 project down.
 
+The benchmark AIHUB service refuses `best-effort` requests after two event-loop
+stalls of at least 200 ms within 60 seconds. It resumes after 20 seconds below
+120 ms. Each stage reports the process CPU histogram count, sum, and cumulative
+bucket counts for all samples at or above the 200 ms threshold.
+Those values are cumulative snapshots since the AIHUB process started, not
+per-stage increments; later stages include earlier qualifying samples, and an
+AIHUB restart resets the counters.
+
 The stub returns the checked-in AI Writing Task 1 and Task 2 response fixtures
 and the checked-in AI Speaking response fixture for both Speaking transports.
 Its fixed delay and deterministic error rate are configurable. It serves AI
@@ -80,9 +88,16 @@ repetitions in the Actions summary and artifact. Its runner is 4-vCPU; record
 that shape when comparing the measured 1.5-CPU AIHUB container with the shared
 2-vCPU Production host. The result is not an exact Production capacity claim.
 
-Each stage starts only after process pressure has ended and no downstream pool
-has a queue, so one stage's overload does not refuse the next stage's requests. The
-run fails if that takes more than two minutes. The recovery stage does not wait.
+The workflow's `cpu-profile` profile runs the 32 and 64 requests-per-second
+stages once and enables Node's built-in CPU profiler in the AIHUB container.
+After graceful shutdown, the runner uploads the `.cpuprofile` with the raw
+results. The profile spans startup and all workload scenarios, so use its
+timestamps with the stage metrics before attributing a hotspot to one route.
+Profiler overhead makes this a CPU attribution run, not a latency baseline.
+
+Before each stage except recovery, the runner waits for process pressure to end
+and all downstream queues to drain. This prevents overload in one stage from
+causing refusals in the next. The run fails if the wait exceeds two minutes.
 
 During each stage, k6 scrapes `/metrics` once per second. The report includes
 offered and completed rates (completed rate uses the configured hold interval),

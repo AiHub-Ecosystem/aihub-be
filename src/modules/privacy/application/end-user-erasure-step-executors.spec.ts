@@ -137,9 +137,58 @@ describe('endUserErasureStepExecutors', () => {
     expect(calls).toEqual([true]);
   });
 
+  it('holds speaking job erasure while a Speaking job is live and deletes nothing', async () => {
+    const erased: string[] = [];
+    const expectedNotBefore = new Date('2026-12-15T12:03:00Z');
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        speakingGradingJobs: {
+          eraseBatch: async () => {
+            erased.push('job');
+            return { erased: 1, pending: 0 };
+          },
+        },
+        liveSpeakingJobs: async () => 1,
+        databaseNow: async () => new Date('2026-12-15T12:02:00Z'),
+      }),
+    );
+
+    await expect(
+      executors['speaking_grading_jobs']?.(claim('speaking_grading_jobs')),
+    ).resolves.toEqual({
+      kind: 'held',
+      notBefore: expectedNotBefore,
+    });
+    expect(erased).toEqual([]);
+  });
+
+  it('erases speaking jobs once no Speaking job is live', async () => {
+    const erased: string[] = [];
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        speakingGradingJobs: {
+          eraseBatch: async () => {
+            erased.push('job');
+            return { erased: 1, pending: 0 };
+          },
+        },
+        liveSpeakingJobs: async () => 0,
+      }),
+    );
+
+    await expect(
+      executors['speaking_grading_jobs']?.(claim('speaking_grading_jobs')),
+    ).resolves.toEqual({
+      kind: 'completed',
+      evidence: { erased: 1, pending: 0 },
+    });
+    expect(erased).toEqual(['job']);
+  });
+
   it('holds usage while a Speaking job is live and never erases it', async () => {
     const erased: string[] = [];
     const anonymized: string[] = [];
+    const expectedNotBefore = new Date('2026-12-15T12:03:00Z');
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
         speakingGradingJobs: {
@@ -155,13 +204,15 @@ describe('endUserErasureStepExecutors', () => {
             return { erased: 0, pending: 0 };
           },
         },
+        databaseNow: async () => new Date('2026-12-15T12:02:00Z'),
       }),
     );
 
     await expect(
       executors['usage_records']?.(claim('usage_records')),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       kind: 'held',
+      notBefore: expectedNotBefore,
     });
     expect(erased).toEqual([]);
     expect(anonymized).toEqual([]);
@@ -183,6 +234,7 @@ describe('endUserErasureStepExecutors', () => {
     // rule that exists only inside a body is invisible to this map.
     expect(Object.keys(ERASURE_STEP_GATES).sort()).toEqual([
       'logs',
+      'speaking_grading_jobs',
       'usage_records',
       'writing_dev_provider',
     ]);

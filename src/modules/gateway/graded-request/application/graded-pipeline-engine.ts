@@ -207,22 +207,25 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
           maxConcurrent: authenticated.maxConcurrent,
         },
         async () => {
+          let candidate: PreparedGradedInput<RequestFor<K>>;
           try {
-            prepared = await context.prepareInput(context.signal);
-            replay.completed = await findCompletedWritingReplay(
-              this.idempotency,
-              {
-                organizationId: authenticated.organizationId,
-                operation,
-                environment: requestEnvironment,
-                idempotencyKey: requestedInput.idempotencyKey,
-                actorId: userId,
-                requestBody: prepared.input,
-              },
-            );
+            candidate = await context.prepareInput(context.signal);
           } catch {
             // A quota bypass requires a valid body and a confirmed stored replay.
+            return false;
           }
+          prepared = candidate;
+          replay.completed = await findCompletedWritingReplay(
+            this.idempotency,
+            {
+              organizationId: authenticated.organizationId,
+              operation,
+              environment: requestEnvironment,
+              idempotencyKey: requestedInput.idempotencyKey,
+              actorId: userId,
+              requestBody: candidate.input,
+            },
+          );
           return replay.completed !== undefined;
         },
       );
