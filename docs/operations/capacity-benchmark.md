@@ -18,7 +18,7 @@ no published ports. It does not call Production, Sandbox, AI Writing, AI
 Speaking, Resend, or SeaweedFS. `docker compose down --volumes` removes only the
 temporary project and its benchmark data volume after the run.
 
-The AIHUB target is limited to 1.5 CPU and 768 MiB. The seed creates eight
+The default AIHUB target is limited to 1.5 CPU and 768 MiB. The seed creates eight
 synthetic Organizations with `max_concurrent=20`, 100,000 synthetic usage rows,
 and one pre-verified MFA-disabled user per configured load VU plus one metrics
 VU (257 users at the default 256 load VUs). Passwords use the current Argon2id
@@ -87,6 +87,30 @@ uploads each raw JSON result, and includes the p99 min/median/max spread across
 repetitions in the Actions summary and artifact. Its runner is 4-vCPU; record
 that shape when comparing the measured 1.5-CPU AIHUB container with the shared
 2-vCPU Production host. The result is not an exact Production capacity claim.
+
+The `calibration` profile collects evidence for #2567 on three independent
+runners. Each runs one stage against a fresh app and writes `calibration.json`
+in its raw artifact. The repetition number selects a different experiment:
+
+| Repetition | AIHUB CPU | Workload           | Offered RPS | Duration | Stub delay |
+| ---------- | --------- | ------------------ | ----------- | -------- | ---------- |
+| 1          | 1.5       | `auth_and_grading` | 64          | 900 s    | 2 s        |
+| 2          | 1         | `auth_and_grading` | 64          | 900 s    | 2 s        |
+| 3          | 1.5       | `writing_task1`    | 96          | 120 s    | 40 s       |
+
+Check `completeLoadDelivery`, `run.completedRequests` and `run.droppedIterations`
+before interpreting the offered rates. Report any shortfall. For each CPU limit
+use `run.processPressureEventLoopCpu` once per successful runner. Keep limits
+separate. Under the proposed ADR-0280 amendment fewer
+than 20 stalls in any distribution means more data is needed. A successful
+collection does not approve a threshold or replace the final three-runner
+baseline and isolation checks.
+
+The third arm drives eight Organizations against one Writing origin. Read
+`run.fairQueueDepthPeak`, `run.processRssPeakBytes` and `run.processHeapPeakBytes`
+together. These are sampled maxima at one-second intervals and can miss short
+peaks. The queue gauge measures the largest individual origin queue, separately
+from the HTTP connection pool. This arm does not set a global waiter limit.
 
 The workflow's `cpu-profile` profile runs the 32 and 64 requests-per-second
 stages once and enables Node's built-in CPU profiler in the AIHUB container.

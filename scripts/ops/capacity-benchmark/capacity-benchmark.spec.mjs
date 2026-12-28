@@ -15,6 +15,7 @@ import {
   appMetricsAreQuiet,
   appendStreamingMarkerChunk,
   authAndGradingWorkload,
+  calibrationArm,
   contentionJobsFitLoadWindow,
   firstGoodputBaselineSecond,
   goodputCountsBySecond,
@@ -802,6 +803,25 @@ await test('bounds k6 stage processes after their duration and graceful stop', (
   assert.equal(k6ProcessTimeoutMs(667), 762_000);
 });
 
+await test('calibration isolates both CPU limits and a slow Writing waiter wave', () => {
+  assert.deepEqual(calibrationArm(1), {
+    appCpuLimit: 1.5,
+    stubLatencyMs: 2000,
+    workload: 'auth_and_grading',
+    rate: 64,
+    runDuration: '900s',
+  });
+  assert.deepEqual(calibrationArm(2), { ...calibrationArm(1), appCpuLimit: 1 });
+  assert.deepEqual(calibrationArm(3), {
+    appCpuLimit: 1.5,
+    stubLatencyMs: 40_000,
+    workload: 'writing_task1',
+    rate: 96,
+    runDuration: '120s',
+  });
+  assert.throws(() => calibrationArm(4), /calibration/);
+});
+
 await test('the benchmark exercises process-pressure refusals at the ADR-0280 thresholds', () => {
   const compose = readFileSync(
     new URL('./capacity-benchmark.compose.yml', import.meta.url),
@@ -811,6 +831,7 @@ await test('the benchmark exercises process-pressure refusals at the ADR-0280 th
     'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: "200"',
     'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS: "120"',
   ]);
+  assert.ok(compose.includes('cpus: ${BENCHMARK_APP_CPUS:-1.5}'));
 });
 
 await test('every path the Compose stack and image build name still exists', () => {

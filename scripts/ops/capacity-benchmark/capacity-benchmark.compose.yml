@@ -133,7 +133,7 @@ services:
       timeout: 2s
       retries: 60
       start_period: 20s
-    cpus: 1.5
+    cpus: ${BENCHMARK_APP_CPUS:-1.5}
     mem_limit: 768m
     networks: [benchmark]
 

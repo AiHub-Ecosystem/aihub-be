@@ -733,6 +733,29 @@ export function appMetricsAreQuiet(pressure, queued) {
   );
 }
 
+/** @param {number} repetition @returns {{appCpuLimit: number, stubLatencyMs: number, workload: 'writing_task1' | 'auth_and_grading', rate: number, runDuration: string}} */
+export function calibrationArm(repetition) {
+  if (repetition === 3) {
+    return {
+      appCpuLimit: 1.5,
+      stubLatencyMs: 40_000,
+      workload: 'writing_task1',
+      rate: 96,
+      runDuration: '120s',
+    };
+  }
+  if (repetition !== 1 && repetition !== 2) {
+    throw new Error('invalid calibration arm');
+  }
+  return {
+    appCpuLimit: repetition === 1 ? 1.5 : 1,
+    stubLatencyMs: 2000,
+    workload: 'auth_and_grading',
+    rate: 64,
+    runDuration: '900s',
+  };
+}
+
 export const pressureCpuHistogramBucketBounds = [
   '0.001',
   '0.0025',
