@@ -1,3 +1,4 @@
+import { isModelOperation } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { publicRouteEntries, publicRouteFamily } from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
@@ -32,7 +33,9 @@ export function criticalJourneyForRequest(
   route: string,
   operation: OperationId | undefined,
 ): CriticalJourney | undefined {
-  if (operation !== undefined) return 'graded_request';
+  if (operation !== undefined) {
+    return isModelOperation(operation) ? 'graded_request' : undefined;
+  }
 
   const routeId = PUBLIC_ROUTE_ID_BY_SIGNATURE.get(`${method} ${route}`);
   if (routeId?.startsWith('auth.') === true) return 'authentication';

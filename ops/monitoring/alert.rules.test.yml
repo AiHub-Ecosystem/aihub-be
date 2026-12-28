@@ -1551,19 +1551,19 @@ tests:
         values: "0+1x10"
       - series: 'aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app",journey="graded_request"}'
         values: "0+1x10"
-      - series: 'aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",journey="graded_request",le="1"}'
+      - series: 'aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",journey="graded_request",le="1.0"}'
         values: "0x11"
       - series: 'aihub_requests_total{job="aihub-production-app",operation="writing.task1.grade",status="503",outcome="downstream_error"}'
         values: "0+1x10"
       - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="writing.task1.grade"}'
         values: "0+1x10"
-      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.task1.grade",le="30"}'
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.task1.grade",le="30.0"}'
         values: "0x11"
       - series: 'aihub_requests_total{job="aihub-production-app",operation="speaking.grading",status="503",outcome="downstream_error"}'
         values: "0+1x10"
       - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="speaking.grading"}'
         values: "0+1x10"
-      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.grading",le="30"}'
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.grading",le="30.0"}'
         values: "0x11"
     alert_rule_test:
       - eval_time: 6m
@@ -1641,7 +1641,7 @@ tests:
               provider: ai-writing
             exp_annotations:
               summary: "AI Writing downstream latency SLO is burning fast"
-              description: "More than 30 seconds of AI Writing downstream wait is consuming the 30-day latency budget at more than 14.4x."
+              description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - eval_time: 6m
         alertname: AIHUBAIWritingLatencySlowBurn
@@ -1652,7 +1652,7 @@ tests:
               provider: ai-writing
             exp_annotations:
               summary: "AI Writing downstream latency SLO is burning steadily"
-              description: "More than 30 seconds of AI Writing downstream wait is consuming the 30-day latency budget at more than 6x."
+              description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 6x."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - eval_time: 6m
         alertname: AIHUBAISpeakingAvailabilityFastBurn
@@ -1685,7 +1685,7 @@ tests:
               provider: ai-speaking
             exp_annotations:
               summary: "AI Speaking downstream latency SLO is burning fast"
-              description: "More than 30 seconds of AI Speaking downstream wait is consuming the 30-day latency budget at more than 14.4x."
+              description: "AI Speaking downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
       - eval_time: 6m
         alertname: AIHUBAISpeakingLatencySlowBurn
@@ -1696,7 +1696,7 @@ tests:
               provider: ai-speaking
             exp_annotations:
               summary: "AI Speaking downstream latency SLO is burning steadily"
-              description: "More than 30 seconds of AI Speaking downstream wait is consuming the 30-day latency budget at more than 6x."
+              description: "AI Speaking downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 6x."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
 
   - interval: 1m
@@ -1707,6 +1707,234 @@ tests:
       - eval_time: 6m
         alertname: AIHUBAIWritingAvailabilityFastBurn
         exp_alerts: []
+
+  # #1964: v2 failures fire for both providers, speaking.gradingJobs.get does
+  # not dilute the Speaking ratios, and transport="worker" stays out of latency.
+  - name: v2 provider failures ignore grading-job polls and worker dispatch
+    interval: 1m
+    input_series:
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="writing.v2.task1.grade",status="502",outcome="downstream_error"}'
+        values: "0+1x10"
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="speaking.v2.question-grading",status="502",outcome="downstream_error"}'
+        values: "0+1x10"
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="speaking.gradingJobs.get",status="200",outcome="success"}'
+        values: "0+100x10"
+      - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="speaking.v2.question-grading"}'
+        values: "0+1x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.v2.question-grading",le="90.0"}'
+        values: "0x11"
+      - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="speaking.v2.question-grading",transport="worker"}'
+        values: "0+100x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.v2.question-grading",transport="worker",le="90.0"}'
+        values: "0+100x10"
+      - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="speaking.gradingJobs.get"}'
+        values: "0+100x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.gradingJobs.get",le="30.0"}'
+        values: "0+100x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBAIWritingAvailabilityFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-writing
+            exp_annotations:
+              summary: "AI Writing downstream success SLO is burning fast"
+              description: "AI Writing downstream errors are consuming the 30-day provider success budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+      - eval_time: 6m
+        alertname: AIHUBAISpeakingAvailabilityFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-speaking
+            exp_annotations:
+              summary: "AI Speaking downstream success SLO is burning fast"
+              description: "AI Speaking downstream errors are consuming the 30-day provider success budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+      - eval_time: 6m
+        alertname: AIHUBAISpeakingLatencyFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-speaking
+            exp_annotations:
+              summary: "AI Speaking downstream latency SLO is burning fast"
+              description: "AI Speaking downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+
+  # #1964: two slow gateway requests in the 1h window stay silent; three fire,
+  # keeping the journey label and isolating each journey.
+  - name: two slow gateway requests in 1h stay silent
+    interval: 1m
+    input_series:
+      - series: 'aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app",journey="graded_request"}'
+        values: "0x57 1 2 2x5"
+      - series: 'aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",journey="graded_request",le="1.0"}'
+        values: "0x64"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBGatewayLatencyFastBurn
+        exp_alerts: []
+
+  - name: three slow gateway requests in 1h fire per journey
+    interval: 1m
+    input_series:
+      - series: 'aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app",journey="graded_request"}'
+        values: "0x57 1 2 3x5"
+      - series: 'aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",journey="graded_request",le="1.0"}'
+        values: "0x64"
+      - series: 'aihub_gateway_overhead_duration_seconds_count{job="aihub-production-app",journey="authentication"}'
+        values: "0x57 1 2 2x5"
+      - series: 'aihub_gateway_overhead_duration_seconds_bucket{job="aihub-production-app",journey="authentication",le="1.0"}'
+        values: "0x64"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBGatewayLatencyFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              journey: graded_request
+            exp_annotations:
+              summary: "AIHUB gateway overhead latency SLO is burning fast"
+              description: "The graded_request journey is exceeding 1 second of gateway overhead and consuming its latency budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+
+  # #1964: two failed requests in the 1h window stay silent; three fire.
+  - name: two provider failures in 1h stay silent
+    interval: 1m
+    input_series:
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="writing.v2.task1.grade",status="502",outcome="downstream_error"}'
+        values: "0x57 1 2 2x5"
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="speaking.v2.question-grading",status="502",outcome="downstream_error"}'
+        values: "0x57 1 2 2x5"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBAIWritingAvailabilityFastBurn
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: AIHUBAISpeakingAvailabilityFastBurn
+        exp_alerts: []
+
+  - name: three provider failures in 1h fire
+    interval: 1m
+    input_series:
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="writing.v2.task1.grade",status="502",outcome="downstream_error"}'
+        values: "0x57 1 2 3x5"
+      - series: 'aihub_requests_total{job="aihub-production-app",operation="speaking.v2.question-grading",status="502",outcome="downstream_error"}'
+        values: "0x57 1 2 3x5"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBAIWritingAvailabilityFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-writing
+            exp_annotations:
+              summary: "AI Writing downstream success SLO is burning fast"
+              description: "AI Writing downstream errors are consuming the 30-day provider success budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+      - eval_time: 60m
+        alertname: AIHUBAISpeakingAvailabilityFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-speaking
+            exp_annotations:
+              summary: "AI Speaking downstream success SLO is burning fast"
+              description: "AI Speaking downstream errors are consuming the 30-day provider success budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+
+  # #1964: long-deadline v2 grading at 60 s stays silent; above 90 s fires.
+  - name: writing.v2.task1.grade at 60s does not fire latency alerts
+    interval: 1m
+    input_series:
+      - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="writing.v2.task1.grade"}'
+        values: "0+1x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.v2.task1.grade",le="30.0"}'
+        values: "0x11"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.v2.task1.grade",le="60.0"}'
+        values: "0+1x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.v2.task1.grade",le="90.0"}'
+        values: "0+1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBAIWritingLatencyFastBurn
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AIHUBAIWritingLatencySlowBurn
+        exp_alerts: []
+
+  - name: writing.v2.task1.grade above 90s fires latency alerts
+    interval: 1m
+    input_series:
+      - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="writing.v2.task1.grade"}'
+        values: "0+1x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.v2.task1.grade",le="90.0"}'
+        values: "0x11"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBAIWritingLatencyFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-writing
+            exp_annotations:
+              summary: "AI Writing downstream latency SLO is burning fast"
+              description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+      - eval_time: 6m
+        alertname: AIHUBAIWritingLatencySlowBurn
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              provider: ai-writing
+            exp_annotations:
+              summary: "AI Writing downstream latency SLO is burning steadily"
+              description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 6x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+
+  # #1964: shorter-deadline exercise creation above 30 s fires latency alerts.
+  - name: writing.v2.micro-exercises.create above 30s fires latency alerts
+    interval: 1m
+    input_series:
+      - series: 'aihub_downstream_duration_seconds_count{job="aihub-production-app",operation="writing.v2.micro-exercises.create"}'
+        values: "0+1x10"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.v2.micro-exercises.create",le="30.0"}'
+        values: "0x11"
+      - series: 'aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="writing.v2.micro-exercises.create",le="90.0"}'
+        values: "0+1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBAIWritingLatencyFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              provider: ai-writing
+            exp_annotations:
+              summary: "AI Writing downstream latency SLO is burning fast"
+              description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 14.4x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
+      - eval_time: 6m
+        alertname: AIHUBAIWritingLatencySlowBurn
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              provider: ai-writing
+            exp_annotations:
+              summary: "AI Writing downstream latency SLO is burning steadily"
+              description: "AI Writing downstream wait above 30 s (or 90 s for operations with a deadline above 60 s) is consuming the 30-day latency budget at more than 6x."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#slo-alerts
 
   # #1591: shedding 30% of arriving requests for ten minutes fires; 10% does
   # not. A second production instance shedding nothing proves the grouping
@@ -1810,11 +2038,11 @@ tests:
     input_series:
       - series: 'aihub_email_outbox_first_handoff_seconds_count{job="aihub-production-app",kind="password_reset_email"}'
         values: "0+4x20"
-      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-production-app",kind="password_reset_email",le="12"}'
+      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-production-app",kind="password_reset_email",le="12.0"}'
         values: "0+3x20"
       - series: 'aihub_email_outbox_first_handoff_seconds_count{job="aihub-sandbox-app",kind="password_reset_email"}'
         values: "0+1x20"
-      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-sandbox-app",kind="password_reset_email",le="12"}'
+      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-sandbox-app",kind="password_reset_email",le="12.0"}'
         values: "0x20"
     alert_rule_test:
       - eval_time: 6m
@@ -1836,7 +2064,7 @@ tests:
     input_series:
       - series: 'aihub_email_outbox_first_handoff_seconds_count{job="aihub-production-app",kind="password_reset_email"}'
         values: "0+4x20"
-      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-production-app",kind="password_reset_email",le="12"}'
+      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-production-app",kind="password_reset_email",le="12.0"}'
         values: "0+4x20"
     alert_rule_test:
       - eval_time: 15m
