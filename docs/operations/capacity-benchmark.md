@@ -18,6 +18,12 @@ no published ports. It does not call Production, Sandbox, AI Writing, AI
 Speaking, Resend, or SeaweedFS. `docker compose down --volumes` removes only the
 temporary project and its benchmark data volume after the run.
 
+For baseline and calibration, k6 shares AIHUB's network namespace so it can
+probe the loopback-only `/ready` endpoint at `127.0.0.1:3000`. Load and
+`/health` still use `aihub:3000`. Isolation and pressure use a separate k6
+network namespace as before. Readiness results from older runs that queried
+`aihub:3000/ready` cannot establish dependency health.
+
 The default AIHUB target is limited to 1.5 CPU and 768 MiB. The seed creates eight
 synthetic Organizations with `max_concurrent=20`, 100,000 synthetic usage rows,
 and one pre-verified MFA-disabled user per configured load VU plus one metrics

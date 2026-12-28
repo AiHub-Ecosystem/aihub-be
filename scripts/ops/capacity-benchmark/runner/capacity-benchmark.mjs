@@ -1270,7 +1270,6 @@ async function runK6({
     [
       'run',
       '--rm',
-      '--no-deps',
       '-e',
       `WORKLOAD=${workload}`,
       '-e',

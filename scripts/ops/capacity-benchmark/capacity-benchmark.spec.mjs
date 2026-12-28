@@ -804,6 +804,21 @@ await test('bounds k6 stage processes after their duration and graceful stop', (
   assert.equal(k6ProcessTimeoutMs(667), 762_000);
 });
 
+await test('readiness reaches the loopback-only endpoint from the AIHUB network namespace', () => {
+  const compose = readFileSync(
+    new URL('./capacity-benchmark.compose.yml', import.meta.url),
+    'utf8',
+  );
+  const script = readFileSync(
+    new URL('./k6/capacity-benchmark-k6.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(compose, /  k6:\s+network_mode: service:aihub/);
+  assert.ok(
+    script.includes("recordProbe('readiness', 'http://127.0.0.1:3000/ready')"),
+  );
+});
+
 await test('health and readiness accept 2xx with an empty k6 error only', () => {
   const ok = { status: 200, error_code: 0, error: '' };
   assert.equal(probeFailed(ok), false);

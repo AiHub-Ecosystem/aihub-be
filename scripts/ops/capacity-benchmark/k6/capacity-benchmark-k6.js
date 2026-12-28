@@ -339,11 +339,11 @@ export function scrapeMetrics() {
 }
 
 export function probeHealth() {
-  recordProbe('health', '/health');
+  recordProbe('health', `${baseUrl}/health`);
 }
 
 export function probeReadiness() {
-  recordProbe('readiness', '/ready');
+  recordProbe('readiness', 'http://127.0.0.1:3000/ready');
 }
 
 export function teardown() {
@@ -516,9 +516,9 @@ function recordResponse(name, response, organizationId) {
   }
 }
 
-/** @param {'health' | 'readiness'} name @param {'/health' | '/ready'} path */
-function recordProbe(name, path) {
-  const response = http.get(`${baseUrl}${path}`, {
+/** @param {'health' | 'readiness'} name @param {string} url */
+function recordProbe(name, url) {
+  const response = http.get(url, {
     timeout: '5s',
     headers: { Host: host },
     tags: { name: `probe_${name}` },

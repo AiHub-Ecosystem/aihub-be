@@ -241,7 +241,7 @@ async function runStage(
         `ISOLATION_CONTENTION_SECONDS=${phases.contention}`,
         '-e',
         `ISOLATION_RECOVERY_SECONDS=${phases.recovery}`,
-        'k6',
+        'k6-isolation',
         'run',
         '--quiet',
         '/harness/k6/capacity-isolation-k6.js',

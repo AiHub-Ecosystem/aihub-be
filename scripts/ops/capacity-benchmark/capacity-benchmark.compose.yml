@@ -1,3 +1,14 @@
+x-k6: &k6
+  image: grafana/k6:0.54.0@sha256:1f40432b1cbe7234e977f96c362c9bc550a2d2b583d014dd8669fe40d3e9e755
+  entrypoint: ["k6"]
+  user: "0:0"
+  volumes:
+    # The k6 script imports ../support, so the snapshot keeps both folders.
+    - ${BENCHMARK_HARNESS_PATH:-.}/k6:/harness/k6:ro
+    - ${BENCHMARK_HARNESS_PATH:-.}/support:/harness/support:ro
+    - ../../../test/fixtures:/fixtures:ro
+    - benchmark-data:/data:ro
+
 services:
   postgres:
     image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
@@ -163,16 +174,13 @@ services:
     networks: [benchmark]
 
   k6:
-    image: grafana/k6:0.54.0@sha256:1f40432b1cbe7234e977f96c362c9bc550a2d2b583d014dd8669fe40d3e9e755
-    entrypoint: ["k6"]
+    network_mode: service:aihub
+    <<: *k6
     command: ["run", "/harness/k6/capacity-benchmark-k6.js"]
-    user: "0:0"
-    volumes:
-      # The k6 script imports ../support, so the snapshot keeps both folders.
-      - ${BENCHMARK_HARNESS_PATH:-.}/k6:/harness/k6:ro
-      - ${BENCHMARK_HARNESS_PATH:-.}/support:/harness/support:ro
-      - ../../../test/fixtures:/fixtures:ro
-      - benchmark-data:/data:ro
+
+  k6-isolation:
+    <<: *k6
+    command: ["run", "/harness/k6/capacity-isolation-k6.js"]
     networks: [benchmark]
 
 volumes:
