@@ -1,6 +1,6 @@
 # ADR-0286: Backups are write-once, encrypted to several recipients, and rehearsed off-host on a schedule
 
-- Status: Accepted; implemented (#2454 stages 1 and 2); object-lock rules live since 2026-12-27 (#2450); human Environment setup pending
+- Status: Accepted; implemented (#2454); object-lock rules live since 2026-12-27 (#2450), rehearsal and drift check live since 2026-12-28
 - Date: 2026-12-27
 - Approval: Approved by the AIHUB owner during the design session for [#837](https://github.com/AiHub-Ecosystem/aihub-be/issues/837) on 2026-12-16, recorded in [#2454](https://github.com/AiHub-Ecosystem/aihub-be/issues/2454).
 - Amends: [ADR-0165](0165-production-availability-and-single-host-risk.md), [ADR-0266](0266-postgres-backups-are-copied-to-a-second-off-host-location.md)
@@ -50,6 +50,6 @@ This ADR replaces the single-recipient and monthly host-run rehearsal clauses in
   - The GitHub Environment is restricted to `main`.
   - Decryption runs only on an ephemeral runner whose scratch directory is removed on `EXIT`, `INT`, and `TERM`.
   - Restoration runs inside a disposable Postgres container with `--network none` and resource limits (`--memory=1g`, `--cpus=1`, `--pids-limit=256`).
-- **Operational follow-up.** Human setup for the `restore-rehearsal` GitHub Environment (secrets, `authorized_keys` entry, adding the rehearsal recipient to `AGE_RECIPIENT`, and first manual run) remains pending.
+- **Operational state.** The `restore-rehearsal` GitHub Environment, the forced-command key, and the rehearsal recipient were set up on 2026-12-28, and the first rehearsal of both databases and the first drift check succeeded that day.
 - **Legacy dumps.** Dumps created without a manifest remain available for explicitly selected historical restores, but cannot produce scheduled completeness evidence.
 - **Snapshot migration ordering.** `scripts/ops/backups/backup-snapshot.sql` now orders `schema_migrations` by `applied_at DESC, filename DESC` instead of `filename DESC`. Both backup production and restore rehearsal execute this one file, so they agree on the newest migration; because `scripts/cli/migrate.mjs` applies migrations in ascending filename order, previously recorded manifests agree unless a migration was applied out of filename order.
