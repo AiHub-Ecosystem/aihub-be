@@ -8,6 +8,7 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3';
 
+import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { S3AvatarStorage } from '@/modules/avatar/infrastructure/s3-avatar.storage';
@@ -227,6 +228,26 @@ describe('SeaweedFS S3 transport', () => {
     try {
       await occupied;
       const started = performance.now();
+      const failure = await client
+        .send(new HeadObjectCommand({ Bucket: 'test', Key: 'overflow' }))
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(failure).toMatchObject({
+        code: 'INTERNAL_ERROR',
+        message: 'Object storage bulkhead exhausted',
+        retryable: false,
+        diagnostic: 'object_storage:bulkhead_exhausted',
+      });
+      expect(AppError.toEnvelope(failure, 'req-bulkhead')).toEqual({
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Internal server error',
+          request_id: 'req-bulkhead',
+          retryable: false,
+        },
+      });
       await expect(
         new S3AvatarStorage(client, {
           bucket: 'aihub-user-assets',
