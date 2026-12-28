@@ -47,6 +47,9 @@ const WRITE_SLACK_MS = 400;
 // plus its margin, 5 s.
 const OWNERSHIP_BOUND_MS =
   REQUEST_POSTGRES_TIMEOUTS.statement_timeout + QUERY_TIMEOUT_MARGIN_MS + 1_000;
+// Two hung metering inserts (the original plus one repeat after a late failure,
+// #2605) can each wait up to statement_timeout + QUERY_TIMEOUT_MARGIN_MS.
+const TIMEOUT_FAILURE_BOUND_MS = OWNERSHIP_BOUND_MS * 2;
 const NOOP_LOGGER = { writeFailed: () => undefined };
 
 let pool: ReturnType<typeof createTestPool>;
@@ -140,11 +143,15 @@ describe('metering write after a successful grading while PostgreSQL fails', () 
       // finalize never throws, so the client's graded result stands.
       expect(call.result.status).toBe('fulfilled');
       expect(call.ms).toBeLessThan(METERING_WRITE_TIMEOUT_MS + WRITE_SLACK_MS);
-      await eventually(async () => (await writeFailures()) === before + 1);
+      await eventually(
+        async () => (await writeFailures()) === before + 1,
+        TIMEOUT_FAILURE_BOUND_MS,
+      );
       const requestId =
         call.result.status === 'fulfilled' ? call.result.value : '';
       expect(await usageRows(requestId)).toBe(0);
     },
+    30_000,
   );
 
   it('records usage again once PostgreSQL returns', async () => {

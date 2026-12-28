@@ -84,7 +84,10 @@ describe('Writing practice assignment erasure', () => {
     ]);
   });
 
-  // A shared session key across subjects is impossible until #2280 makes the
-  // key composite (session_key is the primary key), so the DELETE's
-  // organization_id/end_user_id predicate is proven by the survivors above.
+  // session_key is the SHA-256 over environment, Organization, End-User, and
+  // session UUID (createPracticeSessionExerciseAdapter in
+  // src/downstream/writing/writing-micro-exercises.adapters.ts), so two
+  // subjects cannot share a stored key (#2280 closed as not planned). The
+  // DELETE's organization_id/end_user_id predicate is proven by the survivors
+  // above.
 });

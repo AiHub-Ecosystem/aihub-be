@@ -471,7 +471,7 @@ Use the cAdvisor `name` label to identify the affected `aihub...` container, the
 
 ### Metering write failures
 
-`AIHUBMeteringWriteFailed` fires on any increase of `aihub_metering_write_failed_total`, per `job` and `reason`. The caller got their response, but the `usage_records` row was not confirmed: `error` means the insert was rejected, `timeout` means it exceeded 100 ms and may still land. `usage:report` reads only rows that exist, so a green report does not show that every graded request has a row.
+`AIHUBMeteringWriteFailed` fires on any increase of `aihub_metering_write_failed_total`, per `job` and `reason`. The caller got their response, but the `usage_records` row was not confirmed: `error` means the insert was rejected within the 100 ms bound; `timeout` means it exceeded 100 ms, failed later, and one repeat of the idempotent insert failed too (so any quota unit that finalization counted was released). A slow insert that lands late, or whose repeat insert lands, emits no loss metric or log line. A process that exits before the insert settles leaves no loss log; stored results are still recovered by the sweep. `usage:report` reads only rows that exist, so a green report does not show that every graded request has a row.
 
 1. Check PostgreSQL health.
 2. Find the `metering_write_failed` log events. Each carries `record` with the request ID, Organization, API key, operation, environment, outcome, billable count, usage, models and timings.

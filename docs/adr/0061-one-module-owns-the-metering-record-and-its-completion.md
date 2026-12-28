@@ -1,6 +1,6 @@
 # ADR-0061: One module owns the Metering record and its completion
 
-- Status: Accepted; timing clauses amended by [ADR-0089](0089-ingress-based-request-timing.md); a recovery sweep added as a second writer by [ADR-0257](0257-recover-unmetered-results-from-evidence-stored-with-the-result.md); evidence settles only on a durable row (amended 2026-12-24, #945)
+- Status: Accepted; timing clauses amended by [ADR-0089](0089-ingress-based-request-timing.md); a recovery sweep added as a second writer by [ADR-0257](0257-recover-unmetered-results-from-evidence-stored-with-the-result.md); evidence settles only on a durable row (amended 2026-12-24, #945); timed-out writes are followed before reporting loss (amended 2026-12-28, #2605)
 - Related issue: #181
 - Related: [ADR-0016](0016-metering-boundary-and-billing-evidence.md), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0058](0058-concurrency-permit-is-acquired-and-released-by-one-unit.md)
 
@@ -96,3 +96,26 @@ Durable recovery is unchanged. The sweep of ADR-0257 rebuilds the row for a
 result AIHUB stored. Synchronous Speaking stores no result, so a usage row lost
 after a successful synchronous Speaking grading is reported by
 `aihub_metering_write_failed_total` and has no source to rebuild it from.
+
+## Amendment (2026-12-28, #2605): timed-out writes are followed before reporting loss
+
+A write that missed the 100 ms bound used to be counted and logged as lost at
+once, even when it committed later, and a late failure never released the quota
+unit it counted.
+
+- `finalize` still stops waiting at the 100 ms bound, returns `timeout`, and
+  observes `aihub_metering_write_duration_seconds{outcome="timeout"}` at the
+  bound. Only `landed` settles the evidence.
+- After returning `timeout`, `MeteringService` keeps following the running
+  insert in the background. A late landing reports no loss and keeps the quota
+  unit.
+- If the insert fails late, `MeteringService` repeats the idempotent
+  `ON CONFLICT (request_id) DO NOTHING` insert once. If that repeat lands —
+  including when another finalization already stored the row — nothing is lost
+  and the quota unit stays.
+- Only when both the late insert and its repeat fail does `MeteringService`
+  increment `aihub_metering_write_failed_total{reason="timeout"}`, emit
+  `metering_write_failed` with `reason="timeout"`, and release the quota unit
+  when this finalization counted it.
+- Known limit: a process that dies before the insert settles leaves no loss
+  log. Stored results remain covered by the ADR-0257 recovery sweep.
