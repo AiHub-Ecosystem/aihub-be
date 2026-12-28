@@ -2,6 +2,7 @@ import { Registry } from '@prometheus-io/client';
 
 import {
   recordCapacityRefusal,
+  recordPressureEventLoopCpu,
   recordPressureSignal,
   recordPressureStart,
 } from './capacity-refusal-metrics';
@@ -31,6 +32,23 @@ describe('capacity refusal metrics', () => {
     );
     expect(payload).toMatch(
       /aihub_process_pressure_starts_total\{signal="heap"\} 0/,
+    );
+  });
+
+  it('records event-loop pressure CPU in a bounded histogram without labels', async () => {
+    const registry = new Registry();
+
+    recordPressureEventLoopCpu(0.013, registry);
+
+    const payload = await registry.metrics();
+    expect(payload).toMatch(
+      /aihub_process_pressure_event_loop_cpu_cores_bucket\{le="0.025"\} 1/,
+    );
+    expect(payload).toMatch(
+      /aihub_process_pressure_event_loop_cpu_cores_sum 0.013/,
+    );
+    expect(payload).toMatch(
+      /aihub_process_pressure_event_loop_cpu_cores_count 1/,
     );
   });
 

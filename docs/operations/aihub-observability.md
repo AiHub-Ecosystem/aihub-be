@@ -469,6 +469,30 @@ Use the cAdvisor `name` label to identify the affected `aihub...` container, the
 
 `AIHUBProcessCpuNearLimit` fires per Production or Sandbox target when the rate of `aihub_process_cpu_seconds_total` is at least 1.2 cores for five minutes. Check the `job` and `instance` labels, compare with event-loop lag and request load, and inspect recent workload or deployment changes. The signal measures Node process CPU; use `docker stats` to inspect the whole container.
 
+`aihub_process_pressure_event_loop_cpu_cores` is a label-free histogram with one observation for each approximately one-second process-pressure sample at or above the configured event-loop enter threshold, including count-only mode and samples that do not start a pressure episode. Each value is process CPU used over that interval as a fraction of one core: `0.01` is one percent of a core and `1` is one full core. It measures AIHUB's Node process, not host CPU or CPU steal. These queries show the total qualifying samples and their median CPU use over a seven-day observation, per process slot:
+
+```promql
+sum by (job, instance, slot) (
+  increase(aihub_process_pressure_event_loop_cpu_cores_count[7d])
+)
+```
+
+```promql
+histogram_quantile(0.50, sum by (job, instance, slot, le) (
+  increase(aihub_process_pressure_event_loop_cpu_cores_bucket[7d])
+))
+```
+
+Check that the selected seven-day range includes deploys before using it to compare the observed stalls.
+
+For the proposed, unaccepted ADR-0280 amendment, use the cumulative bucket
+counts for Production and the benchmark arms with AIHUB at 1.5 CPU and 1 CPU.
+For a candidate bucket boundary `X`, require at least 20 observations in each
+set, at least 95% of Production observations at or below `X`, and at most 5% of
+the observations in each benchmark arm at or below the same `X`. Fewer than 20
+observations makes the comparison inconclusive. This proposed 5% tail tolerance
+allows isolated outliers; `X` remains unchosen.
+
 ### Metering write failures
 
 `AIHUBMeteringWriteFailed` fires on any increase of `aihub_metering_write_failed_total`, per `job` and `reason`. The caller got their response, but the `usage_records` row was not confirmed: `error` means the insert was rejected within the 100 ms bound; `timeout` means it exceeded 100 ms, failed later, and one repeat of the idempotent insert failed too (so any quota unit that finalization counted was released). A slow insert that lands late, or whose repeat insert lands, emits no loss metric or log line. A process that exits before the insert settles leaves no loss log; stored results are still recovered by the sweep. `usage:report` reads only rows that exist, so a green report does not show that every graded request has a row.

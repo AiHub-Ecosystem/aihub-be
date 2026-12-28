@@ -10,6 +10,8 @@ import {
   gradingRouteDeadlinesMs,
   hasOneUserPerVu,
   isGradingRouteName,
+  parseProcessPressureCpuHistogramSample,
+  pressureCpuHistogramThresholds,
   task1PayloadFromFixture,
 } from '../support/capacity-benchmark-utils.mjs';
 
@@ -88,6 +90,15 @@ const downstream = trends(gradingRoutes, 'benchmark_downstream_', true);
 const processRss = new Gauge('benchmark_process_rss_bytes');
 const processHeap = new Gauge('benchmark_process_heap_bytes');
 const eventLoopLag = new Gauge('benchmark_event_loop_lag_seconds');
+const pressureCpuCount = new Gauge(
+  'benchmark_process_pressure_event_loop_cpu_cores_count',
+);
+const pressureCpuSum = new Gauge(
+  'benchmark_process_pressure_event_loop_cpu_cores_sum',
+);
+const pressureCpuBuckets = new Gauge(
+  'benchmark_process_pressure_event_loop_cpu_cores_bucket',
+);
 const postgresWaiting = new Gauge('benchmark_postgres_waiting');
 const downstreamQueued = new Gauge('benchmark_downstream_queued');
 const downstreamLimitDropped = new Gauge('benchmark_downstream_limit_dropped');
@@ -212,7 +223,7 @@ export const options = {
  */
 function reportedSeries() {
   /** @type {Record<string, string[]>} */
-  const series = {};
+  const series = pressureCpuHistogramThresholds();
   for (const route of gradingRoutes) {
     for (const { id } of credentials.organizations) {
       const tags = `{organization:${id},route:${route}}`;
@@ -295,6 +306,18 @@ export function scrapeMetrics() {
   });
   if (response.status !== 200) return;
   for (const line of response.body.split('\n')) {
+    const pressureCpuSample = parseProcessPressureCpuHistogramSample(line);
+    if (pressureCpuSample !== null) {
+      if (pressureCpuSample.part === 'bucket') {
+        pressureCpuBuckets.add(pressureCpuSample.value, {
+          le: pressureCpuSample.le,
+        });
+      } else if (pressureCpuSample.part === 'count') {
+        pressureCpuCount.add(pressureCpuSample.value);
+      } else {
+        pressureCpuSum.add(pressureCpuSample.value);
+      }
+    }
     const match = line.match(
       /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+([0-9.eE+-]+)$/,
     );

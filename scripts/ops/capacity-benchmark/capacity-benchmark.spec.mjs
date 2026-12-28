@@ -30,7 +30,10 @@ import {
   overloadRate,
   parseDockerImageIdentity,
   parseDockerStats,
+  parseProcessPressureCpuHistogramSample,
+  pressureCpuHistogramThresholds,
   summarizeGradedPathTimings,
+  summarizeProcessPressureCpuHistogram,
   summarizeRepetitions,
   taggedMetricValues,
   task1PayloadFromFixture,
@@ -703,6 +706,35 @@ await test('reads tagged k6 metrics and Docker resource samples', () => {
     { cpuPercent: 12.5, memoryBytes: 1073741824 },
   );
   assert.throws(() => parseDockerStats('{"CPUPerc":"12.5%","MemUsage":42}'));
+  assert.deepEqual(
+    parseProcessPressureCpuHistogramSample(
+      'aihub_process_pressure_event_loop_cpu_cores_bucket{le="0.025"} 4',
+    ),
+    { part: 'bucket', le: '0.025', value: 4 },
+  );
+  assert.deepEqual(
+    pressureCpuHistogramThresholds()[
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:+Inf}'
+    ],
+    ['value>=0'],
+  );
+  assert.deepEqual(
+    summarizeProcessPressureCpuHistogram({
+      benchmark_process_pressure_event_loop_cpu_cores_count: {
+        values: { max: 4 },
+      },
+      benchmark_process_pressure_event_loop_cpu_cores_sum: {
+        values: { max: 0.042 },
+      },
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:0.025}': {
+        values: { max: 3 },
+      },
+      'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:+Inf}': {
+        values: { max: 4 },
+      },
+    }),
+    { count: 4, sum: 0.042, buckets: { 0.025: 3, '+Inf': 4 } },
+  );
   assert.deepEqual(
     parseDockerImageIdentity(
       'postgres:16-alpine',

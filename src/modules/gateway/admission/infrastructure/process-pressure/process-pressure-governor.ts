@@ -12,6 +12,7 @@ import type {
   ProcessPressureSignal,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import {
+  recordPressureEventLoopCpu,
   recordPressureSignal,
   recordPressureStart,
 } from './capacity-refusal-metrics';
@@ -79,10 +80,22 @@ export function createProcessPressureGovernor(
   countOnly = false,
   createMonitor?: () => EventLoopDelayMonitor,
   heapUsage?: () => HeapUsage,
+  recordEventLoopCpu: (
+    processCpuCores: number,
+  ) => void = recordPressureEventLoopCpu,
 ): ProcessPressureGovernor {
   const sampler = new ProcessPressureSampler(createMonitor, heapUsage);
   return new ProcessPressureGovernor(
-    () => sampler.sample(),
+    () => {
+      const sample = sampler.sample();
+      if (
+        thresholds.eventLoopEnterMs > 0 &&
+        sample.eventLoopMs >= thresholds.eventLoopEnterMs
+      ) {
+        recordEventLoopCpu(sample.processCpuCores);
+      }
+      return sample;
+    },
     new ProcessPressurePolicy(thresholds),
     recordPressureSignal,
     () => Date.now(),
