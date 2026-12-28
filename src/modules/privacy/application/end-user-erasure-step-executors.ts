@@ -135,6 +135,25 @@ export type ErasureStepGate = (
 
 const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
+// A Speaking worker writes its actor just after it finishes the job, so job
+// erasure and usage anonymization both wait until no job is live or freshly
+// finished (#2259). Deleting a running job would drop it from the live count,
+// let usage complete, and let the late worker finalize with actorId. Usage
+// still does not wait for job erasure itself, which the provider step holds
+// (#288): recovery drops the actor of a fenced subject instead (#2494).
+const holdForLiveSpeakingJobs: ErasureStepGate = async ({
+  claim,
+  databaseNow,
+  liveSpeakingJobs,
+}) => {
+  const live = await liveSpeakingJobs(claim.subject);
+  if (live === 0) return undefined;
+  return {
+    kind: 'held',
+    notBefore: new Date((await databaseNow()).getTime() + 60_000),
+  };
+};
+
 /**
  * The dynamic gates, one per step that has a rule the static graph cannot
  * express.
@@ -142,18 +161,8 @@ const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export const ERASURE_STEP_GATES: Readonly<
   Partial<Record<ErasureStepName, ErasureStepGate>>
 > = {
-  // A Speaking worker writes its actor just after it finishes the job, so usage
-  // waits until no job is live or freshly finished (#2259). It does not wait
-  // for job erasure, which the provider step holds (#288): recovery drops the
-  // actor of a fenced subject instead (#2494).
-  usage_records: async ({ claim, databaseNow, liveSpeakingJobs }) => {
-    const live = await liveSpeakingJobs(claim.subject);
-    if (live === 0) return undefined;
-    return {
-      kind: 'held',
-      notBefore: new Date((await databaseNow()).getTime() + 60_000),
-    };
-  },
+  speaking_grading_jobs: holdForLiveSpeakingJobs,
+  usage_records: holdForLiveSpeakingJobs,
   logs: async ({ claim, databaseNow }) =>
     (await databaseNow()).getTime() - claim.fenceStartedAt.getTime() >=
     LOG_RETENTION_MS
@@ -236,8 +245,10 @@ export function endUserErasureStepExecutors(
       await batchedStep(batchSize, steps.writingChartUploads, claim.subject),
     speaking_audio: async (claim) =>
       await batchedStep(batchSize, steps.speakingAudio, claim.subject),
-    speaking_grading_jobs: async (claim) =>
-      await batchedStep(batchSize, steps.speakingGradingJobs, claim.subject),
+    speaking_grading_jobs: gated(
+      async (claim) =>
+        await batchedStep(batchSize, steps.speakingGradingJobs, claim.subject),
+    ),
     speaking_result_ownership: async (claim) =>
       await batchedStep(
         batchSize,
