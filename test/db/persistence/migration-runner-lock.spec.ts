@@ -68,13 +68,13 @@ async function withFreshDatabase<T>(
 }
 
 async function removeWorkdir(cwd: string): Promise<void> {
-  // Windows can hold the child's working directory briefly after exit.
   for (let attempt = 0; attempt < 10; attempt += 1) {
     try {
       rmSync(cwd, { recursive: true, force: true });
       return;
     } catch (error) {
       if (attempt === 9) throw error;
+      // real-timer-ok: Windows can hold the child's working directory briefly after exit.
       await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     }
   }
@@ -166,6 +166,7 @@ async function waitForLockState(
       [...MIGRATION_LOCK_KEY, LOCK_DATABASE_NAME],
     );
     if (locks.rows.length > 0 === (expected === 'held')) return;
+    // real-timer-ok: pace pg_locks polling while a separate runner process acquires or releases the lock.
     await new Promise((resolveWait) => setTimeout(resolveWait, 50));
   }
   throw new Error(
@@ -259,6 +260,7 @@ describe('migration runner whole-run database lock (#951)', () => {
       await withMigrationWorkdir(
         {
           '0001_slow':
+            // real-timer-ok: keep the transaction open past the competing runner's lock deadline.
             'SELECT pg_sleep(1.2); CREATE TABLE migration_lock_probe (id int PRIMARY KEY); INSERT INTO migration_lock_probe VALUES (1);',
         },
         async (cwd) => {
@@ -295,6 +297,7 @@ describe('migration runner whole-run database lock (#951)', () => {
       await withMigrationWorkdir(
         {
           '0001_slow':
+            // real-timer-ok: the detached runner must still be mid-transaction when killed after contention.
             'SELECT pg_sleep(2.5); CREATE TABLE migration_lock_probe (id int PRIMARY KEY);',
         },
         async (cwd) => {
