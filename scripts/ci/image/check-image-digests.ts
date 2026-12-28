@@ -32,7 +32,11 @@ export const IMAGE_SURFACE_FILES: readonly string[] = [
   'ops/tunnel/cloudflared.compose.yml',
   'scripts/ops/capacity-benchmark/capacity-benchmark.compose.yml',
   'scripts/ops/firewall/docker-user-guard.spec.sh',
+  'scripts/ops/backups/restore-postgres-rehearsal.sh',
 ];
+
+const COMPOSE_FILE = 'docker-compose.production.yml';
+const REHEARSAL_SCRIPT = 'scripts/ops/backups/restore-postgres-rehearsal.sh';
 
 export const WORKFLOW_SURFACE_DIRECTORY = '.github/workflows';
 export const ACTION_SURFACE_DIRECTORY = '.github/actions';
@@ -91,6 +95,71 @@ export function findImagePinViolations(
   return violations;
 }
 
+export function findRehearsalPostgresPinViolations(
+  composeText: string,
+  rehearsalText: string,
+): string[] {
+  const composeLines = composeText.split(/\r?\n/);
+  let inPostgresService = false;
+  let serviceIndent = -1;
+  let composeImage: string | undefined;
+  for (const line of composeLines) {
+    if (line.trim() === '' || line.trim().startsWith('#')) continue;
+    const indent = line.length - line.trimStart().length;
+    if (/^\s+aihub-postgres:\s*$/.test(line)) {
+      inPostgresService = true;
+      serviceIndent = indent;
+      continue;
+    }
+    if (inPostgresService && indent <= serviceIndent) {
+      inPostgresService = false;
+    }
+    if (inPostgresService) {
+      const match = YAML_IMAGE_RE.exec(line);
+      if (match !== null) {
+        composeImage = match[1];
+        break;
+      }
+    }
+  }
+
+  const violations: string[] = [];
+  if (composeImage === undefined || !composeImage.includes('@sha256:')) {
+    violations.push(
+      `${COMPOSE_FILE}: aihub-postgres image must be pinned by @sha256:<digest>`,
+    );
+  }
+
+  const rehearsalAssignments = rehearsalText
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !line.trim().startsWith('#') &&
+        /^\s*(?:readonly\s+)?POSTGRES_IMAGE=/.test(line),
+    );
+  if (rehearsalAssignments.length !== 1) {
+    violations.push(
+      `${REHEARSAL_SCRIPT}: expected exactly one POSTGRES_IMAGE assignment, found ${rehearsalAssignments.length}`,
+    );
+    return violations;
+  }
+  const assignment = rehearsalAssignments[0] as string;
+  const match = /^\s*readonly\s+POSTGRES_IMAGE=([^\s]+)\s*$/.exec(assignment);
+  if (match === null || (match[1] as string).includes('${')) {
+    violations.push(
+      `${REHEARSAL_SCRIPT}: POSTGRES_IMAGE must be a fixed readonly literal with no environment override`,
+    );
+    return violations;
+  }
+  const rehearsalImage = match[1] as string;
+  if (composeImage !== undefined && rehearsalImage !== composeImage) {
+    violations.push(
+      `${REHEARSAL_SCRIPT}: POSTGRES_IMAGE '${rehearsalImage}' does not match ${COMPOSE_FILE} aihub-postgres image '${composeImage}'`,
+    );
+  }
+  return violations;
+}
+
 function yamlFiles(root: string, directoryPath: string): ImageSurfaceFile[] {
   const directory = join(root, directoryPath);
   const files: ImageSurfaceFile[] = [];
@@ -121,7 +190,13 @@ function main(): void {
       text: readFileSync(join(root, path), 'utf8'),
     })),
   ];
-  const violations = findImagePinViolations(files);
+  const violations = [
+    ...findImagePinViolations(files),
+    ...findRehearsalPostgresPinViolations(
+      readFileSync(join(root, COMPOSE_FILE), 'utf8'),
+      readFileSync(join(root, REHEARSAL_SCRIPT), 'utf8'),
+    ),
+  ];
   if (violations.length > 0) {
     for (const violation of violations) {
       console.error(`image-digests: ${violation}`);

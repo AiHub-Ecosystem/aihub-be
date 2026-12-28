@@ -23,6 +23,12 @@ export interface OperatorTargetDisplay {
 export const COMMAND_OPTIONS: Readonly<Record<string, readonly string[]>>;
 export const CONTROL_PLANE_COMMANDS: ReadonlySet<string>;
 export const MUTATING_COMMANDS: ReadonlySet<string>;
+export const MUTATION_ACTIONS: Readonly<
+  Record<string, readonly [string, (string | undefined)?]>
+>;
+export const MUTATION_PREVIEW_OPTIONS: Readonly<
+  Record<string, readonly string[]>
+>;
 export const NATIVE_DRY_RUN_COMMANDS: ReadonlySet<string>;
 
 export function classifyDatabase(databaseName: string): OperatorDeployment;

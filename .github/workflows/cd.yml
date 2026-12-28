@@ -525,7 +525,7 @@ jobs:
             scripts/ops/backups/ship-security-journal.sh \
             scripts/ops/backups/restore-fence.sh \
             scripts/ops/backups/restore-point.sh \
-            scripts/ops/backups/restore-postgres-rehearsal.sh \
+            scripts/ops/backups/record-restore-rehearsal.sh \
             scripts/ops/backups/backup-cadence.sh \
             scripts/ops/backups/backup-snapshot.sql \
             "$target:$VPS_APP_DIR/scripts/ops/backups/"
@@ -572,7 +572,7 @@ jobs:
           chmod 755 "$APP_DIR/scripts/ops/backups/backup-postgres.sh" \
             "$APP_DIR/scripts/ops/backups/ship-security-journal.sh" \
             "$APP_DIR/scripts/ops/backups/restore-fence.sh" \
-            "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
+            "$APP_DIR/scripts/ops/backups/record-restore-rehearsal.sh"
           chmod 644 "$APP_DIR/scripts/ops/backups/restore-point.sh" \
             "$APP_DIR/scripts/ops/backups/backup-shared.sh" \
             "$APP_DIR/scripts/ops/backups/backup-cadence.sh" \
@@ -588,6 +588,7 @@ jobs:
           test -s "$APP_DIR/scripts/ops/backups/ship-security-journal.sh"
           test -s "$APP_DIR/scripts/ops/backups/backup-shared.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-fence.sh"
+          test -s "$APP_DIR/scripts/ops/backups/record-restore-rehearsal.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-point.sh"
           test -s "$APP_DIR/scripts/ops/backups/backup-cadence.sh"
           test -s "$APP_DIR/scripts/ops/backups/backup-snapshot.sql"
@@ -664,6 +665,7 @@ jobs:
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh" \
             "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh"
           rm -f -- "$APP_DIR/scripts/ops/blue-green-host.sh"
+          rm -f -- "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
           REMOTE
 
       - name: Restore host files and schedule after sync failure

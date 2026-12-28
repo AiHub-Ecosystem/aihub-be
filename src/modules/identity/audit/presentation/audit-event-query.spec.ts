@@ -183,7 +183,7 @@ describe('parseOrganizationAuditQuery', () => {
     });
 
     it('refuses a limit above the maximum', () => {
-      expectRefused({ limit: '999' });
+      expectRefused({ limit: '201' });
     });
 
     it('refuses a cursor that is not a string', () => {
@@ -203,7 +203,7 @@ describe('parseOrganizationAuditQuery', () => {
         {},
         ORG,
       );
-      expectRefused({ outcome: 'success', cursor });
+      expectRefused({ outcome: 'applied', cursor });
     });
 
     it('refuses an undeclared parameter', () => {

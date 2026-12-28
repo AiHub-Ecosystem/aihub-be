@@ -1,6 +1,6 @@
 # ADR-0276: A Postgres backup carries a manifest from its own snapshot
 
-- Status: Accepted; #2451 implemented; Restore rehearsal pending #2454
+- Status: Accepted; #2451 implemented; Restore rehearsal implemented (#2454 stages 1 and 2); human Environment setup pending
 - Date: 2026-12-19
 - Approval: The AIHUB owner accepted the design-session recommendations (Q1–Q19) for #2451.
 - Related: [#837](https://github.com/AiHub-Ecosystem/aihub-be/issues/837), [#2451](https://github.com/AiHub-Ecosystem/aihub-be/issues/2451), [#2454](https://github.com/AiHub-Ecosystem/aihub-be/issues/2454), [ADR-0088](0088-prisma-for-control-plane-persistence.md), [ADR-0165](0165-production-availability-and-single-host-risk.md), [ADR-0266](0266-postgres-backups-are-copied-to-a-second-off-host-location.md)

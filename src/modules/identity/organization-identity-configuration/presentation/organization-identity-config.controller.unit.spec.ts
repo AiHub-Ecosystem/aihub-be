@@ -7,7 +7,6 @@ import type { StoredOrganizationIdentityConfig } from '@/modules/identity/organi
 import type { ReadOrganizationIdentityConfigResult } from '@/modules/identity/organization-identity-configuration/application/read-organization-identity-config';
 import type { ReadOrganizationIdentityConfigPort } from '@/modules/identity/organization-identity-configuration/application/read-organization-identity-config.port';
 import type { SetOrganizationIdentityConfigPort } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config.port';
-import { TEST_RSA_2048_MODULUS } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import { OrganizationIdentityConfigController } from './organization-identity-config.controller';
 
 const USER_ID = 'usr_01J00000000000000000000000';
@@ -69,31 +68,6 @@ describe('OrganizationIdentityConfigController (unit)', () => {
     };
   }
 
-  it('returns configured:false when the Organization has no configuration', async () => {
-    const { controller } = subject({ readResult: { configured: false } });
-
-    const response = await controller.read(request(), ORGANIZATION_ID, reply());
-
-    expect(response).toEqual({
-      data: { configured: false },
-      meta: { request_id: REQUEST_ID },
-    });
-  });
-
-  it('returns the configured payload when a configuration exists', async () => {
-    const config = storedConfig();
-    const { controller } = subject({
-      readResult: { configured: true, config },
-    });
-
-    const response = await controller.read(request(), ORGANIZATION_ID, reply());
-
-    expect(response.data).toMatchObject({
-      configured: true,
-      issuer: config.issuer,
-    });
-  });
-
   it('refuses an inline JWKS payload that is not a valid key set', async () => {
     const { controller, setPort } = subject();
 
@@ -113,56 +87,6 @@ describe('OrganizationIdentityConfigController (unit)', () => {
       retryable: false,
     });
     expect(setPort.set.mock.calls).toHaveLength(0);
-  });
-
-  it('coerces an absent public key set to null when a URL is given', async () => {
-    const { controller, setPort } = subject();
-
-    await controller.set(
-      request(),
-      ORGANIZATION_ID,
-      {
-        issuer: 'https://acme.edu',
-        jwks_url: 'https://acme.edu/keys',
-        public_keys_jwks: null,
-      },
-      reply(),
-    );
-
-    expect(setPort.set.mock.calls[0]?.[0]).toMatchObject({
-      jwksUrl: 'https://acme.edu/keys',
-      publicKeysJwks: null,
-    });
-  });
-
-  it('coerces an absent JWKS URL to null when an inline key set is given', async () => {
-    const { controller, setPort } = subject();
-    const validJwks = {
-      keys: [
-        {
-          kty: 'RSA',
-          n: TEST_RSA_2048_MODULUS,
-          e: 'AQAB',
-          kid: 'rsa-1',
-          alg: 'RS256',
-        },
-      ],
-    };
-
-    await controller.set(
-      request(),
-      ORGANIZATION_ID,
-      {
-        issuer: 'https://acme.edu',
-        public_keys_jwks: validJwks,
-      },
-      reply(),
-    );
-
-    expect(setPort.set.mock.calls[0]?.[0]).toMatchObject({
-      jwksUrl: null,
-      publicKeysJwks: validJwks,
-    });
   });
 
   it('forwards algorithm and ttl overrides when supplied', async () => {

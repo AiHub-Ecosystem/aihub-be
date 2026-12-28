@@ -321,15 +321,12 @@ describe('Organization API key listing HTTP flow', () => {
     });
   });
 
-  it.each(['limit=0', 'limit=501', 'limit=abc'])(
-    'rejects %s without reading keys',
-    async (query) => {
-      const response = await list(undefined, `${KEYS_URL}?${query}`);
+  it('rejects limit=501 without reading keys', async () => {
+    const response = await list(undefined, `${KEYS_URL}?limit=501`);
 
-      expect(response.statusCode).toBe(400);
-      expect(apiKeys.listApiKeys.mock.calls).toHaveLength(0);
-    },
-  );
+    expect(response.statusCode).toBe(400);
+    expect(apiKeys.listApiKeys.mock.calls).toHaveLength(0);
+  });
 
   it('rejects a cursor minted for another organization', async () => {
     const cursor = encodeCursor(

@@ -13,7 +13,14 @@ const DEPLOYMENT_BY_DATABASE = new Map([
   ['aihub_benchmark', 'test'],
 ]);
 
-/** @type {Readonly<Record<string, readonly [string, (string | undefined)?]>>} */
+/**
+ * The safety tables below are guarded exhaustively against the commands
+ * routed in cli.mjs by cli-options.spec.ts: adding or removing a routed
+ * command requires declaring its options here, and stating explicitly
+ * whether it mutates, previews, needs the control-plane database, and
+ * handles `--dry-run` natively.
+ * @type {Readonly<Record<string, readonly [string, (string | undefined)?]>>}
+ */
 const MUTATION_ACTIONS = {
   'org:create': ['create an organization', 'name'],
   'key:create': ['create an API key', 'org'],
@@ -530,6 +537,8 @@ module.exports = {
   COMMAND_OPTIONS,
   CONTROL_PLANE_COMMANDS,
   MUTATING_COMMANDS,
+  MUTATION_ACTIONS,
+  MUTATION_PREVIEW_OPTIONS,
   NATIVE_DRY_RUN_COMMANDS,
   classifyDatabase,
   effectiveMaintenanceTime,

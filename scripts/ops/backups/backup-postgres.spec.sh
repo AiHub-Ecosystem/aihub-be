@@ -190,14 +190,16 @@ STUB
 cat >"$bin_dir/age" <<'STUB'
 #!/usr/bin/env bash
 out= input=
+recipients=()
 while (( $# )); do
   case "$1" in
-    -r) shift ;;
+    -r) recipients+=("$2"); shift ;;
     -o) out=$2; shift ;;
     *) input=$1 ;;
   esac
   shift
 done
+[[ -z "${FAKE_AGE_CALLS:-}" ]] || printf '%s recipients=%s\n' "$(basename -- "$out")" "${recipients[*]}" >>"$FAKE_AGE_CALLS"
 plain="$FAKE_AGE_PLAINTEXT_DIR/$(basename -- "$out").plain"
 if [[ -n "$input" ]]; then cat -- "$input"; else cat; fi >"$plain"
 { printf 'age-encrypted:'; cat -- "$plain"; } >"$out"
@@ -265,6 +267,7 @@ run_backup() {
     AIHUB_BACKUP_HOST=backup-host \
     FAKE_BUCKET="$fake_bucket" \
     FAKE_AGE_PLAINTEXT_DIR="$plain_dir" \
+    FAKE_AGE_CALLS="$test_root/age.calls" \
     FAKE_RCLONE_CALLS="$test_root/rclone.calls" \
     FAKE_SESSION_CALLS="$test_root/session.calls" \
     FAKE_DUMP_CALLS="$test_root/dump.calls" \
@@ -274,6 +277,7 @@ run_backup() {
     "$@"
 }
 reset_fakes() {
+  : >"$test_root/age.calls"
   : >"$test_root/rclone.calls"; : >"$test_root/session.calls"; : >"$test_root/dump.calls"
   : >"$test_root/timeout.calls"
   rm -f -- "$test_root/timeout.calls.dump"
@@ -1119,4 +1123,64 @@ set -e
 assert_eq "$code" 1 'an unsaved shrink baseline must fail the run'
 assert_contains "$test_root/backup.log" 'backup aihub failed step=shrink_baseline reason=persist'
 
-printf 'postgres backup test passed: pair publication, manifest contents, snapshot import, shrink guard, override, cadences, missing periods, repair, acknowledgement, catch-up, prefixes, partial publication, config, metrics, container selection, restore fence\n'
+# Multiple space-separated AGE_RECIPIENT entries (#2454, ADR-0286):
+# - Two recipients encrypt both dump and manifest to both keys and record both
+#   fingerprints in order. Fails if backup-shared.sh rejects spaces,
+#   backup-postgres.sh passes only one recipient, or the manifest lists one.
+write_config
+sed -i 's/^AGE_RECIPIENT=.*/AGE_RECIPIENT="age1firstrecipient age1secondrecipient"/' "$config"
+chmod 600 "$config"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2027-02-11T14:47:00Z bash "$script"
+assert_contains "$test_root/age.calls" 'aihub-20270211T144700Z.dump.age recipients=age1firstrecipient age1secondrecipient'
+assert_contains "$test_root/age.calls" 'aihub-20270211T144700Z.manifest.age recipients=age1firstrecipient age1secondrecipient'
+assert_contains "$test_root/age.calls" 'aihub_sandbox-20270211T144700Z.dump.age recipients=age1firstrecipient age1secondrecipient'
+fp1="$(printf '%s' age1firstrecipient | sha256sum | cut -c1-16)"
+fp2="$(printf '%s' age1secondrecipient | sha256sum | cut -c1-16)"
+assert_contains "$plain_dir/aihub-20270211T144700Z.manifest.age.plain" \
+  "\"recipients\": [\"sha256:$fp1\", \"sha256:$fp2\"]"
+
+# - An invalid second recipient fails before any dump or upload. Fails if
+#   parse_age_recipients checks only the prefix or validates after uploading.
+sed -i 's/^AGE_RECIPIENT=.*/AGE_RECIPIENT="age1firstrecipient invalid-second"/' "$config"
+chmod 600 "$config"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2027-02-11T15:47:00Z bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'an invalid second recipient must fail before upload'
+assert_contains "$test_root/backup.log" 'backup failed reason=config_invalid_AGE_RECIPIENT'
+[[ ! -s "$test_root/dump.calls" && ! -s "$test_root/rclone.calls" ]] ||
+  fail_test 'invalid second recipient ran dump or upload'
+
+# - Duplicate recipients fail before any dump or upload. Fails if
+#   parse_age_recipients stops tracking seen entries.
+sed -i 's/^AGE_RECIPIENT=.*/AGE_RECIPIENT="age1firstrecipient age1firstrecipient"/' "$config"
+chmod 600 "$config"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2027-02-11T16:47:00Z bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'duplicate recipients must fail before upload'
+assert_contains "$test_root/backup.log" 'backup failed reason=config_duplicate_AGE_RECIPIENT'
+[[ ! -s "$test_root/dump.calls" && ! -s "$test_root/rclone.calls" ]] ||
+  fail_test 'duplicate recipient ran dump or upload'
+
+# - A whitespace-only recipient list fails before any dump or upload. Fails if
+#   parse_age_recipients accepts an empty parsed list.
+sed -i 's/^AGE_RECIPIENT=.*/AGE_RECIPIENT="   "/' "$config"
+chmod 600 "$config"
+reset_fakes
+set +e
+run_backup env AIHUB_BACKUP_NOW=2027-02-11T17:47:00Z bash "$script"
+code=$?
+set -e
+assert_eq "$code" 1 'whitespace-only AGE_RECIPIENT must fail before upload'
+assert_contains "$test_root/backup.log" 'backup failed reason=config_invalid_AGE_RECIPIENT'
+[[ ! -s "$test_root/dump.calls" && ! -s "$test_root/rclone.calls" ]] ||
+  fail_test 'whitespace-only AGE_RECIPIENT ran dump or upload'
+write_config
+
+printf 'postgres backup test passed: pair publication, manifest contents, multi-recipient encryption, snapshot import, shrink guard, override, cadences, missing periods, repair, acknowledgement, catch-up, prefixes, partial publication, config, metrics, container selection, restore fence\n'

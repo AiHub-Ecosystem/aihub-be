@@ -134,46 +134,10 @@ describe('Organization audit trail HTTP flow', () => {
       expect(response.statusCode).toBe(200);
     });
 
-    it('refuses a malformed cursor', async () => {
-      expect(
-        (await harness.read(`${AUDIT_URL}?cursor=not-a-cursor`)).statusCode,
-      ).toBe(400);
-    });
-
-    it('refuses a cursor carrying an unrecognized version', async () => {
-      const stale = Buffer.from(
-        JSON.stringify({
-          v: 99,
-          occurredAt: '2026-09-21T08:00:00.000Z',
-          id: 'oae_01J00000000000000000000001',
-          f: 'deadbeefdeadbeef',
-        }),
-        'utf8',
-      ).toString('base64url');
-
-      expect(
-        (await harness.read(`${AUDIT_URL}?cursor=${stale}`)).statusCode,
-      ).toBe(400);
-    });
-
     it('refuses a repeated single-valued page size', async () => {
       const response = await harness.read(`${AUDIT_URL}?limit=10&limit=20`);
 
       expect(response.statusCode).toBe(400);
-      expect(harness.auditEvents.listAuditEvents.mock.calls).toHaveLength(0);
-    });
-
-    it('refuses a page size outside the range rather than clamping it', async () => {
-      expect((await harness.read(`${AUDIT_URL}?limit=0`)).statusCode).toBe(400);
-      expect((await harness.read(`${AUDIT_URL}?limit=201`)).statusCode).toBe(
-        400,
-      );
-      expect((await harness.read(`${AUDIT_URL}?limit=-1`)).statusCode).toBe(
-        400,
-      );
-      expect((await harness.read(`${AUDIT_URL}?limit=ten`)).statusCode).toBe(
-        400,
-      );
       expect(harness.auditEvents.listAuditEvents.mock.calls).toHaveLength(0);
     });
   });

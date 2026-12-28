@@ -25,6 +25,9 @@ import {
   COMMAND_OPTIONS,
   CONTROL_PLANE_COMMANDS,
   MUTATING_COMMANDS,
+  MUTATION_ACTIONS,
+  MUTATION_PREVIEW_OPTIONS,
+  NATIVE_DRY_RUN_COMMANDS,
   classifyDatabase,
   effectiveMaintenanceTime,
   formatOperatorTarget,
@@ -71,6 +74,63 @@ async function runCli(
   });
 }
 
+function visitCliNode(node: ts.Node, action: (node: ts.Node) => void): void {
+  action(node);
+  node.forEachChild((child) => visitCliNode(child, action));
+}
+
+function commandNamesIn(root: ts.Node): Set<string> {
+  const commands = new Set<string>();
+  visitCliNode(root, (node) => {
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+      ts.isIdentifier(node.left) &&
+      node.left.text === 'command' &&
+      ts.isStringLiteral(node.right)
+    )
+      commands.add(node.right.text);
+  });
+  return commands;
+}
+
+// The routed command set is whatever main() in cli.mjs dispatches on, so the
+// safety-table checks below cannot drift from the real dispatcher routes.
+function cliMainRoutes(): {
+  source: ts.SourceFile;
+  functions: Map<string, ts.FunctionDeclaration>;
+  routes: Map<string, ts.Node>;
+} {
+  const source = ts.createSourceFile(
+    'cli.mjs',
+    readFileSync(fileURLToPath(new URL('./cli.mjs', import.meta.url)), 'utf8'),
+    ts.ScriptTarget.ES2022,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const functions = new Map<string, ts.FunctionDeclaration>();
+  visitCliNode(source, (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
+      functions.set(node.name.text, node);
+    }
+  });
+  const main = functions.get('main');
+  if (main?.body === undefined) throw new Error('main() not found in cli.mjs');
+
+  const routes = new Map<string, ts.Node>();
+  for (const statement of main.body.statements) {
+    if (!ts.isIfStatement(statement)) continue;
+    for (const command of commandNamesIn(statement.expression))
+      routes.set(command, statement.thenStatement);
+  }
+  if (routes.size === 0) throw new Error('No command routes found in main()');
+  return { source, functions, routes };
+}
+
+function routedCommandNames(): string[] {
+  return [...cliMainRoutes().routes.keys()].sort();
+}
+
 describe('COMMAND_OPTIONS', () => {
   it('reads only the named terms and tells none from zero', () => {
     expect(
@@ -96,49 +156,157 @@ describe('COMMAND_OPTIONS', () => {
     );
   });
 
-  it('declares an allow-list for every routed command', () => {
-    const routed = [
-      'org:create',
+  it('keeps COMMAND_OPTIONS in agreement with the routed commands', () => {
+    const routed = new Set(routedCommandNames());
+    const declared = new Set(Object.keys(COMMAND_OPTIONS));
+    const failures: string[] = [];
+    for (const command of routed) {
+      if (!declared.has(command)) {
+        failures.push(
+          `${command} is routed in scripts/cli/cli.mjs but has no entry in COMMAND_OPTIONS (operator-safety.cjs)`,
+        );
+      }
+    }
+    for (const command of declared) {
+      if (!routed.has(command)) {
+        failures.push(
+          `${command} is declared in COMMAND_OPTIONS (operator-safety.cjs) but is not routed in scripts/cli/cli.mjs`,
+        );
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('gives every mutating command a preview over accepted options only', () => {
+    const routed = new Set(routedCommandNames());
+    const failures: string[] = [];
+    for (const command of MUTATING_COMMANDS) {
+      if (!routed.has(command)) {
+        failures.push(
+          `${command} is in MUTATING_COMMANDS (operator-safety.cjs) but is not routed in scripts/cli/cli.mjs`,
+        );
+      }
+      if (MUTATION_ACTIONS[command] === undefined) {
+        failures.push(
+          `${command} is in MUTATING_COMMANDS (operator-safety.cjs) but has no MUTATION_ACTIONS entry`,
+        );
+      }
+      if (MUTATION_PREVIEW_OPTIONS[command] === undefined) {
+        failures.push(
+          `${command} is in MUTATING_COMMANDS (operator-safety.cjs) but has no MUTATION_PREVIEW_OPTIONS entry`,
+        );
+      }
+    }
+    for (const command of Object.keys(MUTATION_ACTIONS)) {
+      if (!MUTATING_COMMANDS.has(command)) {
+        failures.push(
+          `${command} has a MUTATION_ACTIONS entry (operator-safety.cjs) but is not in MUTATING_COMMANDS`,
+        );
+      }
+    }
+    for (const command of Object.keys(MUTATION_PREVIEW_OPTIONS)) {
+      if (!MUTATING_COMMANDS.has(command)) {
+        failures.push(
+          `${command} has a MUTATION_PREVIEW_OPTIONS entry (operator-safety.cjs) but is not in MUTATING_COMMANDS`,
+        );
+      }
+      const accepted = COMMAND_OPTIONS[command];
+      for (const option of MUTATION_PREVIEW_OPTIONS[command] ?? []) {
+        if (accepted === undefined || !accepted.includes(option)) {
+          failures.push(
+            `${command} preview reads --${option}, which COMMAND_OPTIONS (operator-safety.cjs) does not accept`,
+          );
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('states the control-plane and native-dry-run sets exhaustively', () => {
+    const routed = new Set(routedCommandNames());
+    const failures: string[] = [];
+    // restore:reapply and end-user:erase-sweep deliberately stay out of
+    // CONTROL_PLANE_COMMANDS: both preflight against the runtime database
+    // (the sweep's handler checks the control-plane workflow database
+    // itself), so membership would select the wrong preflight database.
+    const expectedControlPlane = [
+      'end-user:erase',
+      'end-user:erase-abandon',
+      'end-user:erase-resume',
+      'identity:release',
+      'identity:set',
       'key:create',
       'key:revoke',
-      'identity:set',
-      'identity:release',
-      'idempotency:cleanup',
-      'quota:reconcile',
-      'redis:ttl-audit',
-      'org:suspend',
-      'org:restore',
-      'operation:suspend',
       'operation:resume',
-      'org:grant-entitlement',
-      'org:set-terms',
+      'operation:suspend',
       'org:attach-owner',
-      'avatar:sweep',
-      'avatar:recover',
-      'speaking:audio-upload-sweep',
-      'registrations:sweep',
-      'notifications:sweep',
-      'writing:chart-upload-sweep',
-      'writing:chart-revoke',
-      'writing:practice-dev-pause',
-      'writing:practice-dev-resume',
-      'usage:prune',
-      'usage:report',
-      'usage:major-report',
-      'billing:statement',
-      'billing:adjust',
-      'user:disable',
-      'user:restore',
+      'org:create',
+      'org:grant-entitlement',
+      'org:restore',
+      'org:set-terms',
+      'org:suspend',
       'session:revoke-all-refresh',
       'token:invalidate-all',
-      'identity:cache-purge',
-      'restore:evidence',
-      'email:restore-recover',
-      'restore:reapply',
+      'user:close',
+      'user:disable',
+      'user:resend-verification',
+      'user:restore',
+      'user:verification-report',
+      'writing:embed-origin-add',
+      'writing:embed-origin-remove',
     ];
-    for (const command of routed) {
-      expect(COMMAND_OPTIONS[command]).toBeDefined();
-    }
+    const expectedNativeDryRun = [
+      'avatar:sweep',
+      'email:undeliverable:rekey',
+      'email:undeliverable:remove',
+      'mfa:reseal',
+      'quota:reconcile',
+      'speaking:audio-upload-sweep',
+      'usage:prune',
+      'user:close',
+      'writing:chart-upload-sweep',
+    ];
+    const checkSet = (
+      table: string,
+      actual: ReadonlySet<string>,
+      expected: readonly string[],
+    ): void => {
+      for (const command of expected) {
+        if (!actual.has(command)) {
+          failures.push(
+            `${command} belongs in ${table} (operator-safety.cjs) but is not declared there`,
+          );
+        }
+      }
+      for (const command of actual) {
+        if (!expected.includes(command)) {
+          failures.push(
+            `${command} is declared in ${table} (operator-safety.cjs) but is not in the stated set`,
+          );
+        }
+        if (!routed.has(command)) {
+          failures.push(
+            `${command} is in ${table} (operator-safety.cjs) but is not routed in scripts/cli/cli.mjs`,
+          );
+        }
+        if (!MUTATING_COMMANDS.has(command)) {
+          failures.push(
+            `${command} is in ${table} (operator-safety.cjs) but is not a mutating command`,
+          );
+        }
+      }
+    };
+    checkSet(
+      'CONTROL_PLANE_COMMANDS',
+      CONTROL_PLANE_COMMANDS,
+      expectedControlPlane,
+    );
+    checkSet(
+      'NATIVE_DRY_RUN_COMMANDS',
+      NATIVE_DRY_RUN_COMMANDS,
+      expectedNativeDryRun,
+    );
+    expect(failures).toEqual([]);
   });
 
   it('accepts every option the restore:evidence command consumes', () => {
@@ -933,13 +1101,8 @@ describe('operator CLI safety', () => {
     expect(
       isMutatingCommand('restore:reapply', new Map([['apply', 'true']])),
     ).toBe(true);
-    expect([...CONTROL_PLANE_COMMANDS]).not.toContain('restore:reapply');
-    expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
-    expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');
-    // Only the Production tier starts an erasure; each tier sweeps its own
-    // runtime database, so --target names that database (#2259).
-    expect([...CONTROL_PLANE_COMMANDS]).toContain('end-user:erase');
-    expect([...CONTROL_PLANE_COMMANDS]).not.toContain('end-user:erase-sweep');
+    // CONTROL_PLANE_COMMANDS membership, including the restore:reapply and
+    // end-user:erase-sweep exceptions, is asserted exhaustively above.
   });
 });
 
@@ -947,54 +1110,10 @@ describe('operator CLI safety', () => {
 // cannot drift from the CLI implementation.
 describe('required command options', () => {
   it('accepts every requiredOption used by a routed command', () => {
-    const source = ts.createSourceFile(
-      'cli.mjs',
-      readFileSync(
-        fileURLToPath(new URL('./cli.mjs', import.meta.url)),
-        'utf8',
-      ),
-      ts.ScriptTarget.ES2022,
-      true,
-      ts.ScriptKind.JS,
-    );
-    const functions = new Map<string, ts.FunctionDeclaration>();
-    const visit = (node: ts.Node, action: (node: ts.Node) => void): void => {
-      action(node);
-      node.forEachChild((child) => visit(child, action));
-    };
-    visit(source, (node) => {
-      if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
-        functions.set(node.name.text, node);
-      }
-    });
-    const main = functions.get('main');
-    if (main?.body === undefined)
-      throw new Error('main() not found in cli.mjs');
-
-    const commandNames = (root: ts.Node): Set<string> => {
-      const commands = new Set<string>();
-      visit(root, (node) => {
-        if (
-          ts.isBinaryExpression(node) &&
-          node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
-          ts.isIdentifier(node.left) &&
-          node.left.text === 'command' &&
-          ts.isStringLiteral(node.right)
-        )
-          commands.add(node.right.text);
-      });
-      return commands;
-    };
-    const routes = new Map<string, ts.Node>();
-    for (const statement of main.body.statements) {
-      if (!ts.isIfStatement(statement)) continue;
-      for (const command of commandNames(statement.expression))
-        routes.set(command, statement.thenStatement);
-    }
-    if (routes.size === 0) throw new Error('No command routes found in main()');
+    const { source, functions, routes } = cliMainRoutes();
 
     const requiredCalls = new Set<ts.CallExpression>();
-    visit(source, (node) => {
+    visitCliNode(source, (node) => {
       if (
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
@@ -1020,7 +1139,7 @@ describe('required command options', () => {
           }
           return (
             ts.isIfStatement(node) &&
-            commandNames(node.expression).has(command) &&
+            commandNamesIn(node.expression).has(command) &&
             returns(node.thenStatement)
           );
         };
@@ -1033,7 +1152,7 @@ describe('required command options', () => {
             return;
           }
           if (ts.isIfStatement(node)) {
-            const guarded = commandNames(node.expression);
+            const guarded = commandNamesIn(node.expression);
             if (guarded.size > 0) {
               const branch = guarded.has(command)
                 ? node.thenStatement

@@ -1,0 +1,264 @@
+name: Restore rehearsal and backup bucket rules
+
+# Weekly off-host restore rehearsal (rotating hourly, daily, monthly, and
+# random-daily across both databases) and daily R2 bucket-rule drift check
+# (#2450, #2454, ADR-0286). Every job that reads a secret uses the dedicated
+# `restore-rehearsal` Environment (no approval gate) and runs only on main.
+on:
+  schedule:
+    # Weekly Monday 03:37 UTC (off the hour).
+    - cron: "37 3 * * 1"
+    # Daily 04:43 UTC (off the hour, separate from cloudflare-ranges.yml).
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Which scheduled check to run
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - rehearsal
+          - bucket-rules
+      tier:
+        description: Backup tier to rehearse (used when job is rehearsal or all)
+        required: true
+        type: choice
+        default: rotation
+        options:
+          - rotation
+          - hourly
+          - daily
+          - monthly
+          - random-daily
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-rehearsal-${{ github.event.schedule || inputs.job || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    name: Rehearse Postgres restore
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '37 3 * * 1') ||
+       (github.event_name == 'workflow_dispatch' && (inputs.job == 'rehearsal' || inputs.job == 'all')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: restore-rehearsal
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Select rehearsal tier
+        id: tier
+        shell: bash
+        env:
+          INPUT_TIER: ${{ inputs.tier || 'rotation' }}
+        run: |
+          set -euo pipefail
+          tier="$(node scripts/ops/backups/rehearsal-tier.mjs --tier "$INPUT_TIER")"
+          printf 'Rehearsal tier: %s\n' "$tier"
+          printf 'tier=%s\n' "$tier" >>"$GITHUB_OUTPUT"
+
+      - name: Rehearse aihub and aihub_sandbox
+        shell: bash
+        env:
+          TIER: ${{ steps.tier.outputs.tier }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_REHEARSAL_ACCESS_KEY_ID: ${{ secrets.R2_REHEARSAL_ACCESS_KEY_ID }}
+          R2_REHEARSAL_SECRET_ACCESS_KEY: ${{ secrets.R2_REHEARSAL_SECRET_ACCESS_KEY }}
+          RESTORE_REHEARSAL_AGE_IDENTITY: ${{ secrets.RESTORE_REHEARSAL_AGE_IDENTITY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in R2_ACCOUNT_ID R2_BUCKET R2_REHEARSAL_ACCESS_KEY_ID R2_REHEARSAL_SECRET_ACCESS_KEY RESTORE_REHEARSAL_AGE_IDENTITY; do
+            if [[ -z "${!name:-}" ]]; then
+              printf '::error::Missing required secret: %s\n' "$name"
+              missing=1
+            fi
+          done
+          (( missing == 0 )) || exit 1
+          # Unexport sensitive values so child processes (rehearsal script, docker,
+          # curl, node, age) never inherit them. The shell keeps them for printf
+          # and the mode-0600 config file below.
+          export -n RESTORE_REHEARSAL_AGE_IDENTITY R2_REHEARSAL_ACCESS_KEY_ID R2_REHEARSAL_SECRET_ACCESS_KEY
+
+          config_file="$RUNNER_TEMP/rehearsal.env"
+          log_file="$RUNNER_TEMP/rehearsal.log"
+          trap 'rm -f -- "$config_file"' EXIT
+          (
+            umask 077
+            {
+              printf 'R2_ACCOUNT_ID=%q\n' "$R2_ACCOUNT_ID"
+              printf 'R2_ACCESS_KEY_ID=%q\n' "$R2_REHEARSAL_ACCESS_KEY_ID"
+              printf 'R2_SECRET_ACCESS_KEY=%q\n' "$R2_REHEARSAL_SECRET_ACCESS_KEY"
+              printf 'R2_BUCKET=%q\n' "$R2_BUCKET"
+            } >"$config_file"
+            chmod 600 "$config_file"
+          )
+
+          # Run both databases even when the first fails; fail if either fails.
+          # printf is a bash builtin, so the age identity never enters argv or disk.
+          status=0
+          for db in aihub aihub_sandbox; do
+            if ! printf '%s\n' "$RESTORE_REHEARSAL_AGE_IDENTITY" |
+              AIHUB_BACKUP_CONFIG="$config_file" \
+              AIHUB_REHEARSAL_LOG="$log_file" \
+              bash scripts/ops/backups/restore-postgres-rehearsal.sh "$db" "$TIER"; then
+              status=1
+            fi
+          done
+          exit "$status"
+
+  bucket-rules:
+    name: Check R2 backup bucket rules
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '43 4 * * *') ||
+       (github.event_name == 'workflow_dispatch' && (inputs.job == 'bucket-rules' || inputs.job == 'all')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: restore-rehearsal
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Compare live bucket rules with ops/backups/r2-bucket-rules.json
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          CLOUDFLARE_R2_READ_TOKEN: ${{ secrets.CLOUDFLARE_R2_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in R2_ACCOUNT_ID R2_BUCKET CLOUDFLARE_R2_READ_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              printf '::error::Missing required secret: %s\n' "$name"
+              missing=1
+            fi
+          done
+          (( missing == 0 )) || exit 1
+          CLOUDFLARE_API_TOKEN="$CLOUDFLARE_R2_READ_TOKEN" \
+            node scripts/ops/backups/check-r2-bucket-rules.mjs
+
+  report:
+    name: Report scheduled check results
+    needs:
+      - rehearse
+      - bucket-rules
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      (needs.rehearse.result != 'skipped' ||
+       needs.bucket-rules.result != 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: restore-rehearsal
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report outcomes over forced-command SSH
+        shell: bash
+        env:
+          REHEARSE_RESULT: ${{ needs.rehearse.result }}
+          BUCKET_RULES_RESULT: ${{ needs.bucket-rules.result }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          TUNNEL_SERVICE_HOSTNAME: ${{ secrets.VPS_TUNNEL_HOSTNAME }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.VPS_TUNNEL_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.VPS_TUNNEL_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in VPS_HOST VPS_USER VPS_SSH_PRIVATE_KEY VPS_SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name:-}" ]]; then
+              printf '::error::Missing required secret: %s\n' "$name"
+              missing=1
+            fi
+          done
+          (( missing == 0 )) || exit 1
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9._:-]+$ ]] || { printf '::error::Invalid VPS_HOST\n'; exit 1; }
+          [[ "$VPS_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { printf '::error::Invalid VPS_USER\n'; exit 1; }
+          [[ "$VPS_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$VPS_PORT >= 1 && 10#$VPS_PORT <= 65535 )) || {
+            printf '::error::Invalid VPS_SSH_PORT\n'
+            exit 1
+          }
+
+          ssh_dir="$RUNNER_TEMP/aihub-report-ssh"
+          ssh_config="$ssh_dir/config"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          install -m 700 -d "$ssh_dir"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" >"$ssh_dir/key"
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" >"$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/key" "$ssh_dir/known_hosts"
+          {
+            printf 'Host aihub-report\n'
+            printf '  HostName %s\n' "$VPS_HOST"
+            printf '  User %s\n' "$VPS_USER"
+            printf '  Port %s\n' "$VPS_PORT"
+            printf '  IdentityFile %s/key\n' "$ssh_dir"
+            printf '  UserKnownHostsFile %s/known_hosts\n' "$ssh_dir"
+            printf '  IdentitiesOnly yes\n'
+            printf '  BatchMode yes\n'
+            printf '  StrictHostKeyChecking yes\n'
+            printf '  ConnectTimeout 15\n'
+          } >"$ssh_config"
+          chmod 600 "$ssh_config"
+          bash scripts/ci/deploy/route-ssh-through-tunnel.sh "$ssh_config" aihub-report || true
+
+          # Attempt every non-skipped task even if an earlier report fails; fail if any fails.
+          status=0
+          for entry in "restore-rehearsal:$REHEARSE_RESULT" "backup-bucket-rules:$BUCKET_RULES_RESULT"; do
+            task=${entry%%:*}
+            job_result=${entry#*:}
+            [[ "$job_result" != skipped ]] || continue
+            outcome=failure
+            [[ "$job_result" == success ]] && outcome=success
+            sent=false
+            for attempt in 1 2 3; do
+              if ssh -F "$ssh_config" aihub-report "$task $outcome" </dev/null; then
+                printf 'Reported %s %s\n' "$task" "$outcome"
+                sent=true
+                break
+              fi
+              if (( attempt < 3 )); then
+                printf 'Report attempt %d for %s failed; retrying in 15s\n' "$attempt" "$task" >&2
+                sleep 15
+              fi
+            done
+            if [[ "$sent" != true ]]; then
+              printf '::error::Failed to report %s %s\n' "$task" "$outcome"
+              status=1
+            fi
+          done
+          exit "$status"

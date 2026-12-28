@@ -718,7 +718,7 @@ error-budget release policy in `slo.md`.
 
 ### Scheduled jobs
 
-Every scheduled run of `scripts/ops/host-jobs/host-scheduled-job.sh` and `scripts/ops/backups/backup-postgres.sh` writes its result to `~/.aihub-host-job-metrics/<task>-success.prom` or `<task>-failure.prom` on Production (#291). A completed report or quota reconciliation can also write `<task>-attention.prom` when its summary needs operator action. Production's node exporter reads that directory with its textfile collector, so Prometheus on the monitoring host sees:
+Every scheduled run of `scripts/ops/host-jobs/host-scheduled-job.sh` and `scripts/ops/backups/backup-postgres.sh` (plus forced-command reports received by `scripts/ops/backups/record-restore-rehearsal.sh`) writes its result to `~/.aihub-host-job-metrics/<task>-success.prom` or `<task>-failure.prom` on Production (#291). A completed report or quota reconciliation can also write `<task>-attention.prom` when its summary needs operator action. Production's node exporter reads that directory with its textfile collector, so Prometheus on the monitoring host sees:
 
 - `aihub_host_job_last_success_timestamp_seconds{task}` and `aihub_host_job_max_age_seconds{task}`, written on success;
 - `aihub_host_job_last_failure_timestamp_seconds{task}`, written on failure.
@@ -739,6 +739,8 @@ clears when attention is newer; infrastructure failures remain
 | `chart-upload-sweep`                                                                                                                      | 50 minutes                              |
 | `sandbox-mint-probe` (monitoring host, below)                                                                                             | 5 minutes                               |
 | `alert-rule-drift` (monitoring host, below)                                                                                               | 2 hours 20 minutes                      |
+| `restore-rehearsal` (off-host workflow via `record-restore-rehearsal.sh`)                                                                 | 8 days                                  |
+| `backup-bucket-rules` (off-host workflow via `record-restore-rehearsal.sh`)                                                               | 2 days                                  |
 
 `AIHUBScheduledJobStale` is the escalation: it is `critical` and fires when the
 condition of `AIHUBScheduledJobFailed` has held for 24 hours (#2132). By then,

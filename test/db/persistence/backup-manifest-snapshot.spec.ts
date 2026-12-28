@@ -100,7 +100,7 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
           applied_at timestamptz NOT NULL DEFAULT now()
         );
         INSERT INTO schema_migrations (filename, applied_at) VALUES
-          ('99999_manifest_probe.sql', '2026-06-01T00:00:00Z')
+          ('99999_manifest_probe.sql', '2099-06-01T00:00:00Z')
           ON CONFLICT (filename) DO UPDATE SET applied_at = EXCLUDED.applied_at;
       `);
     } finally {
@@ -154,7 +154,7 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
         INSERT INTO manifest_probe_users VALUES (4), (5), (6), (7), (8);
         DELETE FROM manifest_probe_users WHERE id = 1;
         INSERT INTO manifest_probe_events VALUES (4, '2026-06-03');
-        INSERT INTO schema_migrations (filename) VALUES ('999999_manifest_probe_newer.sql');
+        INSERT INTO schema_migrations (filename, applied_at) VALUES ('999999_manifest_probe_newer.sql', '2099-06-02T00:00:00Z');
       `);
 
       // A second session imports the same snapshot: it sees exactly the
@@ -169,7 +169,7 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
         SELECT
           (SELECT count(*) FROM manifest_probe_users) AS users,
           (SELECT count(*) FROM manifest_probe_events) AS events,
-          (SELECT max(filename) FROM schema_migrations) AS migration
+          (SELECT filename FROM schema_migrations ORDER BY applied_at DESC, filename DESC LIMIT 1) AS migration
       `);
       expect(imported.rows[0]).toEqual({
         users: '3',
