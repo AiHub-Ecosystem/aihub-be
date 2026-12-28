@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -112,17 +112,13 @@ function environment(databaseUrl: string, waitMs: number): NodeJS.ProcessEnv {
 function startRunner(
   cwd: string,
   databaseUrl: string,
-  options: { readonly waitMs?: number; readonly detached?: boolean } = {},
-): { child: ChildProcess; result: Promise<RunnerResult> } {
+  options: { readonly waitMs?: number } = {},
+): { result: Promise<RunnerResult> } {
   const child = spawn(process.execPath, [MIGRATOR_PATH], {
     cwd,
     env: environment(databaseUrl, options.waitMs ?? 10_000),
-    stdio: options.detached === true ? 'ignore' : ['ignore', 'pipe', 'pipe'],
-    detached: options.detached === true,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
-  if (options.detached === true) {
-    return { child, result: new Promise(() => undefined) };
-  }
   let stdout = '';
   let stderr = '';
   child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
@@ -142,18 +138,18 @@ function startRunner(
       resolveResult({ status, stdout, stderr });
     });
   });
-  return { child, result };
+  return { result };
 }
 
 async function waitForLockState(
   db: Client,
-  expected: 'held' | 'free',
+  expected: 'running migration' | 'free',
   timeoutMs = 5_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const locks = await db.query<{ pid: number }>(
-      `SELECT l.pid
+    const locks = await db.query<{ waiting: boolean }>(
+      `SELECT pg_backend_pid() = ANY(pg_blocking_pids(l.pid)) AS waiting
        FROM pg_locks AS l
        JOIN pg_stat_activity AS a ON a.pid = l.pid
        WHERE l.locktype = 'advisory'
@@ -165,7 +161,10 @@ async function waitForLockState(
        LIMIT 1`,
       [...MIGRATION_LOCK_KEY, LOCK_DATABASE_NAME],
     );
-    if (locks.rows.length > 0 === (expected === 'held')) return;
+    if (expected === 'free' && locks.rows.length === 0) return;
+    if (expected === 'running migration' && locks.rows[0]?.waiting === true) {
+      return;
+    }
     // real-timer-ok: pace pg_locks polling while a separate runner process acquires or releases the lock.
     await new Promise((resolveWait) => setTimeout(resolveWait, 50));
   }
@@ -179,6 +178,36 @@ const TWO_MIGRATIONS = {
     'CREATE TABLE migration_lock_probe (id int PRIMARY KEY); INSERT INTO migration_lock_probe VALUES (1);',
   '0002_second': 'INSERT INTO migration_lock_probe VALUES (2);',
 };
+
+const BLOCKED_MIGRATIONS = {
+  '0001_init': TWO_MIGRATIONS['0001_init'],
+  '0002_slow':
+    'INSERT INTO migration_lock_probe VALUES (2); SELECT pg_advisory_xact_lock(951);',
+};
+
+async function expectContention(db: Client, cwd: string, databaseUrl: string) {
+  // The session holding the runner lock must be blocked by this test inside file two.
+  await waitForLockState(db, 'running migration');
+  const blocked = await startRunner(cwd, databaseUrl, { waitMs: 300 }).result;
+  expect(blocked.status).toBe(1);
+  expect(blocked.stderr).toContain(
+    'Another migration run holds the lock on this database',
+  );
+  expect(blocked.stdout).not.toContain('Applied');
+}
+
+async function expectProgress(db: Client, complete: boolean) {
+  const history = await db.query<{ filename: string }>(
+    'SELECT filename FROM schema_migrations ORDER BY filename',
+  );
+  expect(history.rows.map((row) => row.filename)).toEqual(
+    complete ? ['0001_init.sql', '0002_slow.sql'] : ['0001_init.sql'],
+  );
+  const probe = await db.query<{ id: number }>(
+    'SELECT id FROM migration_lock_probe ORDER BY id',
+  );
+  expect(probe.rows.map((row) => row.id)).toEqual(complete ? [1, 2] : [1]);
+}
 
 describe('migration runner whole-run database lock (#951)', () => {
   it('serializes concurrent runners on a fresh database before schema_migrations bootstrap', async () => {
@@ -257,84 +286,99 @@ describe('migration runner whole-run database lock (#951)', () => {
 
   it('shows contention and applies nothing while another runner holds the lock mid-migration', async () => {
     await withFreshDatabase(async (databaseUrl, db) => {
-      await withMigrationWorkdir(
-        {
-          '0001_slow':
-            // real-timer-ok: keep the transaction open past the competing runner's lock deadline.
-            'SELECT pg_sleep(1.2); CREATE TABLE migration_lock_probe (id int PRIMARY KEY); INSERT INTO migration_lock_probe VALUES (1);',
-        },
-        async (cwd) => {
-          const first = startRunner(cwd, databaseUrl, { waitMs: 10_000 });
-          await waitForLockState(db, 'held');
-
-          const second = await startRunner(cwd, databaseUrl, {
-            waitMs: 300,
-          }).result;
-          expect(second.status).toBe(1);
-          expect(second.stderr).toContain(
-            'Another migration run holds the lock on this database',
-          );
-          expect(second.stdout).not.toContain('Applied');
-          const during = await db.query<{ count: string }>(
-            'SELECT count(*)::text AS count FROM schema_migrations',
-          );
-          expect(during.rows[0]?.count).toBe('0');
-
+      await withMigrationWorkdir(BLOCKED_MIGRATIONS, async (cwd) => {
+        await db.query('SELECT pg_advisory_lock(951)');
+        const first = startRunner(cwd, databaseUrl);
+        try {
+          await expectContention(db, cwd, databaseUrl);
+          await expectProgress(db, false);
+        } finally {
+          await db.query('SELECT pg_advisory_unlock(951)');
           expect((await first.result).status).toBe(0);
-          const after = await db.query<{ filename: string }>(
-            'SELECT filename FROM schema_migrations',
-          );
-          expect(after.rows.map((row) => row.filename)).toEqual([
-            '0001_slow.sql',
-          ]);
-        },
-      );
+        }
+        await expectProgress(db, true);
+      });
     });
   });
 
   it('keeps the lock after losing the controlling client and releases it when the runner dies', async () => {
     await withFreshDatabase(async (databaseUrl, db) => {
+      await withMigrationWorkdir(BLOCKED_MIGRATIONS, async (cwd) => {
+        await db.query('SELECT pg_advisory_lock(951)');
+        // The helper exits before execFileSync returns; its runner stays alive.
+        const pid = Number(
+          execFileSync(
+            process.execPath,
+            [
+              '--eval',
+              `const { spawn } = require('node:child_process');
+             const child = spawn(process.execPath, [process.argv[1]], {
+               detached: true, stdio: 'ignore',
+             });
+             child.on('spawn', () => console.log(child.pid));
+             child.unref();`,
+              MIGRATOR_PATH,
+            ],
+            {
+              cwd,
+              env: environment(databaseUrl, 10_000),
+              encoding: 'utf8',
+              timeout: 5_000,
+            },
+          ),
+        );
+        if (!Number.isSafeInteger(pid) || pid <= 0) {
+          throw new Error('migration controller did not report a runner PID');
+        }
+        try {
+          await expectContention(db, cwd, databaseUrl);
+        } finally {
+          try {
+            process.kill(pid, 'SIGKILL');
+          } finally {
+            await db.query('SELECT pg_advisory_unlock(951)');
+          }
+        }
+        await waitForLockState(db, 'free');
+        await expectProgress(db, false);
+        const retry = await startRunner(cwd, databaseUrl, { waitMs: 0 }).result;
+        expect(retry.status).toBe(0);
+        expect(retry.stdout).not.toContain('Applied 0001_init.sql');
+        expect(retry.stdout).toContain('Applied 0002_slow.sql');
+        await expectProgress(db, true);
+      });
+    });
+  });
+
+  it('rolls back a failed SQL migration, releases the lock, and allows retry', async () => {
+    await withFreshDatabase(async (databaseUrl, db) => {
       await withMigrationWorkdir(
         {
-          '0001_slow':
-            // real-timer-ok: the detached runner must still be mid-transaction when killed after contention.
-            'SELECT pg_sleep(2.5); CREATE TABLE migration_lock_probe (id int PRIMARY KEY);',
+          '0001_init': `${TWO_MIGRATIONS['0001_init']} SELECT 1 / 0;`,
         },
         async (cwd) => {
-          const first = startRunner(cwd, databaseUrl, { detached: true });
-          first.child.unref();
-          await waitForLockState(db, 'held');
-
-          // The controlling spawn handle is gone, but the database session lives.
-          const blocked = await startRunner(cwd, databaseUrl, {
-            waitMs: 300,
-          }).result;
-          expect(blocked.status).toBe(1);
-          expect(blocked.stderr).toContain(
-            'Another migration run holds the lock on this database',
+          const failed = await startRunner(cwd, databaseUrl).result;
+          expect(failed.status).toBe(1);
+          expect(failed.stderr).toContain(
+            'Migration failed: 0001_init.sql: division by zero',
           );
-          expect(blocked.stdout).not.toContain('Applied');
-
-          first.child.kill('SIGKILL');
-          await waitForLockState(db, 'free');
-          const afterKill = await db.query<{ count: string }>(
-            'SELECT count(*)::text AS count FROM schema_migrations',
-          );
-          expect(afterKill.rows[0]?.count).toBe('0');
-
-          const retry = await startRunner(cwd, databaseUrl, {
-            waitMs: 10_000,
-          }).result;
-          expect(retry.status).toBe(0);
-          expect(retry.stdout).toContain('Applied 0001_slow.sql');
-          const rows = await db.query<{ filename: string }>(
-            'SELECT filename FROM schema_migrations',
-          );
-          expect(rows.rows.map((row) => row.filename)).toEqual([
-            '0001_slow.sql',
-          ]);
+          await expectUnapplied(db);
         },
       );
+      await withMigrationWorkdir(TWO_MIGRATIONS, async (cwd) => {
+        const retry = await startRunner(cwd, databaseUrl, { waitMs: 0 }).result;
+        expect(retry.status).toBe(0);
+        expect(retry.stdout).toContain('Applied 0001_init.sql');
+        expect(retry.stdout).toContain('Applied 0002_second.sql');
+      });
     });
   });
 });
+
+async function expectUnapplied(db: Client): Promise<void> {
+  const result = await db.query<{ count: string; probe: string | null }>(`
+    SELECT count(*)::text AS count, to_regclass('migration_lock_probe')::text AS probe
+    FROM schema_migrations
+  `);
+  expect(result.rows).toEqual([{ count: '0', probe: null }]);
+}

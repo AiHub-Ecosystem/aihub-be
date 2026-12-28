@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import process, { loadEnvFile } from 'node:process';
 
-import { Client, Pool } from 'pg';
+import { Client } from 'pg';
 
 if (existsSync('.env')) {
   loadEnvFile('.env');
@@ -81,8 +81,8 @@ async function sleep(ms) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** @param {Pool} pool @returns {Promise<Array<{filename: string, path: string}>>} */
-async function pendingMigrations(pool) {
+/** @param {Client} client @returns {Promise<Array<{filename: string, path: string}>>} */
+async function pendingMigrations(client) {
   const entries = await readdir(MIGRATIONS_DIR, { withFileTypes: true });
   const migrations = entries
     .filter((entry) => entry.isDirectory())
@@ -93,7 +93,7 @@ async function pendingMigrations(pool) {
     .sort((left, right) => left.filename.localeCompare(right.filename));
 
   const applied = /** @type {import('pg').QueryResult<{filename: string}>} */ (
-    await pool.query('SELECT filename FROM schema_migrations')
+    await client.query('SELECT filename FROM schema_migrations')
   );
   const appliedNames = new Set(applied.rows.map((row) => row.filename));
 
@@ -110,16 +110,12 @@ const connectionOptions = {
     (runtimeDatabaseScope === '' ? 'production' : runtimeDatabaseScope) +
     ':migration',
   connectionTimeoutMillis: 1_000,
-  idleTimeoutMillis: 30_000,
   statement_timeout: 300_000,
   lock_timeout: 30_000,
   idle_in_transaction_session_timeout: 60_000,
 };
 const lockClient = new Client(connectionOptions);
 let lockHeld = false;
-/** @type {Pool | undefined} */
-let pool;
-
 try {
   // A session-level advisory lock owns the whole run: it starts before table
   // bootstrap, spans the applied-file read and every file transaction, and is
@@ -148,18 +144,16 @@ try {
     await sleep(Math.min(MIGRATION_LOCK_POLL_MS, remaining));
   }
 
-  pool = new Pool({ ...connectionOptions, max: 1 });
-
   // Bootstraps itself rather than living as migration 0001, so a fresh
   // database and one that predates this tracking table both converge here.
-  await pool.query(`
+  await lockClient.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       filename   text PRIMARY KEY,
       applied_at timestamptz NOT NULL DEFAULT now()
     )
   `);
 
-  const pending = await pendingMigrations(pool);
+  const pending = await pendingMigrations(lockClient);
 
   if (pending.length === 0) {
     console.log('No pending migrations');
@@ -167,24 +161,20 @@ try {
 
   for (const migration of pending) {
     const sql = await readFile(migration.path, 'utf8');
-    const client = await pool.connect();
-
     try {
-      await client.query('BEGIN');
-      await client.query(sql);
-      await client.query(
+      await lockClient.query('BEGIN');
+      await lockClient.query(sql);
+      await lockClient.query(
         'INSERT INTO schema_migrations (filename) VALUES ($1)',
         [migration.filename],
       );
-      await client.query('COMMIT');
+      await lockClient.query('COMMIT');
       console.log(`Applied ${migration.filename}`);
     } catch (error) {
-      await client.query('ROLLBACK');
+      await lockClient.query('ROLLBACK').catch(() => undefined);
       throw new Error(`Migration failed: ${migration.filename}`, {
         cause: error,
       });
-    } finally {
-      client.release();
     }
   }
 
@@ -207,5 +197,4 @@ try {
       .catch(() => undefined);
   }
   await lockClient.end().catch(() => undefined);
-  await pool?.end();
 }
