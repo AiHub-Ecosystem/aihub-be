@@ -34,6 +34,7 @@ import {
   parseDockerStats,
   parseProcessPressureCpuHistogramSample,
   pressureCpuHistogramThresholds,
+  probeFailed,
   summarizeGradedPathTimings,
   summarizeProcessPressureCpuHistogram,
   summarizeRepetitions,
@@ -801,6 +802,15 @@ await test('does not wait for detached descendants to close timed-out pipes', as
 await test('bounds k6 stage processes after their duration and graceful stop', () => {
   assert.equal(k6ProcessTimeoutMs(84), 179_000);
   assert.equal(k6ProcessTimeoutMs(667), 762_000);
+});
+
+await test('health and readiness accept 2xx with an empty k6 error only', () => {
+  const ok = { status: 200, error_code: 0, error: '' };
+  assert.equal(probeFailed(ok), false);
+  assert.equal(probeFailed({ ...ok, status: 302 }), true);
+  assert.equal(probeFailed({ ...ok, status: 503 }), true);
+  assert.equal(probeFailed({ ...ok, error_code: 1050 }), true);
+  assert.equal(probeFailed({ ...ok, error: 'timeout' }), true);
 });
 
 await test('calibration isolates both CPU limits and a slow Writing waiter wave', () => {

@@ -12,6 +12,7 @@ import {
   isGradingRouteName,
   parseProcessPressureCpuHistogramSample,
   pressureCpuHistogramThresholds,
+  probeFailed,
   task1PayloadFromFixture,
 } from '../support/capacity-benchmark-utils.mjs';
 
@@ -523,11 +524,7 @@ function recordProbe(name, path) {
     tags: { name: `probe_${name}` },
   });
   probeLatencies[name].add(response.timings.duration);
-  if (
-    response.status < 200 ||
-    response.status >= 300 ||
-    response.error !== undefined
-  ) {
+  if (probeFailed(response)) {
     probeFailures[name].add(1);
   }
 }

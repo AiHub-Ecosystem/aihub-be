@@ -733,6 +733,16 @@ export function appMetricsAreQuiet(pressure, queued) {
   );
 }
 
+/** @param {{status: number, error_code: number, error: unknown}} response */
+export function probeFailed(response) {
+  return (
+    response.status < 200 ||
+    response.status >= 300 ||
+    response.error_code > 0 ||
+    Boolean(response.error)
+  );
+}
+
 /** @param {number} repetition @returns {{appCpuLimit: number, stubLatencyMs: number, workload: 'writing_task1' | 'auth_and_grading', rate: number, runDuration: string}} */
 export function calibrationArm(repetition) {
   if (repetition === 3) {
