@@ -488,10 +488,10 @@ Check that the selected seven-day range includes deploys before using it to comp
 For the proposed, unaccepted ADR-0280 amendment, use the cumulative bucket
 counts for Production and the benchmark arms with AIHUB at 1.5 CPU and 1 CPU.
 For a candidate bucket boundary `X`, require at least 20 observations in each
-set, at least 95% of Production observations at or below the largest bucket
-boundary below `X`, and at most 5% of the observations in each benchmark arm at
-or below `X`. Fewer than 20 observations makes the comparison inconclusive.
-This proposed 5% tail tolerance allows isolated outliers; `X` remains unchosen.
+set, at least 95% of Production observations at or below `X`, and at most 5% of
+the observations in each benchmark arm at or below the same `X`. Fewer than 20
+observations makes the comparison inconclusive. This proposed 5% tail tolerance
+allows isolated outliers; `X` remains unchosen.
 
 ### Metering write failures
 

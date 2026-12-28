@@ -327,12 +327,11 @@ least 200 ms and AIHUB used at least `X` of one core during that same second.
 3. Compare the Production distribution with each benchmark CPU limit using the
    histogram's cumulative bucket counts. Require at least 20 qualifying samples
    in Production and in each benchmark set. A candidate bucket boundary `X`
-   must have at least 95% of Production samples at or below the largest bucket
-   boundary below `X`, and at most 5% of samples at or below `X` in each
-   benchmark set. Thus at least 95% of Production samples are below `X` and at
-   least 95% of benchmark samples are above it. Up to 5% of either distribution
-   may fall on the other side, so one outlier does not reject the amendment. If
-   any set has fewer than 20 samples, the evidence is
+   must have at least 95% of Production samples at or below `X`, and at most 5%
+   of samples at or below the same `X` in each benchmark set. Thus at least 95%
+   of benchmark samples are above `X`. Up to 5% of either distribution may fall
+   on the other side, so one outlier does not reject the amendment. If any set
+   has fewer than 20 samples, the evidence is
    inconclusive; extend the Production observation or collect more benchmark
    samples. If no boundary meets the criterion, reject this amendment and take
    the sign-in-pressure option in the 2026-12-26 amendment. `X` remains

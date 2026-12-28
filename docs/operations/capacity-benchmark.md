@@ -31,6 +31,9 @@ The benchmark-only AIHUB service uses the 200 ms event-loop enter and 120 ms
 exit thresholds in count-only mode. It records qualifying process CPU samples
 without changing request refusal behavior. Each stage result includes the
 histogram count, sum, and cumulative bucket counts.
+Those values are cumulative snapshots since the AIHUB process started, not
+per-stage increments; later stages include earlier qualifying samples, and an
+AIHUB restart resets the counters.
 
 The stub returns the checked-in AI Writing Task 1 and Task 2 response fixtures
 and the checked-in AI Speaking response fixture for both Speaking transports.
