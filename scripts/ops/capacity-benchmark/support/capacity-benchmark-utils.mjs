@@ -740,7 +740,7 @@ export function pressureCpuHistogramThresholds() {
   return Object.fromEntries(
     pressureCpuHistogramBucketBounds.map((le) => [
       `benchmark_process_pressure_event_loop_cpu_cores_bucket{le:${le}}`,
-      ['max>=0'],
+      ['value>=0'],
     ]),
   );
 }

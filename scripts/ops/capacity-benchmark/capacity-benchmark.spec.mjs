@@ -716,7 +716,7 @@ await test('reads tagged k6 metrics and Docker resource samples', () => {
     pressureCpuHistogramThresholds()[
       'benchmark_process_pressure_event_loop_cpu_cores_bucket{le:+Inf}'
     ],
-    ['max>=0'],
+    ['value>=0'],
   );
   assert.deepEqual(
     summarizeProcessPressureCpuHistogram({
