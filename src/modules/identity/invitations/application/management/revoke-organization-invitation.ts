@@ -2,14 +2,12 @@ import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 
 import type { OrganizationInvitationRevocationRecordPort } from '@/modules/identity/invitations/application/organization-invitation.port';
+import { INVITATION_REVOCATION_FORBIDDEN_MESSAGE } from '@/modules/identity/invitations/application/organization-invitation.revocation-policy';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   forbidden,
   requireMembershipOfOpenOrganization,
 } from '@/modules/identity/membership/public/organization-admission';
-
-const INVITATION_REVOCATION_FORBIDDEN =
-  'Organization invitation revocation is forbidden';
 
 export interface RevokeOrganizationInvitationCommand {
   readonly context: RequestContext;
@@ -41,7 +39,7 @@ export class RevokeOrganizationInvitation {
         userId: input.userId,
         organizationId: input.organizationId,
       },
-      INVITATION_REVOCATION_FORBIDDEN,
+      INVITATION_REVOCATION_FORBIDDEN_MESSAGE,
     );
 
     const result = await this.invitations.revokeInvitation({
@@ -54,7 +52,7 @@ export class RevokeOrganizationInvitation {
 
     if (result.kind === 'not_found') {
       if (caller.role === 'member') {
-        throw forbidden(INVITATION_REVOCATION_FORBIDDEN);
+        throw forbidden(INVITATION_REVOCATION_FORBIDDEN_MESSAGE);
       }
       throw new AppError({
         code: 'NOT_FOUND',
@@ -64,7 +62,7 @@ export class RevokeOrganizationInvitation {
     }
 
     if (result.kind === 'organization_suspended') {
-      throw forbidden(INVITATION_REVOCATION_FORBIDDEN);
+      throw forbidden(INVITATION_REVOCATION_FORBIDDEN_MESSAGE);
     }
   }
 }

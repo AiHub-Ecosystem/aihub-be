@@ -1,5 +1,13 @@
 import type { OrganizationMembershipRole } from '@/modules/identity/membership/application/organization-membership.port';
 
+/**
+ * The one public refusal for a caller who may not close an invitation
+ * (ADR-0036 safe policy denial). The use case and the repository both throw
+ * it; neither keeps a second literal copy.
+ */
+export const INVITATION_REVOCATION_FORBIDDEN_MESSAGE =
+  'Organization invitation revocation is forbidden';
+
 export interface OrganizationInvitationRevocationPolicyInput {
   readonly actorRole: OrganizationMembershipRole;
   readonly invitedRole: OrganizationMembershipRole;

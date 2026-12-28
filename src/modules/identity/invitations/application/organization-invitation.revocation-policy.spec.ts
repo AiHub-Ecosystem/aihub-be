@@ -1,6 +1,15 @@
-import { mayRevokeOrganizationInvitation } from './organization-invitation.revocation-policy';
+import {
+  INVITATION_REVOCATION_FORBIDDEN_MESSAGE,
+  mayRevokeOrganizationInvitation,
+} from './organization-invitation.revocation-policy';
 
 describe('mayRevokeOrganizationInvitation', () => {
+  it('keeps the public refusal wording in one place', () => {
+    expect(INVITATION_REVOCATION_FORBIDDEN_MESSAGE).toBe(
+      'Organization invitation revocation is forbidden',
+    );
+  });
+
   it.each([
     ['owner', 'owner'],
     ['owner', 'admin'],
