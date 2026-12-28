@@ -211,15 +211,21 @@ set, use the isolated runner in
 4. Apply and verify:
 
    ```bash
+   bun run check:migrations      # directory sequence and Squawk migration policy
    bun run migrate
-   bun run check:migrations      # Squawk migration policy
    bun run check:prisma-drift    # the schema and the history still agree
    ```
 
-`bun run check:migrations` remains the contributor-facing command and is part of
-`bun run verify`. It invokes the pinned Squawk linter; the custom three-pattern
-checker has been removed. A migration that drops or renames a column, or adds a
-required column without a default, must still fail. Use a rule-specific
+`bun run check:migrations` runs in `bun run verify` and CI. Each directory must
+match `^\d{4}_[a-z0-9_]+$` and contain a readable `migration.sql`. Prefixes
+start at `0001` and increase without gaps. Only the exact historical groups in
+`scripts/checks/data/check-migration-directories.mjs` may share a prefix. If two
+branches picked the same number, rebase and give the new, unapplied migration
+the next free number before running it.
+
+The command then runs the pinned Squawk linter. A migration that drops or
+renames a column, or adds a required column without a default, must still fail.
+Use a rule-specific
 `squawk-ignore` only for a reviewed exception, with its reason and approving
 issue on the same SQL comment.
 

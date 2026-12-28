@@ -61,7 +61,7 @@
     "check:imports": "bun scripts/checks/structure/imports/check-import-style.ts",
     "check:imports:dist": "bun scripts/checks/structure/imports/check-import-style.ts --dist",
     "check:build-output": "bun scripts/checks/structure/check-build-output.ts",
-    "check:migrations": "squawk --no-error-on-unmatched-pattern \"prisma/migrations/*/migration.sql\"",
+    "check:migrations": "node scripts/checks/data/check-migration-directories.mjs && squawk --no-error-on-unmatched-pattern \"prisma/migrations/*/migration.sql\"",
     "check:prisma-drift": "node scripts/checks/prisma-drift/check-prisma-drift.mjs",
     "check:issue-triage": "node scripts/checks/hooks/check-issue-triage.mjs",
     "test:issue-triage": "node --test scripts/checks/hooks/check-issue-triage.spec.mjs scripts/checks/hooks/issue-triage-hook.spec.mjs",
