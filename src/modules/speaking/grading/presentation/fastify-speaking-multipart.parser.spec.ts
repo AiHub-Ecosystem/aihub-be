@@ -30,6 +30,39 @@ OGG_BYTES[5] = 0x02;
 OGG_BYTES[26] = 1;
 OGG_BYTES[27] = 7;
 OGG_BYTES.set([0x01, 0x76, 0x6f, 0x72, 0x62, 0x69, 0x73], 28);
+const HTML_BYTES = Buffer.from(
+  '<!doctype html><html><body>not audio</body></html>'.padEnd(1_024, ' '),
+);
+
+function m4aBytes(brand: string): Buffer<ArrayBuffer> {
+  const bytes = Buffer.alloc(1_024);
+  bytes.writeUInt32BE(bytes.length, 0);
+  bytes.write('ftyp', 4, 'ascii');
+  bytes.write(brand, 8, 'ascii');
+  bytes.writeUInt32BE(0, 12);
+  bytes.write(brand, 16, 'ascii');
+  return bytes;
+}
+
+function wavWithRiffSize(riffSize: number): Buffer<ArrayBuffer> {
+  const bytes = speakingWavBytes(1_024);
+  bytes.writeUInt32LE(riffSize, 4);
+  return bytes;
+}
+
+function id3PaddedMp3Bytes(
+  paddingBytes: number,
+  tagBodySize = 10,
+): Buffer<ArrayBuffer> {
+  const header = Buffer.alloc(10 + tagBodySize + paddingBytes);
+  header.write('ID3', 0, 'ascii');
+  header[3] = 3;
+  header[6] = (tagBodySize >> 21) & 0x7f;
+  header[7] = (tagBodySize >> 14) & 0x7f;
+  header[8] = (tagBodySize >> 7) & 0x7f;
+  header[9] = tagBodySize & 0x7f;
+  return Buffer.concat([header, MP3_BYTES]);
+}
 
 function audioPart(
   overrides: Partial<Omit<SpeakingMultipartFilePart, 'type' | 'bytes'>> & {
@@ -130,8 +163,19 @@ describe('FastifySpeakingMultipartParser accepted body', () => {
 
   it.each([
     ['wav', 'answer.wav', AUDIO_BYTES],
+    ['wav (size 0)', 'answer.wav', wavWithRiffSize(0)],
+    ['wav (size 0xffffffff)', 'answer.wav', wavWithRiffSize(0xffffffff)],
     ['mp3', 'answer.mp3', MP3_BYTES],
+    ['mp3 (ID3 zero padding)', 'answer.mp3', id3PaddedMp3Bytes(64)],
+    [
+      'mp3 (large ID3 zero padding)',
+      'answer.mp3',
+      id3PaddedMp3Bytes(64, 4_200),
+    ],
     ['m4a', 'answer.m4a', M4A_BYTES],
+    ['m4a (isom)', 'answer.m4a', m4aBytes('isom')],
+    ['m4a (mp42)', 'answer.m4a', m4aBytes('mp42')],
+    ['m4a (iso5)', 'answer.m4a', m4aBytes('iso5')],
     ['webm', 'answer.webm', WEBM_BYTES],
     ['ogg', 'answer.ogg', OGG_BYTES],
   ])(
@@ -437,6 +481,22 @@ describe('FastifySpeakingMultipartParser rejection diagnostics (#2014)', () => {
       [
         ...validFields,
         audioPart({ filename: 'caller-supplied.wav', bytes: MP3_BYTES }),
+      ],
+    ],
+    [
+      'MP3 bytes named .m4a',
+      'multipart:audio-content',
+      [
+        ...validFields,
+        audioPart({ filename: 'caller-supplied.m4a', bytes: MP3_BYTES }),
+      ],
+    ],
+    [
+      'HTML bytes named .m4a',
+      'multipart:audio-content',
+      [
+        ...validFields,
+        audioPart({ filename: 'caller-supplied.m4a', bytes: HTML_BYTES }),
       ],
     ],
     [
