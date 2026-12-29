@@ -57,6 +57,8 @@ function grade(deadlineMs = DEADLINE_MS): Promise<unknown> {
     deadlineAt: new Date(Date.now() + deadlineMs),
     operationTimeoutMs: deadlineMs,
     organizationId: `org_ai_response_${randomUUID().replaceAll('-', '')}`,
+    userId: 'student-1',
+    identityMode: 'declared_id',
     scopes: [],
     signal: new AbortController().signal,
   });

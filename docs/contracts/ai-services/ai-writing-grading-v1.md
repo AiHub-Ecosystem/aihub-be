@@ -29,8 +29,18 @@ approved operation definition.
 ## 2. Authentication and trust boundaries
 
 - AIHUB authenticates the public caller with its API key and user assertion.
-- AIHUB sends the provider authentication token through the private downstream
-  HTTP client. Clients never receive or choose that token or the provider host.
+- AIHUB sends the three identity headers on every `/v1` grading call:
+  `X-AIHUB-Organization-Id` (the `org_...` Organization ID unchanged, not a
+  derived UUID), `X-AIHUB-User-Id`, and `X-AIHUB-User-Identity-Mode`
+  (`declared_id` or `signed_assertion`). Identity fields are not placed in the
+  request body.
+- AI Writing accepts these header-authenticated calls only from a trusted source
+  address. A request from any other address, or one without any identity header,
+  is rejected with HTTP `403`. A request with an incomplete or invalid set of
+  identity headers is rejected with HTTP `400`.
+- AIHUB continues to send the provider authentication token through the private
+  downstream HTTP client. Clients never receive or choose that token, the
+  identity headers, or the provider host.
 - Provider credentials, essays, assertions, and raw provider bodies must not be
   logged or returned in errors.
 

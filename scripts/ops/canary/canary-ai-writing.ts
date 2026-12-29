@@ -105,11 +105,15 @@ export interface WebhookPayload {
 const CANARY_TIMEOUT_MS = 30_000;
 
 // ---------------------------------------------------------------------------
-// Minimal RequestContext stub
+// Synthetic RequestContext for canary probes
 //
-// Both adapters call `void context` — they accept and immediately discard
-// the context. A minimal stub that satisfies the type is all we need.
+// Both /v1 grading adapters send the three X-AIHUB-* identity headers. The
+// canary calls the provider directly with the bearer token, so it supplies its
+// own synthetic Organization and End-User pair.
 // ---------------------------------------------------------------------------
+
+const CANARY_ORGANIZATION_ID = 'org_aihub_canary';
+const CANARY_USER_ID = 'canary-ai-writing';
 
 function makeStubContext(signal: AbortSignal): RequestContext {
   const now = new Date();
@@ -118,6 +122,9 @@ function makeStubContext(signal: AbortSignal): RequestContext {
     receivedAt: now,
     deadlineAt: new Date(now.getTime() + CANARY_TIMEOUT_MS),
     operationTimeoutMs: CANARY_TIMEOUT_MS,
+    organizationId: CANARY_ORGANIZATION_ID,
+    userId: CANARY_USER_ID,
+    identityMode: 'declared_id',
     scopes: [],
     signal,
   };

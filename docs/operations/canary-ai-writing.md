@@ -41,6 +41,10 @@ Each run probes both grading endpoints in sequence:
 Both are run even if one fails. Fixed known-good inputs from
 `test/fixtures/ai-writing/` are used.
 
+The canary sends a synthetic Organization and End-User pair in the
+`X-AIHUB-*` headers. AI Writing accepts those headers only from a trusted AIHUB
+address, so a run from any other machine gets `403` and exits with code `2`.
+
 ## Recommended interval: every 6 hours
 
 **Rationale:**

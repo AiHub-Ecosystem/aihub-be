@@ -79,6 +79,64 @@ describe('Writing grading HTTP flow', () => {
   });
 
   it.each([
+    ['declared_id', 'learner_v1'],
+    ['signed_assertion', 'signed:learner_v1'],
+  ] as const)(
+    'sends the unchanged Organization ID, End-User ID, %s mode, and bearer token to AI Writing',
+    async (identityMode, identityHeader) => {
+      const imageUrl = `https://charts.customer.example/identity-${identityMode}.png`;
+      const previousQuota = harness.quotaCount;
+      harness.quotaCount = 0;
+      try {
+        harness.mockAgent
+          .get('https://ai-writing.test')
+          .intercept({
+            method: 'POST',
+            path: '/v1/grading-feedback-task1',
+            body: JSON.stringify({
+              question: task1Request.question,
+              topic: task1Request.topic,
+              essay: task1Request.essay,
+              url: imageUrl,
+            }),
+            headers: {
+              authorization: 'Bearer writing-token',
+              'x-aihub-organization-id': 'org_quota_replay',
+              'x-aihub-user-id': 'learner_v1',
+              'x-aihub-user-identity-mode': identityMode,
+            },
+          })
+          .reply(200, () => {
+            harness.task1DownstreamCalls += 1;
+            return rawFixture('grade-task1.response.json');
+          });
+
+        const before = harness.task1DownstreamCalls;
+        const response = await harness.app.inject({
+          method: 'POST',
+          url: '/v1/ielts/writing/task1/grade',
+          headers: {
+            'x-api-key': 'writing-v1-identity-key',
+            'x-user-identity': identityHeader,
+            'idempotency-key': `fixture-task1-identity-${identityMode}`,
+          },
+          payload: {
+            question: task1Request.question,
+            chart_type: task1Request.topic,
+            essay: task1Request.essay,
+            image_url: imageUrl,
+          },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(harness.task1DownstreamCalls).toBe(before + 1);
+      } finally {
+        harness.quotaCount = previousQuota;
+      }
+    },
+  );
+
+  it.each([
     ['http', 'http://charts.customer.example/chart.png'],
     ['file', 'file:///etc/passwd'],
     ['userinfo', 'https://user:pass@charts.customer.example/chart.png'],
