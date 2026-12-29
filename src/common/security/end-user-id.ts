@@ -8,9 +8,11 @@ import { AppError } from '@/common/errors/app-error';
  * header, or a downstream form field. It is compared exactly as sent: AIHUB
  * never case-folds or normalizes it (ADR-0053).
  */
-const END_USER_ID_MAX_LENGTH = 256;
+export const END_USER_ID_MAX_LENGTH = 256;
+/** Printable non-whitespace ASCII (0x21-0x7E), identical to `[\x21-\x7E]`. */
+export const END_USER_ID_PATTERN = '^[!-~]+$';
 
-const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
+const VISIBLE_ASCII = new RegExp(END_USER_ID_PATTERN);
 
 export function isEndUserId(value: unknown): value is string {
   return (

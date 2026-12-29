@@ -18,6 +18,8 @@ bun run cli end-user:erase --organization <org_id> --end-user <end_user_id> --re
 
 After reviewing it, repeat the same command without `--dry-run true`. `--reviewed true` is required, and the Organization must exist and be active. Starting the same active subject again returns the existing operation rather than creating a second one.
 
+Active Organization owners and admins can also start and read status through the Console-session routes `POST /v1/organizations/{organization_id}/end-user-erasures` and `GET /v1/organizations/{organization_id}/end-user-erasures/{operation_id}` (also served on `/v2`; refused on the Sandbox host, #2720). A new customer-started workflow writes an `organization.end_user_erasure_started` audit event containing only the `operation_id` (never the End-User ID or reference) alongside the Security journal entry. `resume` and `abandon` stay Operator-only.
+
 ## Status
 
 ```sh

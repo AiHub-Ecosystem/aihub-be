@@ -21,6 +21,7 @@ export const ORGANIZATION_AUDIT_ACTIONS = [
   'organization.terms_changed',
   'organization.writing_embed_origin_added',
   'organization.writing_embed_origin_removed',
+  'organization.end_user_erasure_started',
   'invitation.sent',
   'invitation.resent',
   'invitation.accepted',

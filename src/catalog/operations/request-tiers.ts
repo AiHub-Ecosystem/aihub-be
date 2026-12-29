@@ -63,6 +63,8 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'organizations.writingEmbedOrigins.list': 'critical',
   'organizations.writingEmbedOrigins.add': 'critical',
   'organizations.writingEmbedOrigins.remove': 'critical',
+  'organizations.endUserErasures.start': 'critical',
+  'organizations.endUserErasures.get': 'critical',
   'auth.register': 'critical',
   'auth.login': 'critical',
   'auth.mfa.enrollment': 'critical',

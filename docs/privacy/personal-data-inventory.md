@@ -221,8 +221,14 @@ and owner scope; their `session_id` and `exercise_index` are null. AIHUB
 retains the generated prompt and answer key until subject erasure, and the
 customer owns any learner-facing session identifier.
 
-Subject erasure runs as the durable Operator workflow in
-[end-user-erasure.md](../operations/end-user-erasure.md). It fences the exact
+Subject erasure runs as the durable workflow in
+[end-user-erasure.md](../operations/end-user-erasure.md), started either by an
+Operator command or by an active Organization owner or admin through the
+Console-session `POST`/`GET` routes (#2720); `resume` and `abandon` remain
+Operator-only. A customer-initiated start records an
+`organization.end_user_erasure_started` audit event with the acting User
+Account and `operation_id` only (no End-User ID or support reference). It
+fences the exact
 Organization and End-User ID, drains in-flight requests, erases subject-scoped
 idempotency records, and deletes Sandbox practice assignments in bounded
 batches after the Writing provider confirms for each upstream the subject

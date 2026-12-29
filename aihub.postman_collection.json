@@ -3106,6 +3106,199 @@
       }
     },
     {
+      "id": "cde56da3-9920-46d4-8644-b6adcc58ff35",
+      "name": "Start a customer End-User erasure workflow",
+      "request": {
+        "name": "Start a customer End-User erasure workflow",
+        "description": {
+          "content": "Active owners and admins of an active Organization can start erasure for one End-User ID sent in the request body, or receive the active operation already running for the same subject. Explicit acknowledgement of permanent deletion is required. The End-User ID is never placed in a URL, response, log, error, or Organization audit event. New requests for the fenced subject return 409 END_USER_ERASURE_IN_PROGRESS. Erasure cannot complete until AI Speaking has a deletion contract and the 30-day log retention window has elapsed. Refused on the Sandbox host.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "end-user-erasures"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose End-User erasure is managed."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"end_user_id\": \"<string>\",\n  \"reference\": \"<string>\",\n  \"acknowledge_permanent_deletion\": \"<boolean>\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "8010e68a-33f6-4af3-80ce-bf707e0fd683",
+      "name": "Read a customer End-User erasure workflow status",
+      "request": {
+        "name": "Read a customer End-User erasure workflow status",
+        "description": {
+          "content": "Active owners and admins of an active Organization can read the coarse workflow status and per-step states for one operation in their Organization. Another Organization operation reads as 404. Internal evidence, error codes, actor IDs, support references, and End-User IDs are never returned. Refused on the Sandbox host.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "end-user-erasures",
+            ":operation_id"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose End-User erasure is managed."
+            },
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "operation_id",
+              "description": "(Required) The erasure operation identifier."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
+      "id": "b09dd185-3cfd-48ea-823c-4c7f484423da",
+      "name": "Retrieve response headers",
+      "request": {
+        "name": "Retrieve response headers",
+        "description": {
+          "content": "Returns the same status and headers as GET without a response body.",
+          "type": "text/plain"
+        },
+        "url": {
+          "path": [
+            "v1",
+            "organizations",
+            ":organization_id",
+            "end-user-erasures",
+            ":operation_id"
+          ],
+          "host": ["{{baseUrl}}"],
+          "query": [],
+          "variable": [
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "organization_id",
+              "description": "(Required) The Organization whose End-User erasure is managed."
+            },
+            {
+              "disabled": false,
+              "type": "any",
+              "value": "<string>",
+              "key": "operation_id",
+              "description": "(Required) The erasure operation identifier."
+            }
+          ]
+        },
+        "header": [
+          {
+            "disabled": false,
+            "description": "Client-supplied trace id, echoed back in `meta.correlation_id`. Never used as the request's own identity — that is always AIHUB-generated as `meta.request_id`.",
+            "key": "X-Correlation-Id",
+            "value": "<string>"
+          }
+        ],
+        "method": "HEAD",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{bearerToken}}"
+            }
+          ]
+        }
+      },
+      "event": [],
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      }
+    },
+    {
       "id": "b403b4fa-2754-436d-af76-eeb7f1a4ef01",
       "name": "Change the signed-in account password",
       "request": {
@@ -6089,6 +6282,46 @@
             "header": [],
             "url": "{{baseUrl}}/v2/organizations/{organization_id}/writing-embed-origins",
             "description": "Compatible successor for organizations.writingEmbedOrigins.remove. The same handler serves /v1/organizations/{organization_id}/writing-embed-origins and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.endUserErasures.start (POST /v2/organizations/{organization_id}/end-user-erasures)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/end-user-erasures",
+            "description": "Compatible successor for organizations.endUserErasures.start. The same handler serves /v1/organizations/{organization_id}/end-user-erasures and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 202', function () { pm.response.to.have.status(202); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.endUserErasures.get (GET /v2/organizations/{organization_id}/end-user-erasures/{operation_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/end-user-erasures/{operation_id}",
+            "description": "Compatible successor for organizations.endUserErasures.get. The same handler serves /v1/organizations/{organization_id}/end-user-erasures/{operation_id} and this path."
           },
           "event": [
             {

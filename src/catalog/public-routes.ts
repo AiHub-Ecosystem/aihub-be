@@ -22,6 +22,7 @@ import {
   SANDBOX_PUBLIC_ROUTES,
 } from './public-routes/identity';
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './public-routes/organization-control';
+import { ORGANIZATION_END_USER_ERASURE_PUBLIC_ROUTES } from './public-routes/organization-end-user-erasures';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './public-routes/organization-members';
 import { ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES } from './public-routes/organization-writing-embed-origins';
 import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
@@ -178,6 +179,7 @@ const NON_DISPATCH_ROUTE_FAMILIES = {
   'organizations.control': ORGANIZATION_CONTROL_PUBLIC_ROUTES,
   'organizations.writingEmbedOrigins':
     ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES,
+  'organizations.endUserErasures': ORGANIZATION_END_USER_ERASURE_PUBLIC_ROUTES,
   auth: AUTH_PUBLIC_ROUTES,
   'me.profile': ME_PUBLIC_ROUTES,
   'auth.webSessions': WEB_SESSION_PUBLIC_ROUTES,
@@ -216,6 +218,7 @@ export const PUBLIC_ROUTES = {
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.members'],
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.control'],
   ...NON_DISPATCH_ROUTE_FAMILIES['organizations.writingEmbedOrigins'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['organizations.endUserErasures'],
   ...NON_DISPATCH_ROUTE_FAMILIES.auth,
   ...NON_DISPATCH_ROUTE_FAMILIES['me.profile'],
   ...NON_DISPATCH_ROUTE_FAMILIES['auth.webSessions'],
