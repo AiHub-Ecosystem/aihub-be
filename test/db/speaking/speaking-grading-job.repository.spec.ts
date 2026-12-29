@@ -532,14 +532,25 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await repository.create(job);
     await claimJobForWorker(job);
 
-    await expect(
-      workerRepository.succeed({
-        jobId: job.jobId,
-        result: RESULT,
-        completedAt: NOW,
-        meteringEvidence: meteringEvidenceForJob(job),
-      }),
-    ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+    await observerPool.query(
+      `ALTER TABLE speaking_v2_result_ownership
+         ADD CONSTRAINT test_refuse_ownership
+         CHECK (organization_id <> '${job.organizationId}') NOT VALID`,
+    );
+    try {
+      await expect(
+        workerRepository.succeed({
+          jobId: job.jobId,
+          result: RESULT,
+          completedAt: NOW,
+          meteringEvidence: meteringEvidenceForJob(job),
+        }),
+      ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+    } finally {
+      await observerPool.query(
+        'ALTER TABLE speaking_v2_result_ownership DROP CONSTRAINT test_refuse_ownership',
+      );
+    }
     await expect(
       repository.findOwned(owner(job), job.jobId),
     ).resolves.toMatchObject({ status: 'running' });
