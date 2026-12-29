@@ -62,8 +62,9 @@ module.exports = {
   // Bun's flat `node_modules` matches the plain package names.
   // @fastify/middie 9.4 also requires the ESM-only path-to-regexp 9 from its
   // own nested node_modules, so that package is compiled too.
+  // fast-check 5 and its pure-rand dependency also expose only ESM.
   transformIgnorePatterns: [
-    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|.pnpm/cookie|cookie/)',
+    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|\\.pnpm/fast-check|\\.pnpm/pure-rand|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|fast-check/|pure-rand/|.pnpm/cookie|cookie/)',
   ],
   collectCoverageFrom: ['<rootDir>/src/**/*.ts'],
   // Freeze today's measured coverage as the floor so a regression in the unit

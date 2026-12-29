@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert';
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -219,11 +220,10 @@ describe('public request schema fuzz (#626)', () => {
       await assertWithReproducer(
         property(generatedInputs, (candidate) => {
           const result = checkBoundary(schema, query, candidate);
-          expect(
+          deepStrictEqual(
             result.accepted
               ? [true, result.schemaValid, result.parseSucceeded]
               : [false, result.isAppError, result.code, result.noReflection],
-          ).toEqual(
             result.accepted
               ? [true, true, true]
               : [false, true, 'INVALID_REQUEST', true],

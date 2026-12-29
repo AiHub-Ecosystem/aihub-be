@@ -40,8 +40,9 @@ module.exports = {
   ],
   // Same reason as the unit lane: NestJS 12 is ESM only (ADR-0047), and
   // @fastify/middie 9.4 requires the ESM-only path-to-regexp 9.
+  // fast-check 5 and pure-rand need the same transform for model-based specs.
   transformIgnorePatterns: [
-    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|.pnpm/cookie|cookie/)',
+    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|\\.pnpm/fast-check|\\.pnpm/pure-rand|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|fast-check/|pure-rand/|.pnpm/cookie|cookie/)',
   ],
   testTimeout: 30_000,
   clearMocks: true,

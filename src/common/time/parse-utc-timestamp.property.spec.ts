@@ -16,8 +16,8 @@ const field = (min: number, max: number): fc.Arbitrary<number> =>
   fc.oneof(fc.integer({ min, max }), fc.integer({ min: 0, max: 99 }));
 
 describe('parseUtcTimestamp properties', () => {
-  it('round-trips every valid instant through toISOString', () => {
-    fc.assert(
+  it('round-trips every valid instant through toISOString', async () => {
+    await fc.assert(
       fc.property(instantArbitrary, (instant) => {
         expect(parseUtcTimestamp(instant.toISOString())?.getTime()).toBe(
           instant.getTime(),
@@ -27,8 +27,8 @@ describe('parseUtcTimestamp properties', () => {
     );
   });
 
-  it('reads a fraction of one to three digits as milliseconds, padded on the right', () => {
-    fc.assert(
+  it('reads a fraction of one to three digits as milliseconds, padded on the right', async () => {
+    await fc.assert(
       fc.property(
         instantArbitrary,
         fc.stringMatching(/^[0-9]{1,3}$/),
@@ -47,8 +47,8 @@ describe('parseUtcTimestamp properties', () => {
     );
   });
 
-  it('accepts a field combination exactly when it names a real instant, never rolling it forward', () => {
-    fc.assert(
+  it('accepts a field combination exactly when it names a real instant, never rolling it forward', async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           year: fc.integer({ min: 1000, max: 9999 }),
@@ -82,8 +82,8 @@ describe('parseUtcTimestamp properties', () => {
     );
   });
 
-  it('rejects a valid instant that does not end in Z', () => {
-    fc.assert(
+  it('rejects a valid instant that does not end in Z', async () => {
+    await fc.assert(
       fc.property(
         instantArbitrary,
         fc.constantFrom('', 'z', ' ', '+00:00', '-07:00', '+0000', '+07'),
@@ -97,8 +97,8 @@ describe('parseUtcTimestamp properties', () => {
     );
   });
 
-  it('returns only an instant whose rendering matches the input, for any string', () => {
-    fc.assert(
+  it('returns only an instant whose rendering matches the input, for any string', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (raw) => {
         const parsed = parseUtcTimestamp(raw);
 

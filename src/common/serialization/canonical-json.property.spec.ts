@@ -48,8 +48,8 @@ function withKeysReordered(value: unknown, shift: number): unknown {
 }
 
 describe('canonicalJson properties', () => {
-  it('serializes objects equal up to key order, at any depth, to identical bytes', () => {
-    fc.assert(
+  it('serializes objects equal up to key order, at any depth, to identical bytes', async () => {
+    await fc.assert(
       fc.property(jsonValueArbitrary, fc.nat(8), (value, shift) => {
         expect(canonicalJson(withKeysReordered(value, shift))).toBe(
           canonicalJson(value),
@@ -59,8 +59,8 @@ describe('canonicalJson properties', () => {
     );
   });
 
-  it('is idempotent: serializing the parsed output gives the same bytes', () => {
-    fc.assert(
+  it('is idempotent: serializing the parsed output gives the same bytes', async () => {
+    await fc.assert(
       fc.property(jsonValueArbitrary, (value) => {
         const once = canonicalJson(value);
         expect(canonicalJson(JSON.parse(once))).toBe(once);
@@ -69,8 +69,8 @@ describe('canonicalJson properties', () => {
     );
   });
 
-  it('keeps every generated key, including __proto__, constructor and prototype', () => {
-    fc.assert(
+  it('keeps every generated key, including __proto__, constructor and prototype', async () => {
+    await fc.assert(
       fc.property(jsonValueArbitrary, (value) => {
         const parsed: unknown = JSON.parse(canonicalJson(value));
         expect(isRecord(parsed) ? Object.keys(parsed).sort() : parsed).toEqual(
