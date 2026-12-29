@@ -1,27 +1,17 @@
 import { parseRetryAfter } from '@/common/http/retry-after';
+import { providerOrganizationId } from '@/downstream/writing/v3/writing-v3-organization-id';
 import type { WritingProviderAnswer } from '@/modules/privacy/public/end-user-erasure';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 const DEFAULT_RETRY_AFTER_MS = 60_000;
 const ERASURE_TIMEOUT_MS = 15_000;
 
-/**
- * D8: the one recorded Writing provider erasure call. It never logs or puts a
- * token or provider body into its outcome.
- */
-export async function eraseWritingSubject(
-  target: { readonly url: string; readonly token: string | undefined },
+async function eraseWritingOrganization(
+  target: { readonly url: string; readonly token: string },
   subject: ErasureSubject,
-  fetchImpl: typeof fetch = fetch,
+  organizationId: string,
+  fetchImpl: typeof fetch,
 ): Promise<WritingProviderAnswer> {
-  if (
-    target.url.trim().length === 0 ||
-    target.token === undefined ||
-    target.token.trim().length === 0
-  ) {
-    return { kind: 'action_required', errorCode: 'not_configured' };
-  }
-
   let response: Response;
   try {
     response = await fetchImpl(
@@ -30,7 +20,7 @@ export async function eraseWritingSubject(
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${target.token}`,
-          'X-AIHUB-Organization-Id': subject.organizationId,
+          'X-AIHUB-Organization-Id': organizationId,
           'X-AIHUB-User-Id': subject.endUserId,
         },
         signal: AbortSignal.timeout(ERASURE_TIMEOUT_MS),
@@ -61,4 +51,40 @@ export async function eraseWritingSubject(
         };
   }
   return { kind: 'action_required', errorCode: 'unexpected_status' };
+}
+
+/**
+ * D8: the recorded Writing provider erasure call. `/v2` grades are stored under
+ * the UUIDv5 of the Organization ID and everything else under `org_...`
+ * (ADR-0143 decision 13), so both are erased (#2707). It never logs or puts a
+ * token or provider body into its outcome.
+ */
+export async function eraseWritingSubject(
+  target: { readonly url: string; readonly token: string | undefined },
+  subject: ErasureSubject,
+  fetchImpl: typeof fetch = fetch,
+): Promise<WritingProviderAnswer> {
+  const { url, token } = target;
+  if (
+    url.trim().length === 0 ||
+    token === undefined ||
+    token.trim().length === 0
+  ) {
+    return { kind: 'action_required', errorCode: 'not_configured' };
+  }
+
+  const { organizationId } = subject;
+  const original = await eraseWritingOrganization(
+    { url, token },
+    subject,
+    organizationId,
+    fetchImpl,
+  );
+  if (original.kind !== 'completed') return original;
+  return eraseWritingOrganization(
+    { url, token },
+    subject,
+    providerOrganizationId(organizationId),
+    fetchImpl,
+  );
 }
