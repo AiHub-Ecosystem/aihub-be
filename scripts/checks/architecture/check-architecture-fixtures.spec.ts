@@ -132,6 +132,39 @@ afterAll(() => {
   }
 });
 
+describe('dependency-cruiser package exports', () => {
+  it('resolves an exports-only dependency and rejects its private subpath', () => {
+    const projectRoot = minimalWorkspaceRoot();
+    const fixtureRoot = mkdtempSync(
+      join(projectRoot, 'src', 'modules', 'identity', '.tmp-exports-'),
+    );
+    const probe = join(fixtureRoot, 'probe.spec.ts');
+    try {
+      writeFileSync(
+        probe,
+        "import { assert } from 'fast-check';\nvoid assert;\n",
+      );
+      const exported = spawnArchCheck(projectRoot);
+      expect(exported.stdout + exported.stderr).not.toContain(
+        'not-to-unresolvable',
+      );
+      expect(exported.status).toBe(0);
+
+      writeFileSync(
+        probe,
+        "import { assert } from 'fast-check/lib/fast-check.js';\nvoid assert;\n",
+      );
+      const privateSubpath = spawnArchCheck(projectRoot);
+      expect(privateSubpath.status).not.toBe(0);
+      expect(privateSubpath.stdout + privateSubpath.stderr).toContain(
+        'not-to-unresolvable',
+      );
+    } finally {
+      rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
 describe('dependency-cruiser cache policy', () => {
   it('rechecks imports when the rules file changes', () => {
     const projectRoot = minimalWorkspaceRoot();
