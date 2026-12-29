@@ -146,19 +146,21 @@ export async function matchesAudioExtension(
   );
 
   switch (extension) {
-    case 'wav':
+    case 'wav': {
+      const riffSize = readUint32Le(header, 4);
       return (
         hasAscii(header, 0, 'RIFF') &&
         hasAscii(header, 8, 'WAVE') &&
-        readUint32Le(header, 4) >= 36 &&
-        readUint32Le(header, 4) + 8 <= blob.size
+        (riffSize === 0 ||
+          riffSize === 0xffffffff ||
+          (riffSize >= 36 && riffSize + 8 <= blob.size))
       );
+    }
     case 'mp3':
       return isMp3(blob, header);
     case 'm4a':
       return (
         hasAscii(header, 4, 'ftyp') &&
-        hasAscii(header, 8, 'M4A ') &&
         readUint32Be(header, 0) >= 16 &&
         readUint32Be(header, 0) <= blob.size
       );
@@ -195,17 +197,22 @@ async function isMp3(blob: Blob, header: Uint8Array): Promise<boolean> {
       tagSize +
       (header[3] === 4 && ((header[5] ?? 0) & 0x10) !== 0 ? 10 : 0);
     if (frameOffset + 4 > blob.size) return false;
-    const frame =
-      frameOffset + 4 <= header.length
-        ? header.subarray(frameOffset, frameOffset + 4)
+    const windowEnd = Math.min(frameOffset + AUDIO_HEADER_BYTES, blob.size);
+    const window =
+      windowEnd <= header.length
+        ? header.subarray(frameOffset, windowEnd)
         : new Uint8Array(
-            await blob.slice(frameOffset, frameOffset + 4).arrayBuffer(),
+            await blob.slice(frameOffset, windowEnd).arrayBuffer(),
           );
-    return hasMpegFrameHeader(frame, 0);
+    return hasMpegFrame(window);
   }
 
-  for (let offset = 0; offset + 4 <= header.length; offset += 1) {
-    if (hasMpegFrameHeader(header, offset)) return true;
+  return hasMpegFrame(header);
+}
+
+function hasMpegFrame(bytes: Uint8Array): boolean {
+  for (let offset = 0; offset + 4 <= bytes.length; offset += 1) {
+    if (hasMpegFrameHeader(bytes, offset)) return true;
   }
   return false;
 }
