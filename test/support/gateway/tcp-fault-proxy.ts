@@ -24,6 +24,25 @@ import { type Server, type Socket, connect, createServer } from 'node:net';
 export type FaultMode = 'normal' | 'refuse' | 'slow' | 'hang';
 
 const MAX_HELD_BYTES_PER_PAIR = 1024 * 1024;
+const PORT_RANGE_START = 20_000;
+const PORT_RANGE_END = 32_000;
+const MAX_BIND_ATTEMPTS = 16;
+
+function pickPort(): number {
+  return (
+    PORT_RANGE_START +
+    Math.floor(Math.random() * (PORT_RANGE_END - PORT_RANGE_START + 1))
+  );
+}
+
+function isAddressInUse(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'EADDRINUSE'
+  );
+}
 
 interface QueuedChunk {
   readonly destination: Socket;
@@ -39,6 +58,13 @@ interface Pair {
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
+/**
+ * `listen()` chooses a random port below the default Linux, Windows, and macOS
+ * ephemeral ranges (20000-32000) so exiting `refuse` mode can rebind the same
+ * port without an outgoing socket taking it in between (#2714). Another
+ * listener that explicitly asks for that exact port can still claim it while
+ * the proxy is stopped.
+ */
 export class TcpFaultProxy {
   private readonly pairs = new Set<Pair>();
   private mode: FaultMode = 'normal';
@@ -52,8 +78,16 @@ export class TcpFaultProxy {
   ) {}
 
   async listen(): Promise<number> {
-    await this.bind(0);
-    return this.port;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.bind(pickPort());
+        return this.port;
+      } catch (error) {
+        if (!isAddressInUse(error) || attempt >= MAX_BIND_ATTEMPTS) {
+          throw error;
+        }
+      }
+    }
   }
 
   /** Client connections the proxy has seen close, for cancellation checks. */
