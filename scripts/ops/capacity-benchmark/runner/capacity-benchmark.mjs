@@ -27,6 +27,7 @@ import {
   parseDockerImageIdentity,
   parseDockerStats,
   pressureCpuHistogramBucketBounds,
+  readinessFailureCauses,
   summarizeGradedPathTimings,
   summarizeProcessPressureCpuHistogram,
   taggedMetricValues,
@@ -42,7 +43,7 @@ import { runIsolationProfile } from './capacity-isolation.mjs';
 /** @typedef {import('../support/capacity-benchmark-utils.mjs').PathPercentiles} PathPercentiles */
 /** @typedef {import('../support/capacity-benchmark-utils.mjs').PathTimings} PathTimings */
 /** @typedef {{count: number, requestsPerSecond: number, deadlineMs: number}} RouteGoodput */
-/** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles}} ProbeResult */
+/** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles, failuresByCause?: Record<string, number>}} ProbeResult */
 /** @typedef {{count: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, errorCount: number, acceptedLatencyMs: Percentiles, goodput?: RouteGoodput, goodputBySecond?: number[], timingsByPath?: Record<string, PathTimings>}} BenchmarkRoute */
 /** @typedef {{organizationId: string, route: string, count: number, errorCount: number, p99Ms: number | null}} BenchmarkOrganizationLatency */
 /** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, completedRateRps?: number, droppedIterations?: number, routes: Record<string, BenchmarkRoute>, organizations?: BenchmarkOrganizationLatency[], probes: {health: ProbeResult, readiness: ProbeResult}, processPressureEventLoopCpu?: ReturnType<typeof summarizeProcessPressureCpuHistogram>, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {minimumSamples?: number, status?: string, routes?: Record<string, {count?: number, status: string}>, paths?: Record<string, Record<string, {count?: number, status: string}>>}}} BenchmarkRun */
@@ -1606,6 +1607,20 @@ function probeSummary(metrics, name, expectedSamples) {
     failures:
       metricValue(metrics, `benchmark_probe_failures_${name}`, 'count') ?? 0,
     missedSamples: Math.max(0, expectedSamples - count),
+    ...(name === 'readiness'
+      ? {
+          failuresByCause: Object.fromEntries(
+            readinessFailureCauses.map((cause) => [
+              cause,
+              metricValue(
+                metrics,
+                `benchmark_readiness_failure_${cause}`,
+                'count',
+              ) ?? 0,
+            ]),
+          ),
+        }
+      : {}),
     latencyMs: {
       p50: finite(metrics[prefix]?.values?.med),
       p95: finite(metrics[prefix]?.values?.['p(95)']),

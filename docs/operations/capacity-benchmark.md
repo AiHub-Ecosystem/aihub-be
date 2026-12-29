@@ -112,6 +112,14 @@ than 20 stalls in any distribution means more data is needed. A successful
 collection does not approve a threshold or replace the final three-runner
 baseline and isolation checks.
 
+`run.probes.readiness.failuresByCause` splits failed probes into bounded
+`postgres`, `redis`, `both`, `unknown_503`, `other_http` and `transport` counts.
+Only the three known Postgres dependency names and `redis` are inspected;
+response bodies, database names and error details are not recorded. A dependency
+reported down does not by itself distinguish a server outage from a saturated
+application connection pool. Compare these counts with pool waiting and sign-in
+errors before changing readiness or capacity policy.
+
 The third arm drives eight Organizations against one Writing origin. Read
 `run.fairQueueDepthPeak`, `run.processRssPeakBytes` and `run.processHeapPeakBytes`
 together. These are sampled maxima at one-second intervals and can miss short

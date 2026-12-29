@@ -743,6 +743,63 @@ export function probeFailed(response) {
   );
 }
 
+export const readinessFailureCauses = [
+  'postgres',
+  'redis',
+  'both',
+  'unknown_503',
+  'other_http',
+  'transport',
+];
+
+/** @param {number} status @param {string} body */
+export function readinessFailureCause(status, body) {
+  if (status === 0) return 'transport';
+  if (status !== 503) return 'other_http';
+  /** @type {unknown} */
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return 'unknown_503';
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== 'object' ||
+    !('dependencies' in parsed)
+  ) {
+    return 'unknown_503';
+  }
+  const dependencies = parsed.dependencies;
+  if (
+    dependencies === null ||
+    typeof dependencies !== 'object' ||
+    Array.isArray(dependencies)
+  ) {
+    return 'unknown_503';
+  }
+  const states = Object.entries(dependencies);
+  const postgres = states.some(
+    ([name, state]) =>
+      state === 'down' &&
+      [
+        'runtime-postgres',
+        'control-plane-write-postgres',
+        'control-plane-read-postgres',
+      ].includes(name),
+  );
+  const redis = states.some(
+    ([name, state]) => name === 'redis' && state === 'down',
+  );
+  return postgres && redis
+    ? 'both'
+    : postgres
+      ? 'postgres'
+      : redis
+        ? 'redis'
+        : 'unknown_503';
+}
+
 /** @param {number} repetition @returns {{appCpuLimit: number, stubLatencyMs: number, workload: 'writing_task1' | 'auth_and_grading', rate: number, runDuration: string}} */
 export function calibrationArm(repetition) {
   if (repetition === 3) {

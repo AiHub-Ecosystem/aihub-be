@@ -35,6 +35,7 @@ import {
   parseProcessPressureCpuHistogramSample,
   pressureCpuHistogramThresholds,
   probeFailed,
+  readinessFailureCause,
   summarizeGradedPathTimings,
   summarizeProcessPressureCpuHistogram,
   summarizeRepetitions,
@@ -826,6 +827,46 @@ await test('health and readiness accept 2xx with an empty k6 error only', () => 
   assert.equal(probeFailed({ ...ok, status: 503 }), true);
   assert.equal(probeFailed({ ...ok, error_code: 1050 }), true);
   assert.equal(probeFailed({ ...ok, error: 'timeout' }), true);
+});
+
+await test('readiness failures expose only bounded dependency or transport categories', () => {
+  const cause = (/** @type {Record<string, string>} */ dependencies) =>
+    readinessFailureCause(503, JSON.stringify({ dependencies }));
+  assert.equal(cause({ 'runtime-postgres': 'down', redis: 'up' }), 'postgres');
+  assert.equal(cause({ redis: 'down' }), 'redis');
+  assert.equal(cause({ redis: 'down', 'runtime-postgres': 'down' }), 'both');
+  assert.equal(cause({ private: 'down' }), 'unknown_503');
+  assert.equal(cause({ 'control-plane-write-postgres': 'down' }), 'postgres');
+  assert.equal(cause({ 'control-plane-read-postgres': 'down' }), 'postgres');
+  for (const body of [
+    'null',
+    '[]',
+    '{}',
+    '{"dependencies":null}',
+    '{"dependencies":[]}',
+  ]) {
+    assert.equal(readinessFailureCause(503, body), 'unknown_503');
+  }
+  assert.equal(readinessFailureCause(503, 'bad response'), 'unknown_503');
+  assert.equal(readinessFailureCause(404, ''), 'other_http');
+  assert.equal(readinessFailureCause(0, ''), 'transport');
+});
+
+await test('readiness diagnosis reaches the k6 counters and artifact without logging bodies', () => {
+  const k6 = readFileSync(
+    new URL('./k6/capacity-benchmark-k6.js', import.meta.url),
+    'utf8',
+  );
+  const runner = readFileSync(
+    new URL('./runner/capacity-benchmark.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.ok(
+    k6.includes('readinessFailureCause(response.status, response.body)'),
+  );
+  assert.ok(k6.includes('readinessFailures[cause].add(1)'));
+  assert.ok(runner.includes('failuresByCause: Object.fromEntries('));
+  assert.ok(runner.includes('`benchmark_readiness_failure_${cause}`'));
 });
 
 await test('calibration isolates both CPU limits and a slow Writing waiter wave', () => {

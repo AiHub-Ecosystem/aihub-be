@@ -13,6 +13,8 @@ import {
   parseProcessPressureCpuHistogramSample,
   pressureCpuHistogramThresholds,
   probeFailed,
+  readinessFailureCause,
+  readinessFailureCauses,
   task1PayloadFromFixture,
 } from '../support/capacity-benchmark-utils.mjs';
 
@@ -74,6 +76,12 @@ const probeFailures = {
   health: new Counter('benchmark_probe_failures_health'),
   readiness: new Counter('benchmark_probe_failures_readiness'),
 };
+const readinessFailures = Object.fromEntries(
+  readinessFailureCauses.map((cause) => [
+    cause,
+    new Counter(`benchmark_readiness_failure_${cause}`),
+  ]),
+);
 /** @template {string} T @param {T[]} names @param {string} prefix @param {boolean} isTime @returns {Record<T, import('k6/metrics').Trend>} */
 function trends(names, prefix, isTime) {
   /** @type {Record<string, import('k6/metrics').Trend>} */
@@ -526,6 +534,10 @@ function recordProbe(name, url) {
   probeLatencies[name].add(response.timings.duration);
   if (probeFailed(response)) {
     probeFailures[name].add(1);
+    if (name === 'readiness') {
+      const cause = readinessFailureCause(response.status, response.body);
+      readinessFailures[cause].add(1);
+    }
   }
 }
 
