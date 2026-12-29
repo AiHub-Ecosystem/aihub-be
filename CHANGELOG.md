@@ -9,6 +9,18 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.43.0] - Unreleased
+
+### Added
+
+- Active Organization owners and admins can start the permanent erasure of one
+  End-User ID and follow its progress with
+  `POST /v2/organizations/{organization_id}/end-user-erasures` and
+  `GET /v2/organizations/{organization_id}/end-user-erasures/{operation_id}`.
+  While an erasure is open, new requests for that End-User receive
+  `409 END_USER_ERASURE_IN_PROGRESS`. Organization audit events gain the
+  `organization.end_user_erasure_started` action (#2720).
+
 ## [2.42.0] - Unreleased
 
 ### Added
@@ -115,6 +127,18 @@ out.
 ### Added
 
 - Optional `legal_acceptance` with `terms_of_service_version` and `privacy_policy_version` on registration, and `terms_of_service_version` on Self-serve Organization creation. Current-user responses expose `requires_acceptance`; `POST /me/legal-acceptances` records current versions. Mismatched versions return `409` (`LEGAL_ACCEPTANCE_REQUIRED`) (#737, ADR-0285).
+
+## [1.37.0] - Unreleased
+
+### Added
+
+- Active Organization owners and admins can start the permanent erasure of one
+  End-User ID and follow its progress with
+  `POST /v1/organizations/{organization_id}/end-user-erasures` and
+  `GET /v1/organizations/{organization_id}/end-user-erasures/{operation_id}`.
+  While an erasure is open, new requests for that End-User receive
+  `409 END_USER_ERASURE_IN_PROGRESS`. Organization audit events gain the
+  `organization.end_user_erasure_started` action (#2720).
 
 ## [1.35.0] - Unreleased
 
