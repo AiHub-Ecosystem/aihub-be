@@ -205,7 +205,7 @@
     "openapi-to-postmanv2": "^6.5.0",
     "postman-collection": "^5.3.1",
     "prettier": "^3.10.3",
-    "prisma": "7.10.1",
+    "prisma": "8.0.1",
     "prisma-kysely": "3.2.2",
     "squawk-cli": "2.77.0",
     "tsx": "^4.23.16",
