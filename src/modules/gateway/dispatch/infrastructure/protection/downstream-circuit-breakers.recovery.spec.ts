@@ -74,6 +74,8 @@ function requestContext(
     receivedAt: new Date(),
     deadlineMs,
     organizationId,
+    userId: 'student-1',
+    identityMode: 'declared_id',
     scopes: [],
   });
 }

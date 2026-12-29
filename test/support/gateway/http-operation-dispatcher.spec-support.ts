@@ -124,6 +124,8 @@ export function context(deadlineMs = 5_000, signal?: AbortSignal) {
     receivedAt: new Date(),
     deadlineMs,
     organizationId: 'org_test',
+    userId: 'student-1',
+    identityMode: 'declared_id',
     scopes: [],
     ...(signal === undefined ? {} : { signal }),
   });

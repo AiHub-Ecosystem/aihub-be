@@ -5,6 +5,7 @@ import type {
 } from '@/contracts/writing/grading';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
+import { requiredDownstreamIdentityHeaders } from '@/downstream/identity-headers';
 import { parseGradeResponse } from './grade-response.adapter';
 
 export const task2GradeAdapter: DownstreamAdapterFor<'writing.task2.grade'> = {
@@ -12,11 +13,10 @@ export const task2GradeAdapter: DownstreamAdapterFor<'writing.task2.grade'> = {
   downstream: 'ai-writing',
 
   buildRequest(input: GradeTask2Request, context): DownstreamRequest {
-    void context;
-
     return {
       method: 'POST',
       path: OPERATION_CATALOG['writing.task2.grade'].downstreamPath,
+      headers: requiredDownstreamIdentityHeaders(context),
       body: {
         question: input.question,
         topic: input.topic,
