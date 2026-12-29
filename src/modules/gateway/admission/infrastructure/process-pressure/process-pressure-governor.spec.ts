@@ -11,6 +11,7 @@ import {
 const THRESHOLDS: ProcessPressureThresholds = {
   eventLoopEnterMs: 200,
   eventLoopExitMs: 100,
+  eventLoopMinCpuCores: 0,
   heapEnterRatio: 0.9,
   heapExitRatio: 0.75,
   holdMs: 20_000,
@@ -59,12 +60,13 @@ describe('ProcessPressureGovernor', () => {
     'counts each start once and refuses: $refuses when count-only is $countOnly',
     ({ countOnly, refuses }) => {
       let eventLoopMs = 300;
+      let processCpuCores = 0.01;
       let now = 0;
       const published: boolean[] = [];
       const starts: string[] = [];
       const governor = new ProcessPressureGovernor(
-        () => ({ eventLoopMs, heapRatio: 0, processCpuCores: 0.01 }),
-        new ProcessPressurePolicy(THRESHOLDS),
+        () => ({ eventLoopMs, heapRatio: 0, processCpuCores }),
+        new ProcessPressurePolicy({ ...THRESHOLDS, eventLoopMinCpuCores: 0.5 }),
         (signal, active) => {
           if (signal === 'event_loop') published.push(active);
         },
@@ -78,6 +80,8 @@ describe('ProcessPressureGovernor', () => {
         governor.runPass();
       };
 
+      passAt(-1_000);
+      processCpuCores = 0.5;
       passAt(0);
       expect(starts).toEqual([]);
       passAt(1_000);
@@ -89,7 +93,7 @@ describe('ProcessPressureGovernor', () => {
       passAt(3_000);
       passAt(23_000);
       expect(governor.hasActiveSignal()).toBe(false);
-      expect(published).toEqual([false, true, true, true, false]);
+      expect(published).toEqual([false, false, true, true, true, false]);
 
       eventLoopMs = 300;
       passAt(24_000);
@@ -125,7 +129,7 @@ describe('ProcessPressureGovernor', () => {
     };
     const recordedCpu: number[] = [];
     const governor = createProcessPressureGovernor(
-      THRESHOLDS,
+      { ...THRESHOLDS, eventLoopMinCpuCores: 2 },
       1_000,
       true,
       () => monitor,
