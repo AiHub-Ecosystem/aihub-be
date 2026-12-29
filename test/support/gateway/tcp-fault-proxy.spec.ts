@@ -307,18 +307,12 @@ describe('TcpFaultProxy (#2331)', () => {
       { host: '127.0.0.1', port: target.port },
       SLOW_MS,
     );
-    const realRandom = Math.random;
-    const randomSpy = jest.spyOn(Math, 'random');
+    const takenPort = await occupant.listen();
+    // Steers only the first pick to the taken port (20000-32000, inclusive).
+    const randomSpy = jest
+      .spyOn(Math, 'random')
+      .mockReturnValueOnce((takenPort - 20_000 + 0.5) / 12_001);
     try {
-      randomSpy.mockReturnValue(0);
-      const takenPort = await occupant.listen();
-      expect(randomSpy).toHaveBeenCalled();
-
-      randomSpy.mockClear();
-      randomSpy
-        .mockImplementation(realRandom)
-        .mockReturnValueOnce(0)
-        .mockReturnValueOnce(0.5);
       proxy = new TcpFaultProxy(
         { host: '127.0.0.1', port: target.port },
         SLOW_MS,
