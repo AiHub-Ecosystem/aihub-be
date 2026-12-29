@@ -280,4 +280,101 @@ describe('production Compose Runtime tier declarations', () => {
       }),
     ).toThrow('no service loads runtime connections');
   });
+
+  it.each([
+    [
+      'app-sandbox',
+      'AIHUB_WRITING_PRIVACY_ERASURE_URL',
+      'https://writing.example.invalid',
+    ],
+    ['app-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_URL', ''],
+    [
+      'app-sandbox-slot-b',
+      'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+      '/run/secrets/aihub/writing-privacy-erasure-token',
+    ],
+    ['ops-evidence-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_URL', ''],
+    ['migrate-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE', ''],
+  ])('rejects Sandbox service %s setting %s (ADR-0244)', (name, key, value) => {
+    const compose = config();
+    const services = compose['services'] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const environment = services[name]?.['environment'] as Record<
+      string,
+      unknown
+    >;
+    environment[key] = value;
+
+    expect(() => validateRuntimeTierCompose(compose)).toThrow(
+      `${name} must not set ${key} (ADR-0244)`,
+    );
+  });
+
+  it.each([
+    [
+      'AIHUB_WRITING_PRIVACY_ERASURE_URL',
+      'https://writing.example.invalid',
+      '',
+    ],
+    ['AIHUB_WRITING_PRIVACY_ERASURE_URL', '', undefined],
+    [
+      'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+      '/run/secrets/aihub/writing-privacy-erasure-token',
+      undefined,
+    ],
+    [
+      'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+      undefined,
+      '/run/secrets/aihub/writing-privacy-erasure-token',
+    ],
+  ])(
+    'rejects Production slots that differ on %s',
+    (key, appValue, slotBValue) => {
+      const compose = config();
+      const services = compose['services'] as Record<
+        string,
+        Record<string, unknown>
+      >;
+      const appEnv = services['app']?.['environment'] as Record<
+        string,
+        unknown
+      >;
+      const slotBEnv = services['app-slot-b']?.['environment'] as Record<
+        string,
+        unknown
+      >;
+      if (appValue === undefined) delete appEnv[key];
+      else appEnv[key] = appValue;
+      if (slotBValue === undefined) delete slotBEnv[key];
+      else slotBEnv[key] = slotBValue;
+
+      expect(() => validateRuntimeTierCompose(compose)).toThrow(
+        `app and app-slot-b must agree on ${key}`,
+      );
+    },
+  );
+
+  it('accepts Production slots that agree on Writing erasure settings', () => {
+    const compose = config();
+    const services = compose['services'] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    for (const name of ['app', 'app-slot-b']) {
+      const environment = services[name]?.['environment'] as Record<
+        string,
+        unknown
+      >;
+      environment['AIHUB_WRITING_PRIVACY_ERASURE_URL'] =
+        'https://writing.example.invalid';
+      environment['AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE'] =
+        '/run/secrets/aihub/writing-privacy-erasure-token';
+    }
+
+    expect(validateRuntimeTierCompose(compose)).toEqual(
+      expect.arrayContaining(['app', 'app-slot-b']),
+    );
+  });
 });

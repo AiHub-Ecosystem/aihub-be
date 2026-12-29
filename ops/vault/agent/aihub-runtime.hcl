@@ -39,6 +39,21 @@ template {
   perms       = "0600"
 }
 
+# CD overwrites this HCL in place without recreating the Agent, so a new
+# source file would be missing from the mounts of an Agent that only restarts.
+template {
+  contents    = <<-EOH
+    {{- $environment := env "AIHUB_VAULT_ENVIRONMENT" -}}
+    {{- with secret (printf "secret/data/aihub/%s/ai-writing" $environment) -}}
+      {{- with .Data.data.privacy_erasure_token -}}
+        {{- . -}}
+      {{- end -}}
+    {{- end -}}
+  EOH
+  destination = "/run/secrets/aihub/writing-privacy-erasure-token"
+  perms       = "0600"
+}
+
 template {
   source      = "/etc/aihub/vault/auth-mfa-secrets.json.ctmpl"
   destination = "/run/secrets/aihub/auth-mfa-secrets.json"

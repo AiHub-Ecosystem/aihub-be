@@ -498,6 +498,38 @@ describe('Vault runtime realm provisioning (ADR-0244)', () => {
     expect(result.stderr).toContain('invalid schema: database.json');
     expect(kvPutPaths(result)).not.toContain('secret/aihub/sandbox/database');
   });
+
+  it.each(['development', 'staging', 'production'] as const)(
+    'accepts optional privacy_erasure_token in ai-writing.json for %s',
+    (environment) => {
+      const bundles: Record<string, unknown> = credentials();
+      bundles['ai-writing.json'] = {
+        token: 'fixture',
+        privacy_erasure_token: 'fixture-erasure',
+      };
+
+      const result = runProvision('success', false, environment, bundles);
+
+      expect(result.status).toBe(0);
+      expect(kvPutPaths(result)).toContain(
+        `secret/aihub/${environment}/ai-writing`,
+      );
+    },
+  );
+
+  it('refuses a Sandbox ai-writing bundle carrying privacy_erasure_token', () => {
+    const bundles = sandboxCredentials();
+    bundles['ai-writing.json'] = {
+      token: 'fixture',
+      privacy_erasure_token: 'fixture-erasure',
+    };
+
+    const result = runProvision('success', false, 'sandbox', bundles);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('invalid schema: ai-writing.json');
+    expect(kvPutPaths(result)).not.toContain('secret/aihub/sandbox/ai-writing');
+  });
 });
 
 /** A Production realm whose every value differs from the Sandbox fixtures. */

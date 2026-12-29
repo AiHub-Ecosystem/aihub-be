@@ -63,7 +63,17 @@ bun -e "import { providerOrganizationId } from './src/downstream/writing/v3/writ
 
 Any earlier manual deletion using only `org_...` needs a second pass with the derived UUID.
 
-Production use stays blocked until a captured Dev run is posted (ADR-0254): the Dev token must be delivered and the endpoint deployed on Production. Until then, provider deletion is manual by both Organization values and End-User ID.
+Vault Agent renders the optional `privacy_erasure_token` field of `secret/aihub/<environment>/ai-writing` to `/run/secrets/aihub/writing-privacy-erasure-token` (empty when absent). Compose passes `AIHUB_WRITING_PRIVACY_ERASURE_URL` to the two Production app slots only (`app` and `app-slot-b`), never to Sandbox, and sets `AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE` only when the URL is nonempty. To enable the step:
+
+1. Run a release that includes this wiring (the step stays `not_configured` while the URL is empty).
+2. Add `privacy_erasure_token` to `secret/aihub/production/ai-writing` with `vault kv patch`, never `put`, because `put` replaces the entire `ai-writing` record including the grading token.
+3. Recreate only `vault-agent` and confirm `/run/secrets/aihub/writing-privacy-erasure-token` is nonempty without printing it.
+4. After the owner's approval, set `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.production` and replace the Production slot.
+5. Run `end-user:erase-resume` for workflows whose `writing_provider` step is already `action_required`.
+
+To disable the step, clear `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.production` and replace the Production slot.
+
+The endpoint is deployed on Production and was proven there on 2026-12-29 with a synthetic learner (#2707). What remains is delivery of the credential and the owner's approval; until then, provider deletion is manual by both Organization values and End-User ID.
 
 ## Speaking, logs and backups
 
