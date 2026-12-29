@@ -68,12 +68,12 @@ Vault Agent renders the optional `privacy_erasure_token` field of `secret/aihub/
 1. Run a release that includes this wiring (the step stays `not_configured` while the URL is empty).
 2. Add `privacy_erasure_token` to `secret/aihub/production/ai-writing` with `vault kv patch`, never `put`, because `put` replaces the entire `ai-writing` record including the grading token.
 3. Recreate only `vault-agent` and confirm `/run/secrets/aihub/writing-privacy-erasure-token` is nonempty without printing it.
-4. After the owner's approval, set `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.production` and replace the Production slot.
+4. After the owner's approval, set `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.production`; it takes effect with the next release of a new revision. Re-running the CD run of the active revision skips the cutover, and a manual `blue-green-host.sh deploy` cannot pull the image outside a CD run (the host has no registry login, #366).
 5. Run `end-user:erase-resume` for workflows whose `writing_provider` step is already `action_required`.
 
-To disable the step, clear `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.production` and replace the Production slot.
+To disable the step, clear `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.production`; it takes effect with the next release of a new revision, because re-running the CD run of the active revision skips the cutover and a manual `blue-green-host.sh deploy` cannot pull the image outside a CD run (the host has no registry login, #366). To stop deletions without waiting for a release, remove the `privacy_erasure_token` field from the Production `ai-writing` record (`secret/aihub/production/ai-writing`) with a KV v2 merge patch setting that field to `null`; never use `put`, because `put` replaces the entire `ai-writing` record including the grading token. Within about five minutes, Vault Agent re-reads the secret and renders `/run/secrets/aihub/writing-privacy-erasure-token` empty, and the step reads that file on every provider call and answers `not_configured`.
 
-The endpoint is deployed on Production and was proven there on 2026-12-29 with a synthetic learner (#2707). What remains is delivery of the credential and the owner's approval; until then, provider deletion is manual by both Organization values and End-User ID.
+The endpoint is deployed on Production and was proven there on 2026-12-29 with a synthetic learner (#2707). The credential was delivered and the owner approved the enablement the same day (#2259). While the step is off, provider deletion is manual by both Organization values and End-User ID.
 
 ## Speaking, logs and backups
 

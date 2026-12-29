@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { type Server, type Socket, connect, createServer } from 'node:net';
 
 import { TcpFaultProxy } from './tcp-fault-proxy';
@@ -81,6 +82,26 @@ async function connectClient(port: number): Promise<Client> {
   socket.once('error', () => markClosed(true));
   await once(socket, 'connect');
   return { socket, received: () => chunks.join(''), closed };
+}
+
+function ephemeralRange(): readonly [number, number] {
+  if (process.platform !== 'linux') return [32_768, 65_535];
+  const [low, high] = readFileSync(
+    '/proc/sys/net/ipv4/ip_local_port_range',
+    'utf8',
+  )
+    .trim()
+    .split(/\s+/u)
+    .map(Number);
+  if (
+    low === undefined ||
+    high === undefined ||
+    !Number.isFinite(low) ||
+    !Number.isFinite(high)
+  ) {
+    throw new Error('Could not read Linux ephemeral port range');
+  }
+  return [low, high];
 }
 
 describe('TcpFaultProxy (#2331)', () => {
@@ -244,10 +265,14 @@ describe('TcpFaultProxy (#2331)', () => {
 
     const refused = connect(port, '127.0.0.1');
     const outcome = await Promise.race([
-      once(refused, 'error').then(() => 'error' as const),
+      once(refused, 'error').then(([error]: unknown[]) =>
+        typeof error === 'object' && error !== null && 'code' in error
+          ? error.code
+          : 'unknown',
+      ),
       delay(2_000).then(() => 'timeout' as const),
     ]);
-    expect(outcome).toBe('error');
+    expect(outcome).toBe('ECONNREFUSED');
     refused.destroy();
 
     await proxy?.setMode('normal');
@@ -257,5 +282,56 @@ describe('TcpFaultProxy (#2331)', () => {
       () => target?.received() === 'AB',
       'traffic flows after recovery',
     );
+  });
+
+  it('binds outside the system ephemeral range and keeps the same port after refuse', async () => {
+    const port = await setup();
+    const [low, high] = ephemeralRange();
+    expect(port < low || port > high).toBe(true);
+
+    await proxy?.setMode('refuse');
+    await proxy?.setMode('normal');
+
+    client = await connectClient(port);
+    expect(client.socket.remotePort).toBe(port);
+    client.socket.write('AB');
+    await waitFor(
+      () => target?.received() === 'AB',
+      'traffic flows on the same port after recovery',
+    );
+  });
+
+  it('retries with another port when the first chosen port is already in use', async () => {
+    target = await startTarget();
+    const occupant = new TcpFaultProxy(
+      { host: '127.0.0.1', port: target.port },
+      SLOW_MS,
+    );
+    const realRandom = Math.random;
+    const randomSpy = jest.spyOn(Math, 'random');
+    try {
+      randomSpy.mockReturnValue(0);
+      const takenPort = await occupant.listen();
+      expect(randomSpy).toHaveBeenCalled();
+
+      randomSpy.mockClear();
+      randomSpy
+        .mockImplementation(realRandom)
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0.5);
+      proxy = new TcpFaultProxy(
+        { host: '127.0.0.1', port: target.port },
+        SLOW_MS,
+      );
+      const port = await proxy.listen();
+
+      expect(randomSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(port).not.toBe(takenPort);
+      client = await connectClient(port);
+      expect(client.socket.remotePort).toBe(port);
+    } finally {
+      randomSpy.mockRestore();
+      await occupant.close();
+    }
   });
 });
