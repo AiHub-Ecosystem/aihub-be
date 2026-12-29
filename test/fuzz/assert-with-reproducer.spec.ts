@@ -15,6 +15,7 @@ const directory = resolve(process.cwd(), 'test/fuzz/failed-cases');
 const FIRST_FAILURE = 'assert-with-reproducer-first-failure.json';
 const REPLAY = 'assert-with-reproducer-replay.json';
 const PASSING = 'assert-with-reproducer-passing.json';
+const ASYNC_FAILURE = 'assert-with-reproducer-async-failure.json';
 
 type Artifact = { seed: number; path: string; counterexample: unknown[] };
 
@@ -35,7 +36,7 @@ const failing = property(
 
 describe('assertWithReproducer (#2326)', () => {
   afterAll(() => {
-    for (const file of [FIRST_FAILURE, REPLAY, PASSING]) {
+    for (const file of [FIRST_FAILURE, REPLAY, PASSING, ASYNC_FAILURE]) {
       rmSync(reproducerPath(file), { force: true });
     }
     try {
@@ -81,6 +82,23 @@ describe('assertWithReproducer (#2326)', () => {
       /Fuzz failure/,
     );
     expect(readArtifact(REPLAY)).toEqual(firstRewrite);
+  });
+
+  it('awaits an asynchronous predicate and preserves its failure cause', async () => {
+    rmSync(reproducerPath(ASYNC_FAILURE), { force: true });
+    const cause = new Error('asynchronous property failure');
+    const asynchronous = property(integer(), async () => {
+      await Promise.resolve();
+      throw cause;
+    });
+
+    await expect(
+      assertWithReproducer(asynchronous, 123, ASYNC_FAILURE),
+    ).rejects.toMatchObject({ cause });
+    expect(readArtifact(ASYNC_FAILURE)).toMatchObject({
+      seed: 123,
+      counterexample: [0],
+    });
   });
 
   it('creates no artifact for a passing property', async () => {

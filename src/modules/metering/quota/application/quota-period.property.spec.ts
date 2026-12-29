@@ -11,8 +11,8 @@ const instantArbitrary = fc.date({
 const MAX_MONTH_MS = 31 * 24 * 60 * 60 * 1000;
 
 describe('quotaPeriod properties', () => {
-  it('puts every instant inside a period that starts and ends on UTC month edges', () => {
-    fc.assert(
+  it('puts every instant inside a period that starts and ends on UTC month edges', async () => {
+    await fc.assert(
       fc.property(instantArbitrary, (now) => {
         const { start, end, retryAfterMs } = quotaPeriod(now);
 
@@ -33,8 +33,8 @@ describe('quotaPeriod properties', () => {
     );
   });
 
-  it('starts a new count at the first millisecond of the next month, and not before', () => {
-    fc.assert(
+  it('starts a new count at the first millisecond of the next month, and not before', async () => {
+    await fc.assert(
       fc.property(instantArbitrary, (now) => {
         const period = quotaPeriod(now);
 
@@ -49,8 +49,8 @@ describe('quotaPeriod properties', () => {
     );
   });
 
-  it('labels the month YYYY-MM and YYYYMM consistently, and parses the label back', () => {
-    fc.assert(
+  it('labels the month YYYY-MM and YYYYMM consistently, and parses the label back', async () => {
+    await fc.assert(
       fc.property(instantArbitrary, (now) => {
         const { key, monthNumber, year, monthIndex } = quotaPeriod(now);
 

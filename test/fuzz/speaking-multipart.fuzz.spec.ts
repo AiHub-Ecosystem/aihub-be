@@ -1,8 +1,8 @@
 import { Value } from '@sinclair/typebox/value';
 import {
   array,
-  asyncProperty,
   constantFrom,
+  property as createProperty,
   integer,
   oneof,
   string,
@@ -192,7 +192,7 @@ describe('Speaking multipart fuzz (#626)', () => {
   });
 
   it('returns schema-valid parsed requests or a documented AppError', async () => {
-    const property = asyncProperty(cases, async ([fields, file]) => {
+    const property = createProperty(cases, async ([fields, file]) => {
       let outcome:
         | { accepted: true; valid: boolean }
         | { accepted: false; allowedError: boolean; noReflection: boolean };
@@ -261,7 +261,7 @@ describe('Speaking multipart fuzz (#626)', () => {
   });
 
   it('validates v2 question multipart inputs and sanitizes rejections', async () => {
-    const property = asyncProperty(cases, async ([fields, file]) => {
+    const property = createProperty(cases, async ([fields, file]) => {
       let outcome: [boolean, boolean, boolean, boolean];
       try {
         const input =

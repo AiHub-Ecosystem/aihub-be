@@ -193,7 +193,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "ajv": "^8.20.0",
     "dependency-cruiser": "^18.9.1",
-    "fast-check": "^4.10.2",
+    "fast-check": "^5.0.1",
     "husky": "^9.1.7",
     "istanbul-lib-coverage": "3.2.2",
     "jest": "^29.7.0",

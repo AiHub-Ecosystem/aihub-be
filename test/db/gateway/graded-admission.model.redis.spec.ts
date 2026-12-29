@@ -249,7 +249,7 @@ describe('graded admission quota on a real Redis, model-based', () => {
     async () => {
       await expect(
         fc.assert(
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 1, max: 4 }),
             fc.array(commandArbitrary, { maxLength: 25 }),
             async (quota, commands) => {
@@ -298,7 +298,7 @@ describe('graded admission quota on a real Redis, model-based', () => {
     async () => {
       await expect(
         fc.assert(
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 1, max: 6 }),
             fc.integer({ min: 0, max: 8 }),
             fc.integer({ min: 1, max: 12 }),

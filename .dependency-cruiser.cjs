@@ -667,6 +667,9 @@ module.exports = {
       path: '(^|/)(dist|coverage)(/|$)',
     },
     enhancedResolveOptions: {
+      // Packages such as fast-check 5 expose only their public exports map.
+      exportsFields: ['exports'],
+      conditionNames: ['import', 'require', 'node', 'default', 'types'],
       extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'],
     },
   },

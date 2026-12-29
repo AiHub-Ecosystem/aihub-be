@@ -297,7 +297,7 @@ describe('IdempotencyService model-based properties', () => {
   it('agrees with the model over generated start, finish, crash, request and clock commands', async () => {
     await expect(
       fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(commandArbitrary, { maxLength: 25 }),
           async (commands) => {
             const harness = new Harness();

@@ -54,8 +54,8 @@ function reverseKeyOrder(value: unknown): unknown {
 }
 
 describe('idempotency fingerprint properties', () => {
-  it('gives semantically equal requests the same fingerprint', () => {
-    fc.assert(
+  it('gives semantically equal requests the same fingerprint', async () => {
+    await fc.assert(
       fc.property(inputArbitrary, (input) => {
         expect(
           createIdempotencyFingerprint({
@@ -68,8 +68,8 @@ describe('idempotency fingerprint properties', () => {
     );
   });
 
-  it('changes the fingerprint when the organization differs', () => {
-    fc.assert(
+  it('changes the fingerprint when the organization differs', async () => {
+    await fc.assert(
       fc.property(inputArbitrary, organizationArbitrary, (input, other) => {
         fc.pre(other !== input.organizationId);
         expect(
@@ -80,8 +80,8 @@ describe('idempotency fingerprint properties', () => {
     );
   });
 
-  it('changes the fingerprint when the operation differs', () => {
-    fc.assert(
+  it('changes the fingerprint when the operation differs', async () => {
+    await fc.assert(
       fc.property(inputArbitrary, operationArbitrary, (input, other) => {
         fc.pre(other !== input.operation);
         expect(
@@ -92,8 +92,8 @@ describe('idempotency fingerprint properties', () => {
     );
   });
 
-  it('changes the fingerprint between Production and Sandbox environments', () => {
-    fc.assert(
+  it('changes the fingerprint between Production and Sandbox environments', async () => {
+    await fc.assert(
       fc.property(inputArbitrary, environmentArbitrary, (input, other) => {
         fc.pre(other !== input.environment);
         expect(
@@ -104,8 +104,8 @@ describe('idempotency fingerprint properties', () => {
     );
   });
 
-  it('changes the fingerprint when the actor differs', () => {
-    fc.assert(
+  it('changes the fingerprint when the actor differs', async () => {
+    await fc.assert(
       fc.property(
         inputArbitrary,
         fc.string({ maxLength: 12 }),
@@ -120,8 +120,8 @@ describe('idempotency fingerprint properties', () => {
     );
   });
 
-  it('changes the fingerprint when the request body differs', () => {
-    fc.assert(
+  it('changes the fingerprint when the request body differs', async () => {
+    await fc.assert(
       fc.property(inputArbitrary, bodyArbitrary, (input, other) => {
         // An oracle independent of canonicalJson: Node's own deep equality.
         fc.pre(!isDeepStrictEqual(other, input.requestBody));

@@ -201,7 +201,7 @@ describe('quota counter model-based properties', () => {
   it('agrees with the model over generated usage, loss, reconciliation and clock commands', async () => {
     await expect(
       fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(commandArbitrary, { maxLength: 30 }),
           async (commands) => {
             const harness = new Harness();
