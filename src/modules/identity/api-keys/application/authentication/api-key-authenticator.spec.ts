@@ -111,7 +111,7 @@ describe('ApiKeyAuthenticator', () => {
       const credential = {
         hash: hashApiKey(VALID_KEY),
         environment: 'production' as const,
-        forceFresh: true,
+        forceFresh: true as const,
       };
       const result = await authenticator.authenticateByHash(credential).then(
         (authenticated) => ({

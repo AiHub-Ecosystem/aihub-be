@@ -198,14 +198,18 @@ function guardHarness(
   return { guard, request, sessions, authenticator, configs, fence, limiter };
 }
 
-const apiKeyGuard = {
-  canActivate(context: ExecutionContext) {
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    request.aihubAuth = key;
-    request.aihubApiKeyHash = session.apiKeyHash;
-    return true;
-  },
-};
+function apiKeyGuardFor(authenticatedKey: AuthenticatedApiKey, hash: string) {
+  return {
+    canActivate(context: ExecutionContext) {
+      const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+      request.aihubAuth = authenticatedKey;
+      request.aihubApiKeyHash = hash;
+      return true;
+    },
+  };
+}
+
+const apiKeyGuard = apiKeyGuardFor(key, session.apiKeyHash);
 
 const identityGuard = {
   canActivate(context: ExecutionContext) {
@@ -340,16 +344,10 @@ describe('Writing embed session route and guard', () => {
         return authenticatedKey;
       }),
     };
-    const productionApiKeyGuard = {
-      canActivate(context: ExecutionContext) {
-        const request = context
-          .switchToHttp()
-          .getRequest<AuthenticatedRequest>();
-        request.aihubAuth = productionKey;
-        request.aihubApiKeyHash = productionSession.apiKeyHash;
-        return true;
-      },
-    };
+    const productionApiKeyGuard = apiKeyGuardFor(
+      productionKey,
+      productionSession.apiKeyHash,
+    );
     const moduleRef = await Test.createTestingModule({
       controllers: [
         CreateWritingEmbedSessionController,

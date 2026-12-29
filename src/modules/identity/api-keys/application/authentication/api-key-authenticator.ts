@@ -52,6 +52,13 @@ export function effectiveScopes(record: ApiKeyRecord): readonly string[] {
   });
 }
 
+function shouldForceFresh(
+  environment: AihubEnvironment,
+  override: boolean | undefined,
+): boolean {
+  return override ?? environment === AIHUB_ENVIRONMENT.sandbox;
+}
+
 function unauthorized(): AppError {
   return new AppError({
     code: 'UNAUTHORIZED',
@@ -126,9 +133,10 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
 
     const hashHex = hashApiKey(credentials.value);
     // Sandbox defaults to fresh reads; Practice Content opts into its positive cache.
-    const forceFresh =
-      credentials.forceFresh ??
-      credentials.environment === AIHUB_ENVIRONMENT.sandbox;
+    const forceFresh = shouldForceFresh(
+      credentials.environment,
+      credentials.forceFresh,
+    );
     let record = forceFresh ? undefined : await this.getCachedRecord(hashHex);
 
     if (record === undefined) {
@@ -187,10 +195,9 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
   async authenticateByHash(input: {
     readonly hash: string;
     readonly environment: AihubEnvironment;
-    readonly forceFresh?: boolean;
+    readonly forceFresh?: true;
   }): Promise<AuthenticatedApiKey> {
-    const forceFresh =
-      input.forceFresh ?? input.environment === AIHUB_ENVIRONMENT.sandbox;
+    const forceFresh = shouldForceFresh(input.environment, input.forceFresh);
     let record = forceFresh
       ? undefined
       : await this.getCachedRecord(input.hash);
