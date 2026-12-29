@@ -8,6 +8,7 @@ import {
   SPEAKING_UPLOAD_CEILING,
 } from '@/modules/speaking/grading/application/speaking-upload-ceiling';
 import { aiSpeakingFixture } from '../../../../../test/support/fixtures/json-fixtures';
+import { speakingWavBytes } from '../../../../../test/support/speaking/audio-fixtures';
 import {
   SpeakingGradingHarness,
   expectError,
@@ -25,7 +26,7 @@ describe('Speaking grading HTTP flow', () => {
   async function gradeMultipart() {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
     return harness.app.inject({
       method: 'POST',
@@ -53,7 +54,7 @@ describe('Speaking grading HTTP flow', () => {
     try {
       const request = multipartPayload(
         { part: '1', question_id: 'p1_hometown' },
-        Buffer.alloc(200, 1),
+        speakingWavBytes(200),
       );
       const response = await harness.app.inject({
         method: 'POST',
@@ -89,7 +90,7 @@ describe('Speaking grading HTTP flow', () => {
     try {
       const request = multipartPayload(
         { part: '1', question_id: 'p1_hometown' },
-        Buffer.alloc(200, 1),
+        speakingWavBytes(200),
       );
       await expect(
         Promise.resolve(
@@ -114,7 +115,7 @@ describe('Speaking grading HTTP flow', () => {
 
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
     const response = await harness.app.inject({
       method: 'POST',
@@ -184,7 +185,7 @@ describe('Speaking grading HTTP flow', () => {
     };
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     try {
@@ -216,7 +217,7 @@ describe('Speaking grading HTTP flow', () => {
     };
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     try {

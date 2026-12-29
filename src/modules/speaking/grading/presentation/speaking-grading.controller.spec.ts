@@ -1,5 +1,9 @@
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { LOCAL_DEVELOPMENT_ORGANIZATION_ID } from '@/modules/identity/shared/presentation/user-identity/request-environment';
+import {
+  speakingMp3Bytes,
+  speakingWavBytes,
+} from '../../../../../test/support/speaking/audio-fixtures';
 import { speakingAsset } from '../../../../../test/support/speaking/speaking-grading-jobs.fixtures';
 import {
   SpeakingGradingHarness,
@@ -22,7 +26,7 @@ describe('Speaking grading HTTP flow', () => {
         prompt_text: 'Do you enjoy living in your hometown?',
         test_type: 'Practice',
       },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -65,8 +69,33 @@ describe('Speaking grading HTTP flow', () => {
     const audio = harness.outboundBody?.get('audio');
     const audioBytes =
       audio instanceof Blob ? Buffer.from(await audio.arrayBuffer()) : audio;
-    expect(audioBytes).toEqual(Buffer.alloc(200, 1));
+    expect(audioBytes).toEqual(speakingWavBytes(200));
     expect(response.payload).not.toContain('speaking-secret');
+  });
+
+  it.each([
+    ['malformed bytes', Buffer.alloc(200, 1)],
+    ['bytes from a different audio format', speakingMp3Bytes(200)],
+  ])('refuses %s before downstream dispatch', async (_label, audio) => {
+    harness.outboundBody = undefined;
+    const filename = 'caller-controlled-secret.wav';
+    const request = multipartPayload(
+      { part: '1', question_id: 'p1_hometown' },
+      audio,
+      { filename, contentType: 'audio/wav' },
+    );
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/v1/ielts/speaking/grading',
+      headers: { 'content-type': request.contentType },
+      payload: request.payload,
+    });
+
+    expect(response.statusCode).toBe(400);
+    expectError(response, 'INVALID_REQUEST');
+    expect(harness.outboundBody).toBeUndefined();
+    expect(response.payload).not.toContain(filename);
   });
 
   it('refuses a zero-quota Production Organization with PRODUCTION_ACCESS_REQUIRED and no provider call', async () => {
@@ -75,7 +104,7 @@ describe('Speaking grading HTTP flow', () => {
     harness.admissionConsume.mockClear();
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown', prompt_text: 'Hometown?' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -97,7 +126,7 @@ describe('Speaking grading HTTP flow', () => {
   it('applies the Practice default when test_type is omitted', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({

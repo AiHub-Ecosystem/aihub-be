@@ -1420,6 +1420,10 @@ The multipart request itself is capped at 26 MiB, so a full 25 MiB audio file
 fits together with its multipart framing. The 25 MiB file cap mirrors the AI
 Speaking service's own limit.
 
+AIHUB checks that the audio bytes match the filename extension on both
+multipart grading routes. The caller-supplied `Content-Type` is not proof of
+the file format.
+
 Use `X-User-Identity` for any supplied learner identity. AIHUB identifies
 the learner by the verified `sub` claim, a Declared User ID, or an ID it
 assigns at an eligible Production start. The response uses the common

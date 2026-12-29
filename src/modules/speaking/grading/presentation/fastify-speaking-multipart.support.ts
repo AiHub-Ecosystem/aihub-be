@@ -134,6 +134,171 @@ export function extensionOf(filename: string): string {
   return dot === -1 ? '' : filename.slice(dot + 1).toLowerCase();
 }
 
+const AUDIO_HEADER_BYTES = 4_100;
+
+// shortcut: checks container headers, not payload decodability; add a decoder if payload integrity becomes a requirement.
+export async function matchesAudioExtension(
+  extension: string,
+  blob: Blob,
+): Promise<boolean> {
+  const header = new Uint8Array(
+    await blob.slice(0, AUDIO_HEADER_BYTES).arrayBuffer(),
+  );
+
+  switch (extension) {
+    case 'wav':
+      return (
+        hasAscii(header, 0, 'RIFF') &&
+        hasAscii(header, 8, 'WAVE') &&
+        readUint32Le(header, 4) >= 36 &&
+        readUint32Le(header, 4) + 8 <= blob.size
+      );
+    case 'mp3':
+      return isMp3(blob, header);
+    case 'm4a':
+      return (
+        hasAscii(header, 4, 'ftyp') &&
+        hasAscii(header, 8, 'M4A ') &&
+        readUint32Be(header, 0) >= 16 &&
+        readUint32Be(header, 0) <= blob.size
+      );
+    case 'webm':
+      return (
+        hasBytes(header, 0, [0x1a, 0x45, 0xdf, 0xa3]) &&
+        findBytes(header, [0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d]) >= 0
+      );
+    case 'ogg':
+      return isOggAudio(header);
+    default:
+      return false;
+  }
+}
+
+async function isMp3(blob: Blob, header: Uint8Array): Promise<boolean> {
+  if (hasAscii(header, 0, 'ID3')) {
+    if (
+      header.length < 10 ||
+      header[3] === undefined ||
+      header[3] < 2 ||
+      header[3] > 4 ||
+      [6, 7, 8, 9].some((index) => ((header[index] ?? 0) & 0x80) !== 0)
+    ) {
+      return false;
+    }
+    const tagSize =
+      ((header[6] ?? 0) << 21) |
+      ((header[7] ?? 0) << 14) |
+      ((header[8] ?? 0) << 7) |
+      (header[9] ?? 0);
+    const frameOffset =
+      10 +
+      tagSize +
+      (header[3] === 4 && ((header[5] ?? 0) & 0x10) !== 0 ? 10 : 0);
+    if (frameOffset + 4 > blob.size) return false;
+    const frame =
+      frameOffset + 4 <= header.length
+        ? header.subarray(frameOffset, frameOffset + 4)
+        : new Uint8Array(
+            await blob.slice(frameOffset, frameOffset + 4).arrayBuffer(),
+          );
+    return hasMpegFrameHeader(frame, 0);
+  }
+
+  for (let offset = 0; offset + 4 <= header.length; offset += 1) {
+    if (hasMpegFrameHeader(header, offset)) return true;
+  }
+  return false;
+}
+
+function hasMpegFrameHeader(bytes: Uint8Array, offset: number): boolean {
+  if (offset + 4 > bytes.length || bytes[offset] !== 0xff) return false;
+  const second = bytes[offset + 1] ?? 0;
+  const third = bytes[offset + 2] ?? 0;
+  const version = (second >> 3) & 0x03;
+  const layer = (second >> 1) & 0x03;
+  const bitrate = (third >> 4) & 0x0f;
+  const sampleRate = (third >> 2) & 0x03;
+  return (
+    (second & 0xe0) === 0xe0 &&
+    version !== 1 &&
+    layer !== 0 &&
+    bitrate !== 0 &&
+    bitrate !== 15 &&
+    sampleRate !== 3
+  );
+}
+
+function isOggAudio(header: Uint8Array): boolean {
+  if (
+    header.length < 28 ||
+    !hasAscii(header, 0, 'OggS') ||
+    header[4] !== 0 ||
+    ((header[5] ?? 0) & 0x02) === 0
+  ) {
+    return false;
+  }
+
+  const segmentCount = header[26] ?? 0;
+  const packetOffset = 27 + segmentCount;
+  if (segmentCount === 0 || packetOffset + 8 > header.length) return false;
+
+  return (
+    hasAscii(header, packetOffset, 'OpusHead') ||
+    hasBytes(
+      header,
+      packetOffset,
+      [0x01, 0x76, 0x6f, 0x72, 0x62, 0x69, 0x73],
+    ) ||
+    hasBytes(header, packetOffset, [0x7f, 0x46, 0x4c, 0x41, 0x43]) ||
+    hasAscii(header, packetOffset, 'Speex  ')
+  );
+}
+
+function hasAscii(bytes: Uint8Array, offset: number, text: string): boolean {
+  if (offset < 0 || offset + text.length > bytes.length) return false;
+  for (let index = 0; index < text.length; index += 1) {
+    if (bytes[offset + index] !== text.charCodeAt(index)) return false;
+  }
+  return true;
+}
+
+function hasBytes(
+  bytes: Uint8Array,
+  offset: number,
+  expected: readonly number[],
+): boolean {
+  return (
+    offset >= 0 &&
+    offset + expected.length <= bytes.length &&
+    expected.every((byte, index) => bytes[offset + index] === byte)
+  );
+}
+
+function findBytes(bytes: Uint8Array, expected: readonly number[]): number {
+  for (let offset = 0; offset + expected.length <= bytes.length; offset += 1) {
+    if (hasBytes(bytes, offset, expected)) return offset;
+  }
+  return -1;
+}
+
+function readUint32Le(bytes: Uint8Array, offset: number): number {
+  return (
+    (bytes[offset] ?? 0) +
+    (bytes[offset + 1] ?? 0) * 0x100 +
+    (bytes[offset + 2] ?? 0) * 0x10000 +
+    (bytes[offset + 3] ?? 0) * 0x1000000
+  );
+}
+
+function readUint32Be(bytes: Uint8Array, offset: number): number {
+  return (
+    (bytes[offset] ?? 0) * 0x1000000 +
+    (bytes[offset + 1] ?? 0) * 0x10000 +
+    (bytes[offset + 2] ?? 0) * 0x100 +
+    (bytes[offset + 3] ?? 0)
+  );
+}
+
 export function isFileTooLarge(error: unknown): boolean {
   return isRecord(error) && error['code'] === 'FST_REQ_FILE_TOO_LARGE';
 }

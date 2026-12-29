@@ -18,6 +18,7 @@ import { overrideMockDownstreamHttpClient } from '../../../../../test/support/ga
 import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 import { overrideOpenEndUserErasureFence } from '../../../../../test/support/privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
+import { speakingWavBytes } from '../../../../../test/support/speaking/audio-fixtures';
 import { allowAllConcurrencyAndAdmission } from '../../../../../test/support/speaking/speaking-grading.controller.spec-support';
 
 const FIXTURE_URL = 'https://ai-speaking.test';
@@ -72,7 +73,7 @@ function multipartPayload(fields: Readonly<Record<string, string>>): {
       `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="answer.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
       'utf8',
     ),
-    Buffer.alloc(200, 1),
+    speakingWavBytes(200),
     Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
   );
   return {

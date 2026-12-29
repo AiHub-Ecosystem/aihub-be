@@ -1,4 +1,5 @@
 import { SPEAKING_V2_MAX_RESULT_IDS } from '@/contracts/speaking/v2/requests';
+import { speakingWavBytes } from '../../../../../test/support/speaking/audio-fixtures';
 
 import {
   FOREIGN_RESULT_ID,
@@ -134,7 +135,7 @@ describe('Speaking v2 HTTP flow', () => {
     harness.ownership.failWrites = true;
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
     const response = await harness.app.inject({
       method: 'POST',

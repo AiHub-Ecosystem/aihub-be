@@ -1,3 +1,7 @@
+import {
+  speakingMp3Bytes,
+  speakingWavBytes,
+} from '../../../../../test/support/speaking/audio-fixtures';
 import { currentSpeakingV2Fixture } from '../../../../../test/support/speaking/speaking-v2-fixtures';
 import {
   LOCAL_OWNER,
@@ -23,7 +27,7 @@ describe('Speaking v2 HTTP flow', () => {
         test_type: 'full_test',
         part_result_id: 'part-1',
       },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -80,7 +84,7 @@ describe('Speaking v2 HTTP flow', () => {
     };
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
     const grade = await harness.app.inject({
       method: 'POST',
@@ -116,28 +120,37 @@ describe('Speaking v2 HTTP flow', () => {
   });
 
   it.each([
-    ['a v1-only field', { transcript: 'text' }],
-    ['the v1 test_type spelling', { test_type: 'Practice' }],
-    ['a user_id field', { user_id: 'someone-else' }],
-  ])('refuses a question grade with %s', async (_label, extra) => {
-    const request = multipartPayload(
-      { part: '1', question_id: 'p1_hometown', ...extra },
-      Buffer.alloc(200, 1),
-    );
+    ['malformed bytes', Buffer.alloc(200, 1), {}],
+    ['bytes from a different audio format', speakingMp3Bytes(200), {}],
+    ['a v1-only field', speakingWavBytes(200), { transcript: 'text' }],
+    [
+      'the v1 test_type spelling',
+      speakingWavBytes(200),
+      { test_type: 'Practice' },
+    ],
+    ['a user_id field', speakingWavBytes(200), { user_id: 'someone-else' }],
+  ])(
+    'refuses a question grade with %s before downstream dispatch',
+    async (_label, audio, extra) => {
+      const request = multipartPayload(
+        { part: '1', question_id: 'p1_hometown', ...extra },
+        audio,
+      );
 
-    const response = await harness.app.inject({
-      method: 'POST',
-      url: '/v2/ielts/speaking/questions/grade',
-      headers: { 'content-type': request.contentType },
-      payload: request.payload,
-    });
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/speaking/questions/grade',
+        headers: { 'content-type': request.contentType },
+        payload: request.payload,
+      });
 
-    expect(response.statusCode).toBe(400);
-    expect(payloadJson(response)).toMatchObject({
-      error: { code: 'INVALID_REQUEST' },
-    });
-    expect(harness.outboundForm).toBeUndefined();
-  });
+      expect(response.statusCode).toBe(400);
+      expect(payloadJson(response)).toMatchObject({
+        error: { code: 'INVALID_REQUEST' },
+      });
+      expect(harness.outboundForm).toBeUndefined();
+    },
+  );
 
   it('aggregates a Part and converts test_type for the provider', async () => {
     const response = await harness.app.inject({

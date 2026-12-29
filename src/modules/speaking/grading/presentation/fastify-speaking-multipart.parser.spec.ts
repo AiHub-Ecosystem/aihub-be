@@ -6,8 +6,30 @@ import type {
   SpeakingMultipartSource,
 } from '@/modules/speaking/grading/application/speaking-multipart-parser.port';
 import { FastifySpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
+import {
+  speakingMp3Bytes,
+  speakingWavBytes,
+} from '../../../../../test/support/speaking/audio-fixtures';
 
-const AUDIO_BYTES = Buffer.alloc(1_024, 1);
+const AUDIO_BYTES = speakingWavBytes(1_024);
+const MP3_BYTES = speakingMp3Bytes(1_024);
+const M4A_BYTES = Buffer.alloc(1_024);
+M4A_BYTES.writeUInt32BE(M4A_BYTES.length, 0);
+M4A_BYTES.write('ftyp', 4, 'ascii');
+M4A_BYTES.write('M4A ', 8, 'ascii');
+M4A_BYTES.writeUInt32BE(0, 12);
+M4A_BYTES.write('M4A ', 16, 'ascii');
+const WEBM_BYTES = Buffer.alloc(1_024);
+Buffer.from(
+  '1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102',
+  'hex',
+).copy(WEBM_BYTES);
+const OGG_BYTES = Buffer.alloc(1_024);
+OGG_BYTES.write('OggS', 0, 'ascii');
+OGG_BYTES[5] = 0x02;
+OGG_BYTES[26] = 1;
+OGG_BYTES[27] = 7;
+OGG_BYTES.set([0x01, 0x76, 0x6f, 0x72, 0x62, 0x69, 0x73], 28);
 
 function audioPart(
   overrides: Partial<Omit<SpeakingMultipartFilePart, 'type' | 'bytes'>> & {
@@ -105,6 +127,33 @@ describe('FastifySpeakingMultipartParser accepted body', () => {
 
     expect(input.part).toBe(1);
   });
+
+  it.each([
+    ['wav', 'answer.wav', AUDIO_BYTES],
+    ['mp3', 'answer.mp3', MP3_BYTES],
+    ['m4a', 'answer.m4a', M4A_BYTES],
+    ['webm', 'answer.webm', WEBM_BYTES],
+    ['ogg', 'answer.ogg', OGG_BYTES],
+  ])(
+    'accepts %s bytes independent of the caller MIME value',
+    async (_label, filename, bytes) => {
+      const input = await parser().parse(
+        sourceOf([
+          fieldPart('part', '1'),
+          fieldPart('question_id', 'q_1'),
+          audioPart({
+            filename,
+            contentType: 'application/octet-stream',
+            bytes,
+          }),
+        ]),
+        neverAborted(),
+      );
+
+      expect(input.audio.filename).toBe(filename);
+      expect(input.audio.blob.size).toBe(bytes.length);
+    },
+  );
 });
 
 describe('FastifySpeakingMultipartParser rejection branches', () => {
@@ -228,7 +277,7 @@ describe('FastifySpeakingMultipartParser rejection branches', () => {
         sourceOf([
           fieldPart('part', '1'),
           fieldPart('question_id', 'q_1'),
-          audioPart({ bytes: Buffer.alloc(99, 1) }),
+          audioPart({ bytes: speakingWavBytes(99) }),
         ]),
         neverAborted(),
       ),
@@ -322,6 +371,21 @@ describe('FastifySpeakingMultipartParser rejection diagnostics (#2014)', () => {
 
   const validFields = [fieldPart('part', '1'), fieldPart('question_id', 'q_1')];
 
+  it('rejects malformed audio with a fixed diagnostic and no caller filename', async () => {
+    const filename = 'caller-controlled-secret.wav';
+    const rejection = await rejectionOf(
+      [...validFields, audioPart({ filename, bytes: Buffer.alloc(1_024, 1) })],
+      { authenticated: true },
+    );
+
+    expect(rejection['code']).toBe('INVALID_REQUEST');
+    expect(rejection['diagnostic']).toBe('multipart:audio-content');
+    expect(rejection['details']).toEqual({
+      '/audio': 'Audio content does not match its file extension',
+    });
+    expect(JSON.stringify(rejection)).not.toContain(filename);
+  });
+
   it.each([
     [
       'an unknown field',
@@ -368,9 +432,17 @@ describe('FastifySpeakingMultipartParser rejection diagnostics (#2014)', () => {
       [...validFields, audioPart({ filename: 'answer.flac' })],
     ],
     [
+      'audio bytes that disagree with the extension',
+      'multipart:audio-content',
+      [
+        ...validFields,
+        audioPart({ filename: 'caller-supplied.wav', bytes: MP3_BYTES }),
+      ],
+    ],
+    [
       'audio below the minimum',
       'multipart:audio-too-small',
-      [...validFields, audioPart({ bytes: Buffer.alloc(99, 1) })],
+      [...validFields, audioPart({ bytes: speakingWavBytes(99) })],
     ],
     ['a missing audio file', 'multipart:audio-missing', validFields],
   ])('names %s with its own token', async (_label, token, parts) => {

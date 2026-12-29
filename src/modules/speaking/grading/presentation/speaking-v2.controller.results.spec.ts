@@ -1,4 +1,5 @@
 import { SpeakingV2WorkflowEngine } from '@/modules/speaking/grading/application/speaking-v2-workflow-engine';
+import { speakingWavBytes } from '../../../../../test/support/speaking/audio-fixtures';
 import {
   FOREIGN_RESULT_ID,
   SpeakingV2Harness,
@@ -109,7 +110,7 @@ describe('Speaking v2 HTTP flow', () => {
     const execute = jest.spyOn(workflow, 'execute');
     const multipart = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const question = await harness.app.inject({

@@ -21,6 +21,7 @@ import {
   extensionOf,
   frameworkToken,
   isFileTooLarge,
+  matchesAudioExtension,
   parseFields,
   parseQuestionFieldsV2,
   payloadTooLarge,
@@ -89,6 +90,17 @@ export class FastifySpeakingMultipartParser
           }
 
           const blob = await readAudio(part, signal);
+          const extension = extensionOf(part.filename);
+          if (!(await matchesAudioExtension(extension, blob))) {
+            throw reject(
+              'multipart:audio-content',
+              {
+                '/audio': 'Audio content does not match its file extension',
+              },
+              'Audio content does not match its file extension',
+            );
+          }
+
           audio = {
             blob,
             filename: part.filename,

@@ -11,6 +11,7 @@ import {
   SPEAKING_UPLOAD_CEILING,
 } from '@/modules/speaking/grading/application/speaking-upload-ceiling';
 import { aiSpeakingFixture } from '../../../../../test/support/fixtures/json-fixtures';
+import { speakingWavBytes } from '../../../../../test/support/speaking/audio-fixtures';
 import {
   SpeakingGradingHarness,
   expectError,
@@ -40,7 +41,7 @@ describe('Speaking grading HTTP flow', () => {
 
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
     const response = await harness.app.inject({
       method: 'POST',
@@ -65,7 +66,7 @@ describe('Speaking grading HTTP flow', () => {
         question_id: 'p1_hometown',
         test_type: 'Exam',
       },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -87,7 +88,7 @@ describe('Speaking grading HTTP flow', () => {
         part: '1',
         question_id: 'p1_hometown',
       },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -108,7 +109,7 @@ describe('Speaking grading HTTP flow', () => {
         question_id: 'p1_hometown',
         part_result_id: 'v2-only',
       },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -132,7 +133,7 @@ describe('Speaking grading HTTP flow', () => {
   it('rejects missing required grading metadata before downstream dispatch', async () => {
     const request = multipartPayload(
       { question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -149,7 +150,7 @@ describe('Speaking grading HTTP flow', () => {
   it('rejects unsupported audio formats at the public boundary', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
       { filename: 'answer.txt', contentType: 'text/plain' },
     );
 
@@ -167,7 +168,7 @@ describe('Speaking grading HTTP flow', () => {
   it('rejects a declared body beyond the 26 MB operation limit', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
 
     const response = await harness.app.inject({
@@ -189,7 +190,7 @@ describe('Speaking grading HTTP flow', () => {
   it('rejects an uploaded audio file beyond the 25 MB audio limit', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(SPEAKING_AUDIO_MAX_BYTES + 1, 1),
+      speakingWavBytes(SPEAKING_AUDIO_MAX_BYTES + 1),
     );
 
     const response = await harness.app.inject({
@@ -206,7 +207,7 @@ describe('Speaking grading HTTP flow', () => {
   it('accepts a full-size 25 MB audio file within the 26 MB wire ceiling', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(SPEAKING_AUDIO_MAX_BYTES, 1),
+      speakingWavBytes(SPEAKING_AUDIO_MAX_BYTES),
     );
 
     const response = await harness.app.inject({
@@ -222,7 +223,7 @@ describe('Speaking grading HTTP flow', () => {
   it('accepts multipart audio above the global JSON body ceiling', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(2 * 1024 * 1024, 1),
+      speakingWavBytes(2 * 1024 * 1024),
     );
 
     const response = await harness.app.inject({
@@ -246,7 +247,7 @@ describe('Speaking grading HTTP flow', () => {
     );
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },
-      Buffer.alloc(200, 1),
+      speakingWavBytes(200),
     );
     harness.outboundBody = undefined;
 
