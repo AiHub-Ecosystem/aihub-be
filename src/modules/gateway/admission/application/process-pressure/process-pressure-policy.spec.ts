@@ -111,6 +111,12 @@ describe('ProcessPressurePolicy', () => {
       event_loop: true,
       heap: false,
     });
+    expect(
+      subject.observe(sample(150, 0.5), 1_000 + THRESHOLDS.holdMs),
+    ).toEqual({
+      event_loop: true,
+      heap: false,
+    });
   });
 
   it('recovers only after the hold period below the exit threshold', () => {
@@ -177,5 +183,11 @@ describe('ProcessPressurePolicy', () => {
       event_loop: true,
       heap: true,
     });
+    expect(
+      subject.observe(
+        sample(Number.NaN, Number.NaN),
+        1_000 + THRESHOLDS.holdMs,
+      ),
+    ).toEqual({ event_loop: true, heap: true });
   });
 });

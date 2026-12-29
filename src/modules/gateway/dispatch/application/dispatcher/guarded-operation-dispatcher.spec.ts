@@ -97,26 +97,24 @@ describe('GuardedOperationDispatcher', () => {
     expect(outcomes).toEqual(['not_dispatched']);
   });
 
-  it('hands the transport the remaining deadline and a signal', async () => {
-    const { dispatcher, transport } = fixture();
+  it('hands the transport the remaining deadline and reports it to the observer', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-29T00:00:00.000Z'));
+      const { dispatcher, transport, deadlineMsRemaining } = fixture();
 
-    await dispatcher.dispatch('writing.task1.grade', input, context());
+      await dispatcher.dispatch('writing.task1.grade', input, context());
 
-    const [call] = transport.calls;
-    expect(call?.deadlineMs).toBeGreaterThan(0);
-    expect(call?.deadlineMs).toBeLessThanOrEqual(5_000);
-    expect(call?.signal.aborted).toBe(false);
-  });
-
-  it('reports the remaining deadline to the observer before the call', async () => {
-    const { dispatcher, deadlineMsRemaining } = fixture();
-
-    await dispatcher.dispatch('writing.task1.grade', input, context());
-
-    expect(deadlineMsRemaining).toHaveBeenCalledWith(
-      'writing.task1.grade',
-      expect.any(Number),
-    );
+      const [call] = transport.calls;
+      expect(call?.deadlineMs).toBe(5_000);
+      expect(call?.signal.aborted).toBe(false);
+      expect(deadlineMsRemaining).toHaveBeenCalledWith(
+        'writing.task1.grade',
+        call?.deadlineMs,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('reports a call cancelled by the deadline to the observer', async () => {
