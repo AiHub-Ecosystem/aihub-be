@@ -237,6 +237,7 @@ async function within<T>(
     timer = setTimeout(fail, ms); // real-timer-ok: bounds a wall-clock background completion so the caller's cleanup still runs
   });
   try {
+    // real-timer-ok: the race ends at the bound above if the promise never settles
     return await Promise.race([promise, expired]);
   } finally {
     clearTimeout(timer);
