@@ -1118,14 +1118,61 @@ clear_pending() {
   rm -f "$PENDING_FILE" "$PENDING_FILE.tmp"
 }
 
+record_rollback_attempt() {
+  local result="$1" code="$2" finished=- elapsed=-
+  local from="${rollback_record_from:-unknown}" to="${rollback_record_to:-unknown}"
+  [[ "$from" =~ ^[a-f0-9]{40}$ || "$from" == disabled ]] || from=unknown
+  [[ "$to" =~ ^[a-f0-9]{40}$ || "$to" == disabled ]] || to=unknown
+  if [[ "$result" != started ]]; then
+    finished="$(date -u +%FT%TZ)" || finished=unknown
+    elapsed=$((SECONDS - rollback_record_seconds))
+    if ((elapsed < 0)); then elapsed=0; fi
+  fi
+  # Evidence failure must not prevent an incident rollback or mask its status.
+  if ! { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$rollback_record_id" "$rollback_record_started" "$finished" "$elapsed" \
+    "$rollback_record_mode" "$rollback_record_tier" "$from" "$to" "$result" "$code" \
+    >>"$STATE_DIR/rollback-attempts.tsv" && chmod 600 "$STATE_DIR/rollback-attempts.tsv"; }; then
+    printf 'warning: could not record rollback evidence; recovery checks are unchanged\n' >&2
+  fi
+}
+
+start_rollback_record() {
+  finish_rollback_record failed 1
+  rollback_record_pid="$BASHPID"
+  rollback_record_sequence=$((${rollback_record_sequence:-0} + 1))
+  rollback_record_started="$(date -u +%FT%TZ)" || rollback_record_started=unknown
+  rollback_record_seconds=$SECONDS
+  rollback_record_id="$rollback_record_started-$BASHPID-$rollback_record_sequence"
+  rollback_record_mode="$1"
+  rollback_record_tier="$2"
+  rollback_record_from="$3"
+  rollback_record_to="$4"
+  record_rollback_attempt started -
+}
+
+finish_rollback_record() {
+  [[ -n "${rollback_record_id:-}" && "${rollback_record_pid:-}" == "$BASHPID" ]] || return 0
+  local result="$1" code="$2"
+  if [[ "$result" == failed && "$code" == 0 ]]; then code=1; fi
+  record_rollback_attempt "$result" "$code"
+  rollback_record_id=
+}
+
+install_rollback_recording() {
+  trap 'finish_rollback_record failed "$?"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
 # The eighth column is the image digest reference the release ran, so a later
 # rollback pulls that digest instead of a tag (#366). Rows written before it
 # existed have seven columns.
 record_release() {
   local operation="$1" tier="$2" old_slot="$3" old_sha="$4" new_slot="$5" new_sha="$6" image="${7:-}"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$(date -u +%FT%TZ)" "$operation" "$tier" "$old_slot" "$old_sha" "$new_slot" "$new_sha" "$image" >>"$HISTORY_FILE"
-  chmod 600 "$HISTORY_FILE"
+    "$(date -u +%FT%TZ)" "$operation" "$tier" "$old_slot" "$old_sha" "$new_slot" "$new_sha" "$image" >>"$HISTORY_FILE" || return 1
+  chmod 600 "$HISTORY_FILE" || return 1
   rm -f "$STATE_DIR/route-probe-$tier" || return 1
   if [[ -e "$STATE_DIR/route-withdrawn-$tier" ]] && ! route_withdrawn "$tier" "$new_slot"; then
     rm "$STATE_DIR/route-withdrawn-$tier" || return 1
@@ -1439,11 +1486,15 @@ drain_old_slot() {
 
 rollback_current_tier() {
   local tier="$1" old_slot="$2" new_slot="$3" old_sha="$4" old_service new_service old_id new_id api_slot sandbox_slot
+  local mode=automatic
+  [[ "${COMMAND:-}" != rehearse ]] || mode=rehearsal
+  start_rollback_record "$mode" "$tier" unknown "$old_sha"
   # The tier returns to the policy its old release kept; the other tier keeps
   # its live one, because apply_slots leaves a tier with no override alone.
   set_rollback_nginx_override "$tier" "$old_sha" || return 1
   old_service="$(service_for_slot "$tier" "$old_slot")"
   new_service="$(service_for_slot "$tier" "$new_slot")"
+  rollback_record_from="$(container_revision "$(container_id "$new_service")")" || rollback_record_from=unknown
   api_slot="$(active_slot production "$API_CONFIG")"
   sandbox_slot=a
   if [[ "$sandbox_routed" == true ]]; then
@@ -1483,6 +1534,7 @@ rollback_current_tier() {
   record_release rollback "$tier" "$new_slot" "$(container_revision "$(container_id "$new_service")")" \
     "$old_slot" "$(container_revision "$(container_id "$old_service")")" || return 1
   clear_pending || return 1
+  finish_rollback_record success 0
   printf '%s rollback confirmed\n' "$tier"
 }
 
@@ -1506,6 +1558,10 @@ deploy_tier() {
   fi
   old_sha="$(container_revision "$old_id")"
   rate_transition="$(rate_transition_required "$tier" "$old_id" "$AIHUB_IMAGE")" || return 1
+  if [[ "$inject_failure" == true && "$rate_transition" == true ]]; then
+    printf 'rollback rehearsal requires matching rate-counter formats; use the reviewed maintenance procedure for a transition\n' >&2
+    return 1
+  fi
   # Before anything changes: the policy the old release serves with is kept, so a
   # rollback has a known-good one to return to even if no earlier deploy kept it.
   if ! retain_live_nginx "$tier" "$old_sha"; then
@@ -1610,7 +1666,11 @@ deploy_tier() {
 }
 
 cleanup_sandbox_bootstrap() {
-  local api_slot="$1" service="$2"
+  local api_slot="$1" service="$2" recovering="$sandbox_routed"
+  if [[ "$recovering" == true ]]; then
+    start_rollback_record automatic sandbox unknown disabled
+    rollback_record_from="$(container_revision "$(container_id "$service")")" || rollback_record_from=unknown
+  fi
   if ! apply_slots "$api_slot" a false; then
     if ! load_sandbox_route_state || [[ "$sandbox_routed" == true ]]; then
       printf 'Sandbox bootstrap route could not be removed; preserve its container for operator repair\n' >&2
@@ -1619,7 +1679,12 @@ cleanup_sandbox_bootstrap() {
   fi
   sandbox_routed=false
   "${compose[@]}" stop "$service" || return 1
-  clear_pending
+  if [[ "$recovering" == true ]] && ! probe_window 10 "" rollback-bootstrap-sandbox; then
+    printf 'Sandbox bootstrap rollback health could not be confirmed; keep pending state for operator repair\n' >&2
+    return 1
+  fi
+  clear_pending || return 1
+  if [[ "$recovering" == true ]]; then finish_rollback_record success 0; fi
 }
 
 bootstrap_sandbox() {
@@ -2044,8 +2109,9 @@ rollback_sandbox_to_disabled() {
   fi
   disable_sandbox_config || return 1
   assert_container_count 1 || return 1
-  record_release rollback sandbox "$slot" "$sha" disabled disabled
-  clear_pending
+  record_release rollback sandbox "$slot" "$sha" disabled disabled || return 1
+  clear_pending || return 1
+  finish_rollback_record success 0
   printf 'Sandbox disabled rollback confirmed\n'
 }
 
@@ -2055,6 +2121,9 @@ rollback() {
     printf 'rollback tier must be production or sandbox\n' >&2
     return 1
   }
+  local mode=automatic
+  [[ "${COMMAND:-rollback}" != rollback ]] || mode=manual
+  start_rollback_record "$mode" "$tier" unknown unknown
   [[ "$tier" != sandbox || "$sandbox_enabled" == true ]] || {
     printf 'Sandbox is not enabled\n' >&2
     return 1
@@ -2066,6 +2135,8 @@ rollback() {
   check_vault_agent
   [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
   IFS=$'\t' read -r _ _ _ old_slot old_sha new_slot new_sha _image <<<"$line"
+  rollback_record_from="$new_sha"
+  rollback_record_to="$old_sha"
   if [[ "$tier" == sandbox && "$old_slot" == disabled ]]; then
     rollback_routes_confirmed=false
     rollback_sandbox_to_disabled "$new_slot" "$new_sha"
@@ -2114,8 +2185,9 @@ rollback() {
   if [[ "$rate_transition" == true ]]; then
     rollback_routes_confirmed=false
     write_image_env "$AIHUB_IMAGE"
-    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha"
-    return $?
+    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha" || return $?
+    finish_rollback_record success 0
+    return 0
   fi
   write_image_env "$AIHUB_IMAGE"
   active_sandbox="$current_sandbox"
@@ -2221,9 +2293,10 @@ rollback() {
     fi
     return 1
   fi
-  record_release rollback "$tier" "$new_slot" "$(container_revision "$active_id")" "$old_slot" "$old_sha" "$AIHUB_IMAGE"
-  clear_pending
+  record_release rollback "$tier" "$new_slot" "$(container_revision "$active_id")" "$old_slot" "$old_sha" "$AIHUB_IMAGE" || return 1
+  clear_pending || return 1
   capture_resources "rollback-confirmed-${tier}" || true
+  finish_rollback_record success 0
   printf '%s rolled back to %s\n' "$tier" "$old_sha"
 }
 
@@ -2273,6 +2346,8 @@ status() {
     fi
   done
 }
+
+install_rollback_recording
 
 case "$COMMAND" in
   withdraw | restore | reconcile)
