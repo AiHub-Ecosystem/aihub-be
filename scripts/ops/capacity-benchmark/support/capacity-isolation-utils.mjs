@@ -307,8 +307,8 @@ export function calibrateTolerance(controlsByRun, minimumSamples) {
  * those that did not. Only a separating signal yields a threshold candidate
  * for #2424; otherwise the break had another cause.
  *
- * One sample over the threshold starts a refusal that lasts at least the
- * 20-second hold window. So a stage that kept the victim whole counts with its
+ * Two event-loop samples over the threshold within 60 seconds, or one heap
+ * sample, start a refusal that lasts at least the 20-second hold window. So a stage that kept the victim whole counts with its
  * highest sample, and a stage that broke it with its p95: about one sample in
  * 20, enough to keep the refusal active.
  *

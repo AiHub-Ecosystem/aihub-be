@@ -9,6 +9,7 @@ on:
           CPU profile: 32/64 RPS once with Node CPU profiling enabled.
           Isolation: offender/victim arms between controls, three times.
           Pressure: the victim alone while AIHUB runs short of CPU or heap, three times.
+          Calibration: two CPU limits and a slow Writing waiter wave on separate runners.
         required: true
         type: choice
         options:
@@ -17,6 +18,7 @@ on:
           - full
           - isolation
           - pressure
+          - calibration
         default: quick
 
 permissions:
@@ -69,7 +71,7 @@ jobs:
 
       - name: Run selected profile
         env:
-          BENCHMARK_PROFILE: ${{ (inputs.profile == 'isolation' || inputs.profile == 'pressure') && 'isolation' || 'baseline' }}
+          BENCHMARK_PROFILE: ${{ inputs.profile == 'calibration' && 'calibration' || (inputs.profile == 'isolation' || inputs.profile == 'pressure') && 'isolation' || 'baseline' }}
           BENCHMARK_ISOLATION_ARMS: ${{ inputs.profile == 'pressure' && 'cpu_50,cpu_30,cpu_20,cpu_15,cpu_10,heap_60,heap_75,heap_85' || '' }}
           BENCHMARK_STAGE_RATES_RPS: ${{ inputs.profile == 'full' && '8,16,32,64' || '32,64' }}
           BENCHMARK_MINIMUM_GRADING_SAMPLES: 1000
@@ -95,7 +97,8 @@ jobs:
   summary:
     name: Repetition summary
     needs: benchmark
-    if: ${{ !cancelled() }}
+    # Calibration arms have different loads and cannot be pooled as repetitions.
+    if: ${{ !cancelled() && inputs.profile != 'calibration' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 

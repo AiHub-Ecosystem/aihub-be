@@ -500,7 +500,7 @@ Full lifecycle request flow across each stage with mapped error codes: [`02-requ
 | **1 — Contract Foundation**                | Canonical contract, API key contract, identity contract, adapter interface, unified error codes, usage/timing metadata, operation catalog | Complete (except usage metadata)     |
 | **2 — Core Gateway + Private AI Services** | API key middleware, routing/dispatcher, internal JWT, user assertion verifier, adapters, network policies                                 | Complete (except network isolation)  |
 | **3 — Platform Capabilities**              | Rate limiting, quotas, subscriptions/plans, usage metering, billing, audit logging, idempotency                                           | Rate limiting + idempotency complete |
-| **4 — Reliability & Scale**                | Circuit breakers, retries + jitter, load shedding, failovers, distributed tracing, SLO/SLI                                                | Pending                              |
+| **4 — Reliability & Scale**                | Circuit breakers, retries + jitter, overload refusal, failovers, distributed tracing, SLO/SLI                                             | Pending                              |
 
 Explicit triggers to evolve beyond this architecture: [`10-deployment-roadmap.md` §N.5](superpowers/specs/2026-09-07-aihub/10-deployment-roadmap.md).
 

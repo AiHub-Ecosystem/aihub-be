@@ -12,8 +12,6 @@ import {
   PROCESS_PRESSURE,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
-import { SHEDDING_LEVEL } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
-import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { DOWNSTREAM_RETRY_BUDGET } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
@@ -59,10 +57,8 @@ export { PRODUCTION_ADAPTERS } from './infrastructure/gateway.providers';
     RateLimitGuard,
     SuccessEnvelopeInterceptor,
     CONCURRENCY_LIMITER,
-    SHEDDING_LEVEL,
     PROCESS_PRESSURE,
     CAPACITY_REFUSAL_RECORDER,
-    SheddingGovernorScheduler,
   ],
 })
 export class GatewayModule {}

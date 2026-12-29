@@ -259,16 +259,6 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       },
     ],
   },
-  'Redis / Gateway shared load-shedding level is down, slow, or unavailable': {
-    tests: [
-      {
-        file: `${FAULT}redis/redis-seam-fault.spec.ts`,
-        titles: [
-          'trusts a peer level for at most 15 s, keeps the local level, and never sheds for Redis alone',
-        ],
-      },
-    ],
-  },
   'Redis / Email-send rate limit is down or slow': {
     tests: [
       {
@@ -514,6 +504,44 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       },
     ],
   },
+  'AI Services and legacy content backend / AIHUB event-loop pressure reaches its configured enter threshold twice within 60 s':
+    {
+      tests: [
+        {
+          file: 'src/modules/gateway/admission/application/process-pressure/process-pressure-policy.spec.ts',
+          titles: [
+            'activates the event-loop signal at the second stall within a minute',
+            'ignores stalls more than a minute apart',
+            'recovers only after the hold period below the exit threshold',
+          ],
+        },
+        {
+          file: 'src/modules/gateway/admission/presentation/process-pressure.hook.spec.ts',
+          titles: [
+            'refuses best-effort work with a retryable 503',
+            'keeps health probes and critical auth routes answering',
+            'leaves standard-tier control-plane work alone and attributes nothing',
+          ],
+        },
+        {
+          file: 'src/modules/gateway/admission/application/process-pressure/request-tier.spec.ts',
+          titles: [
+            'ranks every dispatch operation best-effort',
+            'keeps authentication and organization control-plane routes critical',
+            'ranks the rest of the public routes standard',
+            'never refuses infrastructure paths',
+          ],
+        },
+        {
+          file: 'src/modules/gateway/admission/infrastructure/process-pressure/capacity-refusal-metrics.spec.ts',
+          titles: [
+            'exposes the active pressure signals as 0/1 gauges',
+            'counts pressure starts from a zero sample',
+            'counts one refusal once and stays stable across concurrent scrapes',
+          ],
+        },
+      ],
+    },
   'AI Services and legacy content backend / Configured AI Service is unavailable, credential-rejected, throttled, or its breaker/bulkhead refuses':
     {
       tests: [

@@ -9,10 +9,6 @@ import {
   PROCESS_PRESSURE,
   type ProcessPressurePort,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import {
-  SHEDDING_LEVEL,
-  type SheddingLevelPort,
-} from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { TELEMETRY_FLUSH_MS } from './common/http/runtime/shutdown-budget';
 import { prepareSocketListener } from './common/http/transport/unix-socket-listener';
 import {
@@ -24,7 +20,6 @@ import {
   createHttpApplication,
   createHttpFastifyAdapter,
 } from './create-http-application';
-import { recordTierOutcome } from './modules/gateway/public/http-hooks';
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
@@ -97,10 +92,6 @@ export async function bootstrap(): Promise<void> {
     trustedProxyIp: configuration.AIHUB_TRUSTED_PROXY_IP,
     listenSocket,
     recordPublicApiMajorUsage: (sample) => publicApiMajorUsage.record(sample),
-    shedding: {
-      level: app.get<SheddingLevelPort>(SHEDDING_LEVEL, { strict: false }),
-      record: recordTierOutcome,
-    },
     recordUndelivered: async (input) => {
       await meteringFinalizer.recordUndeliveredResponse(input);
     },

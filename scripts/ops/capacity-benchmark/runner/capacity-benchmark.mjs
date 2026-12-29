@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 import {
   adaptiveConcurrencyChecks,
+  appMetricsAreQuiet,
   appendStreamingMarkerChunk,
+  calibrationArm,
   contentionJobsFitLoadWindow,
   goodputCountsBySecond,
   gradedPathSampleAdequacy,
@@ -24,6 +26,7 @@ import {
   overloadRate,
   parseDockerImageIdentity,
   parseDockerStats,
+  pressureCpuHistogramBucketBounds,
   summarizeGradedPathTimings,
   summarizeProcessPressureCpuHistogram,
   taggedMetricValues,
@@ -73,14 +76,16 @@ const minimumGradingSamples = positiveInteger(
   process.env.BENCHMARK_MINIMUM_GRADING_SAMPLES ?? '1000',
 );
 const repetition = positiveInteger(process.env.BENCHMARK_REPETITION ?? '1');
+const profile = process.env.BENCHMARK_PROFILE ?? 'baseline';
+const calibration =
+  profile === 'calibration' ? calibrationArm(repetition) : null;
 const runnerDescription = process.env.BENCHMARK_RUNNER_DESCRIPTION ?? null;
 const redisRttMs = positiveInteger(process.env.BENCHMARK_REDIS_RTT_MS ?? '60');
-const stubLatencyMs = positiveInteger(
-  process.env.BENCHMARK_STUB_LATENCY_MS ?? '2000',
-);
+const stubLatencyMs =
+  calibration?.stubLatencyMs ??
+  positiveInteger(process.env.BENCHMARK_STUB_LATENCY_MS ?? '2000');
 const stubErrorRate = Number(process.env.BENCHMARK_STUB_ERROR_RATE ?? '0');
 const maxVUs = positiveInteger(process.env.BENCHMARK_MAX_VUS ?? '256');
-const profile = process.env.BENCHMARK_PROFILE ?? 'baseline';
 const cpuProfileEnabled = process.env.BENCHMARK_CPU_PROFILE_ENABLED === 'true';
 const stubLongLatencyMs = positiveInteger(
   process.env.BENCHMARK_STUB_LONG_LATENCY_MS ?? '8000',
@@ -99,7 +104,7 @@ const maxLoadVUs = 2000;
 const seededUserCount = maxVUs + metricsScenarioVUs;
 const jobContentionDurationMs = 30_000;
 const jobContentionMarginMs = 3000;
-const appCpuLimit = 1.5;
+const appCpuLimit = calibration?.appCpuLimit ?? 1.5;
 const appMemoryLimitBytes = 768 * 1024 * 1024;
 /** @type {GradingRouteName[]} */
 const gradingRouteNames = [
@@ -130,7 +135,7 @@ if (
     return index > 0 && (previousRate === undefined || rate <= previousRate);
   }) ||
   !/^\d+s$/.test(duration) ||
-  !['baseline', 'isolation'].includes(profile) ||
+  !['baseline', 'isolation', 'calibration'].includes(profile) ||
   redisRttMs % 2 !== 0 ||
   !Number.isFinite(stubErrorRate) ||
   stubErrorRate < 0 ||
@@ -177,6 +182,7 @@ const benchmarkEnvironment = {
   ).toString('base64'),
   BENCHMARK_REDIS_ONE_WAY_DELAY_MS: String(redisRttMs / 2),
   BENCHMARK_PROFILE: profile,
+  BENCHMARK_APP_CPUS: String(appCpuLimit),
   BENCHMARK_STUB_LATENCY_MS: String(stubLatencyMs),
   BENCHMARK_STUB_LONG_LATENCY_MS: String(stubLongLatencyMs),
   BENCHMARK_STUB_ERROR_RATE: String(stubErrorRate),
@@ -231,7 +237,10 @@ try {
   statsWatcher = watchDockerStats(appContainerId);
   hostWatcher = watchHostResources();
 
-  if (profile === 'isolation') await runIsolation(appContainerId, dockerInfo);
+  if (calibration)
+    await runCalibration(appContainerId, dockerInfo, calibration);
+  else if (profile === 'isolation')
+    await runIsolation(appContainerId, dockerInfo);
   else await runBaseline(appContainerId, dockerInfo);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
@@ -313,6 +322,62 @@ try {
     // GitHub discards its hosted runner after the already-written report uploads.
     if (process.env.GITHUB_ACTIONS !== 'true') process.exitCode = 1;
   });
+}
+
+/** @param {string} appContainerId @param {DockerInfo} dockerInfo @param {ReturnType<typeof calibrationArm>} arm */
+async function runCalibration(appContainerId, dockerInfo, arm) {
+  if ((await dockerCpuLimit(appContainerId)) !== arm.appCpuLimit) {
+    throw new Error('unexpected CPU limit for calibration');
+  }
+  const wave = arm.workload === 'writing_task1';
+  const run = await runK6({
+    appContainerId,
+    workload: arm.workload,
+    rate: arm.rate,
+    runDuration: arm.runDuration,
+    label: `Calibration: ${arm.workload} at ${arm.appCpuLimit} CPU`,
+    routeNames: wave
+      ? ['writing_task1']
+      : [...gradingRouteNames, 'login', 'refresh', 'web_session_exchange'],
+  });
+  runs.push(run);
+  const report = {
+    benchmark: runProvenance(dockerInfo),
+    stubLatencyMs,
+    completeLoadDelivery: hasCompleteLoadDelivery(run),
+    run,
+  };
+  await writeFile(
+    path.join(artifactDirectory, 'calibration.json'),
+    `${JSON.stringify(report, null, 2)}\n`,
+  );
+  const cpu = run.processPressureEventLoopCpu;
+  if (
+    run.restartsDuringRun !== 0 ||
+    run.completedRequests === 0 ||
+    typeof cpu?.count !== 'number' ||
+    pressureCpuHistogramBucketBounds.some(
+      (le) => cpu.buckets[le] === undefined,
+    ) ||
+    cpu.buckets['+Inf'] !== cpu.count
+  ) {
+    throw new Error('incomplete calibration load or CPU histogram');
+  }
+  if (!wave) return;
+  const organizations = new Set(
+    run.organizations
+      ?.filter((row) => row.count > 0)
+      .map((row) => row.organizationId),
+  );
+  if (
+    organizations.size < 2 ||
+    typeof run.fairQueueDepthPeak !== 'number' ||
+    run.fairQueueDepthPeak <= 0 ||
+    run.processRssPeakBytes === null ||
+    typeof run.processHeapPeakBytes !== 'number'
+  ) {
+    throw new Error('missing multi-Organization queue or memory evidence');
+  }
 }
 
 /** @param {string} appContainerId @param {DockerInfo} dockerInfo */
@@ -1038,13 +1103,14 @@ async function waitForHealthyApp() {
 }
 
 /**
- * Waits until the app sheds nothing and queues nothing. Shedding outlasts the
- * load that started it by at least 20 s, so the next stage would otherwise be
- * refused for the previous stage's load.
+ * Waits until the app is under no process pressure and queues nothing. Process
+ * pressure outlasts the load that started it by at least 20 s, so the next
+ * stage would otherwise be refused for the previous stage's load.
  * @param {string} containerId
  */
 async function waitForQuietApp(containerId) {
   const script = `
+    const appMetricsAreQuiet = ${appMetricsAreQuiet.toString()};
     const values = (text, name) => text.split('\\n')
       .filter((line) => line.startsWith(name + '{') || line.startsWith(name + ' '))
       .map((line) => Number(line.slice(line.lastIndexOf(' ') + 1)));
@@ -1052,11 +1118,11 @@ async function waitForQuietApp(containerId) {
       const deadline = Date.now() + 120000;
       for (;;) {
         const text = await (await fetch('http://127.0.0.1:3000/metrics')).text();
-        const shed = values(text, 'aihub_shed_level');
+        const pressure = values(text, 'aihub_process_pressure_active');
         const queued = values(text, 'aihub_downstream_pool_queued');
-        if (shed.length > 0 && [...shed, ...queued].every((value) => value === 0)) return;
+        if (appMetricsAreQuiet(pressure, queued)) return;
         if (Date.now() > deadline) {
-          throw new Error('AIHUB did not go quiet: shed ' + shed + ', queued ' + queued);
+          throw new Error('AIHUB did not go quiet: pressure ' + pressure + ', queued ' + queued);
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
@@ -1204,7 +1270,6 @@ async function runK6({
     [
       'run',
       '--rm',
-      '--no-deps',
       '-e',
       `WORKLOAD=${workload}`,
       '-e',
@@ -1363,6 +1428,10 @@ async function runK6({
     ),
     postgresPoolWaitingPeak: poolWaitingPeaks(summary.metrics),
     downstreamQueuedPeak: downstreamQueuePeaks(summary.metrics),
+    fairQueueDepthPeak: metricValue(
+      summary.metrics,
+      'benchmark_fair_queue_depth',
+    ),
     downstreamRefusedTotal: downstreamRefusalTotals(summary.metrics),
     redisRttMs: stub.redisRoundTripDelayMs,
     isOverload,

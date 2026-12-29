@@ -5,7 +5,7 @@ import type {
   CapacityRefusalKind,
   ProcessPressureSignal,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import type { RequestTier } from '@/modules/gateway/admission/application/shedding/request-tier';
+import type { RequestTier } from '@/modules/gateway/admission/application/process-pressure/request-tier';
 
 interface CapacityRefusalMetrics {
   readonly refusals: Counter<string>;
@@ -17,6 +17,11 @@ interface CapacityRefusalMetrics {
 const metricsByRegistry = new WeakMap<Registry, CapacityRefusalMetrics>();
 
 const SIGNALS: readonly ProcessPressureSignal[] = ['event_loop', 'heap'];
+const TIERS: readonly RequestTier[] = ['critical', 'standard', 'best-effort'];
+const DISPATCH_KINDS: readonly CapacityRefusalKind[] = [
+  'fair_share',
+  'ai_service_full',
+];
 
 /** Registers the bounded refusal counter and the active-signal gauges on one registry. */
 export function registerCapacityRefusalMetrics(
@@ -32,8 +37,12 @@ export function registerCapacityRefusalMetrics(
     registers: [registry],
   });
   // Zero samples let Prometheus read the first refusal after a restart.
-  for (const tier of ['critical', 'standard', 'best-effort'] as const) {
+  for (const tier of TIERS) {
     refusals.inc({ kind: 'process_pressure', tier }, 0);
+  }
+  // Only `best-effort` work waits for an AI Service slot.
+  for (const kind of DISPATCH_KINDS) {
+    refusals.inc({ kind, tier: 'best-effort' }, 0);
   }
 
   const pressure = new Gauge({

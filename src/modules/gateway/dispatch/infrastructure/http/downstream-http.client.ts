@@ -17,6 +17,7 @@ import type {
   DownstreamRequest,
   InternalAIServiceResponse,
 } from '@/downstream/downstream.types';
+import { recordCapacityRefusal } from '@/modules/gateway/admission/infrastructure/process-pressure/capacity-refusal-metrics';
 import type {
   AiServiceRecoveryGateOutcome,
   AiServiceRecoveryGatePermit,
@@ -108,6 +109,11 @@ type DownstreamHeaders = Readonly<
 // Gradient2 limit is the adaptive admission signal that usually refuses
 // excess work well before the Pool queues it (#1590, ADR-0185).
 export const MAX_CONCURRENT_REQUESTS_PER_ORIGIN = 20;
+
+function shouldRecordCapacityRefusal(signal: AbortSignal): boolean {
+  const reason = signal.reason as { readonly name?: unknown } | undefined;
+  return !signal.aborted || reason?.name === 'TimeoutError';
+}
 
 const downstreamPools = new Map<string, Set<Pool>>();
 
@@ -201,6 +207,13 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     recordFairQueueWait(base.origin, environment, waitedMs / 1000);
     if (outcome !== 'admitted') {
       if (outcome === 'saturated') recordDownstreamLimitDropped(base.origin);
+      // A caller that left while waiting was not refused; a deadline is.
+      if (shouldRecordCapacityRefusal(options.signal)) {
+        recordCapacityRefusal(
+          outcome === 'saturated' ? 'ai_service_full' : 'fair_share',
+          'best-effort',
+        );
+      }
       throw markNotDispatched(fairShareRefusal(outcome));
     }
     // The AI service is told only the time the wait left over.
@@ -361,20 +374,9 @@ export class DownstreamHttpClient implements OnApplicationShutdown {
     };
   }
 
-  /**
-   * The live adaptive capacity per origin. Read by the shedding governor: the
-   * adaptive `limit` remains the target, `starvedWaits` starts shedding, and
-   * `sheddingDenominator` judges its recovery across a downshift.
-   */
+  /** The live adaptive capacity per origin. */
   concurrencySnapshot(): readonly DownstreamConcurrencySample[] {
-    return this.concurrencyLimiter.snapshot().map((sample) => ({
-      ...sample,
-      sheddingDenominator: this.fairShare.sheddingDenominator(
-        sample.origin,
-        sample.limit,
-      ),
-      starvedWaits: this.fairShare.starvedWaits(sample.origin),
-    }));
+    return this.concurrencyLimiter.snapshot();
   }
 
   async close(): Promise<void> {

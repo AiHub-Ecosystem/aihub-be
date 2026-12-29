@@ -12,6 +12,7 @@ import {
   isGradingRouteName,
   parseProcessPressureCpuHistogramSample,
   pressureCpuHistogramThresholds,
+  probeFailed,
   task1PayloadFromFixture,
 } from '../support/capacity-benchmark-utils.mjs';
 
@@ -101,6 +102,7 @@ const pressureCpuBuckets = new Gauge(
 );
 const postgresWaiting = new Gauge('benchmark_postgres_waiting');
 const downstreamQueued = new Gauge('benchmark_downstream_queued');
+const fairQueueDepth = new Gauge('benchmark_fair_queue_depth');
 const downstreamLimitDropped = new Gauge('benchmark_downstream_limit_dropped');
 
 const task1 = task1PayloadFromFixture(
@@ -330,17 +332,18 @@ export function scrapeMetrics() {
     if (name === 'aihub_event_loop_lag_seconds') eventLoopLag.add(value);
     if (name === 'aihub_postgres_pool_waiting') postgresWaiting.add(value);
     if (name === 'aihub_downstream_pool_queued') downstreamQueued.add(value);
+    if (name === 'aihub_dispatch_fair_queue_depth') fairQueueDepth.add(value);
     if (name === 'aihub_downstream_limit_dropped_total')
       downstreamLimitDropped.add(value);
   }
 }
 
 export function probeHealth() {
-  recordProbe('health', '/health');
+  recordProbe('health', `${baseUrl}/health`);
 }
 
 export function probeReadiness() {
-  recordProbe('readiness', '/ready');
+  recordProbe('readiness', 'http://127.0.0.1:3000/ready');
 }
 
 export function teardown() {
@@ -513,19 +516,15 @@ function recordResponse(name, response, organizationId) {
   }
 }
 
-/** @param {'health' | 'readiness'} name @param {'/health' | '/ready'} path */
-function recordProbe(name, path) {
-  const response = http.get(`${baseUrl}${path}`, {
+/** @param {'health' | 'readiness'} name @param {string} url */
+function recordProbe(name, url) {
+  const response = http.get(url, {
     timeout: '5s',
     headers: { Host: host },
     tags: { name: `probe_${name}` },
   });
   probeLatencies[name].add(response.timings.duration);
-  if (
-    response.status < 200 ||
-    response.status >= 300 ||
-    response.error !== undefined
-  ) {
+  if (probeFailed(response)) {
     probeFailures[name].add(1);
   }
 }

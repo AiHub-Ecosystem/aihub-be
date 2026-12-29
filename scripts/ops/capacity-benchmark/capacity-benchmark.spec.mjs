@@ -12,8 +12,10 @@ import {
 import { runProcess } from './runner/capacity-benchmark-process.mjs';
 import {
   adaptiveConcurrencyChecks,
+  appMetricsAreQuiet,
   appendStreamingMarkerChunk,
   authAndGradingWorkload,
+  calibrationArm,
   contentionJobsFitLoadWindow,
   firstGoodputBaselineSecond,
   goodputCountsBySecond,
@@ -32,6 +34,7 @@ import {
   parseDockerStats,
   parseProcessPressureCpuHistogramSample,
   pressureCpuHistogramThresholds,
+  probeFailed,
   summarizeGradedPathTimings,
   summarizeProcessPressureCpuHistogram,
   summarizeRepetitions,
@@ -122,6 +125,14 @@ await test('sums queued requests across every downstream pool origin', () => {
     10,
   );
   assert.equal(parseDownstreamQueued(''), 0);
+});
+
+await test('requires pressure metrics and allows an absent queue series', () => {
+  assert.equal(appMetricsAreQuiet([], []), false);
+  assert.equal(appMetricsAreQuiet([0, 0], []), true);
+  assert.equal(appMetricsAreQuiet([0, 0], [0, 0]), true);
+  assert.equal(appMetricsAreQuiet([1], []), false);
+  assert.equal(appMetricsAreQuiet([], [1]), false);
 });
 
 await test('reports nearest-rank p95 for in-process contention probes', () => {
@@ -791,6 +802,61 @@ await test('does not wait for detached descendants to close timed-out pipes', as
 await test('bounds k6 stage processes after their duration and graceful stop', () => {
   assert.equal(k6ProcessTimeoutMs(84), 179_000);
   assert.equal(k6ProcessTimeoutMs(667), 762_000);
+});
+
+await test('readiness reaches the loopback-only endpoint from the AIHUB network namespace', () => {
+  const compose = readFileSync(
+    new URL('./capacity-benchmark.compose.yml', import.meta.url),
+    'utf8',
+  );
+  const script = readFileSync(
+    new URL('./k6/capacity-benchmark-k6.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(compose, /  k6:\s+network_mode: service:aihub/);
+  assert.ok(
+    script.includes("recordProbe('readiness', 'http://127.0.0.1:3000/ready')"),
+  );
+});
+
+await test('health and readiness accept 2xx with an empty k6 error only', () => {
+  const ok = { status: 200, error_code: 0, error: '' };
+  assert.equal(probeFailed(ok), false);
+  assert.equal(probeFailed({ ...ok, status: 302 }), true);
+  assert.equal(probeFailed({ ...ok, status: 503 }), true);
+  assert.equal(probeFailed({ ...ok, error_code: 1050 }), true);
+  assert.equal(probeFailed({ ...ok, error: 'timeout' }), true);
+});
+
+await test('calibration isolates both CPU limits and a slow Writing waiter wave', () => {
+  assert.deepEqual(calibrationArm(1), {
+    appCpuLimit: 1.5,
+    stubLatencyMs: 2000,
+    workload: 'auth_and_grading',
+    rate: 64,
+    runDuration: '900s',
+  });
+  assert.deepEqual(calibrationArm(2), { ...calibrationArm(1), appCpuLimit: 1 });
+  assert.deepEqual(calibrationArm(3), {
+    appCpuLimit: 1.5,
+    stubLatencyMs: 40_000,
+    workload: 'writing_task1',
+    rate: 96,
+    runDuration: '120s',
+  });
+  assert.throws(() => calibrationArm(4), /calibration/);
+});
+
+await test('the benchmark exercises process-pressure refusals at the ADR-0280 thresholds', () => {
+  const compose = readFileSync(
+    new URL('./capacity-benchmark.compose.yml', import.meta.url),
+    'utf8',
+  );
+  assert.deepEqual(compose.match(/AIHUB_PROCESS_PRESSURE_.*$/gm)?.sort(), [
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: "200"',
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS: "120"',
+  ]);
+  assert.ok(compose.includes('cpus: ${BENCHMARK_APP_CPUS:-1.5}'));
 });
 
 await test('every path the Compose stack and image build name still exists', () => {

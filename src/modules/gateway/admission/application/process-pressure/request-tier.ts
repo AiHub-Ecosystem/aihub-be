@@ -87,27 +87,3 @@ export function requestTierOf(method: string, url: string): RequestTier {
     )?.tier ?? 'critical'
   );
 }
-
-/**
- * The tiers refused at each level. Only `best-effort` calls an AI Service, so
- * only it frees capacity when refused (ADR-0279). A caller refused at
- * authentication or billing cannot even learn to slow down.
- */
-const SHED_TIERS_BY_LEVEL: readonly (readonly RequestTier[])[] = [
-  [],
-  ['best-effort'],
-];
-
-/** Whether a tier is refused at a shedding level. */
-export function shedsAtLevel(tier: RequestTier, level: number): boolean {
-  return (
-    SHED_TIERS_BY_LEVEL[clampSheddingLevel(level)]?.includes(tier) ?? false
-  );
-}
-
-/** A level clamped to the table above, for a value read from Redis or a peer. */
-export function clampSheddingLevel(value: number): number {
-  return Number.isFinite(value)
-    ? Math.max(0, Math.min(SHED_TIERS_BY_LEVEL.length - 1, Math.floor(value)))
-    : 0;
-}

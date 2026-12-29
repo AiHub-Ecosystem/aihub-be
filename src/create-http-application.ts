@@ -22,7 +22,6 @@ import { registerSpeakingMultipartParser } from './modules/speaking/public/fasti
 import type { WritingEmbedConcurrencyGate } from './modules/writing/public/http-hooks';
 import {
   type ProcessPressureHookOptions,
-  type SheddingHookOptions,
   registerRequestHooks,
 } from './register-request-hooks';
 
@@ -37,7 +36,6 @@ export interface HttpApplicationDependencies {
   readonly recordPublicApiMajorUsage?:
     | ((sample: PublicApiMajorUsageSample) => void)
     | undefined;
-  readonly shedding?: SheddingHookOptions | undefined;
   readonly recordUndelivered?:
     | ((input: UndeliveredResponseRecord) => Promise<void>)
     | undefined;
@@ -93,7 +91,6 @@ function registerHttpTransport(
     instance,
     dependencies.tracer,
     dependencies.recordPublicApiMajorUsage,
-    dependencies.shedding,
     dependencies.recordUndelivered,
     dependencies.pressure,
     dependencies.embedGate,

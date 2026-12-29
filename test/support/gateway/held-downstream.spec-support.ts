@@ -1,8 +1,6 @@
 import { type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
-import { SheddingLevelStore } from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
 import {
   DownstreamHttpClient,
   MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
@@ -135,18 +133,13 @@ export async function withHeldDownstreamClient(
   }
 }
 
-export interface DownshiftedSheddingHarness extends HeldDownstreamHarness {
-  readonly level: SheddingLevelStore;
-  readonly scheduler: SheddingGovernorScheduler;
-}
-
 /**
  * Seeds a 20-slot origin, fills org_a to its ceiling (17), and completes
  * `completions` requests at the 0.5 gradient floor to trigger a downshift.
  */
-export async function withDownshiftedSheddingClient(
+export async function withDownshiftedClient(
   completions: number,
-  run: (harness: DownshiftedSheddingHarness) => Promise<void>,
+  run: (harness: HeldDownstreamHarness) => Promise<void>,
 ): Promise<void> {
   await withHeldDownstreamClient(
     {
@@ -156,16 +149,6 @@ export async function withDownshiftedSheddingClient(
       rttTolerance: 0.001,
     },
     async (base) => {
-      const level = new SheddingLevelStore(undefined, {
-        warn: () => undefined,
-        log: () => undefined,
-      });
-      const scheduler = new SheddingGovernorScheduler(
-        () => base.client.concurrencySnapshot(),
-        level,
-        () => 0,
-      );
-
       for (let i = 0; i < 10; i += 1) {
         const warmup = base.send(`W${i}`, 'org_warmup');
         await base.server.arrived(i + 1);
@@ -183,7 +166,7 @@ export async function withDownshiftedSheddingClient(
       }
       await Promise.allSettled(base.pending.slice(0, completions));
 
-      await run({ ...base, level, scheduler });
+      await run(base);
     },
   );
 }

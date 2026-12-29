@@ -116,7 +116,7 @@ function render() {
     '',
     '## Organizations and shared resources during each stage',
     '',
-    '| Rep | Arm | Offender accepted / responses | Offender refusals | Victim refusals | Shed level max / requests shed | Held mean / peak: offender, victim | Fair queue max | Pool waiting max | Ownership read mean / max (ms) | Event loop p95 / max (ms) | Heap ratio p95 / max | RSS / external max (MiB) | CPU (s) | Async queue age max (s) |',
+    '| Rep | Arm | Offender accepted / responses | Offender refusals | Victim refusals | AI Service full | Held mean / peak: offender, victim | Fair queue max | Pool waiting max | Ownership read mean / max (ms) | Event loop p95 / max (ms) | Heap ratio p95 / max | RSS / external max (MiB) | CPU (s) | Async queue age max (s) |',
     '| ---: | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- | --- | ---: | ---: |',
   );
   /** @param {Record<string, number>} codes */
@@ -134,7 +134,7 @@ function render() {
       const { offender, victim } = stage.organizations;
       const read = stage.database.ownershipRead;
       lines.push(
-        `| ${benchmark.repetition} | ${stage.arm} | ${offender.accepted} / ${offender.responses} | ${refusals(stage.refusals.contention.offender)} | ${refusals(stage.refusals.contention.victim)} | ${number(stage.gauges.shedLevel.contention?.max)} / ${stage.counters.aihub_shed_requests_total} | ${heldText(offender.heldConcurrency)}, ${heldText(victim.heldConcurrency)} | ${number(stage.gauges.fairQueueDepth.contention?.max)} | ${number(stage.gauges.postgresPoolWaiting.contention?.max)} | ${number(read?.meanMs, 1)} / ${number(read?.maxMs, 1)} | ${number(stage.runtime.eventLoopMs.p95, 1)} / ${number(stage.runtime.eventLoopMs.max, 1)} | ${number(stage.runtime.heapRatio.p95, 3)} / ${number(stage.runtime.heapRatio.max, 3)} | ${mebibytes(stage.runtime.rssBytes.max)} / ${mebibytes(stage.runtime.externalBytes.max)} | ${number(stage.runtime.cpuSeconds, 1)} | ${number(stage.gauges.asyncOldestQueuedSeconds.contention?.max)} |`,
+        `| ${benchmark.repetition} | ${stage.arm} | ${offender.accepted} / ${offender.responses} | ${refusals(stage.refusals.contention.offender)} | ${refusals(stage.refusals.contention.victim)} | ${stage.counters.aihub_downstream_limit_dropped_total} | ${heldText(offender.heldConcurrency)}, ${heldText(victim.heldConcurrency)} | ${number(stage.gauges.fairQueueDepth.contention?.max)} | ${number(stage.gauges.postgresPoolWaiting.contention?.max)} | ${number(read?.meanMs, 1)} / ${number(read?.maxMs, 1)} | ${number(stage.runtime.eventLoopMs.p95, 1)} / ${number(stage.runtime.eventLoopMs.max, 1)} | ${number(stage.runtime.heapRatio.p95, 3)} / ${number(stage.runtime.heapRatio.max, 3)} | ${mebibytes(stage.runtime.rssBytes.max)} / ${mebibytes(stage.runtime.externalBytes.max)} | ${number(stage.runtime.cpuSeconds, 1)} | ${number(stage.gauges.asyncOldestQueuedSeconds.contention?.max)} |`,
       );
     }
   }
@@ -142,7 +142,7 @@ function render() {
     '',
     '## Process pressure',
     '',
-    'Highest sample of the stages that kept the victim whole, against the lowest p95 of the stages that broke it without load shedding.',
+    'Highest sample of the stages that kept the victim whole, against the lowest p95 of the stages that broke it while the AI Service had room.',
     '',
     '| Rep | Signal | Highest isolated | Lowest breached | Separates |',
     '| ---: | --- | ---: | ---: | --- |',

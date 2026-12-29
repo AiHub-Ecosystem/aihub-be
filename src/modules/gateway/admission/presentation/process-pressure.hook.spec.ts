@@ -118,4 +118,16 @@ describe('registerProcessPressureGuard', () => {
     expect(admitted.statusCode).toBe(200);
     expect(recorded).toEqual(['process_pressure:best-effort']);
   });
+
+  it('refuses a percent-encoded spelling of a refused route (#1591)', async () => {
+    pressure.active = true;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ielts/writing/task1/%67rade',
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(handled).toBe(0);
+  });
 });

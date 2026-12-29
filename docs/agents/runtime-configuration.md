@@ -51,12 +51,19 @@ creation and refuses token-authenticated session calls.
 
 ## Process-pressure refusal thresholds (#2424)
 
-**Production only counts for now** (ADR-0280, decision 7).
-`docker-compose.production.yml` sets a 200 ms enter threshold, a 120 ms exit
-threshold and `AIHUB_PROCESS_PRESSURE_COUNT_ONLY=true` on the Production app
-services. AIHUB then counts each time it would start to refuse `best-effort`
-work, and refuses nobody. The event loop starts at its second one-second sample
-over the threshold within 60 s.
+Production refuses `best-effort` work from the second one-second sample of 200 ms
+or more within 60 s, and stops after 20 s below 120 ms (ADR-0280).
+`docker-compose.production.yml` sets these defaults on the Production app
+services only.
+
+`AIHUB_PROCESS_PRESSURE_EVENT_LOOP_MIN_CPU_CORES` defaults to `0` (no CPU
+filter). A positive value up to 2 requires **each** of the two stalls to reach
+that many CPU cores in the same sample. CPU does not affect recovery, heap
+pressure or which stalls enter the CPU histogram. The 2026-12-28 amendment to
+ADR-0280 is proposed. Leave the minimum unset until calibration and approval.
+First observe the chosen value for at least seven days in count-only mode on
+a build that retains saturation shedding. Do not use the shedding-removal
+build for that observation.
 
 `AIHUB_PROCESS_PRESSURE_EVENT_LOOP_MIN_CPU_CORES` defaults to `0` (no CPU
 filter). A positive value up to 2 requires **each** of the two stalls to reach
@@ -70,7 +77,10 @@ build for that observation.
 In the application `AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
 `AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO` default to `0`, and a zero enter
 threshold disables its signal, so Sandbox and the heap signal stay off until
-they have a measured threshold. Never guess a value. The exit
+they have a measured threshold. Set it to `0` in `.env.production` to switch the
+refusal off without a release; never guess another value.
+`AIHUB_PROCESS_PRESSURE_COUNT_ONLY=true` counts starts and refuses nobody; it
+defaults to `false`, and Production no longer sets it. The exit
 thresholds must stay below their enter thresholds, and
 `AIHUB_PROCESS_PRESSURE_HOLD_MS` (default 20000) is how long a signal must stay
 below its exit threshold before recovering. `AIHUB_PROCESS_PRESSURE_SAMPLE_MS`
@@ -88,8 +98,9 @@ Health, metrics and critical auth routes are never refused.
 
 Operator response: a rising `aihub_capacity_refusals_total` with an active
 signal means the process, not the AI Service, is short of capacity. Do not
-raise the thresholds to silence it; either shed more work downstream or move
-the process to a host with headroom. `best-effort` refusals are the designed
+raise the thresholds to silence it; find the stall, or move the process to a
+host with headroom. `best-effort` refusals are the designed
 first response and need no operator action beyond watching goodput and p99.
 A refusal is counted once per request, in the hook or the dispatcher, never
-both: the dispatcher's counter also covers background work with no HTTP call.
+both: the dispatcher's counter also covers background work with no HTTP call. A
+Speaking job refused before it is sent returns to its queue (ADR-0159).

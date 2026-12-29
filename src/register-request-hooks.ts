@@ -5,7 +5,6 @@ import type {
   CapacityRefusalRecorder,
   ProcessPressurePort,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import type { SheddingLevelPort } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
 import { registerRequestIdResponseHeader } from './common/http/hooks/request-id-response-header.hook';
 import { registerRequestLifecycle } from './common/http/hooks/request-lifecycle.hook';
@@ -13,11 +12,7 @@ import { registerRequestTiming } from './common/http/hooks/request-timing.hook';
 import { registerRequestTracing } from './common/http/hooks/request-tracing.hook';
 import { registerSecurityHeaders } from './common/http/hooks/security-headers.hook';
 import { isShuttingDown } from './common/http/runtime/background-work-drain';
-import {
-  type RequestTier,
-  registerProcessPressureGuard,
-  registerSheddingGuard,
-} from './modules/gateway/public/http-hooks';
+import { registerProcessPressureGuard } from './modules/gateway/public/http-hooks';
 import { registerRequestCompletionHooks } from './modules/metering/public/http-hooks';
 import type { PublicApiMajorUsageSample } from './modules/metering/public/public-api-major-usage';
 import type { UndeliveredResponseRecord } from './modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
@@ -25,12 +20,6 @@ import {
   WritingEmbedConcurrencyGate,
   registerWritingEmbedConcurrencyGate,
 } from './modules/writing/public/http-hooks';
-
-/** Prioritized load shedding, bound to wherever the gateway reports its tiers. */
-export interface SheddingHookOptions {
-  readonly level: SheddingLevelPort;
-  readonly record: (tier: RequestTier, outcome: 'admitted' | 'shed') => void;
-}
 
 /** Process-pressure refusal, bound to the governor's in-memory state. */
 export interface ProcessPressureHookOptions {
@@ -50,7 +39,6 @@ export function registerRequestHooks(
   instance: FastifyInstance,
   tracer: Tracer | undefined,
   recordPublicApiMajorUsage?: (sample: PublicApiMajorUsageSample) => void,
-  shedding?: SheddingHookOptions,
   recordUndelivered?: (input: UndeliveredResponseRecord) => Promise<void>,
   pressure?: ProcessPressureHookOptions,
   embedGate: WritingEmbedConcurrencyGate = new WritingEmbedConcurrencyGate({
@@ -67,14 +55,9 @@ export function registerRequestHooks(
   }
 
   // After tracing so a refused request still carries a span, and before the
-  // body-size guard so neither reads a body for a request it will refuse.
-  // Process pressure runs first: it and shedding read different sources, and
-  // whoever refuses first is the only one that records the refusal.
+  // body-size guard so no body is read for a request it will refuse.
   if (pressure !== undefined) {
     registerProcessPressureGuard(instance, pressure.pressure, pressure.record);
-  }
-  if (shedding !== undefined) {
-    registerSheddingGuard(instance, shedding.level, shedding.record);
   }
 
   registerBodySizeGuard(instance);

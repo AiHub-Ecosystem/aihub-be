@@ -720,6 +720,52 @@ export function metricValue(metrics, name, statistic = 'max') {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * Pressure must be enabled, but an absent queue series means no requests queued.
+ * @param {number[]} pressure
+ * @param {number[]} queued
+ * @returns {boolean}
+ */
+export function appMetricsAreQuiet(pressure, queued) {
+  return (
+    pressure.length > 0 &&
+    [...pressure, ...queued].every((value) => value === 0)
+  );
+}
+
+/** @param {{status: number, error_code: number, error: unknown}} response */
+export function probeFailed(response) {
+  return (
+    response.status < 200 ||
+    response.status >= 300 ||
+    response.error_code > 0 ||
+    Boolean(response.error)
+  );
+}
+
+/** @param {number} repetition @returns {{appCpuLimit: number, stubLatencyMs: number, workload: 'writing_task1' | 'auth_and_grading', rate: number, runDuration: string}} */
+export function calibrationArm(repetition) {
+  if (repetition === 3) {
+    return {
+      appCpuLimit: 1.5,
+      stubLatencyMs: 40_000,
+      workload: 'writing_task1',
+      rate: 96,
+      runDuration: '120s',
+    };
+  }
+  if (repetition !== 1 && repetition !== 2) {
+    throw new Error('invalid calibration arm');
+  }
+  return {
+    appCpuLimit: repetition === 1 ? 1.5 : 1,
+    stubLatencyMs: 2000,
+    workload: 'auth_and_grading',
+    rate: 64,
+    runDuration: '900s',
+  };
+}
+
 export const pressureCpuHistogramBucketBounds = [
   '0.001',
   '0.0025',
