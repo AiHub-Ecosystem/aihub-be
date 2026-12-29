@@ -10,9 +10,11 @@ const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const TEST_FILE_PATTERN = /\.(?:spec|test)\.tsx?$/;
 /** Markdown the Public API release gate reads on every push (#1398). */
 const RELEASE_GATE_MARKDOWN = ['CHANGELOG.md'];
-// Read by scripts/checks/structure/check-duplication-register.mjs. The scan
-// below discovers it from this literal, keeping the CI allowlist in sync.
-const CHECK_SCRIPT_MARKDOWN = 'docs/agents/duplication-register.md';
+// Read by static check scripts; keep these inputs in the CI path allowlist.
+const CHECK_SCRIPT_MARKDOWN = [
+  'docs/agents/duplication-register.md',
+  'docs/agents/marker-ledger.md',
+];
 const MARKDOWN_PATH_PATTERN = /['"`]((?:docs|ops)\/[^'"`\r\n]*\.md)['"`]/g;
 
 function testReadMarkdownPaths(): string[] {
@@ -60,9 +62,10 @@ describe('CI push path filter', () => {
     expect(pushRunsCi([docsOnlyFile])).toBe(false);
   });
 
-  it('runs CI for the duplication register a check script reads', () => {
-    expect(markdownInputs).toContain(CHECK_SCRIPT_MARKDOWN);
-    expect(pushRunsCi([CHECK_SCRIPT_MARKDOWN])).toBe(true);
+  it('runs CI for Markdown files a check script reads', () => {
+    for (const markdownPath of CHECK_SCRIPT_MARKDOWN) {
+      expect(pushRunsCi([markdownPath])).toBe(true);
+    }
   });
 
   it('runs CI when a docs-only push changes a Markdown input read by a test', () => {
