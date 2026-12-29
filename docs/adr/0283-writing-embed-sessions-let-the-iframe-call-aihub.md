@@ -24,6 +24,7 @@
 - Amended 2026-12-27 for [#2597](https://github.com/AiHub-Ecosystem/aihub-be/issues/2597): the owner allowed the iframe image route to read single-segment 16-character lowercase hex chart keys from the shared public `ielts-task1` bucket in both Environments (decision 14).
 - Amended 2026-12-27 for [#2647](https://github.com/AiHub-Ecosystem/aihub-be/issues/2647): question-image reads leave the 30-RPM session limit, the Organization's `rate_limit_rpm`, and the shared 120-RPM Sandbox embed counter; they use a dedicated 120-RPM per-session limit in both Environments (decisions 12 and 14).
 - Amended 2026-12-27 for [#2653](https://github.com/AiHub-Ecosystem/aihub-be/issues/2653): each process caches immutable pinned bundle files (including `index.html`) in memory and places a bounded FIFO concurrency gate in front of `/embed/` requests while keeping ADR-0149's shared-client bulkheads fail-fast (decision 19).
+- Amended 2026-12-29 for [#2700](https://github.com/AiHub-Ecosystem/aihub-be/issues/2700): every iframe session call reads current durable API-key state, so completed revocations and access changes stop the next call without the positive-cache grace period (decision 15).
 - Related issue: [#2593](https://github.com/AiHub-Ecosystem/aihub-be/issues/2593), part of [#2592](https://github.com/AiHub-Ecosystem/aihub-be/issues/2592)
 - Amends: [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md) decisions 27, 28, 29, 31 and 32, and two of its rejected alternatives
 - Related: [ADR-0078](0078-application-security-headers-and-edge-hsts.md), [ADR-0102](0102-writing-task1-image-url-shape-check.md), [ADR-0149](0149-process-local-bulkheads-for-ai-and-object-storage.md), [ADR-0226](0226-fence-api-key-cache-invalidation.md), [ADR-0277](0277-one-public-api-hostname-with-tier-selected-by-key-prefix.md)
@@ -177,18 +178,24 @@ token. The second remains true, so this record limits what the credential can do
 
 15. AIHUB checks these on every session call:
 
-    | Event                                             | Effect                                                 |
-    | ------------------------------------------------- | ------------------------------------------------------ |
-    | Four hours pass                                   | Session ends                                           |
-    | The creating API key is revoked, rotated, expired | Session ends, through the existing key lookup          |
-    | The Organization is suspended                     | Session ends                                           |
-    | The parent origin is removed                      | Session ends; an open frame no longer survives removal |
-    | The learner is erased                             | New calls are fenced, then session rows are deleted    |
+    | Event                                                                         | Effect                                                 |
+    | ----------------------------------------------------------------------------- | ------------------------------------------------------ |
+    | Four hours pass                                                               | Session ends                                           |
+    | The creating API key is revoked, rotated, or expired                          | Session ends, through a fresh durable key lookup       |
+    | The creating key loses `writing.exercise` or changes Environment/Organization | Session ends                                           |
+    | The Organization is suspended                                                 | Session ends                                           |
+    | The parent origin is removed                                                  | Session ends; an open frame no longer survives removal |
+    | The learner is erased                                                         | New calls are fenced, then session rows are deleted    |
 
-    The iframe receives one `401` code for an unknown, expired or stopped session.
-    The cache windows of ADR-0226 apply unchanged. There is no route to end one
-    session early: this is practice, not an examination, and the customer can
-    remove the iframe. One can be added when a customer needs it.
+    Every session call reads the creating key's current durable status, expiry,
+    Organization status, Environment binding, scopes, and entitlements. A
+    completed control-plane change stops the next call; a request already
+    admitted may finish. This path bypasses the positive API-key cache from
+    ADR-0226; its cache behavior remains unchanged for other API-key requests.
+    The iframe receives one `401` code for an unknown, expired or stopped
+    session. There is no route to end one session early: this is practice, not
+    an examination, and the customer can remove the iframe. One can be added
+    when a customer needs it.
 
 ### Frame and messages
 

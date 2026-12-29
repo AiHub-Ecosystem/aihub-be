@@ -103,6 +103,7 @@ export class WritingEmbedSessionGuard implements CanActivate {
       key = await this.authenticator.authenticateByHash({
         hash: session.apiKeyHash,
         environment,
+        forceFresh: true,
       });
     } catch (error) {
       if (

@@ -187,8 +187,10 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
   async authenticateByHash(input: {
     readonly hash: string;
     readonly environment: AihubEnvironment;
+    readonly forceFresh?: boolean;
   }): Promise<AuthenticatedApiKey> {
-    const forceFresh = input.environment === AIHUB_ENVIRONMENT.sandbox;
+    const forceFresh =
+      input.forceFresh ?? input.environment === AIHUB_ENVIRONMENT.sandbox;
     let record = forceFresh
       ? undefined
       : await this.getCachedRecord(input.hash);

@@ -1,3 +1,4 @@
+import { AppError } from '@/common/errors/app-error';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
   VALID_KEY,
@@ -75,6 +76,62 @@ describe('ApiKeyAuthenticator', () => {
     expect(sandbox.failures.getCalls).toBe(0);
     expect(sandbox.failures.recordFailureCalls).toBe(0);
   });
+
+  it.each([
+    [
+      'revoked key',
+      { ...activeRecord, status: 'revoked' as const },
+      'UNAUTHORIZED',
+    ],
+    [
+      'suspended Organization',
+      { ...activeRecord, organizationStatus: 'suspended' as const },
+      'FORBIDDEN',
+    ],
+    [
+      'changed Environment binding',
+      { ...activeRecord, allowedEnvironments: ['sandbox'] },
+      'ENVIRONMENT_NOT_ALLOWED',
+    ],
+    [
+      'removed Writing entitlement',
+      { ...activeRecord, scopes: ['writing.exercise'], entitlements: [] },
+      'missing-writing-scope',
+    ],
+  ] as const)(
+    'ignores a positive Production cache hit when durable state is %s',
+    async (_name, durableRecord, outcome) => {
+      const { authenticator, repository, cache } =
+        createAuthenticator(durableRecord);
+      cache.value = {
+        ...activeRecord,
+        scopes: ['writing.exercise'],
+        entitlements: ['writing'],
+      };
+      const credential = {
+        hash: hashApiKey(VALID_KEY),
+        environment: 'production' as const,
+        forceFresh: true,
+      };
+      const result = await authenticator.authenticateByHash(credential).then(
+        (authenticated) => ({
+          kind: 'authenticated' as const,
+          scopes: authenticated.scopes,
+        }),
+        (error: unknown) => ({
+          kind: 'refused' as const,
+          code: error instanceof AppError ? error.code : undefined,
+        }),
+      );
+      const expected =
+        outcome === 'missing-writing-scope'
+          ? { kind: 'authenticated', scopes: [] }
+          : { kind: 'refused', code: outcome };
+      expect(result).toEqual(expected);
+      expect(cache.getCalls).toBe(0);
+      expect(repository.calls).toBe(1);
+    },
+  );
 
   it('does not spend Sandbox key or IP failure budgets across many session calls', async () => {
     const sandbox = createAuthenticator({

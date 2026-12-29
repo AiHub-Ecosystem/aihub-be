@@ -97,10 +97,13 @@ function exerciseIdOf(index: number): string {
   return `00000000-0000-4000-8000-${`${index}`.padStart(12, '0')}`;
 }
 
-function httpConfig(enabled: boolean) {
+function httpConfig(
+  enabled: boolean,
+  environment: 'sandbox' | 'production' = 'sandbox',
+) {
   return useTestRuntimeConfiguration({
     NODE_ENV: 'test',
-    AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+    AIHUB_RUNTIME_DATABASE_SCOPE: environment,
     AIHUB_SANDBOX_HOST: 'sandbox.test',
     AIHUB_WRITING_EMBED_SESSIONS_ENABLED: String(enabled),
   });
@@ -282,7 +285,20 @@ describe('Writing embed session route and guard', () => {
 
   it('keeps the token and iframe fragment URL out of real request logs, including refused calls', async () => {
     const written: string[] = [];
-    const fragmentUrl = `https://sandbox.aihubproduction.com/embed/writing-micro/v1/#token=${token}`;
+    const productionSession: WritingEmbedSession = {
+      ...session,
+      environment: 'production',
+    };
+    const productionEmbed: WritingEmbedConfig = {
+      ...embed,
+      environment: 'production',
+    };
+    const productionKey: AuthenticatedApiKey = {
+      ...key,
+      environment: 'production',
+      allowedEnvironments: ['production'],
+    };
+    const fragmentUrl = `https://api.aihubproduction.com/embed/writing-micro/v1/#token=${token}`;
     const learnerView = {
       exercise: {
         meta: { type: 'gap_filling', exercise_id: session.exerciseId },
@@ -298,7 +314,7 @@ describe('Writing embed session route and guard', () => {
       })),
       requireEnabled: jest.fn(),
       find: jest.fn(async (rawToken: string) =>
-        rawToken === token ? session : undefined,
+        rawToken === token ? productionSession : undefined,
       ),
       learnerView: jest.fn(async () => learnerView),
       submitAttempt: jest.fn(async () => ({
@@ -317,11 +333,22 @@ describe('Writing embed session route and guard', () => {
         }),
     };
     let lookupError: AppError | undefined;
+    let authenticatedKey = productionKey;
     const authenticator = {
       authenticateByHash: jest.fn(async () => {
         if (lookupError !== undefined) throw lookupError;
-        return key;
+        return authenticatedKey;
       }),
+    };
+    const productionApiKeyGuard = {
+      canActivate(context: ExecutionContext) {
+        const request = context
+          .switchToHttp()
+          .getRequest<AuthenticatedRequest>();
+        request.aihubAuth = productionKey;
+        request.aihubApiKeyHash = productionSession.apiKeyHash;
+        return true;
+      },
     };
     const moduleRef = await Test.createTestingModule({
       controllers: [
@@ -335,12 +362,15 @@ describe('Writing embed session route and guard', () => {
           provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
           useValue: { hooksFor: jest.fn() },
         },
-        { provide: REQUEST_ENVIRONMENT_CONFIG, useValue: httpConfig(true) },
+        {
+          provide: REQUEST_ENVIRONMENT_CONFIG,
+          useValue: httpConfig(true, 'production'),
+        },
         { provide: API_KEY_AUTHENTICATOR, useValue: authenticator },
         {
           provide: WRITING_EMBED_CONFIG_REPOSITORY,
           useValue: {
-            findByEmbedId: jest.fn(async () => embed),
+            findByEmbedId: jest.fn(async () => productionEmbed),
           },
         },
         {
@@ -366,7 +396,7 @@ describe('Writing embed session route and guard', () => {
       ],
     })
       .overrideGuard(ApiKeyGuard)
-      .useValue(apiKeyGuard)
+      .useValue(productionApiKeyGuard)
       .overrideGuard(UserIdentityGuard)
       .useValue(identityGuard)
       .overrideGuard(RateLimitGuard)
@@ -401,6 +431,11 @@ describe('Writing embed session route and guard', () => {
       });
       expect(read.statusCode).toBe(200);
       expect(read.headers['cache-control']).toBe('no-store');
+      expect(authenticator.authenticateByHash).toHaveBeenCalledWith({
+        hash: productionSession.apiKeyHash,
+        environment: 'production',
+        forceFresh: true,
+      });
       const submitted = await app.inject({
         method: 'POST',
         url: '/embed/writing-micro/v1/session/attempts',
@@ -449,6 +484,39 @@ describe('Writing embed session route and guard', () => {
         },
       });
 
+      lookupError = new AppError({
+        code: 'FORBIDDEN',
+        message: 'Organization is not active',
+        retryable: false,
+      });
+      const suspended = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(suspended.statusCode).toBe(401);
+      expect(suspended.json<unknown>()).toMatchObject({
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Writing embed session is unavailable',
+        },
+      });
+
+      lookupError = undefined;
+      authenticatedKey = { ...productionKey, scopes: [] };
+      const entitlementRemoved = await app.inject({
+        method: 'GET',
+        url: '/embed/writing-micro/v1/session/exercise',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(entitlementRemoved.statusCode).toBe(401);
+      expect(entitlementRemoved.json<unknown>()).toMatchObject({
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Writing embed session is unavailable',
+        },
+      });
+
       const logText = written.join('');
       const events = written
         .map(
@@ -457,7 +525,7 @@ describe('Writing embed session route and guard', () => {
         )
         .filter((entry) => entry.event === 'request_completed');
       expect(events.map((entry) => entry.http_status)).toEqual([
-        201, 200, 200, 429, 401,
+        201, 200, 200, 429, 401, 401, 401,
       ]);
       expect(logText).not.toContain(token);
       expect(logText).not.toContain(fragmentUrl);
@@ -801,6 +869,7 @@ describe('Writing embed session route and guard', () => {
     expect(harness.authenticator.authenticateByHash).toHaveBeenCalledWith({
       hash: session.apiKeyHash,
       environment: 'sandbox',
+      forceFresh: true,
     });
     expect(harness.limiter.consume).toHaveBeenNthCalledWith(
       1,

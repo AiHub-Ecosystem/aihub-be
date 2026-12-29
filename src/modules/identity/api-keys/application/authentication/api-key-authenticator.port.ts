@@ -159,6 +159,8 @@ export interface ApiKeyAuthenticatorPort {
   authenticateByHash(input: {
     readonly hash: string;
     readonly environment: AihubEnvironment;
+    /** True reads durable state instead of using the cache. */
+    readonly forceFresh?: boolean;
   }): Promise<AuthenticatedApiKey>;
 }
 
