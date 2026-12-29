@@ -232,7 +232,14 @@ const tierField = (field) => (sandbox ? `sandbox_${field}` : field);
 /** @type {Array<[string, string[], string, string[]?]>} */
 const bundles = [
   ['ai-speaking.json', ['client_id', 'secret_key'], 'ai-speaking'],
-  ['ai-writing.json', ['token'], 'ai-writing', ['practice_preview_token']],
+  [
+    'ai-writing.json',
+    ['token'],
+    'ai-writing',
+    sandbox
+      ? ['practice_preview_token']
+      : ['practice_preview_token', 'privacy_erasure_token'],
+  ],
   ['resend.json', ['api_key'], 'resend', ['webhook_secret']],
   ['user-access-jwt.json', ['private_key_pem', 'key_id'], 'user-access-jwt'],
   ['seaweedfs.json', ['access_key_id', 'secret_access_key'], 'seaweedfs'],

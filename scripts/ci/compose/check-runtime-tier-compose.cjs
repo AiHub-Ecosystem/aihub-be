@@ -4,6 +4,19 @@ const SCOPE = 'AIHUB_RUNTIME_DATABASE_SCOPE';
 const CONNECTION_FILE = 'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE';
 const MIGRATION_FILE = 'AIHUB_MIGRATION_SECRETS_FILE';
 const MIGRATION_TARGET = '/run/secrets/aihub-migration';
+const WRITING_ERASURE_VARS = [
+  'AIHUB_WRITING_PRIVACY_ERASURE_URL',
+  'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+];
+
+/** @param {string} name @param {Record<string, unknown>} environment */
+function assertNoWritingErasure(name, environment) {
+  for (const key of WRITING_ERASURE_VARS) {
+    if (environment[key] !== undefined) {
+      throw new Error(`${name} must not set ${key} (ADR-0244)`);
+    }
+  }
+}
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
@@ -114,6 +127,9 @@ function validateRuntimeTierCompose(compose) {
           `${name} mounts the runtime realm, but a migration service mounts only its migration secrets (ADR-0246)`,
         );
       }
+      if (migrationExpected === 'sandbox') {
+        assertNoWritingErasure(name, environment);
+      }
       checked.push(name);
       continue;
     }
@@ -142,6 +158,7 @@ function validateRuntimeTierCompose(compose) {
       );
     }
     if (declared === 'sandbox') {
+      assertNoWritingErasure(name, environment);
       const production = services.app;
       const productionEnvironment =
         isRecord(production) && isRecord(production.environment)
@@ -166,6 +183,21 @@ function validateRuntimeTierCompose(compose) {
   }
   if (checked.length === 0) {
     throw new Error('no service loads runtime connections');
+  }
+  const productionApp = services.app;
+  const productionSlotB = services['app-slot-b'];
+  if (isRecord(productionApp) && isRecord(productionSlotB)) {
+    const appEnv = isRecord(productionApp.environment)
+      ? productionApp.environment
+      : {};
+    const slotBEnv = isRecord(productionSlotB.environment)
+      ? productionSlotB.environment
+      : {};
+    for (const key of WRITING_ERASURE_VARS) {
+      if (appEnv[key] !== slotBEnv[key]) {
+        throw new Error(`app and app-slot-b must agree on ${key}`);
+      }
+    }
   }
   // The postgres entrypoint's root phase searches and chowns PGDATA and
   // reads the superuser password file; without DAC_READ_SEARCH it

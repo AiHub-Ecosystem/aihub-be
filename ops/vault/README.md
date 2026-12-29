@@ -99,6 +99,14 @@ replacement while the pilot is enabled, even when rotating only the standard
 credential. Remove it from the bundle once pilot traffic has stopped and the
 disabled Sandbox slot is serving.
 
+For every realm except `sandbox`, `ai-writing.json` also accepts the optional
+`privacy_erasure_token` field for customer end-user erasure
+([ADR-0254](../../docs/adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md),
+decision 25). Sandbox bundles carrying it are refused. Vault Agent renders it
+to `/run/secrets/aihub/writing-privacy-erasure-token` (empty when absent).
+Because provisioning replaces the entire `ai-writing` record, keep
+`privacy_erasure_token` in each replacement once it is configured.
+
 `legacy-content-backend.json` contains only `internal_key`: the key AIHUB sends
 as `X-Internal-Key` to the Legacy Content Backend, the same value as
 `InternalApiKey` in Wispace's own configuration (#2250). The app treats the bundle
