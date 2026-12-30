@@ -49,7 +49,7 @@ export function mfaPathItems(): Record<string, Record<string, unknown>> {
         operationId: 'auth.mfa.enrollment.confirm',
         summary: 'Confirm TOTP enrollment',
         description:
-          'A valid code enables the factor and returns eight recovery codes once. Their hashes and the security notification are committed in the same transaction.',
+          'A valid code enables the factor and returns eight recovery codes once. Their hashes and the security notification are committed in the same transaction. A retry after a lost response finds the factor enabled and answers `409 AUTH_MFA_ALREADY_ENABLED`: read the MFA status and regenerate the Recovery Codes with a fresh TOTP code to get a new set.',
         ...routeIdentityScopeOf('auth.mfa.enrollment.confirm'),
         ...routeSecurityOf('auth.mfa.enrollment.confirm'),
         parameters: [{ $ref: '#/components/parameters/CorrelationId' }],

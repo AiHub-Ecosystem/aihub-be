@@ -39,7 +39,7 @@ export interface AuthMfaRepositoryPort {
     readonly recoveryCodeHashes: readonly string[];
     readonly emailDelivery: QueueEmailDeliveryRequestInput;
     readonly now: Date;
-  }): Promise<'replaced' | 'stale' | 'invalid'>;
+  }): Promise<'replaced' | 'stale' | 'invalid' | 'already_regenerated'>;
   findActiveFactor(userId: string): Promise<AuthMfaFactorRecord | undefined>;
   findPendingFactor(userId: string): Promise<AuthMfaFactorRecord | undefined>;
   savePendingFactor(input: {

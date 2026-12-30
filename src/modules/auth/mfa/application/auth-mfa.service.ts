@@ -44,6 +44,34 @@ function alreadyEnabled(): AppError {
 }
 
 /**
+ * A confirmation whose response was lost finds the factor already enabled.
+ * The Recovery Codes were shown only once; the account is not stranded because
+ * a fresh set is reachable through regeneration with a new TOTP code.
+ */
+function enrollmentAlreadyConfirmed(): AppError {
+  return new AppError({
+    code: 'AUTH_MFA_ALREADY_ENABLED',
+    message:
+      'The TOTP factor is already enabled and its Recovery Codes cannot be shown again. Read the MFA status and regenerate the Recovery Codes with a fresh TOTP code to get a new set.',
+    retryable: false,
+  });
+}
+
+/**
+ * A regeneration retry that presents the TOTP step its own committed
+ * replacement consumed. The new codes were shown once; a fresh set is one
+ * regeneration away with a new TOTP code.
+ */
+function recoveryCodesAlreadyRegenerated(): AppError {
+  return new AppError({
+    code: 'AUTH_RECOVERY_CODES_ALREADY_REGENERATED',
+    message:
+      'The Recovery Code set was already replaced and its codes cannot be shown again. Read the MFA status and start a new regeneration with a fresh TOTP code to get a new set.',
+    retryable: false,
+  });
+}
+
+/**
  * A seed the process cannot read is an operational failure, not a wrong code:
  * it answers `503 AUTH_MFA_UNAVAILABLE` before any credential limit is spent
  * and leaves the factor in place (ADR-0233).
@@ -113,6 +141,9 @@ export class AuthMfaService implements AuthMfaServicePort {
       ),
       now,
     });
+    if (outcome === 'already_regenerated') {
+      throw recoveryCodesAlreadyRegenerated();
+    }
     if (outcome === 'stale') {
       throw new AppError({
         code: 'AUTH_RECOVERY_CODES_STALE',
@@ -229,7 +260,14 @@ export class AuthMfaService implements AuthMfaServicePort {
     readonly ip: string;
   }): Promise<readonly string[]> {
     const factor = await this.repository.findPendingFactor(input.userId);
-    if (factor === undefined) throw invalidCredentials();
+    if (factor === undefined) {
+      if (
+        (await this.repository.findActiveFactor(input.userId)) !== undefined
+      ) {
+        throw enrollmentAlreadyConfirmed();
+      }
+      throw invalidCredentials();
+    }
     await checkLoginLimits(this.rateLimiter, input.ip, factor.email);
     const secret = this.readSeed(factor);
     const now = this.clock.now();

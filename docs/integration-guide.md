@@ -331,10 +331,23 @@ other MFA operations. A `200` response returns eight new codes in
 `data.recovery_codes`. Save them securely. The old set is invalid as soon
 as the replacement commits, and existing sessions stay valid.
 
-Both routes send `Cache-Control: no-store`. If you receive
-`409 AUTH_RECOVERY_CODES_STALE` or lose the response, read the status again.
-Start a new replacement only after the user explicitly requests it with
-fresh proof.
+Both routes send `Cache-Control: no-store`. If the response is lost after the
+commit, retrying the same request converges instead of answering the generic
+credential failure:
+
+- A retry of `POST /v1/auth/mfa/enrollment/confirm` finds the factor already
+  enabled and answers `409 AUTH_MFA_ALREADY_ENABLED`. The codes shown by the
+  lost response can never be shown again.
+- A retry of `POST /v1/auth/mfa/recovery-codes/regenerate` that presents the
+  TOTP step its own committed replacement consumed answers
+  `409 AUTH_RECOVERY_CODES_ALREADY_REGENERATED`. A superseded version that
+  presents any other step still answers `409 AUTH_RECOVERY_CODES_STALE` and
+  changes nothing.
+
+In both cases read `GET /v1/auth/mfa` for the current status, and start a new
+replacement only after the user explicitly requests it with a fresh TOTP code.
+AIHUB never re-displays a Recovery Code; the only path to a new set is a new
+regeneration.
 
 ### Revoke one User Access JWT
 

@@ -3445,7 +3445,7 @@
       "request": {
         "name": "Confirm TOTP enrollment",
         "description": {
-          "content": "A valid code enables the factor and returns eight recovery codes once. Their hashes and the security notification are committed in the same transaction.",
+          "content": "A valid code enables the factor and returns eight recovery codes once. Their hashes and the security notification are committed in the same transaction. A retry after a lost response finds the factor enabled and answers `409 AUTH_MFA_ALREADY_ENABLED`: read the MFA status and regenerate the Recovery Codes with a fresh TOTP code to get a new set.",
           "type": "text/plain"
         },
         "url": {

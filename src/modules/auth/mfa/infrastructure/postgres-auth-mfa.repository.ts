@@ -80,7 +80,12 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       }
       const factor = await transaction.userMfaFactor.findUnique({
         where: { userAccountId: input.userId },
-        select: { factorId: true, status: true, recoveryCodesRevision: true },
+        select: {
+          factorId: true,
+          status: true,
+          recoveryCodesRevision: true,
+          lastTotpStep: true,
+        },
       });
       if (factor?.status !== 'enabled' || factor.factorId !== input.factorId)
         return 'invalid';
@@ -88,7 +93,12 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         recoveryCodesVersion(factor.factorId, factor.recoveryCodesRevision) !==
         input.version
       ) {
-        return 'stale';
+        // The same TOTP step is the one already consumed and the version has
+        // advanced since: this is the caller's own committed regeneration whose
+        // response was lost, not another tab working from a superseded set.
+        return factor.lastTotpStep === BigInt(input.totpStep)
+          ? 'already_regenerated'
+          : 'stale';
       }
       if (
         !(await claimTotpStep(

@@ -1,6 +1,6 @@
 # ADR-0087: Add an optional TOTP second factor to local login
 
-- Status: Accepted. Recovery Code regeneration was added by [#665](https://github.com/AiHub-Ecosystem/aihub-be/issues/665). Amended by [ADR-0233](0233-rotate-the-mfa-keyring-by-resealing-factors.md) for keyring rotation and unreadable seeds (#859; implemented, merging waits on AiHub-Frontend#132). Amended by [ADR-0281](0281-mfa-enrollment-revokes-existing-sessions-and-consumes-its-totp-step.md) for enrollment session revocation and TOTP step persistence (#586).
+- Status: Accepted. Recovery Code regeneration was added by [#665](https://github.com/AiHub-Ecosystem/aihub-be/issues/665). Amended by [ADR-0233](0233-rotate-the-mfa-keyring-by-resealing-factors.md) for keyring rotation and unreadable seeds (#859; implemented, merging waits on AiHub-Frontend#132). Amended by [ADR-0281](0281-mfa-enrollment-revokes-existing-sessions-and-consumes-its-totp-step.md) for enrollment session revocation and TOTP step persistence (#586). Amended for the lost-response convergence of enrollment confirmation and Recovery Code regeneration (#2407).
 - Date: 2026-10-10
 - Related: [#467](https://github.com/AiHub-Ecosystem/aihub-be/issues/467), [#461](https://github.com/AiHub-Ecosystem/aihub-be/issues/461), [#484](https://github.com/AiHub-Ecosystem/aihub-be/issues/484), [ADR-0074](0074-transactional-email-outbox.md), [ADR-0081](0081-aihub-owned-customer-web-web-sessions.md)
 
@@ -79,9 +79,23 @@ for the account's verified email. The notice names the action. Regeneration
 preserves existing Refresh Sessions and Web Sessions.
 
 The `200` response returns the eight new codes once in `data.recovery_codes`,
-using the enrollment confirmation response shape. If the response is lost,
-the client reads the current status and the account holder can explicitly
-regenerate with fresh proof. The operation uses no idempotency replay.
+using the enrollment confirmation response shape. The operation uses no
+idempotency replay: a lost response is never re-displayed. Instead a retry
+converges on the committed state ([#2407](https://github.com/AiHub-Ecosystem/aihub-be/issues/2407)):
+
+- A retry of `POST /v1/auth/mfa/enrollment/confirm` after a lost response finds
+  the factor enabled and answers `409 AUTH_MFA_ALREADY_ENABLED` instead of the
+  generic invalid-credentials refusal. The answer names the path: read
+  `GET /v1/auth/mfa` and regenerate the Recovery Codes with a fresh TOTP code.
+- A retry of `POST /v1/auth/mfa/recovery-codes/regenerate` that presents the
+  TOTP step its own committed replacement consumed answers
+  `409 AUTH_RECOVERY_CODES_ALREADY_REGENERATED`. A superseded version that
+  presents any other step keeps `409 AUTH_RECOVERY_CODES_STALE` and changes
+  nothing.
+
+Neither convergence answer discloses a secret, and both stay behind the
+authenticated session of the account. The integration guide states both
+behaviours.
 
 The notice uses the existing Auth transactional outbox. Deploy the release
 that adds TOTP replay protection and reads
