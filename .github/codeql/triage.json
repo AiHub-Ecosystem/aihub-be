@@ -7,78 +7,6 @@
       "reason": "CI tooling prints the message of its own caught error; it serves no request."
     },
     {
-      "ruleId": "js/clear-text-logging",
-      "path": "scripts/cli/cli.mjs",
-      "fingerprint": "ec0ffe5689c2dd2b:1",
-      "reason": "The operator CLI prints a newly issued key once by design; that output is the issuance."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "scripts/cli/demo-bootstrap.mjs",
-      "fingerprint": "8d463767d982814d:1",
-      "reason": "Local demo bootstrap prints the demo key it just created for the developer running it."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "scripts/cli/dev-sign-assertion.mjs",
-      "fingerprint": "46632850f0b6f5fa:1",
-      "reason": "Local development helper prints the assertion it signed for the developer running it."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/organization/organization-api-key.ts",
-      "fingerprint": "441f75c8cbe1e849:1",
-      "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/organization/organization-api-key.ts",
-      "fingerprint": "2bbe37d2eaaa331a:1",
-      "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/organization/organization-api-key.ts",
-      "fingerprint": "9138d0ffb5b5325d:1",
-      "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/organization/organization-api-key.ts",
-      "fingerprint": "2642b5968eda5950:1",
-      "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
-    },
-    {
-      "ruleId": "js/insufficient-password-hash",
-      "path": "scripts/ci/n-minus-one/probes/n-minus-one-api-key-cache-probe.ts",
-      "fingerprint": "a8a72e7eae237567:1",
-      "reason": "Probe hashes a 256-bit random API key the way the runtime does; it is not a password."
-    },
-    {
-      "ruleId": "js/insufficient-password-hash",
-      "path": "src/common/http/pagination/cursor-codec.ts",
-      "fingerprint": "c54dd357360dcaa0:1",
-      "reason": "computeScopeHash digests only non-secret cursor-scope identifiers (organization id, end-user id, environment, exercise id, filter values) from the authenticated request; no API key, token or password reaches it, and the client already holds and can forge the cursor, so the digest is a mismatch detector, not a security boundary."
-    },
-    {
-      "ruleId": "js/insufficient-password-hash",
-      "path": "src/modules/identity/api-keys/application/organization-api-key-generator.ts",
-      "fingerprint": "c7cbfae55707f9c1:1",
-      "reason": "SHA-256 of a 256-bit random API key, not a user-chosen password; a slow password hash adds nothing to a high-entropy secret."
-    },
-    {
-      "ruleId": "js/insufficient-password-hash",
-      "path": "src/modules/identity/shared/infrastructure/identity-cache-envelope.ts",
-      "fingerprint": "caa62869c81e5b68:1",
-      "reason": "The envelope uses HMAC-SHA-256 with the deployment integrity key; its Redis key contains a fingerprint of a 256-bit random API key, not a user password."
-    },
-    {
-      "ruleId": "js/insufficient-password-hash",
-      "path": "src/modules/identity/shared/infrastructure/identity-cache-envelope.ts",
-      "fingerprint": "e6d3c87ed1ecd5e2:1",
-      "reason": "The envelope uses HMAC-SHA-256 with the deployment integrity key; its Redis key contains a fingerprint of a 256-bit random API key, not a user password."
-    },
-    {
       "ruleId": "js/file-system-race",
       "path": "scripts/cli/demo-bootstrap.mjs",
       "fingerprint": "6bcc2d49f01eeb94:1",
@@ -103,12 +31,6 @@
       "reason": "Generator writes into the repository working tree; no other principal shares the path."
     },
     {
-      "ruleId": "js/insecure-temporary-file",
-      "path": "scripts/checks/changed/verify-summary.cjs",
-      "fingerprint": "98294ee902fca39:1",
-      "reason": "Developer verify log under the OS temp dir; holds no secret and its path is printed for the same user."
-    },
-    {
       "ruleId": "js/user-controlled-bypass",
       "path": "src/modules/identity/api-keys/presentation/guards/api-key.guard.ts",
       "fingerprint": "75725a4e4b054d33:1",
@@ -121,46 +43,16 @@
       "reason": "The authenticated probe binds to an ephemeral loopback port in the isolated benchmark workflow; it accepts only synthetic tokens and is unreachable from network clients."
     },
     {
-      "ruleId": "js/clear-text-logging",
-      "path": "scripts/ci/dast/dast-render-plan.ts",
-      "fingerprint": "60ffd854093ff6d4:1",
-      "reason": "CI tooling renders ZAP plan for dynamic security testing with synthetic test key."
-    },
-    {
       "ruleId": "js/biased-cryptographic-random",
       "path": "scripts/ci/dast/dast-seed.ts",
       "fingerprint": "91dc67e457337f78:1",
       "reason": "Test seed script generates random characters for synthetic test accounts."
     },
     {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/users/user-account-closure.ts",
-      "fingerprint": "2ba55128e154372a:1",
-      "reason": "Operator CLI prints how many password reset tokens Account closure revoked, a count; no token value, hash, or row is ever logged."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/users/user-account-closure.ts",
-      "fingerprint": "3b912e441cb02b55:1",
-      "reason": "Operator CLI prints how many password reset tokens Account closure revoked, a count; no token value, hash, or row is ever logged."
-    },
-    {
-      "ruleId": "js/clear-text-logging",
-      "path": "src/cli/commands/restore/security-journal-reapply-review.ts",
-      "fingerprint": "75b51adbb62296fc:1",
-      "reason": "The logged apiKeyId is the public identifier of the revoked key, not its secret; operators need it to identify the affected key."
-    },
-    {
       "ruleId": "js/file-access-to-http",
-      "path": "src/cli/clients/writing/writing-privacy-erasure-client.ts",
-      "fingerprint": "5f409b5b2a3d469a:1",
-      "reason": "Intended operator-configured provider call: the Writing URL and token come from deployment configuration, never from learner data, and the client logs neither."
-    },
-    {
-      "ruleId": "js/insufficient-password-hash",
-      "path": "src/modules/writing/grading/application/embed-session/writing-embed-session-uuid.ts",
-      "fingerprint": "527996421b1aaf46:1",
-      "reason": "Derives a deterministic practice-session identifier from the owner tuple, Idempotency-Key and validated request inputs (ADR-0283 decision 2); no password, API key or token reaches it, and the digest is not a stored or compared secret."
+      "path": "src/cli/clients/privacy-provider-erasure.ts",
+      "fingerprint": "1a0a3dcd18b0385f:1",
+      "reason": "The operator selects the provider URL through deployment configuration; learner data never selects the host, and the client logs neither the URL nor token."
     }
   ]
 }
