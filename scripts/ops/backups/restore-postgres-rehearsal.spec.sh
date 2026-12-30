@@ -340,7 +340,7 @@ for spec in 'hourly:hourly:8400' 'daily:daily:93600' 'monthly:monthly:2764800'; 
   assert_not_contains "$log_file" "$key_sentinel"
   assert_not_contains "$log_file" 'r2-secret-sentinel'
   [[ ! -s "$state_dir/security.fail" ]] || fail_test "identity hygiene failed: $(<"$state_dir/security.fail")"
-  [[ -s "$state_dir/removed.containers" ]] || fail_test 'rehearsal container was not removed on EXIT'
+  assert_contains "$state_dir/removed.containers" "--volumes $(<"$state_dir/container.name")"
   [[ ! -e "$(<"$state_dir/plain.dir")" ]] || fail_test 'plaintext directory remained after EXIT'
 
   # Stale by 1 second.
@@ -565,7 +565,7 @@ set -e
 trap 'printf "Restore rehearsal spec failed at line %s\n" "$LINENO" >&2' ERR
 assert_eq "$term_rc" 143 'TERM did not terminate rehearsal with 143'
 [[ ! -e "$plain_path" ]] || fail_test "TERM left plaintext directory behind: $plain_path"
-assert_contains "$state_dir/removed.containers" "$container_name"
+assert_contains "$state_dir/removed.containers" "--volumes $container_name"
 assert_contains "$log_file" 'reason=interrupted_TERM'
 
 printf 'Restore rehearsal spec passed: CLI, config, tiers, random-daily, manifest validation, integrity, completeness, hygiene, timeouts, TERM cleanup\n'

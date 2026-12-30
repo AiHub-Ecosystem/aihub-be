@@ -97,7 +97,8 @@ fail() {
 cleanup() {
   unset identity
   if [[ -n "$container" && "$container_started" == true ]]; then
-    timeout --signal=TERM --kill-after=5s 30s sudo -n docker rm -f "$container" >/dev/null 2>&1 || true
+    # The Postgres image stores the restored rows in an anonymous volume.
+    timeout --signal=TERM --kill-after=5s 30s sudo -n docker rm -f --volumes "$container" >/dev/null 2>&1 || true
     container_started=false
   fi
   [[ -n "$tmp_path" ]] && rm -rf -- "$tmp_path"
