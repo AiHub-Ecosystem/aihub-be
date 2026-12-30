@@ -28,7 +28,7 @@ for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
   service_for_slot slot_target retarget_config slot_scrape_target render_slot_scrape_targets config_source render_config \
   apply_slots retained_dir live_config_for set_rollback_nginx_override \
   snapshot_live_configs restore_active_after_rollback_failure rollback_current_tier \
-  record_rollback_attempt start_rollback_record finish_rollback_record \
+  record_rollback_attempt start_rollback_record finish_rollback_record check_tier_vault_agents \
   practice_sessions_honored block_practice_sessions render_practice_policy \
   practice_block_answered verify_practice_block; do
   definition="$(extract "$function_name" scripts/ops/blue-green/blue-green-host.sh)"
@@ -104,6 +104,7 @@ curl() {
 
 # Everything a rollback does around the edge switch succeeds.
 compose=(true)
+check_vault_agent() { return 0; }
 container_running() { return 0; }
 wait_service_ready() { return 0; }
 probe_window() { return 0; }

@@ -1489,6 +1489,7 @@ rollback_current_tier() {
   local mode=automatic
   [[ "${COMMAND:-}" != rehearse ]] || mode=rehearsal
   start_rollback_record "$mode" "$tier" unknown "$old_sha"
+  check_tier_vault_agents "$tier" || return 1
   # The tier returns to the policy its old release kept; the other tier keeps
   # its live one, because apply_slots leaves a tier with no override alone.
   set_rollback_nginx_override "$tier" "$old_sha" || return 1
@@ -1670,6 +1671,7 @@ cleanup_sandbox_bootstrap() {
   if [[ "$recovering" == true ]]; then
     start_rollback_record automatic sandbox unknown disabled
     rollback_record_from="$(container_revision "$(container_id "$service")")" || rollback_record_from=unknown
+    check_tier_vault_agents sandbox || return 1
   fi
   if ! apply_slots "$api_slot" a false; then
     if ! load_sandbox_route_state || [[ "$sandbox_routed" == true ]]; then
@@ -1758,8 +1760,7 @@ preflight() {
   check_backend_network || return 1
   check_socket_dir || return 1
   "${compose[@]}" config --quiet
-  check_vault_agent
-  [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
+  check_tier_vault_agents "${tier:-production}" || return 1
   local expected_count=2
   [[ "$sandbox_routed" == false ]] && expected_count=1
   assert_container_count "$expected_count"
@@ -1789,17 +1790,27 @@ preflight() {
   probe_all
 }
 
+check_tier_vault_agents() {
+  # Rollback is called in conditionals, where errexit cannot enforce preflight.
+  check_vault_agent || return 1
+  if [[ "$1" == sandbox ]]; then
+    check_vault_agent vault-agent-sandbox || return 1
+  fi
+}
+
 # The Production agent, or vault-agent-sandbox for the Sandbox realm (ADR-0244).
 check_vault_agent() {
   local service="${1:-vault-agent}" id running logs
-  id="$(container_id "$service")"
+  if ! id="$(container_id "$service" 2>/dev/null)"; then
+    printf '%s container lookup failed\n' "$service" >&2
+    return 1
+  fi
   if [[ -z "$id" ]]; then
     printf '%s container is missing\n' "$service" >&2
     return 1
   fi
-  running="$(sudo -n docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null || true)"
-  if [[ "$running" != true ]]; then
-    printf '%s is not running\n' "$service" >&2
+  if ! running="$(sudo -n docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" || [[ "$running" != true ]]; then
+    printf '%s is not running or its state is unavailable\n' "$service" >&2
     return 1
   fi
   if ! sudo -n docker exec "$id" sh -ec '
@@ -1808,16 +1819,18 @@ check_vault_agent() {
     test -s /run/secrets/aihub/connection-secrets.json
     test -s /run/secrets/aihub/email-wal-secrets.json
     wget -q -T 2 -O /dev/null "http://127.0.0.1:8220/agent/v1/metrics?format=prometheus"
-  '; then
+  ' >/dev/null 2>&1; then
     printf '%s bundles or metrics endpoint failed checks\n' "$service" >&2
     return 1
   fi
-  logs="$("${compose[@]}" logs --no-color --since 1h "$service" 2>&1 || true)"
+  if ! logs="$("${compose[@]}" logs --no-color --since 1h "$service" 2>&1)"; then
+    printf '%s authentication evidence could not be read\n' "$service" >&2
+    return 1
+  fi
   case "$logs" in
     *"authentication successful"* | *"renewed auth token"*) ;;
     *)
       printf '%s has not authenticated in the last hour\n' "$service" >&2
-      printf '%s\n' "$logs" | tail -100 >&2
       return 1
       ;;
   esac
@@ -1887,6 +1900,7 @@ failed_edge_tiers() {
 final_edge_window() {
   local seconds="$1" log="$STATE_DIR/edge-probes.tsv" offset=0 tier
   local -a failing_tiers=()
+  final_rollback_failed=false
   [[ -f "$log" ]] && offset="$(stat -c %s "$log")"
   probe_window "$seconds" "" "final-window" && return 0
   # Both tiers already stopped their old services, so a failure here has to
@@ -1895,7 +1909,10 @@ final_edge_window() {
   for tier in "${failing_tiers[@]}"; do
     [[ -n "$tier" ]] || continue
     printf 'final edge probe failed for %s; rolling that tier back\n' "$tier" >&2
-    rollback "$tier" || printf '%s rollback was not confirmed; preserve both slots for operator repair\n' "$tier" >&2
+    rollback "$tier" || {
+      final_rollback_failed=true
+      printf '%s rollback was not confirmed; preserve both slots for operator repair\n' "$tier" >&2
+    }
   done
   return 1
 }
@@ -2132,8 +2149,7 @@ rollback() {
   [[ -s "$HISTORY_FILE" ]] || { printf 'no release history exists\n' >&2; return 1; }
   line="$(awk -F '\t' -v tier="$tier" '$2 == "deploy" && $3 == tier { line=$0 } END { print line }' "$HISTORY_FILE")"
   [[ -n "$line" ]] || { printf 'no successful release history for %s\n' "$tier" >&2; return 1; }
-  check_vault_agent
-  [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
+  check_tier_vault_agents "$tier" || return 1
   IFS=$'\t' read -r _ _ _ old_slot old_sha new_slot new_sha _image <<<"$line"
   rollback_record_from="$new_sha"
   rollback_record_to="$old_sha"
@@ -2430,7 +2446,7 @@ case "$COMMAND" in
     if final_edge_window 10; then
       clear_gate
     else
-      [[ -s "$PENDING_FILE" ]] || clear_gate
+      [[ "$final_rollback_failed" == true || -s "$PENDING_FILE" ]] || clear_gate
       exit 1
     fi
     ;;

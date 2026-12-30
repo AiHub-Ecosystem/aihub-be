@@ -32,7 +32,7 @@ extract() {
   ' "$2"
 }
 
-for function_name in ensure_local_image prepare_candidate rollback rollback_image verify_container_release_identity image_repo_digest container_revision record_release write_image_env write_app_logging_override compose_override_supported record_rollback_attempt start_rollback_record finish_rollback_record; do
+for function_name in ensure_local_image prepare_candidate rollback rollback_image verify_container_release_identity image_repo_digest container_revision record_release write_image_env write_app_logging_override compose_override_supported record_rollback_attempt start_rollback_record finish_rollback_record check_tier_vault_agents; do
   definition="$(extract "$function_name" scripts/ops/blue-green/blue-green-host.sh)"
   [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
   eval "$definition"

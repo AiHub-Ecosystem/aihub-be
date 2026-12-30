@@ -4442,6 +4442,38 @@ Only use `rollback <tier>` after that tier has a successful blue-green deploy
 record in `releases.tsv`; the direct-Compose history above is not input to this
 helper.
 
+### Vault preflight before rollback (#2299)
+
+Manual rollback, post-cutover automatic recovery, and rollback rehearsal use
+the same Vault preflight before changing rollback inputs, starting a retained
+slot, or changing nginx routing. Production requires `vault-agent`; Sandbox
+also requires `vault-agent-sandbox`. Recovery to disabled Sandbox after its
+first cutover uses the same checks. Pre-routing candidate cleanup is not a
+rollback and still stops a rejected candidate.
+
+Each required Agent must be running, have nonempty `runtime-secrets.json`,
+`auth-mfa-secrets.json`, `connection-secrets.json`, and `email-wal-secrets.json`
+snapshots, answer its local metrics endpoint, and have a successful
+authentication or token-renewal message in the last hour of readable Agent
+logs. These are the existing Agent checks, not a new direct Vault health probe
+or a replacement for the application's typed secret validation at startup.
+
+A failed check stops rollback even when the old slot is already running and
+its snapshot files remain readable: there is no stale-secret bypass. Existing
+application processes continue using their validated startup snapshots through
+a temporary Vault outage ([ADR-0013](../adr/0013-vault-runtime-secret-management.md));
+refusing rollback does not stop either slot. Restore Agent availability and
+authentication evidence before retrying. This policy deliberately favors
+preserving the current route and both slot states over attempting an
+unverified recovery during a Vault outage.
+
+Preflight refusal preserves the image selection, deployment inputs, release
+history, pending recovery state, and caller-IP gate. A final health-window
+failure cannot clear that gate when its rollback failed. Inspect the failed
+attempt in `rollback-attempts.tsv` and the bounded failure category in stderr;
+the helper does not print Agent logs, secret file contents, or raw command
+errors. Do not delete recovery state or treat a refusal as a confirmed rollback.
+
 ### Rollback timing and rehearsal evidence (#1857)
 
 The helper appends operator-only events to

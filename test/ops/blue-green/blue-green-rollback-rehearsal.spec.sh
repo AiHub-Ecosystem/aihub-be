@@ -25,7 +25,7 @@ STATE_DIR="$test_root/timing"
 mkdir -p "$STATE_DIR"
 SECONDS=10
 start_rollback_record manual sandbox "$new_revision" "$old_revision"
-SECONDS=17
+SECONDS=$((rollback_record_seconds + 7))
 finish_rollback_record success 0
 finish_rollback_record failed 1
 evidence="$STATE_DIR/rollback-attempts.tsv"
@@ -132,7 +132,7 @@ printf 'blue-green rollback evidence spec: ok\n'
 
 # Drive the real cutover failure and rollback functions. Only host boundaries
 # are replaced; release/pending state, evidence, and recovery gates are real.
-for name in deploy_tier rollback_current_tier record_release write_pending clear_pending \
+for name in deploy_tier rollback_current_tier record_release write_pending clear_pending check_tier_vault_agents \
   retained_dir set_rollback_nginx_override; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
@@ -149,6 +149,7 @@ API_CONFIG=api.conf
 SANDBOX_CONFIG=sandbox.conf
 sandbox_routed=true
 AIHUB_IMAGE=candidate-image
+check_vault_agent() { [[ "$scenario" != vault-failure ]]; }
 production_host=api.example.test
 sandbox_host=sandbox.example.test
 candidate_restart_baseline=0
@@ -169,7 +170,7 @@ start_candidate() { candidate_running=true; }
 apply_slots() { production_slot="$1"; sandbox_slot="$2"; }
 probe_window() {
   case "$3" in
-    cutover-smoke-sandbox) [[ "$scenario" != automatic ]] ;;
+    cutover-smoke-sandbox) [[ "$scenario" != automatic && "$scenario" != vault-failure ]] ;;
     rollback-smoke-sandbox)
       restored_health_checked=true
       [[ "$scenario" != health-failure ]]
@@ -195,7 +196,7 @@ compose_stub() {
 }
 compose=(compose_stub)
 
-for scenario in rehearsal automatic health-failure dependency-failure; do
+for scenario in rehearsal automatic health-failure dependency-failure vault-failure; do
   STATE_DIR="$test_root/$scenario"
   CONFIG_DIR="$STATE_DIR/config"
   HISTORY_FILE="$STATE_DIR/releases.tsv"
@@ -207,7 +208,7 @@ for scenario in rehearsal automatic health-failure dependency-failure; do
     install_rollback_recording
     COMMAND=rehearse
     inject=true
-    if [[ "$scenario" == automatic ]]; then COMMAND=deploy; inject=false; fi
+    if [[ "$scenario" == automatic || "$scenario" == vault-failure ]]; then COMMAND=deploy; inject=false; fi
     production_slot=a
     sandbox_slot=a
     candidate_running=false
@@ -216,8 +217,13 @@ for scenario in rehearsal automatic health-failure dependency-failure; do
     result=0
     deploy_tier sandbox "$inject" || result=$?
     assert_equals "$production_slot" a 'rehearsal never cuts over Production'
-    assert_equals "$sandbox_slot" a 'previous Sandbox upstream is restored'
-    assert_equals "$restored_health_checked" true 'restored release health is validated'
+    if [[ "$scenario" == vault-failure ]]; then
+      assert_equals "$sandbox_slot" b 'failed Vault preflight preserves the route at recovery entry'
+      assert_equals "$restored_health_checked" false 'refused rollback never probes a restored route'
+    else
+      assert_equals "$sandbox_slot" a 'previous Sandbox upstream is restored'
+      assert_equals "$restored_health_checked" true 'restored release health is validated'
+    fi
     if [[ "$scenario" == rehearsal || "$scenario" == automatic ]]; then
       assert_equals "$restored_dependencies_checked" true 'restored release dependencies are validated'
       assert_equals "$candidate_running" false 'failed candidate is stopped after confirmation'
@@ -235,13 +241,15 @@ for scenario in rehearsal automatic health-failure dependency-failure; do
   expected_code=1
   expected_result=failed
   expected_mode=rehearsal
+  expected_from="$new_revision"
   if [[ "$scenario" == rehearsal ]]; then expected_code=0; fi
-  if [[ "$scenario" == automatic ]]; then expected_mode=automatic; fi
+  if [[ "$scenario" == automatic || "$scenario" == vault-failure ]]; then expected_mode=automatic; fi
+  if [[ "$scenario" == vault-failure ]]; then expected_from=unknown; fi
   if [[ "$scenario" == rehearsal || "$scenario" == automatic ]]; then expected_result=success; fi
   assert_equals "$code" "$expected_code" "$scenario exit status"
   assert_equals "$(wc -l <"$STATE_DIR/rollback-attempts.tsv" | tr -d ' ')" 2 "$scenario records exactly one start and completion"
   assert_equals "$(tail -n 1 "$STATE_DIR/rollback-attempts.tsv" | cut -f5-9)" \
-    "$(printf '%s\tsandbox\t%s\t%s\t%s' "$expected_mode" "$new_revision" "$old_revision" "$expected_result")" "$scenario evidence"
+    "$(printf '%s\tsandbox\t%s\t%s\t%s' "$expected_mode" "$expected_from" "$old_revision" "$expected_result")" "$scenario evidence"
   if [[ "$scenario" == rehearsal ]]; then
     assert_contains "$STATE_DIR/output" 'sandbox rollback rehearsal passed' 'confirmed rehearsal reports success'
   else
@@ -251,7 +259,7 @@ done
 
 # The first Sandbox release rolls back to disabled rather than to an image.
 # Its timing still completes only after withdrawal and shutdown are verified.
-for name in rollback rollback_sandbox_to_disabled bootstrap_sandbox cleanup_sandbox_bootstrap; do
+for name in rollback rollback_sandbox_to_disabled bootstrap_sandbox cleanup_sandbox_bootstrap check_tier_vault_agents; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
 (
@@ -279,7 +287,7 @@ done
   assert_contains "$STATE_DIR/output" 'Sandbox disabled rollback confirmed' 'disabled rollback reports confirmation'
 )
 
-for scenario in confirmed failed-health failed-withdrawal failed-stop pre-route; do
+for scenario in confirmed failed-health failed-withdrawal failed-stop pre-route vault-failure; do
   STATE_DIR="$test_root/bootstrap-$scenario"
   HISTORY_FILE="$STATE_DIR/releases.tsv"
   PENDING_FILE="$STATE_DIR/pending.tsv"

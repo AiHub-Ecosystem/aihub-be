@@ -74,7 +74,7 @@ unset -f sleep
 
 # Drive the actual deploy/rollback entry points. Stubs model host boundaries;
 # admission can reopen only with no old writer and a verified elapsed interval.
-for name in deploy_tier rollback record_rollback_attempt start_rollback_record finish_rollback_record; do
+for name in deploy_tier rollback record_rollback_attempt start_rollback_record finish_rollback_record check_tier_vault_agents; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
 API_CONFIG=api.conf
