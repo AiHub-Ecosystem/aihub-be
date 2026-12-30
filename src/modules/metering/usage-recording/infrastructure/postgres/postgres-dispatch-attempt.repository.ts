@@ -9,13 +9,13 @@ import {
 } from '@/catalog/operations/operation-id';
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { isRecord } from '@/common/is-record';
-import type { DispatchAttemptUnresolvedSample } from '@/common/observability/metrics/metrics';
 import type {
   DispatchAttemptDrainPort,
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
   DispatchAttemptStart,
 } from '@/modules/metering/usage-recording/application/ports/dispatch-attempt-record.port';
+import type { DispatchAttemptUnresolvedSample } from '@/modules/metering/usage-recording/infrastructure/dispatch-attempt-metrics';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 

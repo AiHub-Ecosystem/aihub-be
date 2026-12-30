@@ -12,9 +12,10 @@ import { isRecord } from '@/common/is-record';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import {
   METRICS_ROUTE_PATH,
-  setDownstreamPoolQueuedSource,
+  recordMetricsCollectorRun,
   setPostgresPoolStatsSource,
 } from './metrics';
+import { registerMetricsRefresh } from './metrics-refresh';
 import { registerMetricsRoute } from './metrics.route';
 
 describe('metrics scrape endpoint', () => {
@@ -58,10 +59,6 @@ describe('metrics scrape endpoint', () => {
     setPostgresPoolStatsSource(() => [
       { pool: 'runtime', roles: ['runtime'], total: 4, idle: 2, waiting: 1 },
     ]);
-    setDownstreamPoolQueuedSource(() => [
-      { origin: 'https://ai-writing.test', queued: 3 },
-    ]);
-
     try {
       const payload = await (
         await fetch(`${baseUrl}${METRICS_ROUTE_PATH}`)
@@ -87,18 +84,13 @@ describe('metrics scrape endpoint', () => {
         'aihub_postgres_pool_total',
         'aihub_postgres_pool_idle',
         'aihub_postgres_pool_waiting',
-        'aihub_downstream_pool_queued',
       ]) {
         expect(payload).toContain(`# HELP ${name} `);
       }
       expect(payload).toContain(
         'aihub_postgres_pool_waiting{pool="runtime"} 1',
       );
-      expect(payload).toContain(
-        'aihub_downstream_pool_queued{origin="https://ai-writing.test"} 3',
-      );
     } finally {
-      setDownstreamPoolQueuedSource(undefined);
       setPostgresPoolStatsSource(undefined);
     }
   });
@@ -110,6 +102,52 @@ describe('metrics scrape endpoint', () => {
         operation.path.startsWith(METRICS_ROUTE_PATH),
       ),
     ).toBe(false);
+  });
+
+  it('surfaces a failed collector without emitting false zero pool values', async () => {
+    setPostgresPoolStatsSource(() => {
+      throw new Error('database unavailable');
+    });
+    try {
+      const response = await fetch(`${baseUrl}${METRICS_ROUTE_PATH}`);
+      const payload = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatch(
+        /aihub_metrics_collector_runs_total\{collector="postgres_pool",outcome="failure"\} \d+/,
+      );
+      expect(payload).not.toContain('aihub_postgres_pool_total{');
+    } finally {
+      setPostgresPoolStatsSource(undefined);
+    }
+  });
+
+  it('returns collector timeout health through the Fastify metrics route', async () => {
+    jest.useFakeTimers();
+    const unregister = registerMetricsRefresh(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 9_000);
+      });
+      recordMetricsCollectorRun('dispatch_attempts', 'timeout', 9_000);
+    });
+    const request = app
+      .getHttpAdapter()
+      .getInstance()
+      .inject({ method: 'GET', url: METRICS_ROUTE_PATH });
+    try {
+      await jest.advanceTimersByTimeAsync(9_000);
+      const response = await request;
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toMatch(
+        /aihub_metrics_collector_runs_total\{collector="dispatch_attempts",outcome="timeout"\} \d+/,
+      );
+      expect(response.body).not.toContain(
+        'aihub_dispatch_attempts_unresolved{',
+      );
+    } finally {
+      unregister();
+      jest.useRealTimers();
+    }
   });
 
   it('never enters the generated OpenAPI document', () => {
