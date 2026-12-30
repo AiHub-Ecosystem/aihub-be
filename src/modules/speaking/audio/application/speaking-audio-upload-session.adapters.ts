@@ -170,6 +170,7 @@ export class SpeakingAudioCleanupSource
   }): Promise<readonly CoreCandidate[]> {
     const rows = await this.repository.listDurableCleanupCandidates({
       expiredBefore: input.orphanBefore,
+      retentionExpiredBefore: input.now,
       limit: input.limit,
       ...(input.after === undefined ? {} : { after: input.after }),
     });
@@ -180,7 +181,8 @@ export class SpeakingAudioCleanupSource
       organizationId: row.organizationId,
       endUserId: row.endUserId,
       environment: row.environment,
-      ...(row.kind === 'intent'
+      ...(row.kind === 'intent' ||
+      (row.kind === 'asset' && row.stagingCleanupPending === true)
         ? {
             stagingKey: speakingAudioStagingObjectKey(
               row.organizationId,
@@ -196,7 +198,7 @@ export class SpeakingAudioCleanupSource
         ? {}
         : { contentType: row.contentType }),
       ...(row.byteSize === undefined ? {} : { byteSize: row.byteSize }),
-      orphanBefore: input.orphanBefore,
+      orphanBefore: row.kind === 'asset' ? input.now : input.orphanBefore,
       ...(row.reservationId === undefined
         ? {}
         : { reservationId: row.reservationId }),

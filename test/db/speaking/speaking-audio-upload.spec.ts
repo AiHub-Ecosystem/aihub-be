@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -181,6 +182,114 @@ describe('Speaking Audio upload intent ceilings against PostgreSQL', () => {
 });
 
 describe('Speaking Audio upload completion against PostgreSQL', () => {
+  it('claims and removes an expired asset under its exact Organization scope', async () => {
+    const upload = intent();
+    const acceptedAt = new Date(Date.now() - 31 * 86_400_000);
+    const stored = {
+      ...asset(upload),
+      acceptedAt,
+      retentionExpiresAt: new Date(acceptedAt.getTime() + 30 * 86_400_000),
+    };
+    const now = new Date();
+    await pool.query(
+      `INSERT INTO speaking_audio_assets
+         (id, organization_id, end_user_id, environment, object_key,
+          content_type, byte_size, accepted_at, retention_expires_at,
+          staging_cleanup_pending)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)`,
+      [
+        stored.assetId,
+        stored.organizationId,
+        stored.endUserId,
+        stored.environment,
+        stored.objectKey,
+        stored.contentType,
+        stored.byteSize,
+        stored.acceptedAt,
+        stored.retentionExpiresAt,
+      ],
+    );
+    const reservationId = `pub_${randomUUID()}`;
+    await pool.query(
+      `INSERT INTO speaking_audio_publication_reservations
+         (id, asset_id, organization_id, end_user_id, environment,
+          object_key, status, created_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)`,
+      [
+        reservationId,
+        stored.assetId,
+        organizationId,
+        stored.endUserId,
+        stored.environment,
+        `orgs/${organizationId}/speaking/${stored.assetId}/publication/${reservationId}`,
+        new Date(now.getTime() - 60_000),
+        new Date(now.getTime() + 60_000),
+      ],
+    );
+    const candidates = await repository.listDurableCleanupCandidates({
+      expiredBefore: now,
+      retentionExpiredBefore: now,
+      limit: 10,
+    });
+    expect(candidates.some((row) => row.kind === 'asset')).toBe(false);
+    await pool.query(
+      `UPDATE speaking_audio_publication_reservations
+       SET expires_at = $2 WHERE id = $1`,
+      [reservationId, new Date(now.getTime() - 1)],
+    );
+    const expiredCandidates = await repository.listDurableCleanupCandidates({
+      expiredBefore: now,
+      retentionExpiredBefore: now,
+      limit: 10,
+    });
+    const candidate = expiredCandidates.find(
+      (row) => row.assetId === stored.assetId,
+    );
+    expect(candidate).toMatchObject({
+      kind: 'asset',
+      organizationId,
+      endUserId: 'student-123',
+      objectKey: stored.objectKey,
+      status: 'accepted',
+      stagingCleanupPending: true,
+    });
+    if (candidate === undefined)
+      throw new Error('expected an expired Speaking audio asset');
+
+    const claimId = `cleanup_${ulid()}`;
+    await expect(
+      repository.claimDurableCleanupCandidate({
+        candidate: { ...candidate, organizationId: otherOrganizationId },
+        orphanBefore: now,
+        claimId: `cleanup_${ulid()}`,
+        leaseMs: 60_000,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      repository.claimDurableCleanupCandidate({
+        candidate,
+        orphanBefore: now,
+        claimId,
+        leaseMs: 60_000,
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      repository.removeDurableCleanupCandidate({
+        candidate,
+        expiredBefore: now,
+        claimId,
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      repository.findUpload({
+        assetId: stored.assetId,
+        organizationId,
+        endUserId: stored.endUserId,
+        environment: stored.environment,
+      }),
+    ).resolves.toEqual({ kind: 'missing' });
+  });
+
   it('lets another core instance finalize the committed publication reservation', async () => {
     const upload = publicationIntent();
     const owner = {
@@ -376,6 +485,7 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
     const cutoff = new Date(Date.now() + 1_000);
     const firstPass = await repository.listDurableCleanupCandidates({
       expiredBefore: cutoff,
+      retentionExpiredBefore: cutoff,
       limit: 10,
     });
     const staleCandidate = firstPass.find(
@@ -412,6 +522,7 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
     );
     const secondPass = await repository.listDurableCleanupCandidates({
       expiredBefore: new Date(),
+      retentionExpiredBefore: new Date(),
       limit: 10,
     });
     const lateCandidate = secondPass.find(

@@ -57,7 +57,7 @@ export interface UploadSessionCleanupCandidate<
   readonly extraPublishedKey?: string;
   readonly createdAt: Date;
   readonly expiresAt?: Date;
-  readonly status?: 'open' | 'rejected' | 'active' | 'abandoned';
+  readonly status?: 'open' | 'rejected' | 'active' | 'abandoned' | 'accepted';
   readonly contentType?: string;
   readonly byteSize?: number;
   readonly organizationId?: string;

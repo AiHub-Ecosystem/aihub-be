@@ -816,6 +816,8 @@ model SpeakingAudioAsset {
   retentionExpiresAt   DateTime @map("retention_expires_at") @db.Timestamptz(6)
   /// Set when the staging object still needs deleting after acceptance (#2049).
   stagingCleanupPending Boolean @default(false) @map("staging_cleanup_pending")
+  cleanupClaimId        String?  @map("cleanup_claim_id")
+  cleanupClaimExpiresAt DateTime? @map("cleanup_claim_expires_at") @db.Timestamptz(6)
 
   @@index([retentionExpiresAt, id], map: "speaking_audio_assets_retention_idx")
   @@index([organizationId], map: "speaking_audio_assets_org_idx")
