@@ -79,9 +79,16 @@ The endpoint is deployed on Production and was proven there on 2026-12-29 with a
 
 ## Speaking, logs and backups
 
-- Speaking jobs and result ownership stay held until a Speaking provider erasure contract exists. The Speaking provider step is `action_required` with `no_provider_contract`, so the workflow remains fenced.
-- The `logs` step completes only after the 30-day retention bound from the fence start. The fence holds until then.
-- The `backups` step records that the workflow row is available for restore replay and that database dumps have a 365-day bound. Object-backup scope remains unresolved.
+- The control-plane Speaking step calls `DELETE /v1/privacy/user-data` once on the configured Speaking provider. The current AIHUB Production and Sandbox deployments use the same Speaking endpoint; the call sends the dedicated bearer token and the Organization and End-User IDs in headers. The step completes on `2xx`; retryable `503`s honor `Retry-After`, while missing configuration and `401` require operator action. Speaking jobs and result ownership stay held until this step completes.
+- Speaking removes the learner's matching API request-log rows synchronously with erasure. Its general API log table has a 90-day default retention. AIHUB's own `logs` step still holds for its 30-day bound from the fence start.
+- The `backups` step records that the workflow row is available for restore replay and that database dumps have a 365-day bound. `ielts_speaking_db` is included in the hourly, daily and monthly encrypted Postgres backup/restore flow. Restoring an older database may reintroduce erased rows until the control-plane workflow is replayed; operators must replay erasure after restore. S3 application-object backup and orphan-object cleanup remain separate operational work.
+
+Speaking provider configuration is Production-only in AIHUB's control-plane
+runtime. Set `AIHUB_SPEAKING_PRIVACY_ERASURE_URL` and provision the dedicated
+`privacy_erasure_token` field under the Production `ai-speaking` Vault record.
+AIHUB reads it from `/run/secrets/aihub/speaking-privacy-erasure-token`; it is
+not the Speaking grading credential. Keep the URL empty until the route is
+deployed and its stable HMAC key has an approved off-host recovery path.
 
 ## Completion
 

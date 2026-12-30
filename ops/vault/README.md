@@ -107,6 +107,12 @@ to `/run/secrets/aihub/writing-privacy-erasure-token` (empty when absent).
 Because provisioning replaces the entire `ai-writing` record, keep
 `privacy_erasure_token` in each replacement once it is configured.
 
+The Production `ai-speaking.json` bundle may carry a dedicated
+`privacy_erasure_token` for the current Speaking provider endpoint. Vault Agent
+renders it to `/run/secrets/aihub/speaking-privacy-erasure-token`. Never reuse
+the Speaking grading credential. Sandbox bundles do not receive this field.
+Keep it in each replacement of the Production bundle once configured.
+
 `legacy-content-backend.json` contains only `internal_key`: the key AIHUB sends
 as `X-Internal-Key` to the Legacy Content Backend, the same value as
 `InternalApiKey` in Wispace's own configuration (#2250). The app treats the bundle

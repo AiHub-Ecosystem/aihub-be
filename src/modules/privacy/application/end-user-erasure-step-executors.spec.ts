@@ -218,14 +218,23 @@ describe('endUserErasureStepExecutors', () => {
     expect(anonymized).toEqual([]);
   });
 
-  it('records the Speaking provider boundary as action required', async () => {
-    const executors = endUserErasureStepExecutors(erasureStepFixture());
+  it('delegates the Speaking provider step to the configured provider calls', async () => {
+    const speakingProvider = jest.fn(async () => ({
+      kind: 'completed' as const,
+      evidence: { environments: ['production', 'sandbox'] },
+    }));
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({ speakingProvider }),
+    );
 
     await expect(
       executors['speaking_provider']?.(claim('speaking_provider')),
     ).resolves.toEqual({
-      kind: 'action_required',
-      errorCode: 'no_provider_contract',
+      kind: 'completed',
+      evidence: { environments: ['production', 'sandbox'] },
+    });
+    expect(speakingProvider).toHaveBeenCalledWith({
+      subject: { organizationId: 'org_acme', endUserId: 'learner-1' },
     });
   });
 

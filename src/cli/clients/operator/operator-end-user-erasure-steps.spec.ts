@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { endUserErasureStepExecutors } from '@/modules/privacy/public/end-user-erasure';
 import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
@@ -77,6 +81,54 @@ function steps(
 }
 
 describe('operatorErasureSteps', () => {
+  it('calls the Speaking erasure endpoint once with the configured token', async () => {
+    const temp = mkdtempSync(join(tmpdir(), 'speaking-erasure-'));
+    const tokenFile = join(temp, 'token');
+    writeFileSync(tokenFile, 'synthetic-token');
+    const names = [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+    ] as const;
+    const previous = names.map((name) => process.env[name]);
+    const fetchImpl = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    process.env[names[0]] = 'https://speaking.test';
+    process.env[names[1]] = tokenFile;
+
+    try {
+      const composed = steps(
+        () => ({}) as unknown as WritingChartUploadStoragePort,
+      );
+
+      await expect(
+        composed.steps.speakingProvider({ subject: SUBJECT }),
+      ).resolves.toMatchObject({
+        kind: 'completed',
+        evidence: { status: 204 },
+      });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const call = fetchImpl.mock.calls[0];
+      if (!call) throw new Error('expected one Speaking erasure request');
+      const [url, init] = call;
+      const headers = new Headers(init?.headers);
+      expect(url).toBe('https://speaking.test/v1/privacy/user-data');
+      expect(init?.method).toBe('DELETE');
+      expect(headers.get('Authorization')).toBe('Bearer synthetic-token');
+      expect(headers.get('X-AIHUB-Organization-Id')).toBe(
+        SUBJECT.organizationId,
+      );
+      expect(headers.get('X-AIHUB-User-Id')).toBe(SUBJECT.endUserId);
+    } finally {
+      fetchImpl.mockRestore();
+      names.forEach((name, index) => {
+        if (previous[index] === undefined) delete process.env[name];
+        else process.env[name] = previous[index];
+      });
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
   it('reports a refused chart delete as pending, not as an empty completed batch', async () => {
     // The step uses only the two delete methods; the rest are never called.
     const outcome = await steps(() =>
