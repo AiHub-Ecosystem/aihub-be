@@ -10,12 +10,38 @@ import {
   recordIdentityCacheCoalescedWait,
   recordJwksRefreshFailure,
   recordJwksResolverFull,
-  setDispatchAttemptUnresolvedSource,
-  setDownstreamPoolQueuedSource,
+  recordMetricsCollectorRun,
   setPostgresPoolStatsSource,
 } from './metrics';
 
 const GRADE = 'writing.task1.grade';
+
+describe('metrics collector outcome counters', () => {
+  it('exposes zero baselines before the first collection outcome', async () => {
+    for (const collector of [
+      'postgres_pool',
+      'downstream_pool',
+      'dispatch_attempts',
+    ] as const) {
+      for (const outcome of ['success', 'failure', 'timeout'] as const) {
+        expect(
+          await sample('aihub_metrics_collector_runs_total', {
+            collector,
+            outcome,
+          }),
+        ).toBe('0');
+      }
+    }
+
+    recordMetricsCollectorRun('dispatch_attempts', 'failure', 0);
+    expect(
+      await sample('aihub_metrics_collector_runs_total', {
+        collector: 'dispatch_attempts',
+        outcome: 'failure',
+      }),
+    ).toBe('1');
+  });
+});
 
 describe('request lifecycle metrics', () => {
   it('counts a completed request with its status and outcome', async () => {
@@ -272,46 +298,6 @@ describe('Argon2 queue metrics', () => {
   });
 });
 
-describe('unresolved dispatch-attempt metrics', () => {
-  afterEach(() => {
-    setDispatchAttemptUnresolvedSource(undefined);
-  });
-
-  it('reads durable unresolved counts at scrape time by operation', async () => {
-    let reads = 0;
-    setDispatchAttemptUnresolvedSource(async () => {
-      reads += 1;
-      return [{ operation: GRADE, count: 2 }];
-    });
-
-    expect(
-      await sample('aihub_dispatch_attempts_unresolved', {
-        operation: GRADE,
-      }),
-    ).toBe('2');
-    expect(reads).toBe(1);
-  });
-
-  it('drops prior series when durable evidence cannot be read', async () => {
-    let healthy = true;
-    setDispatchAttemptUnresolvedSource(async () => {
-      if (!healthy) throw new Error('database unavailable');
-      return [{ operation: GRADE, count: 2 }];
-    });
-    expect(
-      await sample('aihub_dispatch_attempts_unresolved', {
-        operation: GRADE,
-      }),
-    ).toBe('2');
-
-    healthy = false;
-
-    expect(await getMetrics()).not.toContain(
-      'aihub_dispatch_attempts_unresolved{',
-    );
-  });
-});
-
 describe('dispatch deadline metrics', () => {
   it('records remaining milliseconds and deadline cancellations by operation', async () => {
     observeDispatchDeadlineMsRemaining(GRADE, 750);
@@ -339,12 +325,10 @@ describe('dispatch deadline metrics', () => {
 
 describe('runtime resource metrics', () => {
   afterEach(() => {
-    setDownstreamPoolQueuedSource(undefined);
     setPostgresPoolStatsSource(undefined);
   });
 
-  it('scrapes process CPU and memory, event-loop lag, Postgres pool counts, and downstream queue', async () => {
-    let queued = 3;
+  it('scrapes process CPU and memory, event-loop lag, and Postgres pool counts', async () => {
     setPostgresPoolStatsSource(() => [
       {
         pool: 'runtime',
@@ -354,10 +338,6 @@ describe('runtime resource metrics', () => {
         waiting: 1,
       },
     ]);
-    setDownstreamPoolQueuedSource(() => [
-      { origin: 'https://ai-writing.test', queued },
-    ]);
-
     const payload = await getMetrics();
 
     for (const name of [
@@ -369,7 +349,6 @@ describe('runtime resource metrics', () => {
       'aihub_postgres_pool_total',
       'aihub_postgres_pool_idle',
       'aihub_postgres_pool_waiting',
-      'aihub_downstream_pool_queued',
     ]) {
       expect(payload).toContain(`# HELP ${name} `);
     }
@@ -382,9 +361,6 @@ describe('runtime resource metrics', () => {
     );
     expect(payload).toContain('aihub_postgres_pool_idle{pool="runtime"} 2');
     expect(payload).toContain('aihub_postgres_pool_waiting{pool="runtime"} 1');
-    expect(payload).toContain(
-      'aihub_downstream_pool_queued{origin="https://ai-writing.test"} 3',
-    );
     expect(payload).toMatch(/^aihub_process_resident_memory_bytes [\d.]+$/m);
     expect(payload).toMatch(/^aihub_process_heap_used_bytes [\d.]+$/m);
     expect(payload).toMatch(/^aihub_process_cpu_seconds_total [\d.]+$/m);
@@ -394,10 +370,46 @@ describe('runtime resource metrics', () => {
     expect(Number.isFinite(lagSeconds)).toBe(true);
     expect(lagSeconds).toBeGreaterThanOrEqual(0);
     expect(payload).not.toMatch(/\{[^}]*\b(?:org|user|request)_id=/);
+  });
 
-    queued = 0;
-    expect(await getMetrics()).toContain(
-      'aihub_downstream_pool_queued{origin="https://ai-writing.test"} 0',
-    );
+  it('reports a failed Postgres pool read and removes stale gauge samples', async () => {
+    let healthy = true;
+    setPostgresPoolStatsSource(() => {
+      if (!healthy) throw new Error('pool stats unavailable');
+      return [
+        {
+          pool: 'runtime',
+          roles: ['runtime'],
+          total: 4,
+          idle: 3,
+          waiting: 1,
+        },
+      ];
+    });
+    try {
+      expect(
+        await sample('aihub_postgres_pool_total', { pool: 'runtime' }),
+      ).toBe('4');
+      const failuresBefore = Number(
+        (await sample('aihub_metrics_collector_runs_total', {
+          collector: 'postgres_pool',
+          outcome: 'failure',
+        })) ?? 0,
+      );
+      healthy = false;
+      const payload = await getMetrics();
+      expect(payload).not.toContain(
+        'aihub_postgres_pool_total{pool="runtime"}',
+      );
+      expect(payload).toContain(
+        `aihub_metrics_collector_runs_total{collector="postgres_pool",outcome="failure"} ${failuresBefore + 1}`,
+      );
+      healthy = true;
+      expect(await getMetrics()).toContain(
+        'aihub_postgres_pool_total{pool="runtime"} 4',
+      );
+    } finally {
+      setPostgresPoolStatsSource(undefined);
+    }
   });
 });

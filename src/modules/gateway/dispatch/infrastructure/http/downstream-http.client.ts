@@ -6,10 +6,6 @@ import type { OnApplicationShutdown } from '@nestjs/common';
 import { type Dispatcher, Pool } from 'undici/index.js';
 
 import { AppError, internalError } from '@/common/errors/app-error';
-import {
-  type DownstreamPoolQueuedSample,
-  setDownstreamPoolQueuedSource,
-} from '@/common/observability/metrics/metrics';
 import { contractViolation } from '@/downstream/contract-violation';
 import type {
   DownstreamErrorHint,
@@ -57,6 +53,10 @@ import {
   readJsonWithin,
   toRequestBody,
 } from './downstream-http-support';
+import {
+  type DownstreamPoolSample,
+  setDownstreamPoolStatsSource,
+} from './downstream-pool-metrics';
 import {
   RECOVERY_PERMIT_MAX_HOLD_MS,
   acquireRecoveryPermit,
@@ -111,21 +111,32 @@ export const MAX_CONCURRENT_REQUESTS_PER_ORIGIN = 20;
 
 const downstreamPools = new Map<string, Set<Pool>>();
 
-setDownstreamPoolQueuedSource(() => {
-  const samples: DownstreamPoolQueuedSample[] = [];
+setDownstreamPoolStatsSource(() => {
+  const samples: DownstreamPoolSample[] = [];
   for (const [origin, pools] of downstreamPools) {
     let queued = 0;
+    let active = 0;
+    let connections = 0;
     for (const pool of pools) {
       if (pool.destroyed) {
         pools.delete(pool);
         continue;
       }
-      queued += pool.stats.queued;
+      const stats = pool.stats;
+      queued += stats.queued;
+      active += stats.running;
+      connections += stats.connected;
     }
     if (pools.size === 0) {
       downstreamPools.delete(origin);
     } else {
-      samples.push({ origin, queued });
+      samples.push({
+        origin,
+        queued,
+        active,
+        connections,
+        connectionLimit: pools.size * MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
+      });
     }
   }
   return samples;

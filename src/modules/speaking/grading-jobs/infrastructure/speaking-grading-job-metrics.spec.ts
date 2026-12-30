@@ -3,6 +3,7 @@ import {
   SpeakingGradingJobQueueAgeRegistrar,
   recordSpeakingGradingJobMetrics,
   recordSpeakingGradingJobOutcome,
+  recordSpeakingGradingJobSweepPass,
 } from './speaking-grading-job-metrics';
 
 describe('Speaking grading job metrics', () => {
@@ -61,6 +62,32 @@ describe('Speaking grading job metrics', () => {
     );
     expect(metrics).toContain(
       'aihub_speaking_grading_job_outcomes_total{outcome="failed"} 2\n',
+    );
+  });
+
+  it('exports sweep outcomes, fixed failed steps, last success, and never-succeeded state', async () => {
+    recordSpeakingGradingJobSweepPass('partial_failure', ['staleQueued']);
+    recordSpeakingGradingJobSweepPass('rejected');
+    recordSpeakingGradingJobSweepPass('success');
+
+    const metrics = await getMetrics();
+    expect(metrics).toMatch(
+      /aihub_speaking_grading_job_sweep_passes_total\{outcome="partial_failure"\} [1-9]\d*/,
+    );
+    expect(metrics).toMatch(
+      /aihub_speaking_grading_job_sweep_passes_total\{outcome="rejected"\} [1-9]\d*/,
+    );
+    expect(metrics).toMatch(
+      /aihub_speaking_grading_job_sweep_failed_steps_total\{step="staleQueued"\} [1-9]\d*/,
+    );
+    expect(metrics).toMatch(
+      /aihub_speaking_grading_job_sweep_last_success_timestamp_seconds [1-9]\d*(?:\.\d+)?/,
+    );
+    expect(metrics).toContain(
+      'aihub_speaking_grading_job_sweep_never_succeeded 0',
+    );
+    expect(metrics).toContain(
+      'aihub_speaking_grading_job_sweep_max_age_seconds 90',
     );
   });
 

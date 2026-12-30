@@ -7,6 +7,7 @@ import {
 import { JitteredTimer } from '@/common/time/jittered-timer';
 import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type { SpeakingGradingJobSweep } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.sweep';
+import { recordSpeakingGradingJobSweepPass } from './speaking-grading-job-metrics';
 
 /** Runs one in-process sweep around the accepted policy interval, jittered (#1869), and joins shutdown draining. */
 export class SpeakingGradingJobSweepScheduler
@@ -40,8 +41,12 @@ export class SpeakingGradingJobSweepScheduler
     this.activePass = this.sweep
       .run(this.now())
       .then(
-        () => undefined,
-        () => undefined,
+        (summary) =>
+          recordSpeakingGradingJobSweepPass(
+            summary.failedSteps.length === 0 ? 'success' : 'partial_failure',
+            summary.failedSteps,
+          ),
+        () => recordSpeakingGradingJobSweepPass('rejected'),
       )
       .finally(() => {
         this.activePass = undefined;
