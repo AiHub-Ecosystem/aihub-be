@@ -30,6 +30,14 @@ const BACKEND_HOLDER_SQL = 'aihub_pgbouncer_backend_wait_probe';
 const POOLER_APPLICATION_NAME = 'aihub_pgbouncer_http_test';
 const SLEEP_SECONDS = 1.25;
 
+function prepareValueQuery(prisma: PrismaClientHolder['prisma']) {
+  return prisma.prepare({ value: 'pg/text@1' }, (params) =>
+    prisma.raw.sql`SELECT ${params.value}::text AS value`
+      .returnsRow({ value: 'pg/text@1' })
+      .build(),
+  );
+}
+
 /**
  * #1868: what the production template's `connect_query` sets, read from the
  * template itself. The old copy in this file let CI and production drift.
@@ -43,10 +51,14 @@ const TEMPLATE_TIMEOUTS: ConnectQueryTimeouts = connectQueryTimeouts(
 
 @Controller('__test/pgbouncer')
 class PgBouncerProbeController {
+  private readonly preparedValueQuery: ReturnType<typeof prepareValueQuery>;
+
   constructor(
     @Inject(RUNTIME_PRISMA_CLIENT)
     private readonly runtime: PrismaClientHolder,
-  ) {}
+  ) {
+    this.preparedValueQuery = prepareValueQuery(this.runtime.prisma);
+  }
 
   @Get('prepared/:value')
   async prepared(@Param('value') value: string): Promise<{
@@ -55,12 +67,8 @@ class PgBouncerProbeController {
     timeouts: ConnectQueryTimeouts;
   }> {
     return this.runtime.prisma.transaction(async (transaction) => {
-      const rows = await queryRawRows<{ value: string }>(
-        transaction,
-        '\n        SELECT $1::text AS value\n      ',
-        [value],
-        { value: 'pg/text@1' },
-      );
+      const preparedValueQuery = await this.preparedValueQuery;
+      const rows = await preparedValueQuery.query(transaction, { value });
       const statements = await queryRawRows<{ statement: string }>(
         transaction,
         "\n        SELECT statement\n        FROM pg_prepared_statements\n        WHERE statement LIKE '%SELECT $1::text AS value%'\n      ",
