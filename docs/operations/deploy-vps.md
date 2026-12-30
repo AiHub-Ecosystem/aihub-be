@@ -2037,6 +2037,8 @@ The rehearsal runs **off-host** with
 `scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox|ielts_speaking_db> <hourly|daily|monthly|random-daily>`
 (the old SSH rehearsal command on the Production host is removed;
 [ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
+The weekly workflow selects one rotating tier and rehearses all three
+databases, continuing after an individual failure so it reports every result.
 The `age` identity arrives on stdin, travels through a pipe, and is never
 written to disk or placed in arguments, container environment variables, or
 logs. The rehearsal reads only R2 settings from a mode-`0600` config file and
@@ -2062,8 +2064,9 @@ It checks:
   digest-pinned image from `docker-compose.production.yml` (no environment
   override). It then runs `scripts/ops/backups/backup-snapshot.sql` and
   requires exact equality with the manifest on the schema-qualified table
-  inventory, every table's row count, and the newest applied
-  `schema_migrations` entry (`applied_at DESC, filename DESC`). The live
+  inventory, every table's row count, and the newest migration state: the
+  `schema_migrations` filename and applied time for AIHUB, or the Alembic
+  revision and observation time for Speaking. The live
   database is never queried or compared.
 - **Bounds and cleanup:** every R2 operation, decryption, restore, and count
   query is bounded by timeout, and `EXIT`/`INT`/`TERM` traps remove the

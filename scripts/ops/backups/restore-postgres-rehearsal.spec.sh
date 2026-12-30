@@ -35,6 +35,9 @@ assert_eq() {
   [[ "$1" == "$2" ]] || { printf 'expected %s, got %s (%s)\n' "$2" "$1" "${3:-}" >&2; exit 1; }
 }
 fail_test() { printf 'FAILED: %s\n' "$1" >&2; exit 1; }
+grep -Fq 'for db in aihub aihub_sandbox ielts_speaking_db; do' \
+  "$repository_root/.github/workflows/restore-rehearsal.yml" ||
+  fail_test 'weekly workflow omits the Speaking database'
 
 key_sentinel='AGE-SECRET-KEY-1TESTSENTINEL0000000000000000000000000000000000'
 row_sentinel='ROW_DATA_SECRET_SENTINEL'

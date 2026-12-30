@@ -823,7 +823,7 @@ alert for that `task` with a link to it.
 The Postgres backup also exports per-cadence evidence (`aihub_backup_cadence_*`, bounded to three databases and three cadences) from `~/.aihub-backup-state/`. `AIHUBPostgresBackupCadenceMissed` compares each cadence's oldest covered Restore point across all three databases against its window (hourly 8400 s, daily 26 h, monthly 32 days), falling back to activation time for a database that never succeeded; an hourly success cannot clear a stale daily or monthly one. `AIHUBPostgresBackupMissingPeriod` follows the count of unresolved periods per database and cadence, so it clears only when each gap is repaired or acknowledged with a reason. The per-period detail stays in the state directory for the operator (`backup-postgres.sh repair|acknowledge`); the deploy runbook's [Postgres backups](deploy-vps.md#postgres-backups) section explains both.
 
 The Security journal shipper keeps the last successfully queried oldest
-unshipped row timestamp per database. A successful empty query clears that
+unshipped row timestamp for `aihub` and `aihub_sandbox`. A successful empty query clears that
 database's series; a failed query, missing config, or restore fence preserves
 the previous value. Host jobs are suspended during deploys, so a deploy longer
 than five minutes can fire `AIHUBScheduledJobMissed` for `security-journal`;
