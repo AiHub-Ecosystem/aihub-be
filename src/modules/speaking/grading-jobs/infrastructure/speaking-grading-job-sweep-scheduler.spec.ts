@@ -76,6 +76,46 @@ describe('SpeakingGradingJobSweepScheduler', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('does not start another pass while one is still running', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0.5);
+    let finishFirstPass: (() => void) | undefined;
+    const run = jest.fn(async (_now: Date) => {
+      if (run.mock.calls.length === 1) {
+        await new Promise<void>((resolve) => {
+          finishFirstPass = resolve;
+        });
+      }
+      return {
+        staleQueuedEnqueued: 0,
+        expiredLeasesEnqueued: 0,
+        interrupted: 0,
+        expired: 0,
+        sandboxReservationsReleased: 0,
+        quotaReservationsReleased: 0,
+        deleted: 0,
+        failedSteps: [],
+      };
+    });
+    const scheduler = new SpeakingGradingJobSweepScheduler(
+      { run },
+      () => new Date('2026-11-08T01:00:00.000Z'),
+      10_000,
+    );
+    scheduler.onModuleInit();
+
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    finishFirstPass?.();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(2);
+
+    await scheduler.onApplicationShutdown();
+  });
+
   it('waits for an active pass before shutdown completes', async () => {
     jest.useFakeTimers();
     jest.spyOn(Math, 'random').mockReturnValue(0.5);
