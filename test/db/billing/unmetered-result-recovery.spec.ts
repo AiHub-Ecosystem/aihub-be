@@ -13,8 +13,14 @@ import { PostgresQuotaReconciliationRepository } from '@/modules/metering/quota/
 import { billBackgroundCompletion } from '@/modules/metering/usage-recording/application/background-completion-billing';
 import { completeRequestMetering } from '@/modules/metering/usage-recording/application/metering-completion';
 import type { MeteringEvidence } from '@/modules/metering/usage-recording/application/metering-evidence';
-import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
-import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import {
+  METERING_WRITE_TIMEOUT_MS,
+  MeteringService,
+} from '@/modules/metering/usage-recording/application/metering.service';
+import type {
+  UsageRecord,
+  UsageRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { storeMeteringEvidenceForRequest } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { UnmeteredResultRecoveryService } from '@/modules/metering/usage-recording/application/recovery/unmetered-result-recovery';
 import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
@@ -272,6 +278,30 @@ async function usageRows(): Promise<readonly UsageRow[]> {
   return result.rows;
 }
 
+const DELAYED_USAGE_INSERT_MS = METERING_WRITE_TIMEOUT_MS + 100;
+
+function delayedUsageRepository() {
+  const writes: Promise<void>[] = [];
+  const repository: UsageRepositoryPort = {
+    insert: (record) => {
+      const write = (async () => {
+        await new Promise((resolve) =>
+          setTimeout(resolve, DELAYED_USAGE_INSERT_MS),
+        ); // real-timer-ok: prove the spec does not assume the 100 ms metering deadline
+        await usageRepository.insert(record);
+      })();
+      writes.push(write);
+      return write;
+    },
+  };
+  return {
+    repository,
+    async waitForWrites(): Promise<void> {
+      await Promise.all(writes);
+    },
+  };
+}
+
 describe('Unmetered result recovery (#510)', () => {
   it('recovers the original row after a transient finalization failure, without another dispatch', async () => {
     const calls = { count: 0 };
@@ -338,8 +368,9 @@ describe('Unmetered result recovery (#510)', () => {
     });
     expect(replay.data).toEqual({ score: 7 });
     expect(calls.count).toBe(1);
+    const delayed = delayedUsageRepository();
     await new MeteringService(
-      usageRepository,
+      delayed.repository,
       undefined,
       INERT_QUOTA_COUNTER,
     ).finalize({
@@ -356,6 +387,9 @@ describe('Unmetered result recovery (#510)', () => {
       idempotentReplay: true,
       usage: USAGE,
     });
+    // finalize stops waiting at METERING_WRITE_TIMEOUT_MS while the insert
+    // carries on, so the row read below must wait for the write itself.
+    await delayed.waitForWrites();
 
     await backdateIdempotency(requestId, '10 minutes');
     await recovery.recover(new Date());
@@ -667,6 +701,20 @@ describe('evidence is settled only by a durable usage row (#945)', () => {
 
     await executeWriting({ requestId: replayId, idempotencyKey, calls });
     const replay = requestEvidence({ idempotentReplay: true });
+    const delayed = delayedUsageRepository();
+    const delayedMetering = new MeteringService(
+      delayed.repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
+    await completeRequestMetering(replay, delayedMetering, {
+      ...success,
+      requestId: replayId,
+    });
+    await delayed.waitForWrites();
+    // The delayed finalize returned timeout, so evidence is still unsettled.
+    // Now that the row is durable, a retry confirms it through the normal
+    // finalizer and preserves the settled assertion without a timing race.
     await completeRequestMetering(replay, metering, {
       ...success,
       requestId: replayId,
@@ -808,8 +856,9 @@ describe('usage erasure while a worker finishes its job (#2259)', () => {
     const anonymization = new PostgresUsageActorAnonymizationRepository(client);
     const job = makeSpeakingJob();
     await speakingRepository.create(job);
+    const delayed = delayedUsageRepository();
     const metering = new MeteringService(
-      usageRepository,
+      delayed.repository,
       undefined,
       INERT_QUOTA_COUNTER,
     );
@@ -832,6 +881,7 @@ describe('usage erasure while a worker finishes its job (#2259)', () => {
         recordUndeliveredResponse: async () => undefined,
       },
     }).execute({ environment: 'production' });
+    await delayed.waitForWrites();
 
     // The usage step runs only at zero live jobs, so it waits here.
     expect(beforeUsageWrite).toEqual([{ status: 'succeeded', live: 1 }]);
