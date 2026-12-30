@@ -1,6 +1,15 @@
 # Rotating refresh-session boundary
 
-- Status: accepted (amended by ADR-0054: a Verification Sign-in also creates a Refresh Session; amended by [ADR-0157](0157-cross-site-bff-csrf-contract-for-the-refresh-cookie.md): cross-site BFF forwarding carries a CSRF contract)
+- Status: accepted (amended by ADR-0054: a Verification Sign-in also creates a Refresh Session; amended by [ADR-0157](0157-cross-site-bff-csrf-contract-for-the-refresh-cookie.md): cross-site BFF forwarding carries a CSRF contract; amended for lost-response convergence and post-commit issuance failure by #479)
+
+Amendment (#479): the strict reuse rule has one narrow convergence case. The
+family's most recently used token may be presented again within 30 seconds of
+its `used_at`; the transaction revokes the unacknowledged live successor,
+stores the retry successor, and records `refresh_grace_reuse`. An older token,
+a replay after the window, or any other reuse still revokes the family and
+records `refresh_reuse`. If access-token issuance fails after rotation commits,
+the service revokes the whole family, clears the refresh cookie, and requires a
+fresh sign-in so no unreachable successor remains live.
 
 Each successful AIHUB login creates an independent durable Refresh Session and
 Refresh Token Family. Refresh rotation is strict and atomic: reuse of any

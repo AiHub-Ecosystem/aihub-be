@@ -177,7 +177,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
   });
 
-  it('rotates the refresh cookie and revokes a reused family', async () => {
+  it('rotates the refresh cookie and converges a replay inside the grace window', async () => {
     suite.seedActiveAccount();
     const login = await suite.context.app.inject({
       method: 'POST',
@@ -209,6 +209,38 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     const rotatedCookie = cookieOf(refresh);
     expect(rotatedCookie).not.toBe(loginCookie);
 
+    // The client saw neither response: it retries the token it presented.
+    const retry = await suite.context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      headers: { cookie: loginCookie },
+    });
+    expect(retry.statusCode).toBe(200);
+    const retriedCookie = cookieOf(retry);
+    expect(retriedCookie).not.toBe(loginCookie);
+    expect(retriedCookie).not.toBe(rotatedCookie);
+    expect(
+      suite.context.securityEvents.events.filter(
+        (event) => event.event === 'refresh_grace_reuse',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        event: 'refresh_grace_reuse',
+        userAccountId: USER_ID,
+      }),
+    ]);
+
+    // Age the replayed token past the window; the next replay is real reuse.
+    const rawToken = loginCookie.slice(loginCookie.indexOf('=') + 1);
+    const tokenHash = suite.context.refreshTokenIssuer.hash(rawToken);
+    const stored = suite.context.state.refreshTokens.get(tokenHash);
+    if (stored === undefined) {
+      throw new Error('the login refresh token was never stored');
+    }
+    suite.context.state.refreshTokens.set(tokenHash, {
+      ...stored,
+      usedAt: new Date(Date.now() - 60_000),
+    });
     const replay = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
@@ -223,7 +255,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     const successorAfterReuse = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
-      headers: { cookie: rotatedCookie },
+      headers: { cookie: retriedCookie },
     });
     expect(successorAfterReuse.statusCode).toBe(401);
     const reuseEvents = suite.context.securityEvents.events.filter(
@@ -236,7 +268,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     ]);
   });
 
-  it('serializes concurrent refresh attempts so only one token rotates', async () => {
+  it('serializes concurrent refresh attempts so the family keeps one live token', async () => {
     suite.seedActiveAccount();
     const login = await suite.context.app.inject({
       method: 'POST',
@@ -259,9 +291,16 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
       }),
     ]);
 
-    expect([first.statusCode, second.statusCode].sort((a, b) => a - b)).toEqual(
-      [200, 401],
+    expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+    const live = [...suite.context.state.refreshTokens.values()].filter(
+      (token) => token.usedAt === undefined && token.revokedAt === undefined,
     );
+    expect(live).toHaveLength(1);
+    expect(
+      suite.context.securityEvents.events.filter(
+        (event) => event.event === 'refresh_grace_reuse',
+      ),
+    ).toHaveLength(1);
   });
 
   it('rejects an expired or disabled refresh session over HTTP', async () => {
@@ -493,6 +532,18 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     expect(failed.statusCode).toBe(500);
     expect(String(failed.headers['set-cookie'])).toContain('Max-Age=0');
     expect(failed.payload).not.toContain('access token issuer unavailable');
+    expect(
+      [...suite.context.state.refreshTokens.values()].every(
+        (token) => token.revokedAt !== undefined,
+      ),
+    ).toBe(true);
+
+    const retry = await suite.context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      headers: { cookie: loginCookie },
+    });
+    expect(retry.statusCode).toBe(401);
   });
 
   void account;

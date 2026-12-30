@@ -32,6 +32,8 @@ const REFRESH_TOKEN_OWNER_BY_HASH_SQL =
 /**
  * The refresh token and its account's status, locked for rotation. Only the
  * token row is locked here: the account is already held by the caller.
+ * `usedAfter` says another token of the family has been used since this one,
+ * so this is no longer the family's most recently rotated token.
  */
 const LOCK_REFRESH_TOKEN_SQL = `
   SELECT token.id,
@@ -40,7 +42,13 @@ const LOCK_REFRESH_TOKEN_SQL = `
          token.expires_at AS "expiresAt",
          token.used_at AS "usedAt",
          token.revoked_at AS "revokedAt",
-         account.status
+         account.status,
+         EXISTS (
+           SELECT 1
+           FROM refresh_tokens newer
+           WHERE newer.family_id = token.family_id
+             AND newer.used_at > token.used_at
+         ) AS "usedAfter"
   FROM refresh_tokens token
   JOIN user_accounts account ON account.id = token.user_account_id
   WHERE token.id = $1 AND token.token_hash = $2
@@ -110,11 +118,9 @@ export class PostgresRefreshSessionRepository
         return { kind: 'invalid', reason: 'missing' };
       }
       await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [accountId]);
-      const rows = await authQueryRows<RefreshTokenRow & { status: string }>(
-        transaction,
-        LOCK_REFRESH_TOKEN_SQL,
-        [input.tokenId, input.tokenHash],
-      );
+      const rows = await authQueryRows<
+        RefreshTokenRow & { status: string; usedAfter: boolean }
+      >(transaction, LOCK_REFRESH_TOKEN_SQL, [input.tokenId, input.tokenHash]);
       const row = rows[0];
       if (row === undefined) {
         return { kind: 'invalid', reason: 'missing' };
@@ -130,6 +136,7 @@ export class PostgresRefreshSessionRepository
         record,
         accountStatus: row.status,
         now: admittedAt,
+        latestUsed: !row.usedAfter,
       });
       if (decision.kind === 'invalid') {
         if (decision.revokeFamily) {
@@ -137,11 +144,24 @@ export class PostgresRefreshSessionRepository
         }
         return { kind: 'invalid', reason: decision.reason };
       }
-
-      await transaction.refreshToken.updateMany({
-        where: { id: input.tokenId, usedAt: null, revokedAt: null },
-        data: { usedAt: admittedAt },
-      });
+      if (decision.kind === 'grace') {
+        // The successor handed out by the lost response may still be in
+        // flight; revoke it before storing the retry's successor so the
+        // family keeps exactly one live head.
+        await transaction.refreshToken.updateMany({
+          where: {
+            familyId: record.familyId,
+            usedAt: null,
+            revokedAt: null,
+          },
+          data: { revokedAt: admittedAt },
+        });
+      } else {
+        await transaction.refreshToken.updateMany({
+          where: { id: input.tokenId, usedAt: null, revokedAt: null },
+          data: { usedAt: admittedAt },
+        });
+      }
       await insertRefreshSession(
         transaction,
         {
@@ -151,7 +171,9 @@ export class PostgresRefreshSessionRepository
         },
         admitSessionContinuation(record.userId),
       );
-      return { kind: 'rotated', userId: record.userId };
+      return decision.kind === 'grace'
+        ? { kind: 'grace_rotated', userId: record.userId }
+        : { kind: 'rotated', userId: record.userId };
     });
   }
 
