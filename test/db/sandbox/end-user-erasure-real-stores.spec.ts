@@ -506,9 +506,10 @@ describe('end-user erasure sweep with real stores', () => {
           {
             insert: (record) => {
               const write = (async () => {
+                // real-timer-ok: prove the erasure spec waits for a write past the metering deadline
                 await new Promise((resolve) =>
                   setTimeout(resolve, METERING_WRITE_TIMEOUT_MS + 100),
-                ); // real-timer-ok: prove the erasure spec waits for a write past the metering deadline
+                );
                 await usageRepository.insert(record);
               })();
               usageWrites.push(write);

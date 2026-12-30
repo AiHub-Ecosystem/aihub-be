@@ -285,9 +285,10 @@ function delayedUsageRepository() {
   const repository: UsageRepositoryPort = {
     insert: (record) => {
       const write = (async () => {
+        // real-timer-ok: prove the spec does not assume the 100 ms metering deadline
         await new Promise((resolve) =>
           setTimeout(resolve, DELAYED_USAGE_INSERT_MS),
-        ); // real-timer-ok: prove the spec does not assume the 100 ms metering deadline
+        );
         await usageRepository.insert(record);
       })();
       writes.push(write);
