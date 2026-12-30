@@ -16,6 +16,16 @@ const runs = new Counter({
   registers: [registry],
 });
 
+for (const collector of [
+  'postgres_pool',
+  'downstream_pool',
+  'dispatch_attempts',
+] as const) {
+  for (const outcome of ['success', 'failure', 'timeout'] as const) {
+    runs.inc({ collector, outcome }, 0);
+  }
+}
+
 const duration = new Histogram({
   name: 'aihub_metrics_collector_duration_seconds',
   help: 'Metrics collector duration by collector and outcome.',

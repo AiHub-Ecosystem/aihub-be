@@ -10,10 +10,38 @@ import {
   recordIdentityCacheCoalescedWait,
   recordJwksRefreshFailure,
   recordJwksResolverFull,
+  recordMetricsCollectorRun,
   setPostgresPoolStatsSource,
 } from './metrics';
 
 const GRADE = 'writing.task1.grade';
+
+describe('metrics collector outcome counters', () => {
+  it('exposes zero baselines before the first collection outcome', async () => {
+    for (const collector of [
+      'postgres_pool',
+      'downstream_pool',
+      'dispatch_attempts',
+    ] as const) {
+      for (const outcome of ['success', 'failure', 'timeout'] as const) {
+        expect(
+          await sample('aihub_metrics_collector_runs_total', {
+            collector,
+            outcome,
+          }),
+        ).toBe('0');
+      }
+    }
+
+    recordMetricsCollectorRun('dispatch_attempts', 'failure', 0);
+    expect(
+      await sample('aihub_metrics_collector_runs_total', {
+        collector: 'dispatch_attempts',
+        outcome: 'failure',
+      }),
+    ).toBe('1');
+  });
+});
 
 describe('request lifecycle metrics', () => {
   it('counts a completed request with its status and outcome', async () => {
