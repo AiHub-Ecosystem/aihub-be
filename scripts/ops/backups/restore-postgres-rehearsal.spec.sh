@@ -355,6 +355,18 @@ for spec in 'hourly:hourly:8400' 'daily:daily:93600' 'monthly:monthly:2764800'; 
   assert_contains "$log_file" "rehearsal aihub tier=$tier failed reason=no_dump"
 done
 
+# Speaking uses Alembic, which has a revision but no applied timestamp. The
+# observation time may differ between backups; revision identity is what the
+# restored snapshot must match.
+reset_state
+stamp="$(stamp_ago 300)"
+OVERRIDE_MIGRATION='{"filename":"0009_privacy_erasure","applied_at":null,"source":"alembic_version","observed_at":"2026-12-27T11:59:00Z"}' \
+  write_pair hourly ielts_speaking_db "$stamp"
+sed -i 's/0100_users.sql/0009_privacy_erasure/; s/"applied_at":"2026-12-20T01:02:03Z"/"applied_at":null,"source":"alembic_version","observed_at":"2026-12-27T12:00:00Z"/' "$state_dir/actual.out"
+run_rehearsal bash "$script" ielts_speaking_db hourly >"$state_dir/out"
+assert_contains "$log_file" "rehearsal ielts_speaking_db tier=hourly result=ok object=ielts_speaking_db-$stamp.dump.age"
+assert_contains "$log_file" 'migration_mismatch=0'
+
 # 4. random-daily: ignores 26h daily freshness limit, allows up to 31 days,
 # rejects > 31 days (stale_dump), rejects future (negative_loss_window),
 # skips out-of-window pairs when an eligible pair exists, and fails no_dump when empty.

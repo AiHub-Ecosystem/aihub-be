@@ -1873,11 +1873,14 @@ version until the restart is verified:
 ### Postgres backups
 
 `scripts/ops/backups/backup-postgres.sh` runs from the CD-managed crontab at minute 47
-of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
+of every hour (#281, spec 10 §N.4). For `aihub`, `aihub_sandbox`, and
+`ielts_speaking_db` it runs
 `pg_dump -Fc` inside the database container selected by
 `AIHUB_POSTGRES_CONTAINER` in `~/.aihub-backup.env` (default `aihub-db`
 until the cutover sets it to `aihub-production-aihub-postgres-1`; the
-CD-managed crontab cannot carry it, because CD rewrites that file),
+CD-managed crontab cannot carry it, because CD rewrites that file). Speaking
+uses `AIHUB_SPEAKING_POSTGRES_CONTAINER` (default `aihub-db`) because the
+Speaking service still connects to that shared legacy cluster,
 encrypts the dump on the host with `age` to one or more configured public
 keys, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
@@ -1890,12 +1893,15 @@ hours and 20 minutes without a success alert as missed
 Since #2451 ([ADR-0276](../adr/0276-a-postgres-backup-carries-a-manifest-from-its-own-snapshot.md))
 each dump is published with an encrypted Backup manifest taken from the same
 PostgreSQL snapshot: one read-only repeatable-read session exports the
-snapshot, counts every application table and reads the newest applied
-`schema_migrations` row, and `pg_dump --snapshot` imports that same snapshot.
+snapshot, counts every application table and reads the migration state, and
+`pg_dump --snapshot` imports that same snapshot. AIHUB's `schema_migrations`
+state includes the applied time. Speaking's `alembic_version` state includes
+the revision and the time the backup observed it, since Alembic stores no
+applied time.
 The manifest (version 1 JSON) records the dump object name, Restore point,
 source database and host, encrypted dump size and SHA-256, recipient
 fingerprints, schema-qualified table row counts, and the newest migration
-filename with its applied time. It is encrypted with the same `AGE_RECIPIENT`
+state. It is encrypted with the same `AGE_RECIPIENT`
 as the dump. Each retention prefix receives the dump first and the manifest
 last, so a `.manifest.age` without its `.dump.age` is incomplete; restore
 selectors glob `*.dump.age` only, never the sidecar.
@@ -2028,7 +2034,7 @@ failure that cost the shared Vault on 2026-10-18.
 #### Restore rehearsal and restore
 
 The rehearsal runs **off-host** with
-`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>`
+`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox|ielts_speaking_db> <hourly|daily|monthly|random-daily>`
 (the old SSH rehearsal command on the Production host is removed;
 [ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
 The `age` identity arrives on stdin, travels through a pipe, and is never

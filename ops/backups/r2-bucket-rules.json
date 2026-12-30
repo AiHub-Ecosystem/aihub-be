@@ -1,6 +1,6 @@
 {
-  "description": "Expected Cloudflare R2 lifecycle and object-lock rules for the AIHUB Postgres backup bucket (#2450, #2454). Every rule covers both aihub and aihub_sandbox under <prefix>/<db>/.",
-  "databases": ["aihub", "aihub_sandbox"],
+  "description": "Expected Cloudflare R2 lifecycle and object-lock rules for the AIHUB Postgres backup bucket (#2450, #2454). Every rule covers aihub, aihub_sandbox, and ielts_speaking_db under <prefix>/<db>/.",
+  "databases": ["aihub", "aihub_sandbox", "ielts_speaking_db"],
   "lifecycle": {
     "rules": [
       {

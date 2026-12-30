@@ -166,7 +166,7 @@ record_cadence_outcome() { # db cadence success|failure [restore_point_epoch]
   fi
 }
 
-# Bounded labels only (two databases, three cadences); the per-period detail
+# Bounded labels only (three databases, three cadences); the per-period detail
 # stays in STATE_DIR for the operator.
 write_cadence_metrics() {
   local db cadence file key value record count
