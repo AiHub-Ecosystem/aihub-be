@@ -1,21 +1,30 @@
-import { type Prisma, type PrismaClient } from '@prisma-client/client';
+import type { PostgresRawParameter } from './prisma-raw';
+import type { PrismaClient, PrismaTransactionClient } from './prisma-runtime';
 
 import { organizationTransaction } from './organization-transaction';
 
 function fakeClient() {
-  const queryRaw = jest.fn(async (..._args: unknown[]) => [
-    { set_config: 'org_a' },
-  ]);
+  type TransactionOptions = Parameters<PrismaClient['transaction']>[1];
+  const query = jest.fn(async () => [{ set_config: 'org_a' }]);
+  const rawSql = jest.fn(
+    (strings: TemplateStringsArray, ...values: PostgresRawParameter[]) => ({
+      returnsRow: jest.fn(() => ({
+        build: () => ({ sql: strings.join('?'), values }),
+      })),
+    }),
+  );
   let outcome: 'committed' | 'rolled back' | undefined;
   const transaction = jest.fn(
-    async (
-      callback: (client: Prisma.TransactionClient) => Promise<unknown>,
-      _options?: unknown,
+    async <Result>(
+      callback: (client: PrismaTransactionClient) => Promise<Result>,
+      _options?: TransactionOptions,
     ) => {
       try {
-        const result = await callback({
-          $queryRawUnsafe: queryRaw,
-        } as unknown as Prisma.TransactionClient);
+        const client = Object.assign(
+          Object.create(null) as PrismaTransactionClient,
+          { raw: { sql: rawSql }, query },
+        );
+        const result = await callback(client);
         outcome = 'committed';
         return result;
       } catch (error) {
@@ -24,17 +33,17 @@ function fakeClient() {
       }
     },
   );
-  const client = {
-    $transaction: transaction,
-  } as unknown as PrismaClient;
-  return { client, queryRaw, transaction, outcome: () => outcome };
+  const client = Object.assign(Object.create(null) as PrismaClient, {
+    transaction,
+  });
+  return { client, query, rawSql, transaction, outcome: () => outcome };
 }
 
 describe('organizationTransaction', () => {
   it('sets the Organization inside the transaction before the callback runs', async () => {
-    const { client, queryRaw, outcome } = fakeClient();
+    const { client, query, rawSql, outcome } = fakeClient();
     const order: string[] = [];
-    queryRaw.mockImplementation(async (..._args: unknown[]) => {
+    query.mockImplementation(async () => {
       order.push('set_config');
       return [{ set_config: 'org_a' }];
     });
@@ -46,8 +55,8 @@ describe('organizationTransaction', () => {
 
     expect(result).toBe(42);
     expect(order).toEqual(['set_config', 'callback']);
-    expect(queryRaw).toHaveBeenCalledWith(
-      'SELECT set_config($1, $2, true)',
+    expect(rawSql).toHaveBeenCalledWith(
+      expect.arrayContaining(['SELECT set_config(', ', ', ', true)']),
       'aihub.organization_id',
       'org_a',
     );
@@ -55,8 +64,8 @@ describe('organizationTransaction', () => {
   });
 
   it('rolls back and does not run the callback when the tenant setting fails', async () => {
-    const { client, queryRaw, outcome } = fakeClient();
-    queryRaw.mockImplementation(async () => {
+    const { client, query, outcome } = fakeClient();
+    query.mockImplementation(async () => {
       throw new Error('set_config failed');
     });
     const callback = jest.fn();
@@ -84,8 +93,6 @@ describe('organizationTransaction', () => {
       'org_a',
       async (tx) => tx,
     );
-    expect(
-      typeof (handle as { $queryRawUnsafe?: unknown }).$queryRawUnsafe,
-    ).toBe('function');
+    expect(typeof handle.query).toBe('function');
   });
 });

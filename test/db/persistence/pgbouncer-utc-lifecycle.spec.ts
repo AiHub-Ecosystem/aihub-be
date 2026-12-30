@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 
 import { createPrismaClient } from '@/modules/persistence/infrastructure/prisma-client';
-
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 const POOLER_URL = process.env['AIHUB_PGBOUNCER_TEST_URL']?.trim();
 const describePooler = POOLER_URL === undefined ? describe.skip : describe;
 
@@ -19,9 +19,12 @@ describePooler('PgBouncer per-client UTC tracking', () => {
     });
     const clients = [];
     try {
-      const [initial] = await managed.prisma.$queryRaw<
-        { pid: number }[]
-      >`SELECT pg_backend_pid() AS pid`;
+      const [initial] = await queryRawRows<{ pid: number }>(
+        managed.prisma,
+        'SELECT pg_backend_pid() AS pid',
+        [],
+        { pid: 'pg/int4@1' },
+      );
       expect(initial?.pid).toBeGreaterThan(0);
       for (let index = 0; index < 2; index += 1) {
         const client = await foreign.connect();
@@ -71,15 +74,26 @@ describePooler('PgBouncer per-client UTC tracking', () => {
       expect(await readManaged()).toEqual(switched);
 
       async function readManaged() {
-        return managed.prisma.$transaction(async (transaction) => {
+        return managed.prisma.transaction(async (transaction) => {
           const instant = new Date('2026-11-15T12:15:00Z');
-          const [row] = await transaction.$queryRaw<
-            { pid: number; timezone: string; epoch: number; elapsed: boolean }[]
-          >`
-            SELECT pg_backend_pid() AS pid, current_setting('TimeZone') AS timezone,
-                   (EXTRACT(EPOCH FROM ${instant}::timestamptz) * 1000)::float8 AS epoch,
-                   ${instant}::timestamptz < '2026-11-15T13:00:00Z'::timestamptz AS elapsed
-          `;
+          const [row] = await queryRawRows<{
+            pid: number;
+            timezone: string;
+            epoch: number;
+            elapsed: boolean;
+          }>(
+            transaction,
+            `SELECT pg_backend_pid() AS pid, current_setting('TimeZone') AS timezone,
+                    (EXTRACT(EPOCH FROM $1::timestamptz) * 1000)::float8 AS epoch,
+                    $1::timestamptz < '2026-11-15T13:00:00Z'::timestamptz AS elapsed`,
+            [instant],
+            {
+              pid: 'pg/int4@1',
+              timezone: 'pg/text@1',
+              epoch: 'pg/float8@1',
+              elapsed: 'pg/bool@1',
+            },
+          );
           return row;
         });
       }

@@ -52,9 +52,7 @@ import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
-import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-import type { PrismaClient } from '@prisma-client/client';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
@@ -71,39 +69,6 @@ const ORGANIZATION_ID = 'org_acme';
 const INVITE_URL = `/v1/organizations/${ORGANIZATION_ID}/invitations`;
 const INVITEE = 'invitee@example.com';
 const BEARER = 'Bearer valid.token.value';
-
-/**
- * The real client, with one lever: failing the outbox insert is how the suite
- * checks that the invitation and its audit event are rolled back with it. The
- * insert is a model-delegate call, so the hook sits in front of every statement.
- */
-class SwitchableIdentityClient {
-  failOutboxInserts = false;
-
-  private readonly intercepted: PrismaClient;
-
-  constructor(private readonly inner: IdentityFixtureClient) {
-    this.intercepted = interceptStatements(inner, (statement) => {
-      const insertsOutboxRow =
-        statement.kind === 'raw'
-          ? statement.text.includes('INSERT INTO email_delivery_requests')
-          : statement.model === 'emailDeliveryRequest' &&
-            statement.action === 'create';
-      if (this.failOutboxInserts && insertsOutboxRow) {
-        throw new Error('email delivery request store is unavailable');
-      }
-    });
-  }
-
-  /** The Prisma client a repository takes. */
-  asPrisma(): PrismaClient {
-    return this.intercepted;
-  }
-
-  close(): Promise<void> {
-    return this.inner.close();
-  }
-}
 
 class RecordingSender implements EmailSenderPort {
   calls: string[] = [];
@@ -140,7 +105,7 @@ interface SealedRequest {
 
 let pool: Pool;
 let app: NestFastifyApplication;
-let identityClient: SwitchableIdentityClient;
+let identityClient: IdentityFixtureClient;
 let sender: RecordingSender;
 let rateLimiter: CountingRateLimiter;
 let cipher: EmailPayloadCipherPort;
@@ -154,9 +119,7 @@ beforeAll(async () => {
 
   sender = new RecordingSender();
   rateLimiter = new CountingRateLimiter();
-  identityClient = new SwitchableIdentityClient(
-    createPostgresIdentityClient(testDatabaseUrl()),
-  );
+  identityClient = createPostgresIdentityClient(testDatabaseUrl());
   const secrets = createCliRuntimeSecretProvider().getSnapshot().emailOutbox;
   outboxSecrets = secrets;
   cipher = createEmailPayloadCipher(secrets);
@@ -164,7 +127,7 @@ beforeAll(async () => {
 
   const invitations: OrganizationInvitationCreationRecordPort =
     new PostgresOrganizationInvitationCreateRepository(
-      identityClient.asPrisma(),
+      identityClient,
       createDatabaseTestEmailOutbox(secrets),
     );
   const verifier: UserAccessTokenVerifierPort = {
@@ -230,7 +193,6 @@ async function seedOwner(): Promise<void> {
 beforeEach(async () => {
   await resetIdentityTables(pool);
   await seedOwner();
-  identityClient.failOutboxInserts = false;
   sender.calls = [];
   rateLimiter.consumed = {};
   rateLimiter.denyEmailKey = undefined;
@@ -381,18 +343,41 @@ describe('organization invitation email outbox over HTTP', () => {
   });
 
   it('rolls the invitation and its audit event back when the outbox write fails', async () => {
-    identityClient.failOutboxInserts = true;
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION fail_test_invitation_email_outbox()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.inviter_id = '${ownerId}' THEN
+          RAISE EXCEPTION 'email delivery request store is unavailable';
+        END IF;
+        RETURN NEW;
+      END
+      $$
+    `);
+    await pool.query(`
+      CREATE TRIGGER fail_test_invitation_email_outbox
+      BEFORE INSERT ON email_delivery_requests
+      FOR EACH ROW WHEN (NEW.kind = 'organization_invite_email')
+      EXECUTE FUNCTION fail_test_invitation_email_outbox()
+    `);
 
-    const response = await invite();
+    try {
+      const response = await invite();
 
-    expect(response.statusCode).toBe(500);
-    expect(response.json<{ error: { code: string } }>().error.code).toBe(
-      'INTERNAL_ERROR',
-    );
-    expect(response.payload).not.toContain('email delivery request store');
-    expect(await countRows('organization_invitations')).toBe(0);
-    expect(await countRows('organization_audit_events')).toBe(0);
-    expect(await countRows('email_delivery_requests')).toBe(0);
+      expect(response.statusCode).toBe(500);
+      expect(response.json<{ error: { code: string } }>().error.code).toBe(
+        'INTERNAL_ERROR',
+      );
+      expect(response.payload).not.toContain('email delivery request store');
+      expect(await countRows('organization_invitations')).toBe(0);
+      expect(await countRows('organization_audit_events')).toBe(0);
+      expect(await countRows('email_delivery_requests')).toBe(0);
+    } finally {
+      await pool.query(
+        'DROP TRIGGER fail_test_invitation_email_outbox ON email_delivery_requests',
+      );
+      await pool.query('DROP FUNCTION fail_test_invitation_email_outbox()');
+    }
   });
 
   it('replays the original result for the same key without a second request', async () => {

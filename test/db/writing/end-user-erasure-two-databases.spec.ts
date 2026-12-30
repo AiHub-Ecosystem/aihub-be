@@ -1,9 +1,9 @@
 import type { Pool } from 'pg';
 
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
-import type { PrismaClient } from '@prisma-client/client';
 import {
   createSandboxTestPool,
   createTestPool,

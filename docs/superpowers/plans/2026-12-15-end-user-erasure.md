@@ -100,7 +100,7 @@ CREATE INDEX idempotency_records_subject_idx
   WHERE end_user_id IS NOT NULL;
 ```
 
-- [ ] **Step 4:** Add the Prisma models (`@owner privacy`, `@@map` names as above) and `endUserId String? @map("end_user_id")` on `IdempotencyRecord`; run `bun run generate:prisma-client`.
+- [ ] **Step 4:** Add the Prisma models (`@owner privacy`, `@@map` names as above) and `endUserId String? @map("end_user_id")` on `IdempotencyRecord`; run `bun run generate:prisma-contract`.
 - [ ] **Step 5:** Run the spec; expect PASS. Run `bun run check:migrations`; expect PASS.
 - [ ] **Step 6:** Commit `feat(privacy): add end-user erasure workflow schema (#2259)`.
 

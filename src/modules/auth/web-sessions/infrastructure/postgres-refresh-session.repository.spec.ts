@@ -1,4 +1,7 @@
-import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  type QueryResultValue,
+  ScriptedPrisma,
+} from '@/modules/persistence/testing/query-fake-client';
 import { PostgresRefreshSessionRepository } from './postgres-refresh-session.repository';
 
 /**
@@ -38,7 +41,7 @@ function allArgs(script: ScriptedPrisma): string {
  * The statements a rotation issues before it holds the token: the token's
  * account, then that account's lock (ADR-0025). The token read follows.
  */
-function accountLocked(): unknown[] {
+function accountLocked(): QueryResultValue[] {
   return [[{ user_account_id: USER_ID }], [{ status: 'active' }]];
 }
 

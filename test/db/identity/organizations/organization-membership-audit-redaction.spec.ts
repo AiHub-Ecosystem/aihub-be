@@ -3,6 +3,7 @@ import { ulid } from 'ulid';
 import { createOperatorUserAccountClosureRepository } from '@/modules/auth/public/user-account-status';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 
 import { createPostgresAuthClient } from '../../auth/postgres-auth.client';
 import { testDatabaseUrl } from '../../shared/database';
@@ -62,10 +63,11 @@ function closeTarget(release = releaseClosingAccountMemberships) {
 }
 
 async function deniedEvent() {
-  return authClient.organizationAuditEvent.findFirst({
-    where: { targetId, outcome: 'denied' },
-    select: { targetLabel: true, actorUserAccountId: true, action: true },
-  });
+  return authClient.orm.public.OrganizationAuditEvent.where((f, { fns }) =>
+    fns.and(f.targetId.eq(targetId), f.outcome.eq('denied')),
+  )
+    .select('targetLabel', 'actorUserAccountId', 'action')
+    .first();
 }
 
 it('records the denial without the target username while closure holds the target', async () => {
@@ -117,42 +119,44 @@ it('redacts the recorded target username when the denial append wins', async () 
   await expect(deniedEvent()).resolves.toMatchObject({
     targetLabel: 'admin-target',
   });
-  await authClient.$transaction((transaction) =>
+  await authClient.transaction((transaction) =>
     redactAccountAudit(transaction, [], targetId),
   );
   await expect(deniedEvent()).resolves.toMatchObject({ targetLabel: null });
 });
 
 it('redacts reciprocal transfer events in concurrent account erasures', async () => {
-  await authClient.userAccount.updateMany({
-    where: { id: { in: [actorId, targetId] } },
-    data: { status: 'closed' },
-  });
+  await authClient.orm.public.UserAccount.where((f) =>
+    f.id.in([actorId, targetId]),
+  ).updateAndCount({ status: 'closed' });
   for (const [actor, target] of [
     [actorId, targetId],
     [targetId, actorId],
   ] as const) {
-    await authClient.organizationAuditEvent.create({
-      data: {
-        id: `oae_${ulid()}`,
-        organizationId: ORGANIZATION_ID,
-        actorUserAccountId: actor,
-        action: 'membership.owner_transferred',
-        outcome: 'applied',
-        targetType: 'membership',
-        targetId: target,
-        targetLabel: 'recipient',
-        detail: { fromRole: 'admin', previousOwnerUsername: 'sender' },
-        requestId: `req_${ulid()}`,
-        occurredAt: new Date(),
-      },
+    await authClient.orm.public.OrganizationAuditEvent.create({
+      id: `oae_${ulid()}`,
+      organizationId: ORGANIZATION_ID,
+      actorUserAccountId: actor,
+      action: 'membership.owner_transferred',
+      outcome: 'applied',
+      targetType: 'membership',
+      targetId: target,
+      targetLabel: 'recipient',
+      detail: { fromRole: 'admin', previousOwnerUsername: 'sender' },
+      requestId: `req_${ulid()}`,
+      occurredAt: new Date(),
     });
   }
   const actorLocked = Promise.withResolvers<void>();
   const targetLocked = Promise.withResolvers<void>();
   const redact = (id: string, locked: () => void, peer: Promise<void>) =>
-    authClient.$transaction(async (transaction) => {
-      await transaction.$queryRaw`SELECT id FROM user_accounts WHERE id = ${id} FOR UPDATE`;
+    authClient.transaction(async (transaction) => {
+      await queryRawRows<{ id: string }>(
+        transaction,
+        'SELECT id FROM user_accounts WHERE id = $1 FOR UPDATE',
+        [id],
+        { id: 'pg/text@1' },
+      );
       locked();
       await peer;
       return redactAccountAudit(transaction, [], id);
@@ -164,9 +168,9 @@ it('redacts reciprocal transfer events in concurrent account erasures', async ()
     ]),
   ).resolves.toEqual([2, 2]);
   await expect(
-    authClient.organizationAuditEvent.findMany({
-      select: { targetLabel: true, detail: true },
-    }),
+    authClient.orm.public.OrganizationAuditEvent.where({})
+      .select('targetLabel', 'detail')
+      .all(),
   ).resolves.toEqual([
     { targetLabel: null, detail: { fromRole: 'admin' } },
     { targetLabel: null, detail: { fromRole: 'admin' } },

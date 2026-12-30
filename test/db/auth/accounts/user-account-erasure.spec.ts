@@ -39,6 +39,10 @@ import {
   withAuthDatabaseClock,
 } from '../postgres-auth.client';
 
+import {
+  type PostgresJsonValue,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 const EMAIL = 'alice@example.test';
 const USERNAME = 'alice';
 const ORGANIZATION_ID = 'org_erasure';
@@ -74,24 +78,21 @@ async function account(
   email = EMAIL,
 ) {
   const userAccountId = `usr_${ulid()}`;
-  await client.userAccount.create({
-    data: {
-      id: userAccountId,
-      status,
-      username,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      authIdentities: {
-        create: {
-          id: `auth_${ulid()}`,
-          provider: 'password',
-          canonicalEmail: email,
-          passwordHash: ARGON2ID_DUMMY_HASH,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      },
-    },
+  await client.orm.public.UserAccount.create({
+    id: userAccountId,
+    status,
+    username,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    authIdentities: (nested) =>
+      nested.create({
+        id: `auth_${ulid()}`,
+        provider: 'password',
+        canonicalEmail: email,
+        passwordHash: ARGON2ID_DUMMY_HASH,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
   });
   return userAccountId;
 }
@@ -107,18 +108,26 @@ it('journals one new User Account erasure start across repeated calls', async ()
   await repository.beginWorkflow(userAccountId);
   await repository.beginWorkflow(userAccountId);
 
-  const rows = await client.$queryRaw<
-    readonly {
-      id: string;
-      act: string;
-      organization_id: string | null;
-      user_account_id: string | null;
-      state: unknown;
-    }[]
-  >`
-    SELECT id, act, organization_id, user_account_id, state
-    FROM security_journal
-    WHERE user_account_id = ${userAccountId}`;
+  const rows = await queryRawRows<{
+    id: string;
+    act: string;
+    organization_id: string | null;
+    user_account_id: string | null;
+    state: PostgresJsonValue;
+  }>(
+    client,
+    `SELECT id, act, organization_id, user_account_id, state
+     FROM security_journal
+     WHERE user_account_id = $1`,
+    [userAccountId],
+    {
+      id: 'pg/text@1',
+      act: 'pg/text@1',
+      organization_id: { codecId: 'pg/text@1', nullable: true },
+      user_account_id: { codecId: 'pg/text@1', nullable: true },
+      state: 'pg/jsonb@1',
+    },
+  );
   expect(rows).toHaveLength(1);
   expect(rows[0]?.id).toMatch(/^sj_/);
   expect(rows[0]).toMatchObject({
@@ -135,16 +144,14 @@ async function selfClosureInput(
   const now = new Date();
   const sessionId = `wbs_${ulid()}`;
   const proofKeyJkt = 'a'.repeat(43);
-  await client.webSession.create({
-    data: {
-      id: sessionId,
-      userAccountId: userId,
-      tokenHash: tokenHash(),
-      proofKeyJkt,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + 60_000),
-      lastRenewedAt: now,
-    },
+  await client.orm.public.WebSession.create({
+    id: sessionId,
+    userAccountId: userId,
+    tokenHash: tokenHash(),
+    proofKeyJkt,
+    createdAt: now,
+    expiresAt: new Date(now.getTime() + 60_000),
+    lastRenewedAt: now,
   });
   return {
     userId,
@@ -162,15 +169,13 @@ describe('Self-closure transaction', () => {
     const input = await selfClosureInput(userId);
     await selfClosureInput(userId);
     const now = input.now();
-    await client.refreshToken.create({
-      data: {
-        id: `rft_${ulid()}`,
-        familyId: `rfs_${ulid()}`,
-        userAccountId: userId,
-        tokenHash: tokenHash(),
-        issuedAt: now,
-        expiresAt: new Date(now.getTime() + 60_000),
-      },
+    await client.orm.public.RefreshToken.create({
+      id: `rft_${ulid()}`,
+      familyId: `rfs_${ulid()}`,
+      userAccountId: userId,
+      tokenHash: tokenHash(),
+      issuedAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
     });
     const closure = new PostgresUserAccountClosureRepository(
       client,
@@ -190,19 +195,25 @@ describe('Self-closure transaction', () => {
     ]);
     await expect(closure.hasLiveSession(input, now)).resolves.toBe(false);
     await expect(
-      client.webSession.count({
-        where: { userAccountId: userId, revokedAt: null },
-      }),
+      client.orm.public.WebSession.where({
+        userAccountId: userId,
+        revokedAt: null,
+      })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(0);
     await expect(
-      client.refreshToken.count({
-        where: { userAccountId: userId, revokedAt: null },
-      }),
+      client.orm.public.RefreshToken.where({
+        userAccountId: userId,
+        revokedAt: null,
+      })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(0);
     await expect(
-      client.userAccountStatusAudit.findMany({
-        where: { userAccountId: userId },
-      }),
+      client.orm.public.UserAccountStatusAudit.where({
+        userAccountId: userId,
+      }).all(),
     ).resolves.toMatchObject([
       {
         action: 'user_account.closed',
@@ -213,13 +224,15 @@ describe('Self-closure transaction', () => {
     ]);
     await expect(erase(userId)).resolves.toMatchObject({ kind: 'erased' });
     await expect(
-      client.authIdentity.count({ where: { userAccountId: userId } }),
+      client.orm.public.AuthIdentity.where({ userAccountId: userId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(0);
 
     const kind = 'account_closure_confirmation_email';
-    const requests = await client.emailDeliveryRequest.findMany({
-      where: { kind },
-    });
+    const requests = await client.orm.public.EmailDeliveryRequest.where((f) =>
+      f.kind.eq(kind),
+    ).all();
     expect(requests).toHaveLength(1);
     const receipt = requests[0];
     if (receipt?.payloadCiphertext == null)
@@ -238,33 +251,29 @@ describe('Self-closure transaction', () => {
       const now = input.now();
       const codeHash = tokenHash();
       const factorId = `mfa_${ulid()}`;
-      await client.userMfaFactor.create({
-        data: {
-          userAccountId: userId,
-          factorId,
-          status: 'enabled',
-          secretKeyId: 'test-key',
-          secretCiphertext: 'ciphertext',
-          createdAt: now,
-          updatedAt: now,
-        },
+      await client.orm.public.UserMfaFactor.create({
+        userAccountId: userId,
+        factorId,
+        status: 'enabled',
+        secretKeyId: 'test-key',
+        secretCiphertext: 'ciphertext',
+        createdAt: now,
+        updatedAt: now,
       });
-      await client.userMfaRecoveryCode.create({
-        data: { userAccountId: userId, codeHash, createdAt: now },
+      await client.orm.public.UserMfaRecoveryCode.create({
+        userAccountId: userId,
+        codeHash,
+        createdAt: now,
       });
-      await client.organization.create({
-        data: {
-          id: ORGANIZATION_ID,
-          name: 'Suspended Organization',
-          status: 'suspended',
-        },
+      await client.orm.public.Organization.create({
+        id: ORGANIZATION_ID,
+        name: 'Suspended Organization',
+        status: 'suspended',
       });
-      await client.organizationMembership.create({
-        data: {
-          organizationId: ORGANIZATION_ID,
-          userAccountId: userId,
-          role: 'owner',
-        },
+      await client.orm.public.OrganizationMembership.create({
+        organizationId: ORGANIZATION_ID,
+        userAccountId: userId,
+        role: 'owner',
       });
       const closure = new PostgresUserAccountClosureRepository(
         client,
@@ -288,27 +297,26 @@ describe('Self-closure transaction', () => {
         },
       );
       await expect(
-        client.userMfaRecoveryCode.count({
-          where: { userAccountId: userId, consumedAt: null },
-        }),
+        client.orm.public.UserMfaRecoveryCode.where({
+          userAccountId: userId,
+          consumedAt: null,
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
       ).resolves.toBe(1);
 
       const otherId = `usr_${ulid()}`;
-      await client.userAccount.create({
-        data: {
-          id: otherId,
-          username: 'other_owner',
-          status: 'active',
-          createdAt: now,
-          updatedAt: now,
-        },
+      await client.orm.public.UserAccount.create({
+        id: otherId,
+        username: 'other_owner',
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
       });
-      await client.organizationMembership.create({
-        data: {
-          organizationId: ORGANIZATION_ID,
-          userAccountId: otherId,
-          role: 'owner',
-        },
+      await client.orm.public.OrganizationMembership.create({
+        organizationId: ORGANIZATION_ID,
+        userAccountId: otherId,
+        role: 'owner',
       });
       await expect(
         closure.closeOwnAccount(withProof, {
@@ -319,25 +327,33 @@ describe('Self-closure transaction', () => {
         }),
       ).rejects.toThrow('outbox unavailable');
       await expect(
-        client.userAccount.findUnique({ where: { id: userId } }),
+        client.orm.public.UserAccount.where({ id: userId }).first(),
       ).resolves.toMatchObject({ status: 'active' });
       await expect(
-        client.webSession.findUnique({ where: { id: input.sessionId } }),
+        client.orm.public.WebSession.where({ id: input.sessionId }).first(),
       ).resolves.toMatchObject({ revokedAt: null });
       await expect(
-        client.organizationMembership.count({
-          where: { userAccountId: userId, status: 'active' },
-        }),
+        client.orm.public.OrganizationMembership.where({
+          userAccountId: userId,
+          status: 'active',
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
       ).resolves.toBe(1);
       await expect(
-        client.userAccountStatusAudit.count({
-          where: { userAccountId: userId },
-        }),
+        client.orm.public.UserAccountStatusAudit.where({
+          userAccountId: userId,
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
       ).resolves.toBe(0);
       await expect(
-        client.userMfaRecoveryCode.count({
-          where: { userAccountId: userId, consumedAt: null },
-        }),
+        client.orm.public.UserMfaRecoveryCode.where({
+          userAccountId: userId,
+          consumedAt: null,
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
       ).resolves.toBe(1);
       await expect(closure.closeOwnAccount(withProof, outbox)).resolves.toEqual(
         { kind: 'closed' },
@@ -378,20 +394,28 @@ it('persists one durable erasure operation and its per-store evidence', async ()
     }),
   ).resolves.toMatchObject({ kind: 'erased' });
 
-  const workflows = await client.$queryRaw<
-    readonly { operation_id: string; status: string }[]
-  >`SELECT operation_id, status
-    FROM user_account_erasure_workflows
-    WHERE user_account_id = ${userAccountId}`;
+  const workflows = await queryRawRows<{
+    operation_id: string;
+    status: string;
+  }>(
+    client,
+    'SELECT operation_id, status\n    FROM user_account_erasure_workflows\n    WHERE user_account_id = $1',
+    [userAccountId],
+    { operation_id: 'pg/text@1', status: 'pg/text@1' },
+  );
   expect(workflows).toHaveLength(1);
   expect(workflows[0]?.status).toBe('completed');
 
-  const steps = await client.$queryRaw<
-    readonly { step_name: string; status: string; attempts: number }[]
-  >`SELECT step_name, status, attempts
-    FROM user_account_erasure_steps
-    WHERE operation_id = ${workflows[0]?.operation_id}
-    ORDER BY step_name`;
+  const steps = await queryRawRows<{
+    step_name: string;
+    status: string;
+    attempts: number;
+  }>(
+    client,
+    'SELECT step_name, status, attempts\n    FROM user_account_erasure_steps\n    WHERE operation_id = $1\n    ORDER BY step_name',
+    [workflows[0]!.operation_id],
+    { step_name: 'pg/text@1', status: 'pg/text@1', attempts: 'pg/int4@1' },
+  );
   expect(steps.map(({ step_name }) => step_name)).toEqual(
     expect.arrayContaining([
       'avatar',
@@ -422,19 +446,20 @@ it('persists one durable erasure operation and its per-store evidence', async ()
   ).resolves.toMatchObject({ kind: 'erased' });
   expect(avatarErasureCalls).toBe(1);
   await expect(
-    client.$queryRaw<readonly { operation_id: string; status: string }[]>`
-      SELECT operation_id, status
-      FROM user_account_erasure_workflows
-      WHERE user_account_id = ${userAccountId}`,
+    queryRawRows<{ operation_id: string; status: string }>(
+      client,
+      '\n      SELECT operation_id, status\n      FROM user_account_erasure_workflows\n      WHERE user_account_id = $1',
+      [userAccountId],
+      { operation_id: 'pg/text@1', status: 'pg/text@1' },
+    ),
   ).resolves.toEqual(workflows);
   await expect(
-    client.$queryRaw<
-      readonly { step_name: string; status: string; attempts: number }[]
-    >`
-      SELECT step_name, status, attempts
-      FROM user_account_erasure_steps
-      WHERE operation_id = ${workflows[0]?.operation_id}
-      ORDER BY step_name`,
+    queryRawRows<{ step_name: string; status: string; attempts: number }>(
+      client,
+      '\n      SELECT step_name, status, attempts\n      FROM user_account_erasure_steps\n      WHERE operation_id = $1\n      ORDER BY step_name',
+      [workflows[0]!.operation_id],
+      { step_name: 'pg/text@1', status: 'pg/text@1', attempts: 'pg/int4@1' },
+    ),
   ).resolves.toEqual(steps);
 });
 
@@ -456,16 +481,18 @@ it('fences an expired Avatar claim from recording over its replacement', async (
   if (first.kind !== 'claimed') throw new Error('Avatar step was not claimed');
   await repository.finalizeWorkflow(userAccountId);
   await expect(
-    client.userAccountErasureWorkflow.findUnique({ where: { userAccountId } }),
+    client.orm.public.UserAccountErasureWorkflow.where((f) =>
+      f.userAccountId.eq(userAccountId),
+    ).first(),
   ).resolves.toMatchObject({ status: 'in_progress' });
 
-  const workflow = await client.userAccountErasureWorkflow.findUniqueOrThrow({
-    where: { userAccountId },
-  });
-  await client.userAccountErasureWorkflowStep.updateMany({
-    where: { operationId: workflow.operationId, stepName: 'avatar' },
-    data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
-  });
+  const workflow = await client.orm.public.UserAccountErasureWorkflow.where(
+    (f) => f.userAccountId.eq(userAccountId),
+  ).firstOrThrow();
+  await client.orm.public.UserAccountErasureWorkflowStep.where({
+    operationId: workflow.operationId,
+    stepName: 'avatar',
+  }).updateAndCount({ leaseExpiresAt: new Date(Date.now() - 1_000) });
 
   const replacement = await repository.claimStep(userAccountId, 'avatar');
   expect(replacement.kind).toBe('claimed');
@@ -485,12 +512,15 @@ it('fences an expired Avatar claim from recording over its replacement', async (
   ).resolves.toBe(true);
   await repository.finalizeWorkflow(userAccountId);
 
-  const completed = await client.userAccountErasureWorkflow.findUniqueOrThrow({
-    where: { userAccountId },
-    include: { steps: true },
-  });
+  const completed = await client.orm.public.UserAccountErasureWorkflow.where({
+    userAccountId,
+  }).firstOrThrow();
+  const completedSteps =
+    await client.orm.public.UserAccountErasureWorkflowStep.where({
+      operationId: completed.operationId,
+    }).all();
   expect(
-    completed.steps.find(({ stepName }) => stepName === 'avatar'),
+    completedSteps.find(({ stepName }) => stepName === 'avatar'),
   ).toMatchObject({
     status: 'completed',
     attempts: 2,
@@ -502,20 +532,22 @@ it('fences an expired Avatar claim from recording over its replacement', async (
 async function owner() {
   const id = `usr_${ulid()}`;
   const now = new Date();
-  await client.userAccount.create({
-    data: {
-      id,
-      status: 'active',
-      username: 'operator_bob',
-      createdAt: now,
-      updatedAt: now,
-    },
+  await client.orm.public.UserAccount.create({
+    id,
+    status: 'active',
+    username: 'operator_bob',
+    createdAt: now,
+    updatedAt: now,
   });
-  await client.organization.create({
-    data: { id: ORGANIZATION_ID, name: 'Erasure test', status: 'active' },
+  await client.orm.public.Organization.create({
+    id: ORGANIZATION_ID,
+    name: 'Erasure test',
+    status: 'active',
   });
-  await client.organizationMembership.create({
-    data: { organizationId: ORGANIZATION_ID, userAccountId: id, role: 'owner' },
+  await client.orm.public.OrganizationMembership.create({
+    organizationId: ORGANIZATION_ID,
+    userAccountId: id,
+    role: 'owner',
   });
   return id;
 }
@@ -561,25 +593,23 @@ async function queue(
   } = {},
 ) {
   const id = `edr_${ulid()}`;
-  await client.emailDeliveryRequest.create({
-    data: {
-      id,
-      kind,
-      payloadCiphertext: (options.keyring
-        ? createEmailPayloadCipher(options.keyring)
-        : cipher
-      ).encrypt(JSON.stringify(payload), { id, kind }),
-      createdAt: new Date(),
-      ...(options.userAccountId === undefined
-        ? {}
-        : { userAccountId: options.userAccountId }),
-      ...(options.lease === true
-        ? {
-            leaseOwner: 'test-worker',
-            leaseExpiresAt: new Date(Date.now() + 60_000),
-          }
-        : {}),
-    },
+  await client.orm.public.EmailDeliveryRequest.create({
+    id,
+    kind,
+    payloadCiphertext: (options.keyring
+      ? createEmailPayloadCipher(options.keyring)
+      : cipher
+    ).encrypt(JSON.stringify(payload), { id, kind }),
+    createdAt: new Date(),
+    ...(options.userAccountId === undefined
+      ? {}
+      : { userAccountId: options.userAccountId }),
+    ...(options.lease === true
+      ? {
+          leaseOwner: 'test-worker',
+          leaseExpiresAt: new Date(Date.now() + 60_000),
+        }
+      : {}),
   });
   return id;
 }
@@ -615,17 +645,18 @@ it('refuses an active account and releases the identifiers of a closed account o
   );
   await expect(erase(userAccountId)).resolves.toEqual({ kind: 'not_closed' });
   await expect(
-    client.authIdentity.count({ where: { userAccountId } }),
+    client.orm.public.AuthIdentity.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(1);
-  await client.userAccount.update({
-    where: { id: userAccountId },
-    data: { status: 'closed' },
+  await client.orm.public.UserAccount.where({ id: userAccountId }).updateFirst({
+    status: 'closed',
   });
 
   await expect(erase(userAccountId)).resolves.toMatchObject({ kind: 'erased' });
-  const erased = await client.userAccount.findUniqueOrThrow({
-    where: { id: userAccountId },
-  });
+  const erased = await client.orm.public.UserAccount.where((f) =>
+    f.id.eq(userAccountId),
+  ).firstOrThrow();
   expect(erased.username).toMatch(/^closed~[a-z2-7]{24}$/);
 
   const accounts = new PostgresUserAccountRepository(
@@ -659,18 +690,24 @@ it('refuses an active account and releases the identifiers of a closed account o
   ).resolves.toBe('queued');
   await expect(erase(userAccountId)).resolves.toMatchObject({ kind: 'erased' });
   await expect(
-    client.userAccount.findUnique({ where: { id: userAccountId } }),
+    client.orm.public.UserAccount.where({ id: userAccountId }).first(),
   ).resolves.toMatchObject({ username: erased.username });
+  const registeredIdentity = await client.orm.public.AuthIdentity.where({
+    canonicalEmail: EMAIL,
+  })
+    .select('userAccountId')
+    .firstOrThrow();
   await expect(
-    client.authIdentity.findFirst({
-      where: { canonicalEmail: EMAIL },
-      select: { userAccount: { select: { username: true, status: true } } },
-    }),
-  ).resolves.toEqual({
-    userAccount: { username: USERNAME, status: 'pending_verification' },
-  });
+    client.orm.public.UserAccount.where({
+      id: registeredIdentity.userAccountId,
+    })
+      .select('username', 'status')
+      .first(),
+  ).resolves.toEqual({ username: USERNAME, status: 'pending_verification' });
   await expect(
-    client.emailDeliveryRequest.findFirst({ where: { credentialId: tokenId } }),
+    client.orm.public.EmailDeliveryRequest.where({
+      credentialId: tokenId,
+    }).first(),
   ).resolves.toMatchObject({ status: 'queued' });
 });
 
@@ -679,15 +716,17 @@ it('keeps the denial event without restoring a redacted invitation email', async
   const actorId = await owner();
   const invitationId = `oiv_${ulid()}`;
   await invite(actorId, invitationId);
-  await client.organizationMembership.updateMany({
-    where: { userAccountId: actorId },
-    data: { role: 'member' },
-  });
-  const revoked = await client.$transaction(async (transaction) => {
+  await client.orm.public.OrganizationMembership.where({
+    userAccountId: actorId,
+  }).updateAndCount({ role: 'member' });
+  const revoked = await client.transaction(async (transaction) => {
     await lockInvitationRecipient(transaction, EMAIL);
-    const [backend] = await transaction.$queryRaw<
-      readonly { pid: number }[]
-    >`SELECT pg_backend_pid() AS pid`;
+    const [backend] = await queryRawRows<{ pid: number }>(
+      transaction,
+      'SELECT pg_backend_pid() AS pid',
+      [],
+      { pid: 'pg/int4@1' },
+    );
     const now = new Date();
     const revocation = new PostgresOrganizationInvitationRevokeRepository(
       client,
@@ -719,10 +758,12 @@ it('keeps the denial event without restoring a redacted invitation email', async
     code: 'FORBIDDEN',
   });
   await expect(
-    client.organizationAuditEvent.findFirst({
-      where: { action: 'invitation.revoked', targetId: invitationId },
-      select: { outcome: true, targetLabel: true, actorUserAccountId: true },
-    }),
+    client.orm.public.OrganizationAuditEvent.where({
+      action: 'invitation.revoked',
+      targetId: invitationId,
+    })
+      .select('outcome', 'targetLabel', 'actorUserAccountId')
+      .first(),
   ).resolves.toEqual({
     outcome: 'denied',
     targetLabel: null,
@@ -743,20 +784,18 @@ it('retries failed historical audit redaction after the username is reused', asy
     [closedActor, 'denied'],
     [activeActor, 'applied'],
   ] as const) {
-    await client.organizationAuditEvent.create({
-      data: {
-        id: `oae_${ulid()}`,
-        organizationId: ORGANIZATION_ID,
-        actorUserAccountId: actor,
-        action: 'membership.owner_transferred',
-        outcome,
-        targetType: 'membership',
-        targetId: recipient,
-        targetLabel: 'operator_bob',
-        detail: { fromRole: 'member', previousOwnerUsername: USERNAME },
-        requestId: `req_${ulid()}`,
-        occurredAt: new Date(),
-      },
+    await client.orm.public.OrganizationAuditEvent.create({
+      id: `oae_${ulid()}`,
+      organizationId: ORGANIZATION_ID,
+      actorUserAccountId: actor,
+      action: 'membership.owner_transferred',
+      outcome,
+      targetType: 'membership',
+      targetId: recipient,
+      targetLabel: 'operator_bob',
+      detail: { fromRole: 'member', previousOwnerUsername: USERNAME },
+      requestId: `req_${ulid()}`,
+      occurredAt: new Date(),
     });
   }
   await expect(
@@ -769,12 +808,15 @@ it('retries failed historical audit redaction after the username is reused', asy
     stores: { organization_audit_labels: 'failed' },
   });
   const failedWorkflow =
-    await client.userAccountErasureWorkflow.findUniqueOrThrow({
-      where: { userAccountId: closedActor },
-      include: { steps: true },
-    });
+    await client.orm.public.UserAccountErasureWorkflow.where({
+      userAccountId: closedActor,
+    }).firstOrThrow();
+  const failedSteps =
+    await client.orm.public.UserAccountErasureWorkflowStep.where({
+      operationId: failedWorkflow.operationId,
+    }).all();
   expect(
-    failedWorkflow.steps.find(
+    failedSteps.find(
       ({ stepName }) => stepName === 'organization_audit_labels',
     ),
   ).toMatchObject({
@@ -785,10 +827,11 @@ it('retries failed historical audit redaction after the username is reused', asy
   });
   expect(failedWorkflow.status).toBe('action_required');
   const legacyTransfers = () =>
-    client.organizationAuditEvent.findMany({
-      where: { actorUserAccountId: closedActor },
-      select: { actorUserAccountId: true, targetLabel: true, detail: true },
-    });
+    client.orm.public.OrganizationAuditEvent.where({
+      actorUserAccountId: closedActor,
+    })
+      .select('actorUserAccountId', 'targetLabel', 'detail')
+      .all();
   const retainedTransfer = {
     actorUserAccountId: closedActor,
     targetLabel: 'operator_bob',
@@ -812,9 +855,9 @@ it('retries failed historical audit redaction after the username is reused', asy
     { ...retainedTransfer, detail: { fromRole: 'member' } },
   ]);
   await expect(
-    client.organizationAuditEvent.findFirst({
-      where: { actorUserAccountId: activeActor },
-    }),
+    client.orm.public.OrganizationAuditEvent.where({
+      actorUserAccountId: activeActor,
+    }).first(),
   ).resolves.toMatchObject({ detail: { previousOwnerUsername: USERNAME } });
   await expect(erase(closedActor)).resolves.toMatchObject({
     kind: 'erased',
@@ -838,23 +881,23 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
     await expect(invite(actorId, id)).resolves.toEqual({ kind: 'created' });
   }
   // A historical invitation with no consumption marker can be past expiry.
-  await client.organizationInvitation.update({
-    where: { id: incoming[0] },
-    data: { createdAt: new Date(now.getTime() - 3_600_000), expiresAt: now },
+  await client.orm.public.OrganizationInvitation.where({
+    id: incoming[0],
+  }).updateFirst({
+    createdAt: new Date(now.getTime() - 3_600_000),
+    expiresAt: now,
   });
   const sentId = `oiv_${ulid()}`;
   const sentEmail = 'carol@example.test';
-  await client.organizationInvitation.create({
-    data: {
-      id: sentId,
-      organizationId: ORGANIZATION_ID,
-      email: sentEmail,
-      role: 'member',
-      invitedBy: userAccountId,
-      tokenHash: tokenHash(),
-      expiresAt,
-      createdAt: now,
-    },
+  await client.orm.public.OrganizationInvitation.create({
+    id: sentId,
+    organizationId: ORGANIZATION_ID,
+    email: sentEmail,
+    role: 'member',
+    invitedBy: userAccountId,
+    tokenHash: tokenHash(),
+    expiresAt,
+    createdAt: now,
   });
   const sentRequest = await queue('organization_invite_email', {
     email: sentEmail,
@@ -866,40 +909,44 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
     futureField: 'retained',
   });
   await Promise.all([
-    client.organizationMembership.create({
-      data: { organizationId: ORGANIZATION_ID, userAccountId, role: 'member' },
+    client.orm.public.OrganizationMembership.create({
+      organizationId: ORGANIZATION_ID,
+      userAccountId,
+      role: 'member',
     }),
-    client.userMfaFactor.create({
-      data: {
-        userAccountId,
-        factorId: `mfa_${ulid()}`,
-        status: 'enabled',
-        secretKeyId: 'test-key',
-        secretCiphertext: 'ciphertext',
-        createdAt: now,
-        updatedAt: now,
-      },
+    client.orm.public.UserMfaFactor.create({
+      userAccountId,
+      factorId: `mfa_${ulid()}`,
+      status: 'enabled',
+      secretKeyId: 'test-key',
+      secretCiphertext: 'ciphertext',
+      createdAt: now,
+      updatedAt: now,
     }),
-    client.userMfaRecoveryCode.create({
-      data: { userAccountId, codeHash: tokenHash(), createdAt: now },
+    client.orm.public.UserMfaRecoveryCode.create({
+      userAccountId,
+      codeHash: tokenHash(),
+      createdAt: now,
     }),
-    client.refreshToken.create({
-      data: {
-        ...liveCredentials,
-        id: `rft_${ulid()}`,
-        familyId: `rfs_${ulid()}`,
-        tokenHash: tokenHash(),
-        issuedAt: now,
-      },
+    client.orm.public.RefreshToken.create({
+      ...liveCredentials,
+      id: `rft_${ulid()}`,
+      familyId: `rfs_${ulid()}`,
+      tokenHash: tokenHash(),
+      issuedAt: now,
     }),
-    client.webSession.create({
-      data: { ...token(), id: `wbs_${ulid()}`, lastRenewedAt: now },
+    client.orm.public.WebSession.create({
+      ...token(),
+      id: `wbs_${ulid()}`,
+      lastRenewedAt: now,
     }),
-    client.emailVerificationToken.create({
-      data: { ...token(), id: `evt_${ulid()}` },
+    client.orm.public.EmailVerificationToken.create({
+      ...token(),
+      id: `evt_${ulid()}`,
     }),
-    client.passwordResetToken.create({
-      data: { ...token(), id: `prt_${ulid()}` },
+    client.orm.public.PasswordResetToken.create({
+      ...token(),
+      id: `prt_${ulid()}`,
     }),
   ]);
   const closure = createOperatorUserAccountClosureRepository(
@@ -934,23 +981,44 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
       email_delivery_requests: 'erased',
     },
   });
-  const retained = await client.userAccount.findUniqueOrThrow({
-    where: { id: userAccountId },
-    include: {
-      _count: {
-        select: {
-          authIdentities: true,
-          mfaRecoveryCodes: true,
-          refreshTokens: true,
-          webSessions: true,
-        },
-      },
-      mfaFactor: true,
-      emailVerificationTokens: true,
-      passwordResetTokens: true,
-      memberships: true,
-    },
-  });
+  const accountRow = await client.orm.public.UserAccount.where({
+    id: userAccountId,
+  }).firstOrThrow();
+  const [
+    mfaFactor,
+    emailVerificationToken,
+    passwordResetToken,
+    memberships,
+    authIdentities,
+    mfaRecoveryCodes,
+    refreshTokens,
+    webSessions,
+  ] = await Promise.all([
+    client.orm.public.UserMfaFactor.where({ userAccountId }).first(),
+    client.orm.public.EmailVerificationToken.where({ userAccountId }).first(),
+    client.orm.public.PasswordResetToken.where({ userAccountId }).first(),
+    client.orm.public.OrganizationMembership.where({ userAccountId }).all(),
+    client.orm.public.AuthIdentity.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
+    client.orm.public.UserMfaRecoveryCode.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
+    client.orm.public.RefreshToken.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
+    client.orm.public.WebSession.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
+  ]);
+  const retained = {
+    ...accountRow,
+    mfaFactor,
+    emailVerificationTokens: emailVerificationToken,
+    passwordResetTokens: passwordResetToken,
+    memberships,
+    _count: { authIdentities, mfaRecoveryCodes, refreshTokens, webSessions },
+  };
   expect(retained).toMatchObject({
     status: 'closed',
     mfaFactor: null,
@@ -965,14 +1033,15 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
     memberships: [{ status: 'disabled' }],
   });
   await expect(
-    client.organizationInvitation.findMany({
-      select: { id: true, invitedBy: true },
-    }),
+    client.orm.public.OrganizationInvitation.where({})
+      .select('id', 'invitedBy')
+      .all(),
   ).resolves.toEqual([{ id: sentId, invitedBy: userAccountId }]);
-  const audits = await client.organizationAuditEvent.findMany({
-    where: { targetId: { in: [...incoming] } },
-    select: { actorUserAccountId: true, targetLabel: true },
-  });
+  const audits = await client.orm.public.OrganizationAuditEvent.where((f) =>
+    f.targetId.in([...incoming]),
+  )
+    .select('actorUserAccountId', 'targetLabel')
+    .all();
   expect(audits).toHaveLength(incoming.length);
   expect(
     audits.every(
@@ -980,19 +1049,24 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
     ),
   ).toBe(true);
   await expect(
-    client.organizationAuditEvent.findFirst({
-      where: { action: 'membership.disabled', targetId: userAccountId },
-      select: { actorUserAccountId: true, targetLabel: true },
-    }),
+    client.orm.public.OrganizationAuditEvent.where({
+      action: 'membership.disabled',
+      targetId: userAccountId,
+    })
+      .select('actorUserAccountId', 'targetLabel')
+      .first(),
   ).resolves.toEqual({ actorUserAccountId: actorId, targetLabel: null });
   await expect(
-    client.emailDeliveryRequest.count({
-      where: { status: 'cancelled', payloadCiphertext: null },
-    }),
+    client.orm.public.EmailDeliveryRequest.where({
+      status: 'cancelled',
+      payloadCiphertext: null,
+    })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(incoming.length);
-  const queued = await client.emailDeliveryRequest.findUniqueOrThrow({
-    where: { id: sentRequest },
-  });
+  const queued = await client.orm.public.EmailDeliveryRequest.where((f) =>
+    f.id.eq(sentRequest),
+  ).firstOrThrow();
   expect(queued.status).toBe('queued');
   expect(
     JSON.parse(
@@ -1021,10 +1095,9 @@ it('keeps the identifiers for retry when a key is unavailable or a matching requ
   await expect(invite(actorId, unrelatedId, unrelatedEmail)).resolves.toEqual({
     kind: 'created',
   });
-  await client.emailDeliveryRequest.updateMany({
-    where: { credentialId: unrelatedId },
-    data: { payloadCiphertext: 'unreadable unrelated payload' },
-  });
+  await client.orm.public.EmailDeliveryRequest.where({
+    credentialId: unrelatedId,
+  }).updateAndCount({ payloadCiphertext: 'unreadable unrelated payload' });
   const incoming = await queue(
     'password_changed_notification',
     { email: EMAIL },
@@ -1057,31 +1130,34 @@ it('keeps the identifiers for retry when a key is unavailable or a matching requ
     },
   });
   await expect(
-    client.authIdentity.findFirst({ where: { userAccountId } }),
+    client.orm.public.AuthIdentity.where((f) =>
+      f.userAccountId.eq(userAccountId),
+    ).first(),
   ).resolves.toMatchObject({ canonicalEmail: EMAIL });
   await expect(
-    client.userAccount.findUnique({ where: { id: userAccountId } }),
+    client.orm.public.UserAccount.where({ id: userAccountId }).first(),
   ).resolves.toMatchObject({ username: USERNAME });
-  await client.emailDeliveryRequest.update({
-    where: { id: referenced },
-    data: { leaseOwner: null },
-  });
+  await client.orm.public.EmailDeliveryRequest.where({
+    id: referenced,
+  }).updateFirst({ leaseOwner: null });
   await expect(erase(userAccountId, bothKeys)).resolves.toMatchObject({
     kind: 'erased',
   });
   await expect(
-    client.emailDeliveryRequest.count({
-      where: {
-        id: { in: [incoming, referenced] },
-        status: 'cancelled',
-        payloadCiphertext: null,
-      },
-    }),
+    client.orm.public.EmailDeliveryRequest.where((f, { fns }) =>
+      fns.and(
+        f.id.in([incoming, referenced]),
+        f.status.eq('cancelled'),
+        f.payloadCiphertext.isNull(),
+      ),
+    )
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(2);
   await expect(
-    client.emailDeliveryRequest.findFirst({
-      where: { credentialId: unrelatedId },
-    }),
+    client.orm.public.EmailDeliveryRequest.where({
+      credentialId: unrelatedId,
+    }).first(),
   ).resolves.toMatchObject({ status: 'queued' });
 });
 
@@ -1111,19 +1187,19 @@ it('includes a concurrent invitation that commits before release and preserves l
     blocker.release();
   }
   await expect(
-    client.organizationInvitation.findUnique({
-      where: { id: beforeReleaseId },
-    }),
+    client.orm.public.OrganizationInvitation.where({
+      id: beforeReleaseId,
+    }).first(),
   ).resolves.toBeNull();
   await expect(
-    client.organizationAuditEvent.findFirst({
-      where: { targetId: beforeReleaseId },
-    }),
+    client.orm.public.OrganizationAuditEvent.where({
+      targetId: beforeReleaseId,
+    }).first(),
   ).resolves.toMatchObject({ targetLabel: null });
   await expect(
-    client.emailDeliveryRequest.findFirst({
-      where: { credentialId: beforeReleaseId },
-    }),
+    client.orm.public.EmailDeliveryRequest.where({
+      credentialId: beforeReleaseId,
+    }).first(),
   ).resolves.toMatchObject({ status: 'cancelled', payloadCiphertext: null });
   const afterReleaseId = `oiv_${ulid()}`;
   await expect(invite(actorId, afterReleaseId)).resolves.toEqual({
@@ -1131,7 +1207,9 @@ it('includes a concurrent invitation that commits before release and preserves l
   });
   await expect(erase(userAccountId)).resolves.toMatchObject({ kind: 'erased' });
   await expect(
-    client.organizationInvitation.findUnique({ where: { id: afterReleaseId } }),
+    client.orm.public.OrganizationInvitation.where({
+      id: afterReleaseId,
+    }).first(),
   ).resolves.toMatchObject({ email: EMAIL });
 });
 
@@ -1176,17 +1254,13 @@ it('resumes a tail-owned email through its durable cursor without scanning unrel
     kind: 'incomplete',
     stores: { email_delivery_requests: 'in progress' },
   });
-  const workflow = await client.userAccountErasureWorkflow.findUniqueOrThrow({
-    where: { userAccountId },
-  });
-  const step = await client.userAccountErasureWorkflowStep.findUniqueOrThrow({
-    where: {
-      operationId_stepName: {
-        operationId: workflow.operationId,
-        stepName: 'email_delivery_requests',
-      },
-    },
-  });
+  const workflow = await client.orm.public.UserAccountErasureWorkflow.where(
+    (f) => f.userAccountId.eq(userAccountId),
+  ).firstOrThrow();
+  const step = await client.orm.public.UserAccountErasureWorkflowStep.where({
+    operationId: workflow.operationId,
+    stepName: 'email_delivery_requests',
+  }).firstOrThrow();
   expect(step.completionEvidence).toMatchObject({
     cursor: expect.any(String) as string,
   });
@@ -1200,11 +1274,14 @@ it('resumes a tail-owned email through its durable cursor without scanning unrel
     });
   }
   await expect(
-    client.emailDeliveryRequest.findUnique({ where: { id: target } }),
+    client.orm.public.EmailDeliveryRequest.where({ id: target }).first(),
   ).resolves.toMatchObject({ status: 'cancelled', payloadCiphertext: null });
   await expect(
-    client.emailDeliveryRequest.count({
-      where: { userAccountId: unrelated, status: 'queued' },
-    }),
+    client.orm.public.EmailDeliveryRequest.where({
+      userAccountId: unrelated,
+      status: 'queued',
+    })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(6);
 });

@@ -17,22 +17,16 @@ export class PostgresUndeliveredResponseRepository
       this.client,
       record.organizationId,
       async (transaction) => {
-        await transaction.undeliveredResponse.create({
-          data: {
-            requestId: record.requestId,
-            organizationId: record.organizationId,
-            operation: record.operation,
-          },
+        await transaction.orm.public.UndeliveredResponse.create({
+          requestId: record.requestId,
+          organizationId: record.organizationId,
+          operation: record.operation,
         });
       },
     );
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.close();
+    await this.client.close();
   }
 }

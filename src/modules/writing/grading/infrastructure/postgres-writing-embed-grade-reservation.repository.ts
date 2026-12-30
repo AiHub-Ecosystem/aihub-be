@@ -1,10 +1,16 @@
 import { internalError } from '@/common/errors/app-error';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  executeRaw,
+  organizationTransaction,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type {
   ReserveEmbedGradeResult,
   WritingEmbedGradeReservationRepositoryPort,
 } from '@/modules/writing/grading/application/embed-session/writing-embed-grade-reservation.port';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 const LOCK_EXERCISE_FOR_SESSION_GRADE_SQL = `
   SELECT exercise_id
@@ -101,36 +107,36 @@ export class PostgresWritingEmbedGradeReservationRepository
       this.client,
       input.owner.organizationId,
       async (transaction) => {
-        const locked = await transaction.$queryRawUnsafe<
-          { exercise_id: string }[]
-        >(
+        const locked = await queryRawRows<{ exercise_id: string }>(
+          transaction,
           LOCK_EXERCISE_FOR_SESSION_GRADE_SQL,
-          input.exerciseId,
-          input.owner.environment,
-          input.owner.organizationId,
-          input.owner.endUserId,
+          [
+            input.exerciseId,
+            input.owner.environment,
+            input.owner.organizationId,
+            input.owner.endUserId,
+          ],
+          { exercise_id: 'pg/text@1' },
         );
         if (locked.length === 0) {
           return { kind: 'not_found' };
         }
-        const clockRows =
-          await transaction.$queryRawUnsafe<{ now: Date }[]>(
-            DATABASE_CLOCK_SQL,
-          );
+        const clockRows = await queryRawRows<{ now: Date }>(
+          transaction,
+          DATABASE_CLOCK_SQL,
+          [],
+          { now: 'pg/timestamptz-date@1' },
+        );
         const now = clockRows[0]?.now;
         if (now === undefined) {
           throw internalError('database clock returned no row');
         }
         const windowStart = new Date(now.getTime() - input.windowMs);
-        const slotRows = await transaction.$queryRawUnsafe<
-          { earliest_free_at: Date | null }[]
-        >(
+        const slotRows = await queryRawRows<{ earliest_free_at: Date | null }>(
+          transaction,
           EARLIEST_FREE_SLOT_AT_LIMIT_SQL,
-          input.exerciseId,
-          input.questionNo,
-          windowStart,
-          input.limit,
-          now,
+          [input.exerciseId, input.questionNo, windowStart, input.limit, now],
+          { earliest_free_at: 'pg/timestamptz-date@1' },
         );
         const earliestFreeAt = slotRows[0]?.earliest_free_at ?? null;
         if (earliestFreeAt !== null) {
@@ -143,16 +149,20 @@ export class PostgresWritingEmbedGradeReservationRepository
           };
         }
         const expiresAt = new Date(now.getTime() + input.leaseMs);
-        await transaction.$queryRawUnsafe(
+        await queryRawRows<{ reservation_id: string }>(
+          transaction,
           INSERT_RESERVATION_SQL,
-          input.reservationId,
-          input.exerciseId,
-          input.owner.environment,
-          input.owner.organizationId,
-          input.owner.endUserId,
-          input.questionNo,
-          now,
-          expiresAt,
+          [
+            input.reservationId,
+            input.exerciseId,
+            input.owner.environment,
+            input.owner.organizationId,
+            input.owner.endUserId,
+            input.questionNo,
+            now,
+            expiresAt,
+          ],
+          { reservation_id: 'pg/text@1' },
         );
         return { kind: 'reserved', reservationId: input.reservationId };
       },
@@ -160,21 +170,26 @@ export class PostgresWritingEmbedGradeReservationRepository
   }
 
   async consume(transaction: unknown, reservationId: string): Promise<void> {
-    const client = transaction as Prisma.TransactionClient;
-    await client.$queryRawUnsafe<{ reservation_id: string }[]>(
+    const client = transaction as PrismaTransactionClient;
+    await queryRawRows<{ reservation_id: string }>(
+      client,
       CONSUME_RESERVATION_SQL,
-      reservationId,
+      [reservationId],
+      { reservation_id: 'pg/text@1' },
     );
   }
 
   async release(reservationId: string): Promise<void> {
-    await this.client.$executeRawUnsafe(RELEASE_RESERVATION_SQL, reservationId);
+    await executeRaw(this.client, RELEASE_RESERVATION_SQL, [reservationId]);
   }
 
   async deleteExpired(cutoff: Date, limit: number): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<
-      { reservation_id: string }[]
-    >(DELETE_EXPIRED_RESERVATIONS_SQL, cutoff, limit);
+    const rows = await queryRawRows<{ reservation_id: string }>(
+      this.client,
+      DELETE_EXPIRED_RESERVATIONS_SQL,
+      [cutoff, limit],
+      { reservation_id: 'pg/text@1' },
+    );
     return rows.length;
   }
 }

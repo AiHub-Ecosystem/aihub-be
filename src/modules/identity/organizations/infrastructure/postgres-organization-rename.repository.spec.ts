@@ -1,7 +1,8 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { RenameOrganizationRecordInput } from '@/modules/identity/organizations/application/organization-rename-record.port';
 
-import type { PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresOrganizationRenameRepository } from './postgres-organization-rename.repository';
 
 const USER_ID = 'usr_01J00000000000000000000001';
@@ -48,7 +49,7 @@ function scriptedClient(
       recorder.deniedWrites.push({ values });
       return 1;
     },
-    $transaction: async <T>(
+    transaction: async <T>(
       callback: (transaction: unknown) => Promise<T>,
     ): Promise<T> => {
       let read = 0;
@@ -90,7 +91,7 @@ function scriptedClient(
     },
   };
 
-  return client as unknown as PrismaClient & ScriptedPostgres;
+  return prismaFromLegacyUnsafe(client);
 }
 
 function input(name = 'Acme Learning'): RenameOrganizationRecordInput {

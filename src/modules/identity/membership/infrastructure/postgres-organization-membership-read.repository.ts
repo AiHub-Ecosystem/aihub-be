@@ -73,10 +73,19 @@ export class PostgresOrganizationMembershipReadRepository
         this.client,
         input.organizationId,
         async (transaction) =>
-          identityRows(transaction, RESOLVE_MEMBERSHIP_SQL, [
-            input.userId,
-            input.organizationId,
-          ]),
+          identityRows(
+            transaction,
+            RESOLVE_MEMBERSHIP_SQL,
+            [input.userId, input.organizationId],
+            {
+              organization_id: 'pg/text@1',
+              user_account_id: 'pg/text@1',
+              username: 'pg/text@1',
+              organization_status: 'pg/text@1',
+              role: 'pg/text@1',
+              membership_status: 'pg/text@1',
+            },
+          ),
       );
     } catch (error) {
       throw identityStoreUnavailable(error);
@@ -114,12 +123,27 @@ export class PostgresOrganizationMembershipReadRepository
 
     let rows: readonly unknown[];
     try {
-      rows = await identityRows(this.client, LIST_ROSTER_SQL, [
-        input.userId,
-        input.after ?? null,
-        input.limit + 1,
-        ROSTER_MEMBERS_PER_ORGANIZATION,
-      ]);
+      rows = await identityRows(
+        this.client,
+        LIST_ROSTER_SQL,
+        [
+          input.userId,
+          input.after ?? null,
+          input.limit + 1,
+          ROSTER_MEMBERS_PER_ORGANIZATION,
+        ],
+        {
+          organization_id: 'pg/text@1',
+          organization_name: 'pg/text@1',
+          organization_status: 'pg/text@1',
+          organization_entitlements: 'pg/jsonb@1',
+          identity_config_status: 'pg/text@1',
+          caller_role: 'pg/text@1',
+          member_username: 'pg/text@1',
+          member_role: 'pg/text@1',
+          member_count: 'pg/int4@1',
+        },
+      );
     } catch (error) {
       throw identityStoreUnavailable(error);
     }
@@ -165,14 +189,24 @@ export class PostgresOrganizationMembershipReadRepository
         this.client,
         input.organizationId,
         async (transaction) =>
-          identityRows(transaction, LIST_ORGANIZATION_MEMBERS_SQL, [
-            input.organizationId,
-            input.userId,
-            admittedRoles(MEMBERSHIP_LIST_ADMISSION.admittedRoles),
-            input.status,
-            input.after ?? null,
-            input.limit,
-          ]),
+          identityRows(
+            transaction,
+            LIST_ORGANIZATION_MEMBERS_SQL,
+            [
+              input.organizationId,
+              input.userId,
+              admittedRoles(MEMBERSHIP_LIST_ADMISSION.admittedRoles),
+              input.status,
+              input.after ?? null,
+              input.limit,
+            ],
+            {
+              authorized: 'pg/bool@1',
+              member_username: 'pg/text@1',
+              member_role: 'pg/text@1',
+              member_status: 'pg/text@1',
+            },
+          ),
       );
     } catch (error) {
       throw identityStoreUnavailable(error);

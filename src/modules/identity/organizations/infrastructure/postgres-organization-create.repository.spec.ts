@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma-client/client';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresOrganizationCreateRepository } from './postgres-organization-create.repository';
 
 interface CreatedRecord {
@@ -12,7 +12,9 @@ interface CreatedRecord {
   readonly hardStopOnQuota: boolean;
 }
 
-function fakeClient(createImpl?: (data: unknown) => Promise<unknown>) {
+function fakeClient(
+  createImpl?: (data: CreatedRecord) => Promise<{ id: string }>,
+) {
   const created: CreatedRecord[] = [];
   let closed = false;
 
@@ -27,16 +29,16 @@ function fakeClient(createImpl?: (data: unknown) => Promise<unknown>) {
     },
   };
 
-  const client = {
-    $transaction: async <T>(callback: (tx: unknown) => Promise<T>) =>
+  const client = prismaFromLegacyUnsafe({
+    transaction: async <T>(callback: (tx: object) => Promise<T>) =>
       callback(transaction),
     close: async () => {
       closed = true;
     },
-  };
+  });
 
   return {
-    client: client as unknown as PrismaClient & { close(): Promise<void> },
+    client,
     created,
     isClosed: () => closed,
   };

@@ -23,7 +23,8 @@ import {
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 const LOCK_ORGANIZATION_SQL = `
-  SELECT name, entitlements FROM organizations WHERE id = $1 FOR UPDATE
+  SELECT name, to_jsonb(entitlements) AS entitlements
+  FROM organizations WHERE id = $1 FOR UPDATE
 `;
 
 export class PostgresOrganizationEntitlementRepository
@@ -49,9 +50,15 @@ export class PostgresOrganizationEntitlementRepository
           );
           if (actorId === undefined) return { kind: 'actor_invalid' as const };
 
-          const rows = await identityRows(transaction, LOCK_ORGANIZATION_SQL, [
-            input.organizationId,
-          ]);
+          const rows = await identityRows(
+            transaction,
+            LOCK_ORGANIZATION_SQL,
+            [input.organizationId],
+            {
+              name: 'pg/text@1',
+              entitlements: 'pg/jsonb@1',
+            },
+          );
           const organization = rows[0];
           if (!isRecord(organization))
             return { kind: 'organization_not_found' as const };
@@ -72,9 +79,10 @@ export class PostgresOrganizationEntitlementRepository
           if (entitlements.includes(input.entitlement))
             return { kind: 'unchanged' as const, keyHashes };
 
-          await transaction.organization.update({
-            where: { id: input.organizationId },
-            data: { entitlements: { push: input.entitlement } },
+          await transaction.orm.public.Organization.where({
+            id: input.organizationId,
+          }).updateFirst({
+            entitlements: [...entitlements, input.entitlement],
           });
           await recordOrganizationAuditEvent(
             transaction,

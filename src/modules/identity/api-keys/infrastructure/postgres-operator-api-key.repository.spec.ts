@@ -5,11 +5,10 @@ import {
 } from '../../../../../test/support/security-journal';
 import { PostgresOperatorApiKeyRepository } from './postgres-operator-api-key.repository';
 
+const NOW = new Date('2026-09-21T00:00:00.000Z');
 type OperatorApiKeyClient = ConstructorParameters<
   typeof PostgresOperatorApiKeyRepository
 >[0];
-
-const NOW = new Date('2026-09-21T00:00:00.000Z');
 
 const ACTIVE_KEY_ROW = {
   organization_id: 'org_acme',
@@ -30,7 +29,7 @@ function input() {
 
 function repositoryOver(prisma: ScriptedPrisma) {
   return new PostgresOperatorApiKeyRepository(
-    prisma.client() as unknown as OperatorApiKeyClient,
+    prisma.client() satisfies OperatorApiKeyClient,
   );
 }
 

@@ -25,22 +25,30 @@ installPasswordChangeVerificationLifecycle((created) => {
 
 async function expectUnchangedAccount(verificationTokenId: string) {
   expect(
-    (await fixture.client.authIdentity.findFirstOrThrow()).passwordHash,
+    (await fixture.client.orm.public.AuthIdentity.firstOrThrow()).passwordHash,
   ).toBe(fixture.oldHash);
   expect(
     (
-      await fixture.client.emailVerificationToken.findUniqueOrThrow({
-        where: { id: verificationTokenId },
-      })
+      await fixture.client.orm.public.EmailVerificationToken.where((f) =>
+        f.id.eq(verificationTokenId),
+      ).firstOrThrow()
     ).signedInAt,
   ).toBeNull();
   expect(
-    await fixture.client.refreshToken.count({ where: { revokedAt: null } }),
+    await fixture.client.orm.public.RefreshToken.where({ revokedAt: null })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).toBe(1);
   expect(
-    await fixture.client.webSession.count({ where: { revokedAt: null } }),
+    await fixture.client.orm.public.WebSession.where({ revokedAt: null })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).toBe(1);
-  expect(await fixture.client.emailDeliveryRequest.count()).toBe(0);
+  expect(
+    await fixture.client.orm.public.EmailDeliveryRequest.aggregate(
+      (aggregate) => ({ count: aggregate.count() }),
+    ).then(({ count }) => count),
+  ).toBe(0);
 }
 
 describe('password-change Verification Sign-in containment', () => {
@@ -62,7 +70,11 @@ describe('password-change Verification Sign-in containment', () => {
         now: CHANGED_AT,
       }),
     ).resolves.toEqual({ kind: 'verified' });
-    expect(await fixture.client.refreshToken.count()).toBe(1);
+    expect(
+      await fixture.client.orm.public.RefreshToken.aggregate((aggregate) => ({
+        count: aggregate.count(),
+      })).then(({ count }) => count),
+    ).toBe(1);
   });
 
   describe.each(['refresh', 'web'] as const)(
@@ -130,8 +142,9 @@ describe('password-change Verification Sign-in containment', () => {
               expect(secondResult).toEqual(
                 first === 'change' ? { kind: 'verified' } : true,
               );
-              const refreshRows = await fixture.client.refreshToken.findMany();
-              const webRows = await fixture.client.webSession.findMany();
+              const refreshRows =
+                await fixture.client.orm.public.RefreshToken.all();
+              const webRows = await fixture.client.orm.public.WebSession.all();
               expect(
                 refreshRows
                   .filter((row) => row.revokedAt === null)
@@ -214,32 +227,36 @@ describe('password-change Verification Sign-in containment', () => {
           ip: '127.0.0.1',
         });
         expect(
-          await fixture.client.refreshToken.count({
-            where: { revokedAt: null },
-          }),
+          await fixture.client.orm.public.RefreshToken.where({
+            revokedAt: null,
+          })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ).toBe(callerKind === 'refresh' ? 1 : 0);
         expect(
-          await fixture.client.webSession.count({ where: { revokedAt: null } }),
+          await fixture.client.orm.public.WebSession.where({ revokedAt: null })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ).toBe(callerKind === 'web' ? 1 : 0);
         const preserved =
           callerKind === 'refresh'
-            ? await fixture.client.refreshToken.findUniqueOrThrow({
-                where: { id: refresh.id },
-              })
-            : await fixture.client.webSession.findUniqueOrThrow({
-                where: { id: web.id },
-              });
+            ? await fixture.client.orm.public.RefreshToken.where((f) =>
+                f.id.eq(refresh.id),
+              ).firstOrThrow()
+            : await fixture.client.orm.public.WebSession.where((f) =>
+                f.id.eq(web.id),
+              ).firstOrThrow();
         expect(preserved.revokedAt).toBeNull();
       });
 
       it('allows a caller with an already-revoked session without reviving it', async () => {
         const target = await fixture.seed();
-        await fixture.client.refreshToken.updateMany({
-          data: { revokedAt: NOW },
-        });
-        await fixture.client.webSession.updateMany({
-          data: { revokedAt: NOW },
-        });
+        await fixture.client.orm.public.RefreshToken.where({
+          userAccountId: target.userId,
+        }).updateAll({ revokedAt: NOW });
+        await fixture.client.orm.public.WebSession.where({
+          userAccountId: target.userId,
+        }).updateAll({ revokedAt: NOW });
         const identity = {
           kind: callerKind,
           id:
@@ -260,17 +277,21 @@ describe('password-change Verification Sign-in containment', () => {
         expect(
           await fixture.hasher.verify(
             NEW_PASSWORD,
-            (await fixture.client.authIdentity.findFirstOrThrow())
+            (await fixture.client.orm.public.AuthIdentity.firstOrThrow())
               .passwordHash ?? '',
           ),
         ).toBe(true);
         expect(
-          await fixture.client.refreshToken.count({
-            where: { revokedAt: null },
-          }),
+          await fixture.client.orm.public.RefreshToken.where({
+            revokedAt: null,
+          })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ).toBe(0);
         expect(
-          await fixture.client.webSession.count({ where: { revokedAt: null } }),
+          await fixture.client.orm.public.WebSession.where({ revokedAt: null })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ).toBe(0);
       });
     },
@@ -278,14 +299,12 @@ describe('password-change Verification Sign-in containment', () => {
 
   it('rolls back capabilities, password, reset tokens, sessions and the queued notice together', async () => {
     const target = await fixture.seed();
-    await fixture.client.passwordResetToken.create({
-      data: {
-        id: `prt_${ulid()}`,
-        userAccountId: target.userId,
-        tokenHash: 'a'.repeat(64),
-        expiresAt: target.token.expiresAt,
-        createdAt: NOW,
-      },
+    await fixture.client.orm.public.PasswordResetToken.create({
+      id: `prt_${ulid()}`,
+      userAccountId: target.userId,
+      tokenHash: 'a'.repeat(64),
+      expiresAt: target.token.expiresAt,
+      createdAt: NOW,
     });
     const failing = new PostgresPasswordChangeRepository(fixture.client, {
       withAdmission: (kind, operation) =>
@@ -304,9 +323,11 @@ describe('password-change Verification Sign-in containment', () => {
     ).rejects.toThrow('notice queue failed');
     await expectUnchangedAccount(target.token.id);
     expect(
-      await fixture.client.passwordResetToken.count({
-        where: { consumedAt: null },
-      }),
+      await fixture.client.orm.public.PasswordResetToken.where({
+        consumedAt: null,
+      })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).toBe(1);
   });
 
@@ -372,28 +393,26 @@ describe('password-change Verification Sign-in containment', () => {
       },
     ];
     for (const row of rows) {
-      await fixture.client.emailVerificationToken.create({
-        data: {
-          id: `evt_${ulid()}`,
-          userAccountId: target.userId,
-          tokenHash: fixture.verificationTokens.hash(row.name),
-          expiresAt: row.expiresAt,
-          createdAt: new Date(NOW.getTime() - 2 * DAY),
-          consumedAt: row.reason === null ? null : NOW,
-          consumedReason: row.reason,
-          browserBindingHash: row.bound
-            ? fixture.verificationTokens.hash(BINDING)
-            : null,
-          signedInAt: row.signedInAt,
-        },
+      await fixture.client.orm.public.EmailVerificationToken.create({
+        id: `evt_${ulid()}`,
+        userAccountId: target.userId,
+        tokenHash: fixture.verificationTokens.hash(row.name),
+        expiresAt: row.expiresAt,
+        createdAt: new Date(NOW.getTime() - 2 * DAY),
+        consumedAt: row.reason === null ? null : NOW,
+        consumedReason: row.reason,
+        browserBindingHash: row.bound
+          ? fixture.verificationTokens.hash(BINDING)
+          : null,
+        signedInAt: row.signedInAt,
       });
     }
     await fixture.changes.changePassword(fixture.changeInput(target));
     for (const row of rows) {
       const stored =
-        await fixture.client.emailVerificationToken.findUniqueOrThrow({
-          where: { tokenHash: fixture.verificationTokens.hash(row.name) },
-        });
+        await fixture.client.orm.public.EmailVerificationToken.where((f) =>
+          f.tokenHash.eq(fixture.verificationTokens.hash(row.name)),
+        ).firstOrThrow();
       expect(stored.signedInAt).toEqual(
         row.name === 'second' || row.name === 'expired'
           ? CHANGED_AT
@@ -403,9 +422,9 @@ describe('password-change Verification Sign-in containment', () => {
     }
     expect(
       (
-        await fixture.client.emailVerificationToken.findUniqueOrThrow({
-          where: { id: other.token.id },
-        })
+        await fixture.client.orm.public.EmailVerificationToken.where((f) =>
+          f.id.eq(other.token.id),
+        ).firstOrThrow()
       ).signedInAt,
     ).toBeNull();
   });

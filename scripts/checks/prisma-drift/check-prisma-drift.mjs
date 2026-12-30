@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fails when `prisma/schema.prisma` and `prisma/migrations/` disagree
+ * Fails when the Prisma contract and `prisma/migrations/` disagree
  * (ADR-0088, #40).
  *
  * Migrations still build every database, so this check replays them into a
@@ -40,13 +40,11 @@ function adminDatabaseUrl() {
 async function main() {
   const drifted = await driftAgainstMigrations({
     adminUrl: adminDatabaseUrl(),
-    migrationsDir: 'prisma/migrations',
-    schemaPath: 'prisma/schema.prisma',
   });
 
   if (drifted.length > 0) {
     console.error(
-      'schema.prisma and prisma/migrations/ disagree. The statements below ' +
+      'Prisma contract and prisma/migrations/ disagree. The statements below ' +
         'are what Prisma would apply to reach the schema, so one of the two ' +
         'needs to change:',
     );
@@ -57,7 +55,7 @@ async function main() {
     return;
   }
 
-  console.log('schema.prisma agrees with prisma/migrations/.');
+  console.log('Prisma contract agrees with prisma/migrations/.');
 }
 
 main().catch((error) => {

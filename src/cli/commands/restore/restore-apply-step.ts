@@ -4,12 +4,19 @@ import { canonicalJson } from '@/common/serialization/canonical-json';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
 import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { RAISE_ONLY_SCRIPT } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
+import {
+  type PrismaClient,
+  type RawRowCodecs,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type { RestoreApplyStep } from './restore-apply-plan';
 import type {
   RestoreBillingAdjustment,
   RestoreBillingClosure,
 } from './restore-baseline';
-import type { RestoreQueryClient } from './restore-postgres-evidence';
+import { nullableRawValue, rawValue } from './restore-postgres-codecs';
 import {
   type RestoreRedisClient,
   readCounterOrNull,
@@ -67,16 +74,44 @@ const ADJUSTMENT_BY_ID_SQL = `
 const BILLING_MONTH_LOCK_SQL =
   'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
+const REQUEST_ID_CODECS: RawRowCodecs = { request_id: rawValue('text') };
+const SANDBOX_BY_REQUEST_CODECS: RawRowCodecs = {
+  organization_id: rawValue('text'),
+  api_key_id: nullableRawValue('text'),
+  month_start: rawValue('text'),
+  pool: rawValue('text'),
+  status: rawValue('text'),
+};
+const CLOSURES_FOR_MONTH_CODECS: RawRowCodecs = {
+  organization_id: rawValue('text'),
+  month: rawValue('text'),
+  operation: rawValue('text'),
+  billable_requests: rawValue('integer'),
+  adjustment_requests: rawValue('integer'),
+  total_requests: rawValue('integer'),
+  closed_by: rawValue('text'),
+  actor_source: rawValue('text'),
+  closed_at: rawValue('timestamp with time zone'),
+};
+const ADJUSTMENT_BY_ID_CODECS: RawRowCodecs = {
+  id: rawValue('text'),
+  organization_id: rawValue('text'),
+  month: rawValue('text'),
+  operation: rawValue('text'),
+  requests: rawValue('integer'),
+  reason: rawValue('text'),
+  corrects: rawValue('jsonb'),
+  actor: rawValue('text'),
+  actor_source: rawValue('text'),
+  created_at: rawValue('timestamp with time zone'),
+};
+
 function billingMonthLockKey(organizationId: string, month: string): string {
   return `${organizationId}:billing-month:${month}`;
 }
 
 export interface RestoreApplyStepStores {
-  readonly database: RestoreQueryClient & {
-    $transaction<T>(
-      work: (transaction: RestoreQueryClient) => Promise<T>,
-    ): Promise<T>;
-  };
+  readonly database: PrismaClient;
   readonly redis: RestoreRedisClient;
 }
 
@@ -156,21 +191,27 @@ export async function performRestoreApplyStep(
     if (step.reservation.apiKeyId === undefined) {
       throw new RestoreConflictError('sandbox_reservation');
     }
-    const rows = await database.$queryRawUnsafe<readonly unknown[]>(
+    const rows = await queryRawRows(
+      database,
       SANDBOX_INSERT_SQL,
-      step.reservation.requestId,
-      step.reservation.organizationId,
-      step.reservation.apiKeyId,
-      step.reservation.monthStart,
-      step.reservation.pool,
+      [
+        step.reservation.requestId,
+        step.reservation.organizationId,
+        step.reservation.apiKeyId,
+        step.reservation.monthStart,
+        step.reservation.pool,
+      ],
+      REQUEST_ID_CODECS,
     );
     if (rows.length === 0) {
       // The request id already exists. It is only idempotent when that row is
       // the same reservation, status included; another Organization, month,
       // pool or a released unit is a conflict that is never overwritten.
-      const existing = await database.$queryRawUnsafe<readonly unknown[]>(
+      const existing = await queryRawRows(
+        database,
         SANDBOX_BY_REQUEST_SQL,
-        step.reservation.requestId,
+        [step.reservation.requestId],
+        SANDBOX_BY_REQUEST_CODECS,
       );
       const stored = existing[0];
       if (
@@ -196,7 +237,8 @@ export async function performRestoreApplyStep(
     // Never touches an unexpired or completed row: only an expired `pending`
     // one with exactly the baseline expiry becomes a failed tombstone, and no
     // response is stored.
-    const rows = await database.$queryRawUnsafe<readonly unknown[]>(
+    const rows = await queryRawRows(
+      database,
       `UPDATE idempotency_records
        SET state = 'failed', response_status = NULL, response_body = NULL,
            metering_evidence = NULL, completed_at = NULL
@@ -205,11 +247,14 @@ export async function performRestoreApplyStep(
          AND encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex') = $4
          AND state = 'pending' AND expires_at = $5
        RETURNING request_id`,
-      step.record.organizationId,
-      step.record.operation,
-      step.record.actorScope,
-      step.record.keySha256,
-      new Date(step.record.expiresAt),
+      [
+        step.record.organizationId,
+        step.record.operation,
+        step.record.actorScope,
+        step.record.keySha256,
+        new Date(step.record.expiresAt),
+      ],
+      REQUEST_ID_CODECS,
     );
     if (rows.length === 0) {
       // The row changed since the plan (another expiry, state or key): the
@@ -223,18 +268,17 @@ export async function performRestoreApplyStep(
     };
   }
 
-  return database.$transaction(async (transaction) => {
+  return database.transaction(async (transaction) => {
     if (step.kind === 'billing_closure') {
       const closure = step.closure;
-      await transaction.$executeRawUnsafe(
-        BILLING_MONTH_LOCK_SQL,
+      await executeRaw(transaction, BILLING_MONTH_LOCK_SQL, [
         billingMonthLockKey(closure.organizationId, closure.month),
-      );
-      const existing = await transaction.$queryRawUnsafe<readonly unknown[]>(
+      ]);
+      const existing = await queryRawRows(
+        transaction,
         CLOSURES_FOR_MONTH_SQL,
-        closure.organizationId,
-        `${closure.month}-01`,
-        closure.operation,
+        [closure.organizationId, `${closure.month}-01`, closure.operation],
+        CLOSURES_FOR_MONTH_CODECS,
       );
       // Same Organization, month and operation already closed: idempotent, and
       // a different total is a conflict. Another operation's closure in the
@@ -254,17 +298,21 @@ export async function performRestoreApplyStep(
           outcome: 'already_present',
         };
       }
-      const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
+      const rows = await queryRawRows(
+        transaction,
         CLOSURE_INSERT_SQL,
-        closure.organizationId,
-        `${closure.month}-01`,
-        closure.operation,
-        closure.billableRequests,
-        closure.adjustmentRequests,
-        closure.totalRequests,
-        closure.closedBy,
-        closure.actorSource,
-        closure.closedAt,
+        [
+          closure.organizationId,
+          `${closure.month}-01`,
+          closure.operation,
+          closure.billableRequests,
+          closure.adjustmentRequests,
+          closure.totalRequests,
+          closure.closedBy,
+          closure.actorSource,
+          closure.closedAt,
+        ],
+        { organization_id: rawValue('text') },
       );
       return {
         kind: step.kind,
@@ -275,13 +323,14 @@ export async function performRestoreApplyStep(
       };
     }
     const adjustment = step.adjustment;
-    await transaction.$executeRawUnsafe(
-      BILLING_MONTH_LOCK_SQL,
+    await executeRaw(transaction, BILLING_MONTH_LOCK_SQL, [
       billingMonthLockKey(adjustment.organizationId, adjustment.month),
-    );
-    const existing = await transaction.$queryRawUnsafe<readonly unknown[]>(
+    ]);
+    const existing = await queryRawRows(
+      transaction,
       ADJUSTMENT_BY_ID_SQL,
-      adjustment.id,
+      [adjustment.id],
+      ADJUSTMENT_BY_ID_CODECS,
     );
     if (existing.length > 0) {
       // A reused ID is idempotent only when it holds the same adjustment.
@@ -291,18 +340,22 @@ export async function performRestoreApplyStep(
       }
       return { kind: step.kind, id: adjustment.id, outcome: 'already_present' };
     }
-    const rows = await transaction.$queryRawUnsafe<readonly unknown[]>(
+    const rows = await queryRawRows(
+      transaction,
       ADJUSTMENT_INSERT_SQL,
-      adjustment.id,
-      adjustment.organizationId,
-      `${adjustment.month}-01`,
-      adjustment.operation,
-      adjustment.requests,
-      adjustment.reason,
-      JSON.stringify(adjustment.corrects),
-      adjustment.actor,
-      adjustment.actorSource,
-      adjustment.createdAt,
+      [
+        adjustment.id,
+        adjustment.organizationId,
+        `${adjustment.month}-01`,
+        adjustment.operation,
+        adjustment.requests,
+        adjustment.reason,
+        JSON.stringify(adjustment.corrects),
+        adjustment.actor,
+        adjustment.actorSource,
+        adjustment.createdAt,
+      ],
+      { id: rawValue('text') },
     );
     return {
       kind: step.kind,

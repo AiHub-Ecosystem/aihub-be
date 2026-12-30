@@ -1,11 +1,43 @@
 import type { SandboxDispatchPool } from '@/modules/gateway/admission/application/sandbox-dispatch-budget-policy';
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
-import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaClientHolder,
+} from '@/modules/persistence/persistence.module';
+import {
+  prismaFromLegacyUnsafe,
+  prismaFromQueryFake,
+} from '@/modules/persistence/testing/query-fake-client';
 
 type BudgetClient = ConstructorParameters<
   typeof PostgresSandboxDispatchBudget
 >[0];
+type FakeDatabaseValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | Date
+  | null
+  | object;
+type OverrideWhere = {
+  readonly organizationId_monthStart?: {
+    readonly organizationId: string;
+    readonly monthStart: Date | string;
+  };
+  readonly organizationId?: string;
+  readonly monthStart?: Date | string;
+};
+type ReservationFilter = {
+  readonly organizationId?: string | { readonly in: readonly string[] };
+  readonly pool?: SandboxDispatchPool;
+  readonly apiKeyId?: string | { readonly not: null };
+};
+type ReservationWhere = ReservationFilter & {
+  readonly status: string;
+  readonly monthStart: Date | string;
+  readonly AND?: readonly ReservationFilter[];
+};
 
 export const OCTOBER = new Date('2026-10-13T09:00:00.000Z');
 export const OCTOBER_START = new Date('2026-10-01T00:00:00.000Z');
@@ -42,16 +74,18 @@ export class FakeClient {
   readonly released: string[] = [];
   readonly locks: (string | number)[][] = [];
   readonly storedMonthStarts: Date[] = [];
-  readonly declared: unknown[][] = [];
+  readonly declared: FakeDatabaseValue[][] = [];
 
   constructor(private readonly policy: FakePolicy = {}) {}
 
-  async $transaction<T>(work: (tx: FakeClient) => Promise<T>): Promise<T> {
+  async transaction<T>(work: (tx: FakeClient) => Promise<T>): Promise<T> {
     return work(this);
   }
 
   /** The Organization setting statement the transaction seam issues first. */
-  async $queryRawUnsafe(...parameters: unknown[]): Promise<unknown[]> {
+  async $queryRawUnsafe(
+    ...parameters: FakeDatabaseValue[]
+  ): Promise<FakeDatabaseValue[]> {
     this.declared.push(parameters);
     return [];
   }
@@ -63,25 +97,21 @@ export class FakeClient {
 
   get sandboxAllowanceOverride() {
     return {
-      findUnique: async ({
-        where,
-      }: {
-        where: {
-          organizationId_monthStart: {
-            organizationId: string;
-            monthStart: Date;
-          };
-        };
-      }) => {
+      findUnique: async ({ where }: { where: OverrideWhere }) => {
         if (this.policy.failReads === true)
           throw new Error('relation unavailable');
+        const unique = where.organizationId_monthStart;
+        const organizationId = unique?.organizationId ?? where.organizationId;
+        const monthStart = unique?.monthStart ?? where.monthStart;
+        if (organizationId === undefined || monthStart === undefined)
+          return null;
+        const monthStartDate =
+          monthStart instanceof Date ? monthStart : new Date(monthStart);
         return (
           this.policy.overrides?.find(
             (row) =>
-              row.organizationId ===
-                where.organizationId_monthStart.organizationId &&
-              row.monthStart.getTime() ===
-                where.organizationId_monthStart.monthStart.getTime(),
+              row.organizationId === organizationId &&
+              row.monthStart.getTime() === monthStartDate.getTime(),
           ) ?? null
         );
       },
@@ -92,12 +122,13 @@ export class FakeClient {
     return {
       findFirst: async ({
         where,
-      }: { where: { monthStart: { lte: Date } } }) => {
+      }: { where: { monthStart: { lte: Date | string } } }) => {
         if (this.policy.failReads === true)
           throw new Error('relation unavailable');
+        const cutoff = new Date(where.monthStart.lte).getTime();
         return (
           this.policy.defaults
-            ?.filter((row) => row.monthStart <= where.monthStart.lte)
+            ?.filter((row) => row.monthStart.getTime() <= cutoff)
             .sort(
               (a, b) => b.monthStart.getTime() - a.monthStart.getTime(),
             )[0] ?? null
@@ -108,16 +139,12 @@ export class FakeClient {
 
   get sandboxDispatchReservation() {
     const count = async ({
-      where,
-    }: {
-      where: {
-        status: string;
-        monthStart: Date;
-        organizationId?: string | { in: string[] };
-        pool?: SandboxDispatchPool;
-        apiKeyId?: string | { not: null };
-      };
-    }) => {
+      where: inputWhere,
+    }: { where: ReservationWhere }) => {
+      const where = (inputWhere.AND ?? []).reduce<ReservationFilter>(
+        (current, condition) => ({ ...current, ...condition }),
+        inputWhere,
+      );
       if (this.policy.failReads === true)
         throw new Error('connection terminated');
       if (where.apiKeyId !== undefined && typeof where.apiKeyId === 'object')
@@ -142,10 +169,15 @@ export class FakeClient {
       findUnique: async ({ where }: { where: { requestId: string } }) => {
         if (this.policy.failReads === true)
           throw new Error('relation unavailable');
-        return (
+        const held =
           this.policy.held?.find((row) => row.requestId === where.requestId) ??
-          null
-        );
+          null;
+        return held === null
+          ? null
+          : {
+              ...held,
+              monthStart: held.monthStart.toISOString().slice(0, 10),
+            };
       },
       create: async ({
         data,
@@ -153,7 +185,7 @@ export class FakeClient {
         data: {
           organizationId: string;
           requestId: string;
-          monthStart: Date;
+          monthStart: Date | string;
           pool?: SandboxDispatchPool;
         };
       }) => {
@@ -164,7 +196,11 @@ export class FakeClient {
           requestId: data.requestId,
           ...(data.pool === undefined ? {} : { pool: data.pool }),
         });
-        this.storedMonthStarts.push(data.monthStart);
+        this.storedMonthStarts.push(
+          data.monthStart instanceof Date
+            ? data.monthStart
+            : new Date(data.monthStart),
+        );
         return data;
       },
       updateMany: async ({ where }: { where: { requestId: string } }) => {
@@ -179,7 +215,7 @@ export class FakeClient {
 
 /** The fake implements only the delegates the adapter touches. */
 export function asBudgetClient(client: FakeClient): BudgetClient {
-  return client as unknown as BudgetClient;
+  return prismaFromLegacyUnsafe(client);
 }
 
 export function organizationPolicyReader(
@@ -188,8 +224,8 @@ export function organizationPolicyReader(
   organizations: readonly string[] = [],
   readFromStandby = false,
 ): PrismaClient {
-  return {
-    $queryRaw: async () => [
+  return prismaFromQueryFake({
+    query: async () => [
       {
         createdByUserAccountId: creatorId,
         entitlements: [...entitlements],
@@ -197,13 +233,24 @@ export function organizationPolicyReader(
         readFromStandby,
       },
     ],
-  } as unknown as PrismaClient;
+  });
 }
 
 export function organizationPolicyReaderHolder(
   prisma: PrismaClientHolder['prisma'],
 ): PrismaClientHolder {
-  return { prisma } as unknown as PrismaClientHolder;
+  return {
+    prisma,
+    pool: {
+      totalCount: 0,
+      idleCount: 0,
+      options: {},
+      query: async () => ({ rows: [] }),
+    },
+    checkConnection: async () => {},
+    currentDatabase: async () => 'test',
+    close: async () => {},
+  };
 }
 
 export function createBudget(

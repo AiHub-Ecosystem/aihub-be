@@ -28,6 +28,10 @@ import {
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
+const ACCOUNT_STATUS_CODECS = { status: 'pg/text@1' } as const;
+const FACTOR_STATUS_CODECS = { status: 'pg/text@1' } as const;
+const FACTOR_ID_CODECS = { factor_id: 'pg/text@1' } as const;
+
 export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
   constructor(
     private readonly client: AuthRepositoryClient,
@@ -51,6 +55,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
        WHERE factor.user_account_id = $1 AND factor.status = 'enabled'
          AND account.status = 'active'`,
       [userId],
+      {
+        factor_id: 'pg/text@1',
+        recovery_codes_revision: 'pg/text@1',
+        remaining: 'pg/int4@1',
+      },
     );
     return factor === undefined
       ? undefined
@@ -78,15 +87,11 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       ) {
         return 'invalid';
       }
-      const factor = await transaction.userMfaFactor.findUnique({
-        where: { userAccountId: input.userId },
-        select: {
-          factorId: true,
-          status: true,
-          recoveryCodesRevision: true,
-          lastTotpStep: true,
-        },
-      });
+      const factor = await transaction.orm.public.UserMfaFactor.where({
+        userAccountId: input.userId,
+      })
+        .select('factorId', 'status', 'recoveryCodesRevision', 'lastTotpStep')
+        .first();
       if (factor?.status !== 'enabled' || factor.factorId !== input.factorId)
         return 'invalid';
       if (
@@ -111,13 +116,19 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         return 'invalid';
       }
       await this.writeRecoveryCodes(transaction, input);
-      await transaction.userMfaFactor.update({
-        where: { factorId: factor.factorId },
-        data: {
-          recoveryCodesRevision: { increment: 1n },
-          updatedAt: input.now,
-        },
-      });
+      const updatedFactor = await transaction.orm.public.UserMfaFactor.where({
+        factorId: factor.factorId,
+      }).updateFirst((f, { fns }) => ({
+        recoveryCodesRevision: fns.raw`${f.recoveryCodesRevision} + 1`.returns(
+          'pg/int8@1',
+        ),
+        updatedAt: input.now,
+      }));
+      if (updatedFactor === null) {
+        throw internalError(
+          'Auth MFA factor disappeared during recovery-code update',
+        );
+      }
       await this.insertEmailDelivery(
         transaction,
         input.emailDelivery,
@@ -166,30 +177,28 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         transaction,
         'SELECT status FROM user_mfa_factors WHERE user_account_id = $1 FOR UPDATE',
         [input.userId],
+        FACTOR_STATUS_CODECS,
       );
       if (existing[0]?.['status'] === 'enabled') return false;
       if (existing.length > 0) {
-        await transaction.userMfaFactor.updateMany({
-          where: { userAccountId: input.userId },
-          data: {
-            factorId: input.factorId,
-            secretKeyId: input.keyId,
-            secretCiphertext: input.ciphertext,
-            status: 'pending',
-            updatedAt: input.now,
-          },
+        await transaction.orm.public.UserMfaFactor.where({
+          userAccountId: input.userId,
+        }).updateAndCount({
+          factorId: input.factorId,
+          secretKeyId: input.keyId,
+          secretCiphertext: input.ciphertext,
+          status: 'pending',
+          updatedAt: input.now,
         });
       } else {
-        await transaction.userMfaFactor.create({
-          data: {
-            factorId: input.factorId,
-            userAccountId: input.userId,
-            secretKeyId: input.keyId,
-            secretCiphertext: input.ciphertext,
-            status: 'pending',
-            createdAt: input.now,
-            updatedAt: input.now,
-          },
+        await transaction.orm.public.UserMfaFactor.create({
+          factorId: input.factorId,
+          userAccountId: input.userId,
+          secretKeyId: input.keyId,
+          secretCiphertext: input.ciphertext,
+          status: 'pending',
+          createdAt: input.now,
+          updatedAt: input.now,
         });
       }
       return true;
@@ -207,21 +216,27 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
   }): Promise<boolean> {
     return authTransaction(this.client, async (transaction) => {
       // Lock order: account, MFA factor, then sessions (ADR-0107).
-      const accounts = await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [
-        input.userId,
-      ]);
+      const accounts = await authQueryRows(
+        transaction,
+        LOCK_ACCOUNT_SQL,
+        [input.userId],
+        ACCOUNT_STATUS_CODECS,
+      );
       if (accounts[0]?.['status'] !== 'active') return false;
       const factors = await authQueryRows(
         transaction,
         `SELECT factor_id FROM user_mfa_factors
          WHERE user_account_id = $1 AND status = 'pending' FOR UPDATE`,
         [input.userId],
+        FACTOR_ID_CODECS,
       );
       if (factors[0]?.['factor_id'] !== input.factorId) return false;
-      const identity = await transaction.authIdentity.findFirst({
-        where: { userAccountId: input.userId, provider: 'password' },
-        select: { canonicalEmail: true },
-      });
+      const identity = await transaction.orm.public.AuthIdentity.where({
+        userAccountId: input.userId,
+        provider: 'password',
+      })
+        .select('canonicalEmail')
+        .first();
       if (identity?.canonicalEmail !== input.email) return false;
       // The code was matched before the locks above, which may have waited.
       if (
@@ -230,13 +245,12 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         return false;
       }
 
-      await transaction.userMfaFactor.updateMany({
-        where: { userAccountId: input.userId },
-        data: {
-          status: 'enabled',
-          lastTotpStep: BigInt(input.totpStep),
-          updatedAt: input.now,
-        },
+      await transaction.orm.public.UserMfaFactor.where({
+        userAccountId: input.userId,
+      }).updateAndCount({
+        status: 'enabled',
+        lastTotpStep: BigInt(input.totpStep),
+        updatedAt: input.now,
       });
       await this.writeRecoveryCodes(transaction, input);
       await this.revokeSessions(transaction, input.userId, input.now);
@@ -281,6 +295,7 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         `SELECT factor_id FROM user_mfa_factors
          WHERE user_account_id = $1 AND status = 'enabled' FOR UPDATE`,
         [input.userId],
+        FACTOR_ID_CODECS,
       );
       const factorId = factors[0]?.['factor_id'];
       if (factorId === undefined) return input.factorId === undefined;
@@ -296,12 +311,12 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       ) {
         return false;
       }
-      await transaction.userMfaFactor.deleteMany({
-        where: { userAccountId: input.userId },
-      });
-      await transaction.userMfaRecoveryCode.deleteMany({
-        where: { userAccountId: input.userId },
-      });
+      await transaction.orm.public.UserMfaFactor.where({
+        userAccountId: input.userId,
+      }).deleteAndCount();
+      await transaction.orm.public.UserMfaRecoveryCode.where({
+        userAccountId: input.userId,
+      }).deleteAndCount();
       await this.revokeSessions(transaction, input.userId, input.now);
       if (input.emailDelivery !== undefined) {
         await this.insertEmailDelivery(
@@ -324,10 +339,10 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     userId: string,
     now: Date,
   ): Promise<void> {
-    await transaction.refreshToken.updateMany({
-      where: { userAccountId: userId, revokedAt: null },
-      data: { revokedAt: now },
-    });
+    await transaction.orm.public.RefreshToken.where({
+      userAccountId: userId,
+      revokedAt: null,
+    }).updateAndCount({ revokedAt: now });
     await revokeUserWebSessions(transaction, userId, now);
   }
   private async findFactor(
@@ -335,31 +350,21 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     status: 'pending' | 'enabled',
   ): Promise<AuthMfaFactorRecord | undefined> {
     // An active account with a password identity, or no factor at all.
-    const factor = await this.client.userMfaFactor.findFirst({
-      where: {
-        userAccountId: userId,
-        status,
-        userAccount: {
-          status: 'active',
-          authIdentities: { some: { provider: 'password' } },
-        },
-      },
-      select: {
-        factorId: true,
-        secretKeyId: true,
-        secretCiphertext: true,
-        userAccount: {
-          select: {
-            authIdentities: {
-              where: { provider: 'password' },
-              select: { canonicalEmail: true },
-              take: 1,
-            },
-          },
-        },
-      },
-    });
-    if (factor === null) return undefined;
+    const factor = await this.client.orm.public.UserMfaFactor.where({
+      userAccountId: userId,
+      status,
+    })
+      .select('factorId', 'secretKeyId', 'secretCiphertext')
+      .include('userAccount', (account) =>
+        account.include('authIdentities', (identity) =>
+          identity
+            .where({ provider: 'password' })
+            .select('canonicalEmail')
+            .limit(1),
+        ),
+      )
+      .first();
+    if (factor?.userAccount === null || factor === null) return undefined;
     const email = factor.userAccount.authIdentities[0]?.canonicalEmail;
     if (email === undefined) {
       throw internalError('Auth MFA factor projection is invalid');
@@ -392,15 +397,15 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       readonly now: Date;
     },
   ): Promise<void> {
-    await transaction.userMfaRecoveryCode.deleteMany({
-      where: { userAccountId: input.userId },
-    });
-    await transaction.userMfaRecoveryCode.createMany({
-      data: input.recoveryCodeHashes.map((codeHash) => ({
+    await transaction.orm.public.UserMfaRecoveryCode.where({
+      userAccountId: input.userId,
+    }).deleteAndCount();
+    for (const codeHash of input.recoveryCodeHashes) {
+      await transaction.orm.public.UserMfaRecoveryCode.create({
         userAccountId: input.userId,
         codeHash,
         createdAt: input.now,
-      })),
-    });
+      });
+    }
   }
 }

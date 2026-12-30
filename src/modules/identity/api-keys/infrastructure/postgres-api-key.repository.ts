@@ -16,7 +16,21 @@ import {
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
-type ApiKeyLookupRow = Record<string, unknown>;
+interface ApiKeyLookupRow {
+  readonly organizationId: string;
+  readonly apiKeyId: string;
+  readonly trialUserId: string | null;
+  readonly organizationStatus: string;
+  readonly status: string;
+  readonly scopes: readonly string[];
+  readonly entitlements: readonly string[];
+  readonly allowedEnvironments: readonly string[];
+  readonly expiresAt: Date | null;
+  readonly rateLimitRpm: number;
+  readonly maxConcurrent: number;
+  readonly monthlyRequestQuota: number | null;
+  readonly hardStopOnQuota: boolean;
+}
 
 export const API_KEY_LOOKUP_SQL = `
   SELECT
@@ -25,9 +39,9 @@ export const API_KEY_LOOKUP_SQL = `
     api_key.trial_user_id AS "trialUserId",
     organization.status AS "organizationStatus",
     api_key.status AS status,
-    api_key.scopes AS scopes,
-    organization.entitlements AS entitlements,
-    api_key.allowed_environments AS "allowedEnvironments",
+    to_jsonb(api_key.scopes) AS scopes,
+    to_jsonb(organization.entitlements) AS entitlements,
+    to_jsonb(api_key.allowed_environments) AS "allowedEnvironments",
     api_key.expires_at AS "expiresAt",
     organization.rate_limit_rpm AS "rateLimitRpm",
     organization.max_concurrent AS "maxConcurrent",
@@ -66,9 +80,26 @@ export class PostgresApiKeyRepository implements ApiKeyRepositoryPort {
 
   private async lookup(hashHex: string) {
     try {
-      return (await identityRows(this.readClient, API_KEY_LOOKUP_SQL, [
-        Buffer.from(hashHex, 'hex'),
-      ])) as readonly ApiKeyLookupRow[];
+      return await identityRows<ApiKeyLookupRow>(
+        this.readClient,
+        API_KEY_LOOKUP_SQL,
+        [Buffer.from(hashHex, 'hex')],
+        {
+          organizationId: 'pg/text@1',
+          apiKeyId: 'pg/text@1',
+          trialUserId: { codecId: 'pg/text@1', nullable: true },
+          organizationStatus: 'pg/text@1',
+          status: 'pg/text@1',
+          scopes: 'pg/jsonb@1',
+          entitlements: 'pg/jsonb@1',
+          allowedEnvironments: 'pg/jsonb@1',
+          expiresAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+          rateLimitRpm: 'pg/int4@1',
+          maxConcurrent: 'pg/int4@1',
+          monthlyRequestQuota: { codecId: 'pg/int4@1', nullable: true },
+          hardStopOnQuota: 'pg/bool@1',
+        },
+      );
     } catch (error) {
       throw identityStoreUnavailable(error);
     }
@@ -87,17 +118,16 @@ export class PostgresApiKeyRepository implements ApiKeyRepositoryPort {
         this.writeClient,
         organizationId,
         async (transaction) => {
-          await transaction.apiKey.updateMany({
-            where: {
-              id: apiKeyId,
-              organizationId,
-              OR: [
-                { lastUsedAt: null },
-                { lastUsedAt: { lte: throttleCutoff } },
-              ],
-            },
-            data: { lastUsedAt: usedAt },
-          });
+          await transaction.orm.public.ApiKey.where((key, { fns }) =>
+            fns.and(
+              key.id.eq(apiKeyId),
+              key.organizationId.eq(organizationId),
+              fns.or(
+                key.lastUsedAt.eq(null),
+                key.lastUsedAt.lte(throttleCutoff),
+              ),
+            ),
+          ).updateAndCount({ lastUsedAt: usedAt });
         },
       );
     } catch (error) {

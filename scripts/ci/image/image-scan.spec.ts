@@ -47,6 +47,8 @@ describe('container image vulnerability scanning (#331)', () => {
     );
     expect(imageJob.match(/grype "docker:\$image_id"/g) ?? []).toHaveLength(6);
     expect(imageJob).toContain('aihub:image-boot');
+    expect(imageJob).toContain('--target contract-signer');
+    expect(imageJob).toContain('node_modules/prisma/dist/prisma.js --version');
     expect(imageJob).toContain('ops/firewall/guard.Dockerfile');
     expect(imageJob).toContain('ops/monitoring/ssh-tunnel.Dockerfile');
     expect(imageJob).toContain('--only-fixed');

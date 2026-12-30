@@ -1,4 +1,5 @@
-import type { Prisma } from '@prisma-client/client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import {
   INSERT_ORGANIZATION_AUDIT_EVENT_SQL,
   auditStamp,
@@ -38,9 +39,10 @@ describe('organizationAuditEventId', () => {
 describe('recordOrganizationAuditEvent', () => {
   it('persists the declared source beside the linked actor account', async () => {
     const execute = jest.fn().mockResolvedValue(1);
-    const client = {
+    const client = prismaFromLegacyUnsafe({
+      invalidated: false,
       $executeRawUnsafe: execute,
-    } as unknown as Prisma.TransactionClient;
+    }) as PrismaTransactionClient;
     const occurredAt = new Date('2026-10-19T12:00:00.000Z');
     const stamp = auditStamp(
       {

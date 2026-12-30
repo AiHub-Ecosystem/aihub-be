@@ -91,7 +91,9 @@ describe('email attempt lease protection (#1348)', () => {
     });
 
     expect(
-      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+      await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow(),
     ).toMatchObject({
       status: 'queued',
       attempts: 3,
@@ -115,9 +117,8 @@ describe('email attempt lease protection (#1348)', () => {
       }),
     ).resolves.toEqual({ leaseExpiresAt: expiry, reservationGeneration: 1 });
     // Remove retry backoff as a reason for refusing B: this assertion isolates the live lease.
-    await client.emailDeliveryRequest.update({
-      where: { id },
-      data: { lastAttemptAt: null },
+    await client.orm.public.EmailDeliveryRequest.where({ id }).updateFirst({
+      lastAttemptAt: null,
     });
     expect(
       await store.claim({
@@ -143,9 +144,8 @@ describe('email attempt lease protection (#1348)', () => {
       const id = await seedLeaseRequest(pool);
       await store.claim({ owner: OWNER_A, limit: 1, now: NOW, leaseMs: 1_000 });
       if (state === 'exhausted')
-        await client.emailDeliveryRequest.update({
-          where: { id },
-          data: { attempts: 3 },
+        await client.orm.public.EmailDeliveryRequest.where({ id }).updateFirst({
+          attempts: 3,
         });
       if (state === 'terminal')
         await store.markFailed({
@@ -156,9 +156,9 @@ describe('email attempt lease protection (#1348)', () => {
         });
       if (state === 'listed')
         await listUndeliverableRecipient(pool, ADDRESS, secrets, NOW);
-      const before = await client.emailDeliveryRequest.findUniqueOrThrow({
-        where: { id },
-      });
+      const before = await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow();
       const reservation = await store
         .reserveAttempt({
           id,
@@ -176,16 +176,18 @@ describe('email attempt lease protection (#1348)', () => {
           : 'Email delivery request is not in a queued state',
       );
       expect(
-        await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+        await client.orm.public.EmailDeliveryRequest.where((f) =>
+          f.id.eq(id),
+        ).firstOrThrow(),
       ).toEqual(before);
     },
   );
 
   it('keeps an in-flight third attempt through exhausted and stale recovery, then records acceptance after expiry', async () => {
     const id = await seedLeaseRequest(pool);
-    await client.emailDeliveryRequest.update({
-      where: { id },
-      data: { attempts: 2, lastAttemptAt: new Date(NOW.getTime() - 600_000) },
+    await client.orm.public.EmailDeliveryRequest.where({ id }).updateFirst({
+      attempts: 2,
+      lastAttemptAt: new Date(NOW.getTime() - 600_000),
     });
     let current = NOW.getTime();
     let providerCalls = 0;
@@ -202,9 +204,9 @@ describe('email attempt lease protection (#1348)', () => {
         send: async () => {
           providerCalls += 1;
           current += 1_000;
-          const before = await client.emailDeliveryRequest.findUniqueOrThrow({
-            where: { id },
-          });
+          const before = await client.orm.public.EmailDeliveryRequest.where(
+            (f) => f.id.eq(id),
+          ).firstOrThrow();
           expect(before).toMatchObject({
             status: 'queued',
             attempts: 3,
@@ -224,9 +226,9 @@ describe('email attempt lease protection (#1348)', () => {
             }),
           ).toEqual([]);
           expect(
-            await client.emailDeliveryRequest.findUniqueOrThrow({
-              where: { id },
-            }),
+            await client.orm.public.EmailDeliveryRequest.where((f) =>
+              f.id.eq(id),
+            ).firstOrThrow(),
           ).toEqual(before);
           // Acceptance returns after protection expires, before a takeover or recovery acts.
           current = NOW.getTime() + 21_002;
@@ -246,7 +248,9 @@ describe('email attempt lease protection (#1348)', () => {
     expect((await poller.runOnce()).providerAccepted).toBe(1);
     expect(providerCalls).toBe(1);
     expect(
-      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+      await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow(),
     ).toMatchObject({
       status: 'provider_accepted',
       attempts: 3,
@@ -259,9 +263,8 @@ describe('email attempt lease protection (#1348)', () => {
   it('recovers an abandoned renewed third attempt only after expiry and refuses reopening it', async () => {
     const id = await seedLeaseRequest(pool);
     await store.claim({ owner: OWNER_A, limit: 1, now: NOW, leaseMs: 1_000 });
-    await client.emailDeliveryRequest.update({
-      where: { id },
-      data: { attempts: 2 },
+    await client.orm.public.EmailDeliveryRequest.where({ id }).updateFirst({
+      attempts: 2,
     });
     const expiry = new Date(NOW.getTime() + 21_001);
     await store.reserveAttempt({
@@ -275,9 +278,9 @@ describe('email attempt lease protection (#1348)', () => {
       await store.failExhausted({ at: new Date(expiry.getTime() - 1) }),
     ).toEqual([]);
     expect(await store.failExhausted({ at: expiry })).toHaveLength(1);
-    const terminal = await client.emailDeliveryRequest.findUniqueOrThrow({
-      where: { id },
-    });
+    const terminal = await client.orm.public.EmailDeliveryRequest.where((f) =>
+      f.id.eq(id),
+    ).firstOrThrow();
     expect(terminal).toMatchObject({
       status: 'failed',
       lastErrorCode: 'outcome_unknown',
@@ -298,7 +301,9 @@ describe('email attempt lease protection (#1348)', () => {
       }),
     ).toBe(false);
     expect(
-      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+      await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow(),
     ).toEqual(terminal);
     const [report] = await store.claimUnreportedFailures({
       limit: 1,

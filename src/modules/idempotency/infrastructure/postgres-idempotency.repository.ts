@@ -9,26 +9,58 @@ import type {
   IdempotencyReservation,
   ReserveIdempotencyInput,
 } from '@/modules/idempotency/application/idempotency-repository.port';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PostgresJsonValue,
+  type PostgresRawParameter,
+  type PostgresRawValue,
+  type PrismaClient,
+  type PrismaTransactionClient,
+  type RawRowCodecs,
+  executeRaw,
+  isRowlessWrite,
+  organizationTransaction,
+  param,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
-interface IdempotencyQueryRow extends Record<string, unknown> {
-  readonly request_id?: string;
-  readonly request_fingerprint?: string;
-  readonly state?: string;
-  readonly response_status?: number | null;
-  readonly response_body?: unknown;
-}
-
-/** The only thing a statement needs from Prisma: parameterized raw SQL. */
-interface IdempotencyQueryClient {
-  $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
-}
+type IdempotencyQueryRow = Record<string, PostgresRawValue> &
+  (
+    | { readonly request_id: string }
+    | {
+        readonly request_fingerprint: string;
+        readonly state: string;
+        readonly request_id: string;
+        readonly response_status: number | null;
+        readonly response_body: PostgresJsonValue | null;
+      }
+    | {
+        readonly request_id: string;
+        readonly state: string;
+        readonly response_status: number | null;
+        readonly response_body: PostgresJsonValue | null;
+      }
+  );
 
 type IdempotencyQuery = (
   text: string,
-  values: readonly unknown[],
+  values: readonly PostgresRawParameter[],
+  returnsRow?: RawRowCodecs,
 ) => Promise<readonly IdempotencyQueryRow[]>;
+
+const REQUEST_ID_CODECS: RawRowCodecs = { request_id: 'pg/text@1' };
+const RESERVATION_CODECS: RawRowCodecs = {
+  request_fingerprint: 'pg/text@1',
+  state: 'pg/text@1',
+  request_id: 'pg/text@1',
+  response_status: { codecId: 'pg/int4@1', nullable: true },
+  response_body: { codecId: 'pg/jsonb@1', nullable: true },
+};
+const COMPLETED_REPLAY_CODECS: RawRowCodecs = {
+  request_id: 'pg/text@1',
+  state: 'pg/text@1',
+  response_status: { codecId: 'pg/int4@1', nullable: true },
+  response_body: { codecId: 'pg/jsonb@1', nullable: true },
+};
 
 /**
  * The Organization predicate serves an Organization-scoped key and an Account
@@ -260,13 +292,30 @@ export class PostgresIdempotencyRepository
    */
   private async scoped<T>(
     organizationId: string | null,
-    run: (query: IdempotencyQuery, transaction: unknown) => Promise<T>,
+    run: (
+      query: IdempotencyQuery,
+      transaction: PrismaClient | PrismaTransactionClient,
+    ) => Promise<T>,
   ): Promise<T> {
     const bind =
-      (client: IdempotencyQueryClient): IdempotencyQuery =>
-      async (text, values) =>
-        // arch-check: shared wrapper separates reviewed SQL statements from bound values
-        client.$queryRawUnsafe<readonly IdempotencyQueryRow[]>(text, ...values);
+      (
+        client: Pick<PrismaClient, 'raw' | 'query' | 'execute'>,
+      ): IdempotencyQuery =>
+      async (text, values, returnsRow) => {
+        if (isRowlessWrite(text)) {
+          await executeRaw(client, text, values);
+          return [];
+        }
+        if (returnsRow === undefined) {
+          throw repositoryError('Idempotency SQL row codecs are required');
+        }
+        return queryRawRows<IdempotencyQueryRow>(
+          client,
+          text,
+          values,
+          returnsRow,
+        );
+      };
     if (organizationId === null) {
       return run(bind(this.client), this.client);
     }
@@ -281,41 +330,53 @@ export class PostgresIdempotencyRepository
     input: ReserveIdempotencyInput,
   ): Promise<IdempotencyReservation> {
     return this.scoped(input.organizationId, async (query) => {
-      const inserted = await query(IDEMPOTENCY_INSERT_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-        input.fingerprintHex,
-        input.requestId,
-        input.expiresAt,
-        input.endUserId ?? null,
-      ]);
+      const inserted = await query(
+        IDEMPOTENCY_INSERT_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+          input.fingerprintHex,
+          input.requestId,
+          input.expiresAt,
+          input.endUserId ?? null,
+        ],
+        REQUEST_ID_CODECS,
+      );
       const insertedRow = inserted[0];
       if (insertedRow !== undefined) {
         return { kind: 'claimed', requestId: requestIdFrom(insertedRow) };
       }
 
-      const claimed = await query(CLAIM_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-        input.fingerprintHex,
-        input.requestId,
-        input.expiresAt,
-      ]);
+      const claimed = await query(
+        CLAIM_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+          input.fingerprintHex,
+          input.requestId,
+          input.expiresAt,
+        ],
+        REQUEST_ID_CODECS,
+      );
       const claimedRow = claimed[0];
       if (claimedRow !== undefined) {
         return { kind: 'claimed', requestId: requestIdFrom(claimedRow) };
       }
 
-      const existing = await query(IDEMPOTENCY_RESERVATION_READ_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-      ]);
+      const existing = await query(
+        IDEMPOTENCY_RESERVATION_READ_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+        ],
+        RESERVATION_CODECS,
+      );
       const existingRow = existing[0];
       if (existingRow === undefined) {
         throw repositoryError(
@@ -339,13 +400,17 @@ export class PostgresIdempotencyRepository
     input: HasCompletedIdempotencyMatchInput,
   ): Promise<CompletedIdempotencyReplay | undefined> {
     const rows = await this.scoped(input.organizationId, async (query) =>
-      query(IDEMPOTENCY_COMPLETED_REPLAY_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-        input.fingerprintHex,
-      ]),
+      query(
+        IDEMPOTENCY_COMPLETED_REPLAY_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+          input.fingerprintHex,
+        ],
+        COMPLETED_REPLAY_CODECS,
+      ),
     );
     const row = rows[0];
     if (row === undefined) return undefined;
@@ -361,16 +426,20 @@ export class PostgresIdempotencyRepository
 
   async complete(input: CompleteIdempotencyInput): Promise<unknown> {
     return this.scoped(input.organizationId, async (query, transaction) => {
-      const rows = await query(COMPLETE_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-        input.requestId,
-        input.responseStatus,
-        input.responseBody,
-        input.meteringEvidence ?? null,
-      ]);
+      const rows = await query(
+        COMPLETE_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+          input.requestId,
+          input.responseStatus,
+          param(input.responseBody, { codecId: 'pg/jsonb@1' }),
+          param(input.meteringEvidence ?? null, { codecId: 'pg/jsonb@1' }),
+        ],
+        REQUEST_ID_CODECS,
+      );
       if (rows.length > 0) {
         requestIdFrom(rows[0]);
         // Same transaction (#2411, ADR-0254 decision 18): when the feature
@@ -381,7 +450,7 @@ export class PostgresIdempotencyRepository
         );
         if (replacement !== undefined) {
           await query(REPLACE_RESPONSE_BODY_SQL, [
-            replacement,
+            param(replacement, { codecId: 'pg/jsonb@1' }),
             input.organizationId,
             input.operation,
             input.actorScope ?? '',
@@ -398,12 +467,16 @@ export class PostgresIdempotencyRepository
       // that write produced. Without one the caller's result is returned
       // unchanged, so an unrelated operation keeps its in-memory shape
       // instead of a JSON-round-tripped copy of the stored body.
-      const existing = await query(IDEMPOTENCY_RESERVATION_READ_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-      ]);
+      const existing = await query(
+        IDEMPOTENCY_RESERVATION_READ_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+        ],
+        RESERVATION_CODECS,
+      );
       const row = existing[0];
       if (
         row?.['state'] === 'completed' &&
@@ -419,26 +492,34 @@ export class PostgresIdempotencyRepository
 
   async markFailed(input: IdempotencyAttemptInput): Promise<void> {
     const rows = await this.scoped(input.organizationId, async (query) =>
-      query(FAILED_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-        input.requestId,
-      ]),
+      query(
+        FAILED_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+          input.requestId,
+        ],
+        REQUEST_ID_CODECS,
+      ),
     );
     requireMutationResult(rows, 'Idempotency record was not marked failed');
   }
 
   async delete(input: IdempotencyAttemptInput): Promise<void> {
     const rows = await this.scoped(input.organizationId, async (query) =>
-      query(DELETE_SQL, [
-        input.organizationId,
-        input.operation,
-        input.actorScope ?? '',
-        input.idempotencyKey,
-        input.requestId,
-      ]),
+      query(
+        DELETE_SQL,
+        [
+          input.organizationId,
+          input.operation,
+          input.actorScope ?? '',
+          input.idempotencyKey,
+          input.requestId,
+        ],
+        REQUEST_ID_CODECS,
+      ),
     );
     requireMutationResult(rows, 'Idempotency record was not deleted');
   }
@@ -449,7 +530,11 @@ export class PostgresIdempotencyRepository
     batchSize = IDEMPOTENCY_RETENTION_BATCH_SIZE,
   ): Promise<number> {
     const rows = await this.scoped(null, async (query) =>
-      query(IDEMPOTENCY_RETENTION_CLEANUP_SQL, [cutoff ?? null, batchSize]),
+      query(
+        IDEMPOTENCY_RETENTION_CLEANUP_SQL,
+        [cutoff ?? null, batchSize],
+        REQUEST_ID_CODECS,
+      ),
     );
     return rows.length;
   }

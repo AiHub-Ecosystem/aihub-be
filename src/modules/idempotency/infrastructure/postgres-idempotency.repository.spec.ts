@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma-client/client';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
 import { PostgresIdempotencyRepository } from './postgres-idempotency.repository';
 
@@ -15,13 +15,13 @@ class QueueClient {
   }
 
   /** Organization-scoped keys run in the seam's transaction (#785). */
-  async $transaction<T>(callback: (client: QueueClient) => Promise<T>) {
+  async transaction<T>(callback: (client: QueueClient) => Promise<T>) {
     return callback(this);
   }
 }
 
 function repositoryOver(client: QueueClient): PostgresIdempotencyRepository {
-  return new PostgresIdempotencyRepository(client as unknown as PrismaClient);
+  return new PostgresIdempotencyRepository(prismaFromLegacyUnsafe(client));
 }
 
 const baseInput = {
@@ -81,6 +81,7 @@ describe('PostgresIdempotencyRepository', () => {
 
     expect(client.queries).toHaveLength(1);
     expect(client.queries[0]?.values).toEqual([
+      baseInput.organizationId,
       baseInput.organizationId,
       baseInput.operation,
       '',

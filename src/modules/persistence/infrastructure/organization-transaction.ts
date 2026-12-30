@@ -1,8 +1,8 @@
 import { internalError } from '@/common/errors/app-error';
-import { type Prisma, type PrismaClient } from '@prisma-client/client';
 
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import { runGuardedTransaction } from './prisma-raw';
+import type { PrismaClient, PrismaTransactionClient } from './prisma-runtime';
 
 // oxlint-disable typescript/promise-function-async -- the empty-Organization
 // guard throws synchronously, and callers and specs rely on that.
@@ -20,9 +20,8 @@ import { runGuardedTransaction } from './prisma-raw';
  * work - migrations, sweeps, Operator commands - never calls this helper.
  */
 const ORGANIZATION_SETTING = 'aihub.organization_id';
-const SET_ORGANIZATION_SQL = 'SELECT set_config($1, $2, true)';
 
-export type OrganizationTransactionClient = Prisma.TransactionClient;
+export type OrganizationTransactionClient = PrismaTransactionClient;
 
 class OrganizationTransactionExpiredError extends Error {
   constructor() {
@@ -36,7 +35,6 @@ export function organizationTransaction<T>(
   organizationId: string,
   callback: (transaction: OrganizationTransactionClient) => Promise<T>,
   options: {
-    readonly maxWait: number;
     readonly timeout: number;
   } = CONTROL_PLANE_TRANSACTION_OPTIONS,
 ): Promise<T> {
@@ -46,21 +44,21 @@ export function organizationTransaction<T>(
     );
   }
 
-  return client.$transaction(
+  return client.transaction(
     (transaction) =>
       runGuardedTransaction(
         transaction,
         async (guarded) => {
-          // arch-check: shared SQL wrapper binds values separately
-          await guarded.$queryRawUnsafe(
-            SET_ORGANIZATION_SQL,
-            ORGANIZATION_SETTING,
-            organizationId,
+          await guarded.query(
+            guarded.raw
+              .sql`SELECT set_config(${ORGANIZATION_SETTING}, ${organizationId}, true)`
+              .returnsRow({ set_config: 'pg/text@1' })
+              .build(),
           );
           return callback(guarded);
         },
         { expired: () => new OrganizationTransactionExpiredError() },
       ),
-    options,
+    { timeout: options.timeout },
   );
 }

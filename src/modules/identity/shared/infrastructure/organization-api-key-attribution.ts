@@ -21,25 +21,11 @@ export const API_KEY_ATTRIBUTION_JOINS_SQL = `
 `;
 
 export const LOCK_ORGANIZATION_SQL = `
-  SELECT id, status, entitlements
+  SELECT id, status, to_jsonb(entitlements) AS entitlements
   FROM organizations
   WHERE id = $1
   FOR UPDATE
 `;
-
-export const INVENTORY_SELECT = {
-  id: true,
-  name: true,
-  keyPrefix: true,
-  scopes: true,
-  allowedEnvironments: true,
-  status: true,
-  expiresAt: true,
-  lastUsedAt: true,
-  createdAt: true,
-  createdByAccount: { select: { username: true } },
-  lastRotatedByAccount: { select: { username: true } },
-} as const;
 
 export const LOCK_API_KEY_SQL = `
   SELECT

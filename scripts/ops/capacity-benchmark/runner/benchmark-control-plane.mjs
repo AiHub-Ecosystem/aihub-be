@@ -5,18 +5,14 @@ import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
-import { PrismaPg } from '@prisma/adapter-pg';
+import { param } from '@prisma/orm-postgres/runtime';
 import { Pool } from 'pg';
 
+/** @typedef {import('@/modules/persistence/persistence.module').PostgresRawParameter} PostgresRawParameter */
 const require = createRequire(import.meta.url);
-const prismaClientModule =
-  /** @type {typeof import('../../../../dist/generated/prisma/client.js')} */ (
-    require('../../../../dist/generated/prisma/client.js')
-  );
-const { PrismaClient } = prismaClientModule;
 
 /** @typedef {{organization_id: string, api_key_id: string, organization_status: string, status: string, scopes: string[], entitlements: string[], allowed_environments: string[], expires_at: Date | null, rate_limit_rpm: number, max_concurrent: number, monthly_request_quota: number | null, hard_stop_on_quota: boolean}} RawApiKeyRow */
-/** @typedef {{id: string, organizationId: string, status: string, scopes: string[], allowedEnvironments: string[], expiresAt: Date | null, organization: {status: string, entitlements: string[], rateLimitRpm: number, maxConcurrent: number, monthlyRequestQuota: number | null, hardStopOnQuota: boolean}}} PrismaApiKeyRow */
+/** @typedef {{id: string, organizationId: string, status: string, scopes: readonly (string | null)[], allowedEnvironments: readonly (string | null)[], expiresAt: Date | null, organization: {status: string, entitlements: readonly (string | null)[], rateLimitRpm: number, maxConcurrent: number, monthlyRequestQuota: number | null, hardStopOnQuota: boolean} | null}} PrismaApiKeyRow */
 /** @typedef {RawApiKeyRow | PrismaApiKeyRow} ApiKeyLookupRow */
 /** @typedef {{organizationId: string, apiKeyId: string, organizationStatus: string, status: string, scopes: string[], entitlements: string[], allowedEnvironments: string[], expiresAt: Date | null, rateLimitRpm: number, maxConcurrent: number, monthlyRequestQuota: number | null, hardStopOnQuota: boolean}} ApiKeyOutputInput */
 /** @typedef {{organizationId: string, apiKeyId: string, organizationStatus: string, status: string, scopes: string[], entitlements: string[], allowedEnvironments: string[], expiresAt: string | null, rateLimitRpm: number, maxConcurrent: number, monthlyRequestQuota: number | null, hardStopOnQuota: boolean}} ApiKeyOutput */
@@ -32,6 +28,8 @@ const { PrismaClient } = prismaClientModule;
 /** @typedef {'raw' | 'prisma' | 'prismaRaw'} BenchmarkModeName */
 /** @typedef {Record<BenchmarkModeName, BenchmarkMode>} BenchmarkModeSet */
 /** @typedef {{apiKeyLookup: ApiKeyOutput | null, meteringInsert: Array<{requestId: string | undefined}>, lookupThenInsert: {apiKey: ApiKeyOutput | null, inserted: Array<{requestId: string | undefined}>}, usageAggregate: ReturnType<typeof aggregateOutput>}} BenchmarkOutputs */
+/** @typedef {typeof import('../../../../src/modules/persistence/infrastructure/prisma-runtime')} PrismaRuntimeModule */
+/** @typedef {typeof import('../../../../src/modules/persistence/infrastructure/prisma-raw')} PrismaRawModule */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
@@ -143,13 +141,6 @@ function sqlCount(value) {
   return value;
 }
 
-/** @param {unknown} value @returns {unknown} */
-function firstArrayItem(value) {
-  if (!Array.isArray(value))
-    throw new Error('benchmark query returned invalid rows');
-  return value[0];
-}
-
 /** @param {unknown} value @returns {{version: string, version_num: string}} */
 function parseVersion(value) {
   if (
@@ -180,6 +171,14 @@ function parseSeedCounts(value) {
 }
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const { createPrismaRuntime } = /** @type {PrismaRuntimeModule} */ (
+  require(
+    join(ROOT, 'dist/modules/persistence/infrastructure/prisma-runtime.js'),
+  )
+);
+const { queryRawRows } = /** @type {PrismaRawModule} */ (
+  require(join(ROOT, 'dist/modules/persistence/infrastructure/prisma-raw.js'))
+);
 const ORGANIZATION_COUNT = 100;
 const ORGANIZATION_ID = `bench_org_${String(ORGANIZATION_COUNT - 1).padStart(3, '0')}`;
 const API_KEY_COUNT = 100_000;
@@ -197,9 +196,9 @@ const API_KEY_LOOKUP_SQL = `
     api.id AS api_key_id,
     org.status AS organization_status,
     api.status AS status,
-    api.scopes AS scopes,
-    org.entitlements AS entitlements,
-    api.allowed_environments AS allowed_environments,
+    to_json(api.scopes) AS scopes,
+    to_json(org.entitlements) AS entitlements,
+    to_json(api.allowed_environments) AS allowed_environments,
     api.expires_at AS expires_at,
     org.rate_limit_rpm AS rate_limit_rpm,
     org.max_concurrent AS max_concurrent,
@@ -241,11 +240,10 @@ function assertDisposableAdminUrl(connectionString) {
   const url = new URL(connectionString);
   if (
     !['localhost', '127.0.0.1'].includes(url.hostname) ||
-    url.port !== '5433' ||
     url.pathname !== '/postgres'
   ) {
     throw new Error(
-      'Benchmark requires the disposable local PostgreSQL admin URL on port 5433 and database postgres',
+      'Benchmark requires a loopback PostgreSQL admin URL for database postgres',
     );
   }
   return url;
@@ -343,6 +341,16 @@ function prismaApiKeyOutput(row) {
   if (row === null || row === undefined) {
     return null;
   }
+  if (row.organization === null) {
+    throw new Error('Prisma benchmark API-key lookup has no Organization');
+  }
+  if (
+    !isStringArray(row.scopes) ||
+    !isStringArray(row.allowedEnvironments) ||
+    !isStringArray(row.organization.entitlements)
+  ) {
+    throw new Error('Prisma benchmark API-key lookup returned invalid arrays');
+  }
   return apiKeyOutput({
     organizationId: row.organizationId,
     apiKeyId: row.id,
@@ -391,7 +399,7 @@ function usageRecord(requestId) {
   };
 }
 
-/** @param {UsageRecord} record @returns {Array<string | number | null>} */
+/** @param {UsageRecord} record @returns {PostgresRawParameter[]} */
 function usageRecordValues(record) {
   return [
     record.requestId,
@@ -530,7 +538,8 @@ function makeModes(databaseUrl) {
     max: 10,
   });
   const prismaMetrics = instrumentPool(prismaPool);
-  const prismaClient = new PrismaClient({ adapter: new PrismaPg(prismaPool) });
+  /** @type {import('../../../../src/modules/persistence/infrastructure/prisma-runtime').PrismaClient} */
+  const prismaClient = createPrismaRuntime(prismaPool);
 
   /** @type {BenchmarkMode} */
   const raw = {
@@ -567,53 +576,40 @@ function makeModes(databaseUrl) {
     normalizeMeteringInsert: meteringInsertOutput,
     normalizeUsageAggregate: aggregateOutput,
     async apiKeyLookup() {
-      const row = await prismaClient.apiKey.findUnique({
-        where: { keyHash: LOOKUP_HASH },
-        select: {
-          id: true,
-          organizationId: true,
-          status: true,
-          scopes: true,
-          allowedEnvironments: true,
-          expiresAt: true,
-          organization: {
-            select: {
-              status: true,
-              entitlements: true,
-              rateLimitRpm: true,
-              maxConcurrent: true,
-              monthlyRequestQuota: true,
-              hardStopOnQuota: true,
-            },
-          },
-        },
-      });
+      const row = await prismaClient.orm.public.ApiKey.where({
+        keyHash: LOOKUP_HASH,
+      })
+        .include('organization', (organization) =>
+          organization.select(
+            'status',
+            'entitlements',
+            'rateLimitRpm',
+            'maxConcurrent',
+            'monthlyRequestQuota',
+            'hardStopOnQuota',
+          ),
+        )
+        .first();
       return row;
     },
     async meteringInsert(requestId) {
-      const record = usageRecord(requestId);
-      const {
-        actorId: _actorId,
-        errorCode: _errorCode,
-        models: _models,
-        ...data
-      } = record;
-      const rows = await prismaClient.usageRecord.createManyAndReturn({
-        data: [data],
-        skipDuplicates: true,
-        select: { requestId: true },
-      });
-      return rows;
+      const row = await prismaClient.orm.public.UsageRecord.create(
+        usageRecord(requestId),
+      );
+      return parseMeteringInsertRows([row]);
     },
     async usageAggregate(from, to) {
-      const rows = await prismaClient.$queryRawUnsafe(
+      const rows = await queryRawRows(
+        prismaClient,
         USAGE_AGGREGATE_SQL,
-        ORGANIZATION_ID,
-        from,
-        to,
-        null,
+        [ORGANIZATION_ID, from, to, param(null, { codecId: 'pg/text@1' })],
+        {
+          billable_request_count: 'pg/int8@1',
+          billable_token_count: 'pg/int8@1',
+          missing_usage_count: 'pg/int8@1',
+        },
       );
-      return parseUsageAggregateRow(firstArrayItem(rows));
+      return parseUsageAggregateRow(rows[0]);
     },
   };
 
@@ -627,28 +623,52 @@ function makeModes(databaseUrl) {
     normalizeMeteringInsert: meteringInsertOutput,
     normalizeUsageAggregate: aggregateOutput,
     async apiKeyLookup() {
-      const rows = await prismaClient.$queryRawUnsafe(
+      const rows = await queryRawRows(
+        prismaClient,
         API_KEY_LOOKUP_SQL,
-        LOOKUP_HASH,
+        [LOOKUP_HASH],
+        {
+          organization_id: 'pg/text@1',
+          api_key_id: 'pg/text@1',
+          organization_status: 'pg/text@1',
+          status: 'pg/text@1',
+          scopes: 'pg/jsonb@1',
+          entitlements: 'pg/jsonb@1',
+          allowed_environments: 'pg/jsonb@1',
+          expires_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+          rate_limit_rpm: 'pg/int4@1',
+          max_concurrent: 'pg/int4@1',
+          monthly_request_quota: { codecId: 'pg/int4@1', nullable: true },
+          hard_stop_on_quota: 'pg/bool@1',
+        },
       );
-      return parseRawApiKeyRow(firstArrayItem(rows));
+      return parseRawApiKeyRow(rows[0]);
     },
     async meteringInsert(requestId) {
-      const rows = await prismaClient.$queryRawUnsafe(
+      const values = usageRecordValues(usageRecord(requestId));
+      values[3] = param(null, { codecId: 'pg/text@1' });
+      values[9] = param(null, { codecId: 'pg/text@1' });
+      values[14] = param(null, { codecId: 'pg/jsonb@1' });
+      const rows = await queryRawRows(
+        prismaClient,
         METERING_INSERT_SQL,
-        ...usageRecordValues(usageRecord(requestId)),
+        values,
+        { request_id: 'pg/text@1' },
       );
       return parseMeteringInsertRows(rows);
     },
     async usageAggregate(from, to) {
-      const rows = await prismaClient.$queryRawUnsafe(
+      const rows = await queryRawRows(
+        prismaClient,
         USAGE_AGGREGATE_SQL,
-        ORGANIZATION_ID,
-        from,
-        to,
-        null,
+        [ORGANIZATION_ID, from, to, param(null, { codecId: 'pg/text@1' })],
+        {
+          billable_request_count: 'pg/int8@1',
+          billable_token_count: 'pg/int8@1',
+          missing_usage_count: 'pg/int8@1',
+        },
       );
-      return parseUsageAggregateRow(firstArrayItem(rows));
+      return parseUsageAggregateRow(rows[0]);
     },
   };
 
@@ -668,7 +688,6 @@ function makeModes(databaseUrl) {
     prisma,
     prismaRaw,
     async close() {
-      await prismaClient.$disconnect();
       await Promise.all([rawPool.end(), prismaPool.end()]);
     },
   };

@@ -55,7 +55,7 @@ jobs:
         run: node --import tsx --test scripts/ops/user-access-token-revocation-benchmark/summary.spec.mjs
 
       - name: Generate runtime Prisma client
-        run: node scripts/generate/generate-prisma-client.mjs --runtime
+        run: node scripts/generate/generate-prisma-contract.mjs
 
       - name: Measure guard latency and database counters
         env:

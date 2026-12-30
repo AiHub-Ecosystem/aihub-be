@@ -35,7 +35,7 @@ const outPath =
  */
 
 const VERIFY_STEPS = [
-  ['generate:prisma-client', '--runtime'],
+  ['generate:prisma-contract'],
   ['knip:verify'],
   ['lint:verify'],
   ['check:batch', '--verify'],

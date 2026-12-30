@@ -176,14 +176,11 @@ beforeEach(reset);
 afterAll(close);
 
 async function claimReports(id: string): Promise<readonly [Date, Date]> {
-  await client.emailDeliveryRequest.update({
-    where: { id },
-    data: {
-      status: 'failed',
-      payloadCiphertext: null,
-      completedAt: NOW,
-      lastErrorCode: 'timeout',
-    },
+  await client.orm.public.EmailDeliveryRequest.where({ id }).updateFirst({
+    status: 'failed',
+    payloadCiphertext: null,
+    completedAt: NOW,
+    lastErrorCode: 'timeout',
   });
   const [first] = await store.claimUnreportedFailures({
     limit: 1,
@@ -208,13 +205,10 @@ async function claimDispatch(id: string): Promise<readonly [Date, Date]> {
   expect(
     await store.claim({ owner: OWNER_B, limit: 1, now: AT, leaseMs: 60_000 }),
   ).toHaveLength(1);
-  await client.emailDeliveryRequest.update({
-    where: { id },
-    data: {
-      attempts: 1,
-      lastAttemptAt: new Date(NOW.getTime() - 600_000),
-      lastErrorCode: 'provider_rejected',
-    },
+  await client.orm.public.EmailDeliveryRequest.where({ id }).updateFirst({
+    attempts: 1,
+    lastAttemptAt: new Date(NOW.getTime() - 600_000),
+    lastErrorCode: 'provider_rejected',
   });
   return [NOW, AT];
 }
@@ -227,9 +221,9 @@ describe('every email outbox claim-owned mutation (#1348)', () => {
       const [firstClaim, secondClaim] = await (contract.report
         ? claimReports(id)
         : claimDispatch(id));
-      const before = await client.emailDeliveryRequest.findUniqueOrThrow({
-        where: { id },
-      });
+      const before = await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow();
       const stale = await contract
         .run({ id, owner: OWNER_A, claim: firstClaim })
         .then(
@@ -248,12 +242,16 @@ describe('every email outbox claim-owned mutation (#1348)', () => {
         }[contract.stale],
       );
       expect(
-        await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+        await client.orm.public.EmailDeliveryRequest.where((f) =>
+          f.id.eq(id),
+        ).firstOrThrow(),
       ).toEqual(before);
 
       await contract.run({ id, owner: OWNER_B, claim: secondClaim });
       expect(
-        await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+        await client.orm.public.EmailDeliveryRequest.where((f) =>
+          f.id.eq(id),
+        ).firstOrThrow(),
       ).toMatchObject(contract.expected);
     },
   );
@@ -279,7 +277,9 @@ describe('every email outbox claim-owned mutation (#1348)', () => {
       }),
     ).toBe(false);
     expect(
-      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+      await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow(),
     ).toMatchObject({
       firstProviderHandoffAt: firstAt,
       providerMessageId: 'retry-provider-id',
@@ -294,7 +294,9 @@ describe('every email outbox claim-owned mutation (#1348)', () => {
       }),
     ).toBe(false);
     expect(
-      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+      await client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(id),
+      ).firstOrThrow(),
     ).toMatchObject({ providerMessageId: 'retry-provider-id' });
   });
 });

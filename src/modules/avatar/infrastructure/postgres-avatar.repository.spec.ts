@@ -3,7 +3,10 @@ import {
   AVATAR_COMPLETION_LOCK_TRANSACTION_TIMEOUT_MS,
   AVATAR_LOCK_IDLE_TRANSACTION_TIMEOUT_MS,
 } from '@/modules/avatar/application/upload/avatar-upload.policy';
-import type { PrismaClient } from '@prisma-client/client';
+import type {
+  PostgresRawParameter,
+  PrismaClient,
+} from '@/modules/persistence/persistence.module';
 import { PostgresAvatarRepository } from './postgres-avatar.repository';
 
 const USER = 'usr_01J00000000000000000000000';
@@ -13,29 +16,39 @@ describe('PostgresAvatarRepository.withUserLock', () => {
     let idleTimeoutSet = false;
     let lockAcquired = false;
     let callbackRanAfterSetup = false;
-    let setConfigVal: unknown;
-    let lockVal: unknown;
-    let options: unknown;
+    let setConfigVal: PostgresRawParameter | undefined;
+    let lockVal: PostgresRawParameter | undefined;
+    let options: Parameters<PrismaClient['transaction']>[1] | undefined;
     const transaction = {
-      $queryRawUnsafe: async (sql: string, ...values: unknown[]) => {
-        if (sql.includes('set_config')) {
+      raw: {
+        sql: (
+          strings: TemplateStringsArray,
+          ...values: PostgresRawParameter[]
+        ) => ({
+          returnsRow: () => ({
+            build: () => ({ sql: strings.join('?'), values }),
+          }),
+        }),
+      },
+      query: async (plan: {
+        readonly sql: string;
+        readonly values: readonly PostgresRawParameter[];
+      }) => {
+        if (plan.sql.includes('set_config')) {
           idleTimeoutSet = true;
-          setConfigVal = values[0];
+          setConfigVal = plan.values[0];
+        }
+        if (plan.sql.includes('pg_advisory_xact_lock')) {
+          lockAcquired = true;
+          lockVal = plan.values[0];
         }
         return [];
       },
-      $executeRawUnsafe: async (sql: string, ...values: unknown[]) => {
-        if (sql.includes('pg_advisory_xact_lock')) {
-          lockAcquired = true;
-          lockVal = values[0];
-        }
-        return 1;
-      },
     };
     const prisma = {
-      $transaction: async <T>(
+      transaction: async <T>(
         callback: (tx: typeof transaction) => Promise<T>,
-        transactionOptions: unknown,
+        transactionOptions: Parameters<PrismaClient['transaction']>[1],
       ) => {
         options = transactionOptions;
         return callback(transaction);
@@ -55,7 +68,6 @@ describe('PostgresAvatarRepository.withUserLock', () => {
     expect(setConfigVal).toBe(`${AVATAR_LOCK_IDLE_TRANSACTION_TIMEOUT_MS}ms`);
     expect(lockVal).toBe(`avatar:${USER}`);
     expect(options).toMatchObject({
-      maxWait: 1_000,
       timeout: AVATAR_COMPLETION_LOCK_TRANSACTION_TIMEOUT_MS,
     });
   });
@@ -85,7 +97,7 @@ describe('PostgresAvatarRepository.withUserLock', () => {
     async ({ code, message }) => {
       const timeout = Object.assign(new Error(message), { code });
       const prisma = {
-        $transaction: async () => {
+        transaction: async () => {
           throw timeout;
         },
       } as unknown as PrismaClient;

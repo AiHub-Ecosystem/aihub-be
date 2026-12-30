@@ -1,7 +1,8 @@
 import { admitSessionContinuation } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import { insertRefreshSession } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import { insertWebSession } from '@/modules/auth/shared/infrastructure/web-session-statements';
-import type { Prisma } from '@prisma-client/client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
 const refreshToken = {
   id: 'rft_01J00000000000000000000000',
@@ -26,10 +27,11 @@ const webRow = {
 function clientThatStores() {
   const refreshCreate = jest.fn(async () => ({}));
   const webCreate = jest.fn(async () => ({}));
-  const client = {
+  const client = prismaFromLegacyUnsafe({
+    invalidated: false,
     refreshToken: { create: refreshCreate },
     webSession: { create: webCreate },
-  } as unknown as Prisma.TransactionClient;
+  }) as PrismaTransactionClient;
   return { client, refreshCreate, webCreate };
 }
 

@@ -1,7 +1,13 @@
 import { internalError } from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
 import { AIHUB_ENVIRONMENTS } from '@/common/request-context/aihub-environment';
+import {
+  type PostgresRawRow,
+  type PostgresRawValue,
+  type PrismaClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import {
   RESTORE_BASELINE_LIMITS,
   type RestoreAllowanceEvidence,
@@ -15,18 +21,63 @@ import {
   type RestoreUsageCount,
 } from './restore-baseline';
 import { billingAdjustmentTarget, oneOf } from './restore-baseline-fields';
+import {
+  ALLOWANCE_DEFAULT_CODECS,
+  ALLOWANCE_OVERRIDE_CODECS,
+  BILLING_ADJUSTMENT_CODECS,
+  BILLING_CLOSURE_CODECS,
+  DISPATCH_INVENTORY_CODECS,
+  IDEMPOTENCY_CODECS,
+  ORGANIZATION_CODECS,
+  REQUEST_INVENTORY_CODECS,
+  SANDBOX_RESERVATION_CODECS,
+  TOTAL_CODECS,
+  USAGE_COUNT_CODECS,
+} from './restore-postgres-evidence-codecs';
+import {
+  BILLING_ADJUSTMENTS_SQL,
+  BILLING_CLOSURES_SQL,
+  DISPATCH_INVENTORY_SQL,
+  DISPATCH_INVENTORY_TOTAL_SQL,
+  IDEMPOTENCY_SQL,
+  IDEMPOTENCY_TOTAL_SQL,
+  REQUEST_INVENTORY_SQL,
+  REQUEST_INVENTORY_TOTAL_SQL,
+  SANDBOX_ALLOWANCE_SQL,
+  SANDBOX_OVERRIDES_SQL,
+  SANDBOX_RESERVATIONS_SQL,
+  SANDBOX_RESERVATIONS_TOTAL_SQL,
+  SANDBOX_RESERVATION_ORGANIZATIONS_SQL,
+  USAGE_COUNTS_SQL,
+} from './restore-postgres-evidence-sql';
+
 import { sandboxInventory } from './restore-evidence-report';
+
+export interface RestoreUsageEvidence {
+  readonly usage: readonly RestoreUsageCount[];
+  readonly requests: RestoreInventory<RestoreRequestInventoryRow>;
+  readonly dispatchAttempts: RestoreInventory<RestoreDispatchInventoryRow>;
+  readonly sandbox: {
+    readonly reserved: RestoreInventory<RestoreSandboxReservation>;
+    readonly released: RestoreInventory<RestoreSandboxReservation>;
+    readonly allowance: RestoreAllowanceEvidence;
+  };
+  readonly idempotency: RestoreInventory<RestoreIdempotencyRecord>;
+  readonly billing: {
+    readonly closures: readonly RestoreBillingClosure[];
+    readonly adjustments: readonly RestoreBillingAdjustment[];
+  };
+}
 
 /**
  * Reads and writes the PostgreSQL half of the restore evidence (#2440). Every
  * statement is parameterized and maps rows explicitly; no statement returns a
  * request body, a response body, a credential or token totals.
  */
-export interface RestoreQueryClient {
-  $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
-  /** For statements whose only result is PostgreSQL's `void` (a lock). */
-  $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
-}
+export type RestoreQueryClient = Pick<
+  PrismaClient,
+  'raw' | 'query' | 'execute'
+>;
 
 /**
  * The admission budget seam: what one Organization's allowance reads as for
@@ -73,170 +124,51 @@ export function monthStartOf(date: Date): string {
   return `${date.toISOString().slice(0, 7)}-01`;
 }
 
-const USAGE_COUNTS_SQL = `
-  SELECT organization_id, operation,
-         to_char(date_trunc('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-         COUNT(*) FILTER (WHERE outcome = 'success')::bigint AS success,
-         COUNT(*) FILTER (WHERE outcome = 'success' AND billable_requests = 1)::bigint AS billable
-  FROM usage_records
-  WHERE created_at >= $1 AND created_at <= $2
-  GROUP BY organization_id, operation, month
-  ORDER BY organization_id, operation, month
-`;
-
-const REQUEST_INVENTORY_SQL = `
-  SELECT request_id, organization_id, operation, environment, outcome,
-         billable_requests, created_at
-  FROM usage_records
-  WHERE created_at >= $1 AND created_at <= $2
-  ORDER BY created_at, request_id
-  LIMIT $3
-`;
-
-const REQUEST_INVENTORY_TOTAL_SQL = `
-  SELECT COUNT(*)::bigint AS total
-  FROM usage_records
-  WHERE created_at >= $1 AND created_at <= $2
-`;
-
-const DISPATCH_INVENTORY_SQL = `
-  SELECT attempt_id::text AS attempt_id, request_id, organization_id, operation,
-         environment, outcome, created_at
-  FROM dispatch_attempts
-  WHERE created_at >= $1 AND created_at <= $2
-  ORDER BY created_at, attempt_id
-  LIMIT $3
-`;
-
-const DISPATCH_INVENTORY_TOTAL_SQL = `
-  SELECT COUNT(*)::bigint AS total
-  FROM dispatch_attempts
-  WHERE created_at >= $1 AND created_at <= $2
-`;
-
-const SANDBOX_RESERVATIONS_SQL = `
-  SELECT request_id, organization_id, api_key_id, month_start::text AS month_start,
-         pool, status
-  FROM sandbox_dispatch_reservations
-  WHERE month_start >= $1::date
-  ORDER BY request_id
-  LIMIT $2
-`;
-
-const SANDBOX_RESERVATIONS_TOTAL_SQL = `
-  SELECT COUNT(*)::bigint AS total
-  FROM sandbox_dispatch_reservations
-  WHERE month_start >= $1::date
-`;
-
-const SANDBOX_RESERVATION_ORGANIZATIONS_SQL = `
-  SELECT DISTINCT organization_id
-  FROM sandbox_dispatch_reservations
-  WHERE month_start >= $1::date
-  ORDER BY organization_id
-`;
-
-const SANDBOX_ALLOWANCE_SQL = `
-  SELECT month_start::text AS month_start, allowance
-  FROM sandbox_allowance_defaults
-  ORDER BY month_start
-`;
-
-const SANDBOX_OVERRIDES_SQL = `
-  SELECT organization_id, month_start::text AS month_start, allowance
-  FROM sandbox_allowance_overrides
-  ORDER BY organization_id, month_start
-`;
-
-const IDEMPOTENCY_SQL = `
-  SELECT operation, COALESCE(organization_id, '') AS organization_id, actor_scope,
-         encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex') AS key_sha256, state, expires_at
-  FROM idempotency_records
-  WHERE created_at >= $1 OR expires_at >= $1
-  ORDER BY organization_id, operation, actor_scope, key_sha256
-  LIMIT $2
-`;
-
-const IDEMPOTENCY_TOTAL_SQL = `
-  SELECT COUNT(*)::bigint AS total
-  FROM idempotency_records
-  WHERE created_at >= $1 OR expires_at >= $1
-`;
-
-const BILLING_CLOSURES_SQL = `
-  SELECT organization_id,
-         to_char(billing_month, 'YYYY-MM') AS month,
-         operation, billable_requests, adjustment_requests, total_requests,
-         closed_by, actor_source, closed_at
-  FROM billing_month_closures
-  ORDER BY organization_id, billing_month, operation
-`;
-
-const BILLING_ADJUSTMENTS_SQL = `
-  SELECT id, organization_id,
-         to_char(billing_month, 'YYYY-MM') AS month,
-         operation, requests, reason, corrects, actor, actor_source, created_at
-  FROM billing_adjustments
-  ORDER BY organization_id, billing_month, created_at, id
-`;
-
-export interface RestoreUsageEvidence {
-  readonly usage: readonly RestoreUsageCount[];
-  readonly requests: RestoreInventory<RestoreRequestInventoryRow>;
-  readonly dispatchAttempts: RestoreInventory<RestoreDispatchInventoryRow>;
-  readonly sandbox: {
-    readonly reserved: RestoreInventory<RestoreSandboxReservation>;
-    readonly released: RestoreInventory<RestoreSandboxReservation>;
-    readonly allowance: RestoreAllowanceEvidence;
-  };
-  readonly idempotency: RestoreInventory<RestoreIdempotencyRecord>;
-  readonly billing: {
-    readonly closures: readonly RestoreBillingClosure[];
-    readonly adjustments: readonly RestoreBillingAdjustment[];
-  };
-}
-
-function row(value: unknown, field: string): Record<string, unknown> {
-  if (!isRecord(value)) {
+function row(value: PostgresRawRow | undefined, field: string): PostgresRawRow {
+  if (value === undefined) {
     throw internalError(`restore evidence field ${field} is invalid`);
   }
   return value;
 }
 
-function text(value: unknown, field: string): string {
+function text(value: PostgresRawValue | undefined, field: string): string {
   if (typeof value !== 'string') {
     throw internalError(`restore evidence field ${field} is invalid`);
   }
   return value;
 }
 
-function count(value: unknown, field: string): number {
+function count(value: PostgresRawValue | undefined, field: string): number {
   const parsed =
     typeof value === 'bigint'
       ? Number(value)
       : typeof value === 'number'
         ? value
-        : Number.NaN;
+        : typeof value === 'string' && /^\d+$/.test(value)
+          ? Number(value)
+          : Number.NaN;
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
     throw internalError(`restore evidence field ${field} is invalid`);
   }
   return parsed;
 }
 
-function signed(value: unknown, field: string): number {
+function signed(value: PostgresRawValue | undefined, field: string): number {
   const parsed =
     typeof value === 'bigint'
       ? Number(value)
       : typeof value === 'number'
         ? value
-        : Number.NaN;
+        : typeof value === 'string' && /^-?\d+$/.test(value)
+          ? Number(value)
+          : Number.NaN;
   if (!Number.isSafeInteger(parsed)) {
     throw internalError(`restore evidence field ${field} is invalid`);
   }
   return parsed;
 }
 
-function iso(value: unknown, field: string): string {
+function iso(value: PostgresRawValue | undefined, field: string): string {
   const parsed = asDate(value);
   if (parsed === undefined) {
     throw internalError(`restore evidence field ${field} is invalid`);
@@ -257,10 +189,11 @@ export async function readRestoreUsageEvidence(
 ): Promise<RestoreUsageEvidence> {
   const { from, to, monthStart, allowanceFor } = input;
 
-  const usageRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const usageRows = await queryRawRows(
+    client,
     USAGE_COUNTS_SQL,
-    from,
-    to,
+    [from, to],
+    USAGE_COUNT_CODECS,
   );
   const usage = usageRows.map((value) => {
     const entry = row(value, 'usage');
@@ -273,16 +206,17 @@ export async function readRestoreUsageEvidence(
     };
   });
 
-  const requestRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const requestRows = await queryRawRows(
+    client,
     REQUEST_INVENTORY_SQL,
-    from,
-    to,
-    RESTORE_BASELINE_LIMITS.requestInventory,
+    [from, to, RESTORE_BASELINE_LIMITS.requestInventory],
+    REQUEST_INVENTORY_CODECS,
   );
-  const requestTotalRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const requestTotalRows = await queryRawRows(
+    client,
     REQUEST_INVENTORY_TOTAL_SQL,
-    from,
-    to,
+    [from, to],
+    TOTAL_CODECS,
   );
   const requestTotal = count(
     row(requestTotalRows[0], 'total')['total'],
@@ -312,16 +246,17 @@ export async function readRestoreUsageEvidence(
     truncated: requestRows.length < requestTotal,
   };
 
-  const dispatchRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const dispatchRows = await queryRawRows(
+    client,
     DISPATCH_INVENTORY_SQL,
-    from,
-    to,
-    RESTORE_BASELINE_LIMITS.dispatchInventory,
+    [from, to, RESTORE_BASELINE_LIMITS.dispatchInventory],
+    DISPATCH_INVENTORY_CODECS,
   );
-  const dispatchTotalRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const dispatchTotalRows = await queryRawRows(
+    client,
     DISPATCH_INVENTORY_TOTAL_SQL,
-    from,
-    to,
+    [from, to],
+    TOTAL_CODECS,
   );
   const dispatchTotal = count(
     row(dispatchTotalRows[0], 'total')['total'],
@@ -349,17 +284,20 @@ export async function readRestoreUsageEvidence(
     truncated: dispatchRows.length < dispatchTotal,
   };
 
-  const sandboxRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const sandboxRows = await queryRawRows(
+    client,
     SANDBOX_RESERVATIONS_SQL,
-    monthStart,
-    RESTORE_BASELINE_LIMITS.sandboxReservations,
+    [monthStart, RESTORE_BASELINE_LIMITS.sandboxReservations],
+    SANDBOX_RESERVATION_CODECS,
   );
   const sandboxTotal = count(
     row(
       (
-        await client.$queryRawUnsafe<readonly unknown[]>(
+        await queryRawRows(
+          client,
           SANDBOX_RESERVATIONS_TOTAL_SQL,
-          monthStart,
+          [monthStart],
+          TOTAL_CODECS,
         )
       )[0],
       'total',
@@ -385,9 +323,11 @@ export async function readRestoreUsageEvidence(
     } satisfies RestoreSandboxReservation;
   });
   const reservationOrganizations = (
-    await client.$queryRawUnsafe<readonly unknown[]>(
+    await queryRawRows(
+      client,
       SANDBOX_RESERVATION_ORGANIZATIONS_SQL,
-      monthStart,
+      [monthStart],
+      ORGANIZATION_CODECS,
     )
   ).map((value) =>
     text(row(value, 'sandbox')['organization_id'], 'organization_id'),
@@ -395,11 +335,17 @@ export async function readRestoreUsageEvidence(
 
   // A limit whose month rows were rolled back is a replenished allowance, so
   // the policy itself is evidence: the latest default and every override.
-  const allowanceRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const allowanceRows = await queryRawRows(
+    client,
     SANDBOX_ALLOWANCE_SQL,
+    [],
+    ALLOWANCE_DEFAULT_CODECS,
   );
-  const overrideRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const overrideRows = await queryRawRows(
+    client,
     SANDBOX_OVERRIDES_SQL,
+    [],
+    ALLOWANCE_OVERRIDE_CODECS,
   );
   const allowance: RestoreAllowanceEvidence = {
     defaults: allowanceRows.map((value) => {
@@ -428,18 +374,16 @@ export async function readRestoreUsageEvidence(
         )),
   };
 
-  const idempotencyRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const idempotencyRows = await queryRawRows(
+    client,
     IDEMPOTENCY_SQL,
-    from,
-    RESTORE_BASELINE_LIMITS.idempotencyRecords,
+    [from, RESTORE_BASELINE_LIMITS.idempotencyRecords],
+    IDEMPOTENCY_CODECS,
   );
   const idempotencyTotal = count(
     row(
       (
-        await client.$queryRawUnsafe<readonly unknown[]>(
-          IDEMPOTENCY_TOTAL_SQL,
-          from,
-        )
+        await queryRawRows(client, IDEMPOTENCY_TOTAL_SQL, [from], TOTAL_CODECS)
       )[0],
       'total',
     )['total'],
@@ -468,10 +412,17 @@ export async function readRestoreUsageEvidence(
     truncated: idempotencyRowsParsed.length < idempotencyTotal,
   };
 
-  const closureRows =
-    await client.$queryRawUnsafe<readonly unknown[]>(BILLING_CLOSURES_SQL);
-  const adjustmentsRows = await client.$queryRawUnsafe<readonly unknown[]>(
+  const closureRows = await queryRawRows(
+    client,
+    BILLING_CLOSURES_SQL,
+    [],
+    BILLING_CLOSURE_CODECS,
+  );
+  const adjustmentsRows = await queryRawRows(
+    client,
     BILLING_ADJUSTMENTS_SQL,
+    [],
+    BILLING_ADJUSTMENT_CODECS,
   );
   if (
     closureRows.length > RESTORE_BASELINE_LIMITS.billingRows ||

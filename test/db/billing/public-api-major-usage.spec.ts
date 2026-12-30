@@ -20,7 +20,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  await client.$disconnect();
+  await client.close();
   await pool.end();
 });
 

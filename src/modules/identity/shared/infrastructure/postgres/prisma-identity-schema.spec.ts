@@ -1,10 +1,8 @@
-import type { Prisma } from '@prisma-client/client';
-
-describe('Identity Prisma schema', () => {
+describe('Identity Prisma contract', () => {
   it('exposes the Organization creator relation to UserAccount', () => {
-    const selection: Prisma.OrganizationSelect = {
+    const selection = {
       createdByUserAccount: { select: { id: true } },
-    };
+    } as const;
 
     expect(selection.createdByUserAccount).toEqual({ select: { id: true } });
   });

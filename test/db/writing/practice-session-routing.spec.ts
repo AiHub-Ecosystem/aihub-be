@@ -239,13 +239,11 @@ it('reopens a verified legacy Dev assignment and applies current policy to a fre
     .update(JSON.stringify(['sandbox', 'org_qa', 'learner', oldUuid]))
     .digest('hex');
   try {
-    await operator.prisma.writingPracticeSessionAssignment.create({
-      data: {
-        sessionKey,
-        organizationId: 'org_qa',
-        endUserId: 'learner',
-        useDev: true,
-      },
+    await operator.prisma.orm.public.WritingPracticeSessionAssignment.create({
+      sessionKey,
+      organizationId: 'org_qa',
+      endUserId: 'learner',
+      useDev: true,
     });
     current.expectExercise(dev);
     const preserved = await (await current.prepare(oldUuid)).send(call);

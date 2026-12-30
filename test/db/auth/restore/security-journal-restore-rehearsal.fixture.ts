@@ -462,13 +462,14 @@ export async function createSecurityJournalRestoreRehearsal(
           actor,
           ...groups.flatMap((group) => [...(group.sensitiveValues?.() ?? [])]),
         ],
-        databaseTableNames: async () =>
-          (
+        databaseTableNames: async () => {
+          return (
             await restored!.pool.query<{ table_name: string }>(
               `SELECT table_name FROM information_schema.tables
-             WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`,
+             WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
             )
-          ).rows.map(({ table_name }) => table_name),
+          ).rows.map(({ table_name }) => table_name);
+        },
         cleanup: async () => {
           rmSync(markerDirectory, { recursive: true, force: true });
           await cleanupResources();

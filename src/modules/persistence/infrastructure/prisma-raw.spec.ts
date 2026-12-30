@@ -1,46 +1,64 @@
-import type { Prisma } from '@prisma-client/client';
-
-import { deferred } from '../../../../test/support/runtime/prisma-client-fake';
-
 import {
+  type PostgresRawParameter,
+  type PostgresRawRow,
+  executeRaw,
   isRowlessWrite,
   normalizeRawRows,
   postgresError,
+  queryRawRows,
   runGuardedTransaction,
 } from './prisma-raw';
+import type { PrismaTransactionClient } from './prisma-runtime';
 
-function fakeTransaction(findMany: () => Promise<unknown>) {
-  const findManyMock = jest.fn(findMany);
-  const queryRaw = jest.fn(async () => []);
-  const transaction = {
-    apiKey: { findMany: findManyMock },
-    $queryRawUnsafe: queryRaw,
-  } as unknown as Prisma.TransactionClient;
-  return { transaction, findMany: findManyMock, queryRaw };
+import { deferred } from '../../../../test/support/runtime/prisma-client-fake';
+
+function fakeTransaction(all: () => Promise<readonly PostgresRawRow[]>) {
+  const allMock = jest.fn(all);
+  const query = jest.fn(async () => []);
+  const collection = { all: allMock };
+  const model = { where: jest.fn(() => collection) };
+  const transaction = Object.assign(
+    Object.create(null) as PrismaTransactionClient,
+    {
+      orm: { public: { ApiKey: model } },
+      query,
+    },
+  );
+  return { transaction, all: allMock, query };
 }
 
 const expired = () => new Error('handle expired');
 
 describe('runGuardedTransaction', () => {
-  it('rejects a model delegate call made after the callback settled', async () => {
-    const { transaction, findMany } = fakeTransaction(async () => []);
-
-    const handle = await runGuardedTransaction(
-      transaction,
-      async (guarded) => guarded,
-      { expired },
+  it('keeps Prisma 8 raw SQL tag intact while guarding query execution', async () => {
+    const plan = { kind: 'plan' };
+    const sql = jest.fn(() => ({ returnsRow: () => ({ build: () => plan }) }));
+    const raw = {};
+    Object.defineProperty(raw, 'sql', { value: sql });
+    const query = jest.fn(async () => []);
+    const transaction = Object.assign(
+      Object.create(null) as PrismaTransactionClient,
+      { raw, query },
     );
 
     await expect(
-      (
-        handle as unknown as { apiKey: { findMany(): Promise<unknown> } }
-      ).apiKey.findMany(),
-    ).rejects.toThrow('handle expired');
-    expect(findMany).not.toHaveBeenCalled();
+      runGuardedTransaction(
+        transaction,
+        async (guarded) => {
+          await guarded.query(
+            guarded.raw.sql`SELECT 1`.returnsRow({ id: 'pg/int4@1' }).build(),
+          );
+        },
+        { expired },
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(sql).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(plan);
   });
 
-  it('rejects a raw call made after the callback settled', async () => {
-    const { transaction, queryRaw } = fakeTransaction(async () => []);
+  it('rejects a model delegate call made after the callback settled', async () => {
+    const { transaction, all } = fakeTransaction(async () => []);
 
     const handle = await runGuardedTransaction(
       transaction,
@@ -48,15 +66,28 @@ describe('runGuardedTransaction', () => {
       { expired },
     );
 
-    await expect(handle.$queryRawUnsafe('SELECT 1')).rejects.toThrow(
+    expect(() => handle.orm.public.ApiKey.where({ id: 'key_1' }).all()).toThrow(
       'handle expired',
     );
-    expect(queryRaw).not.toHaveBeenCalled();
+    expect(all).not.toHaveBeenCalled();
+  });
+
+  it('rejects a raw call made after the callback settled', async () => {
+    const { transaction, query } = fakeTransaction(async () => []);
+
+    const handle = await runGuardedTransaction(
+      transaction,
+      async (guarded) => guarded,
+      { expired },
+    );
+
+    expect(() => handle.query({} as never)).toThrow('handle expired');
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('drains a model delegate call the callback left in flight', async () => {
     const started = deferred<void>();
-    const result = deferred<unknown>();
+    const result = deferred<readonly PostgresRawRow[]>();
     const { transaction } = fakeTransaction(async () => {
       started.resolve();
       return result.promise;
@@ -66,9 +97,7 @@ describe('runGuardedTransaction', () => {
     const running = runGuardedTransaction(
       transaction,
       async (guarded) => {
-        void (
-          guarded as unknown as { apiKey: { findMany(): Promise<unknown> } }
-        ).apiKey.findMany();
+        void guarded.orm.public.ApiKey.where({ id: 'key_1' }).all();
       },
       { expired },
     ).then((value) => {
@@ -94,9 +123,7 @@ describe('runGuardedTransaction', () => {
       runGuardedTransaction(
         transaction,
         async (guarded) => {
-          void (
-            guarded as unknown as { apiKey: { findMany(): Promise<unknown> } }
-          ).apiKey.findMany();
+          void guarded.orm.public.ApiKey.where({ id: 'key_1' }).all();
           throw callbackError;
         },
         { expired },
@@ -113,9 +140,7 @@ describe('runGuardedTransaction', () => {
       runGuardedTransaction(
         transaction,
         async (guarded) => {
-          void (
-            guarded as unknown as { apiKey: { findMany(): Promise<unknown> } }
-          ).apiKey.findMany();
+          void guarded.orm.public.ApiKey.where({ id: 'key_1' }).all();
         },
         { expired, mapFailure: () => new Error('translated') },
       ),
@@ -124,6 +149,99 @@ describe('runGuardedTransaction', () => {
 });
 
 describe('raw SQL helpers', () => {
+  it('binds positional parameters without rewriting literals or comments', async () => {
+    const plan = { kind: 'plan' };
+    const returnsRow = jest.fn(() => ({ build: () => plan }));
+    const sql = jest.fn(
+      (_strings: TemplateStringsArray, ..._values: PostgresRawParameter[]) => ({
+        returnsRow,
+        affectedCount: jest.fn(),
+      }),
+    );
+    const query = jest.fn(async () => [{ id: 'row_1' }]);
+    const client = {
+      raw: { sql },
+      query,
+    } as never;
+
+    await expect(
+      queryRawRows<{ id: string }>(
+        client,
+        `SELECT $2::text AS id, '$1' AS literal, $$ $3 $$ AS dollar
+         /* $4 */ WHERE $1::text IS NOT NULL`,
+        ['first', 'second'],
+        { id: 'pg/text@1' },
+      ),
+    ).resolves.toEqual([{ id: 'row_1' }]);
+
+    const [strings, ...values] = sql.mock.calls[0] ?? [];
+    const expectedStrings = [
+      'SELECT ',
+      "::text AS id, '$1' AS literal, $$ $3 $$ AS dollar\n         /* $4 */ WHERE ",
+      '::text IS NOT NULL',
+    ];
+    expect(Array.from(strings ?? [])).toEqual(expectedStrings);
+    expect(Array.from(strings?.raw ?? [])).toEqual(expectedStrings);
+    expect(values).toEqual(['second', 'first']);
+    expect(returnsRow).toHaveBeenCalledWith({ id: 'pg/text@1' });
+    expect(query).toHaveBeenCalledWith(plan);
+  });
+
+  it('uses Prisma 8 execute for rowless writes', async () => {
+    const plan = { kind: 'write' };
+    const affectedCount = jest.fn(() => ({ build: () => plan }));
+    const sql = jest.fn(() => ({ affectedCount }));
+    const execute = jest.fn(async () => ({ affectedRows: 2 }));
+    const client = {
+      raw: { sql },
+      execute,
+    } as never;
+
+    await expect(
+      executeRaw(client, 'DELETE FROM user_avatars WHERE id = $1', ['av_1']),
+    ).resolves.toBe(2);
+    expect(affectedCount).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(plan);
+  });
+
+  it('binds Date and text-array values with their PostgreSQL codecs', async () => {
+    const sql = jest.fn(
+      (_strings: TemplateStringsArray, ..._values: PostgresRawParameter[]) => ({
+        returnsRow: () => ({ build: () => ({}) }),
+      }),
+    );
+    const client = { raw: { sql }, query: jest.fn(async () => []) } as never;
+
+    await queryRawRows(
+      client,
+      'SELECT $1::timestamptz, $2::text[], $3::timestamptz[]',
+      [
+        new Date('2026-11-15T12:15:00.000Z'),
+        ['internal,key', 'quoted"key'],
+        [
+          new Date('2026-11-16T12:15:00.000Z'),
+          new Date('2026-11-17T12:15:00.000Z'),
+        ],
+      ],
+      {},
+    );
+
+    expect(sql.mock.calls[0]?.[1]).toMatchObject({
+      kind: 'param-ref',
+      codec: { codecId: 'pg/timestamptz-date@1' },
+    });
+    expect(sql.mock.calls[0]?.[2]).toMatchObject({
+      kind: 'param-ref',
+      value: '{"internal,key","quoted\\"key"}',
+      codec: { codecId: 'pg/text@1' },
+    });
+    expect(sql.mock.calls[0]?.[3]).toMatchObject({
+      kind: 'param-ref',
+      value: '{"2026-11-16T12:15:00.000Z","2026-11-17T12:15:00.000Z"}',
+      codec: { codecId: 'pg/text@1' },
+    });
+  });
+
   it('routes DML without RETURNING to the execute path', () => {
     expect(isRowlessWrite('UPDATE t SET a = $1')).toBe(true);
     expect(isRowlessWrite('  insert into t values ($1)')).toBe(true);
@@ -131,7 +249,7 @@ describe('raw SQL helpers', () => {
     expect(isRowlessWrite('SELECT 1')).toBe(false);
   });
 
-  it('maps bigint, Decimal and Uint8Array back to pg types', () => {
+  it('maps bigint and Uint8Array back to pg types', () => {
     const rows = normalizeRawRows([
       { count: 9_007_199_254_740_993n, bytes: new Uint8Array([1, 2]) },
     ]);
@@ -154,6 +272,16 @@ describe('raw SQL helpers', () => {
       message: 'duplicate',
     });
     expect(postgresError('plain')).toBe('plain');
+  });
+
+  it('surfaces a Prisma 8 SQLSTATE directly', () => {
+    expect(
+      postgresError({
+        kind: 'sql_query',
+        sqlState: '23505',
+        message: 'duplicate',
+      }),
+    ).toMatchObject({ code: '23505', message: 'duplicate' });
   });
 
   it.each([

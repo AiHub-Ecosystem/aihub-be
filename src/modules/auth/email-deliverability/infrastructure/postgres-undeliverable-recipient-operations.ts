@@ -27,7 +27,11 @@ import {
   authTransaction,
   isUniqueViolation,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import type {
+  PostgresRawParameter,
+  PrismaClient,
+  PrismaTransactionClient,
+} from '@/modules/persistence/persistence.module';
 import { UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES } from './undeliverable-recipient-address-cipher';
 
 export class PostgresUndeliverableRecipientRepository
@@ -35,13 +39,13 @@ export class PostgresUndeliverableRecipientRepository
 {
   constructor(
     private readonly client: PrismaClient & {
-      readonly close?: () => Promise<void>;
+      readonly close: () => Promise<void>;
     },
     private readonly secrets: EnvelopeKeyring,
   ) {}
 
   async close(): Promise<void> {
-    return this.client.close?.() ?? Promise.resolve();
+    await this.client.close();
   }
 
   decrypt(ciphertext: string): string {
@@ -98,6 +102,11 @@ export class PostgresUndeliverableRecipientRepository
        GROUP BY key_version
        ORDER BY key_version`,
       [],
+      {
+        key_version: 'pg/text@1',
+        active: 'pg/int4@1',
+        closed: 'pg/int4@1',
+      },
     );
     return rows.map((row) => ({
       keyVersion: row.key_version,
@@ -122,6 +131,12 @@ export class PostgresUndeliverableRecipientRepository
        ORDER BY id
        LIMIT $3`,
       [input.keyId, input.afterId, input.limit],
+      {
+        id: 'pg/text@1',
+        key_version: 'pg/text@1',
+        address_ciphertext: 'pg/text@1',
+        address_hmac: 'pg/text@1',
+      },
     );
     return rows.map((row) => ({
       id: row.id,
@@ -138,6 +153,7 @@ export class PostgresUndeliverableRecipientRepository
        FROM undeliverable_recipients
        WHERE removed_at IS NULL AND key_version <> $1`,
       [keyId],
+      { count: 'pg/int4@1' },
     );
     return row?.count ?? 0;
   }
@@ -166,6 +182,7 @@ export class PostgresUndeliverableRecipientRepository
             input.addressHmac,
             input.addressCiphertext,
           ],
+          { id: 'pg/text@1' },
         );
         return rows.length === 1 ? 'rekeyed' : 'changed';
       });
@@ -183,7 +200,7 @@ export class PostgresUndeliverableRecipientRepository
     readonly rows: readonly ListingRow[];
     readonly nextCursor?: string;
   }> {
-    const values: unknown[] = [];
+    const values: PostgresRawParameter[] = [];
     const clauses: string[] = [];
     if (input.status === 'active') clauses.push('removed_at IS NULL');
     if (input.status === 'removed') clauses.push('removed_at IS NOT NULL');
@@ -205,6 +222,19 @@ export class PostgresUndeliverableRecipientRepository
        ORDER BY created_at DESC, id DESC
        LIMIT $${values.length}`,
       values,
+      {
+        id: 'pg/text@1',
+        address_ciphertext: 'pg/text@1',
+        reason: 'pg/text@1',
+        first_event_at: 'pg/timestamptz-date@1',
+        last_event_at: 'pg/timestamptz-date@1',
+        event_count: 'pg/int4@1',
+        created_at: 'pg/timestamptz-date@1',
+        removed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+        removed_reason: { codecId: 'pg/text@1', nullable: true },
+        removed_request_id: { codecId: 'pg/text@1', nullable: true },
+        removed_actor_source: { codecId: 'pg/text@1', nullable: true },
+      },
     );
     const page = rows.slice(0, input.limit);
     const last = page.at(-1);
@@ -229,11 +259,12 @@ export class PostgresUndeliverableRecipientRepository
     | 'would_remove'
     | 'would_already_removed'
   > {
-    const apply = async (transaction: Prisma.TransactionClient) => {
+    const apply = async (transaction: PrismaTransactionClient) => {
       const rows = await authQueryRows<{ readonly removed_at: Date | null }>(
         transaction,
         'SELECT removed_at FROM undeliverable_recipients WHERE id = $1 FOR UPDATE',
         [input.id],
+        { removed_at: { codecId: 'pg/timestamptz-date@1', nullable: true } },
       );
       const row = rows[0];
       if (row === undefined) return 'not_found' as const;
@@ -255,6 +286,7 @@ export class PostgresUndeliverableRecipientRepository
         this.client,
         'SELECT removed_at FROM undeliverable_recipients WHERE id = $1',
         [input.id],
+        { removed_at: { codecId: 'pg/timestamptz-date@1', nullable: true } },
       );
       const row = rows[0];
       if (row === undefined) return 'not_found';

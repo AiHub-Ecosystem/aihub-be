@@ -251,15 +251,15 @@ function failRunTransactionOnce(failOnCall: number): typeof runtime {
   let failed = false;
   return new Proxy(runtime, {
     get(target, property, receiver) {
-      if (property !== '$transaction')
+      if (property !== 'transaction')
         return Reflect.get(target, property, receiver) as unknown;
-      return (...args: Parameters<typeof runtime.$transaction>) => {
+      return (...args: Parameters<typeof runtime.transaction>) => {
         calls += 1;
         if (!failed && calls === failOnCall) {
           failed = true;
           return Promise.reject(new Error('transient replay failure'));
         }
-        return target.$transaction(...args);
+        return target.transaction(...args);
       };
     },
   });
@@ -997,7 +997,7 @@ describe('identity configuration journal replay under tenant RLS', () => {
     await insertConfig(ORGANIZATION_A, { issuer: 'https://rls.identity.test' });
     const state = setState('https://replacement.identity.test');
     await expect(
-      runtime.$transaction((transaction) =>
+      runtime.transaction((transaction) =>
         replayIdentityConfigSetInTransaction(transaction, {
           organizationId: ORGANIZATION_A,
           actorUserAccountId: ACTOR_ID,

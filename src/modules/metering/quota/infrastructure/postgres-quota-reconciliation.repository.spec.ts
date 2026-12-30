@@ -1,10 +1,11 @@
-import type { PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresQuotaReconciliationRepository } from './postgres-quota-reconciliation.repository';
 
 function fakePrisma(rows: readonly unknown[] = []) {
   const query = jest.fn().mockResolvedValue(rows);
   return {
-    client: { $queryRawUnsafe: query } as unknown as PrismaClient,
+    client: prismaFromLegacyUnsafe({ $queryRawUnsafe: query }) as PrismaClient,
     query,
   };
 }

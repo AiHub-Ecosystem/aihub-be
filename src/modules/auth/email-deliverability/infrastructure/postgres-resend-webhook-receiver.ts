@@ -17,6 +17,7 @@ import {
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import { param } from '@/modules/persistence/persistence.module';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
   recordResendWebhookClassification,
@@ -51,12 +52,14 @@ export class PostgresResendWebhookReceiver
            RETURNING svix_id`,
           [
             input.svixId,
-            input.emailId ?? null,
+            input.emailId ?? param(null, { codecId: 'pg/text@1' }),
             input.eventType,
-            input.bounceType ?? null,
-            input.occurredAt ?? null,
+            input.bounceType ?? param(null, { codecId: 'pg/text@1' }),
+            input.occurredAt ??
+              param(null, { codecId: 'pg/timestamptz-date@1' }),
             input.receivedAt,
           ],
+          { svix_id: 'pg/text@1' },
         );
         if (inserted.length === 0) return;
         insertState.insertedNewEvent = true;
@@ -71,6 +74,7 @@ export class PostgresResendWebhookReceiver
             transaction,
             'SELECT id FROM email_delivery_requests WHERE provider_message_id = $1 LIMIT 1',
             [input.emailId],
+            { id: 'pg/text@1' },
           );
           if (matchingRequest.length === 0) classifications.push('unmatched');
         }
@@ -110,6 +114,7 @@ export class PostgresResendWebhookReceiver
             clauses.join(' OR ') +
             ') FOR UPDATE',
           parameters,
+          { id: 'pg/text@1' },
         );
         const addressCiphertext = new EnvelopeCipher(
           this.emailOutboxSecrets,
@@ -203,6 +208,7 @@ export async function pruneResendWebhookEvents(
     client,
     RESEND_WEBHOOK_EVENT_PRUNE_SQL,
     [now, batchSize],
+    { svix_id: 'pg/text@1' },
   );
   return rows.length;
 }
@@ -261,6 +267,7 @@ export async function pruneClosedUndeliverableRecipients(
      WHERE listing.id = doomed.id
      RETURNING listing.id`,
     [now],
+    { id: 'pg/text@1' },
   );
   return rows.length;
 }

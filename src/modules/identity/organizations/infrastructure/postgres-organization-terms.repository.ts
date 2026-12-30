@@ -32,7 +32,7 @@ import {
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 const LOCK_ORGANIZATION_TERMS_SQL = `
-  SELECT name, entitlements,
+  SELECT name, to_jsonb(entitlements) AS entitlements,
          rate_limit_rpm AS "rateLimitRpm",
          max_concurrent AS "maxConcurrent",
          monthly_request_quota AS "monthlyRequestQuota",
@@ -105,6 +105,14 @@ export class PostgresOrganizationTermsRepository
             transaction,
             LOCK_ORGANIZATION_TERMS_SQL,
             [organizationId],
+            {
+              name: 'pg/text@1',
+              entitlements: 'pg/jsonb@1',
+              rateLimitRpm: 'pg/int4@1',
+              maxConcurrent: 'pg/int4@1',
+              monthlyRequestQuota: { codecId: 'pg/int4@1', nullable: true },
+              hardStopOnQuota: 'pg/bool@1',
+            },
           );
           if (!isRecord(row)) return { kind: 'organization_not_found' };
           const name = stringValue(row, 'name');
@@ -120,10 +128,9 @@ export class PostgresOrganizationTermsRepository
           );
           if (changes.length === 0) return { kind: 'unchanged', keyHashes };
 
-          await transaction.organization.update({
-            where: { id: organizationId },
-            data: termColumns(input.terms),
-          });
+          await transaction.orm.public.Organization.where({
+            id: organizationId,
+          }).updateFirst(termColumns(input.terms));
           await recordOrganizationAuditEvent(
             transaction,
             auditStamp(

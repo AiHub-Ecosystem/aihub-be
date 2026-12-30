@@ -210,7 +210,6 @@ describe.each<[FaultMode, number]>([
 /** An API-key lookup and a usage write over a link that delays each chunk. */
 async function callsOverSlowLink(slowMs: number) {
   const slow = await postgresThroughProxy(slowMs);
-  await slow.proxy.setMode('slow');
   const holder = createPrismaClient('integration-test', slow.url);
   const authenticator = new ApiKeyAuthenticator(
     new PostgresApiKeyRepository(holder.prisma, holder.prisma),
@@ -220,6 +219,12 @@ async function callsOverSlowLink(slowMs: number) {
   );
   const usage = new PostgresUsageRepository(holder.prisma);
   try {
+    // Match readiness before forcing a fresh connection through the slow link.
+    await holder.checkConnection(POSTGRES_CONNECT_TIMEOUT_MS);
+    if (slowMs >= POSTGRES_CONNECT_TIMEOUT_MS) {
+      await slow.proxy.setMode('refuse');
+    }
+    await slow.proxy.setMode('slow');
     const lookup = await timed(() =>
       authenticator.authenticate({
         value: fixture.organizationA.apiKey.raw,

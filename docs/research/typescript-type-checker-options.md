@@ -205,13 +205,13 @@ log "Record environment and versions"
 
 log "Prisma generation: cold, warm, and timing breakdown"
 rm -rf dist/generated/prisma
-node scripts/generate/generate-prisma-client.mjs --timings >"$OUT/prisma-timings-cold.txt" 2>&1
-node scripts/generate/generate-prisma-client.mjs --timings >"$OUT/prisma-timings-warm.txt" 2>&1
+node scripts/generate/generate-prisma-contract.mjs >"$OUT/prisma-timings-cold.txt" 2>&1
+node scripts/generate/generate-prisma-contract.mjs >"$OUT/prisma-timings-warm.txt" 2>&1
 hyperfine --runs "$COLD_RUNS" --prepare 'rm -rf dist/generated/prisma' \
-  -n prisma-generate-cold 'node scripts/generate/generate-prisma-client.mjs' \
+  -n prisma-contract-cold 'node scripts/generate/generate-prisma-contract.mjs' \
   --export-json "$OUT/time-prisma-cold.json" --export-markdown "$OUT/time-prisma-cold.md"
 hyperfine --warmup 1 --runs "$RUNS" \
-  -n prisma-generate-warm 'node scripts/generate/generate-prisma-client.mjs' \
+  -n prisma-contract-warm 'node scripts/generate/generate-prisma-contract.mjs' \
   --export-json "$OUT/time-prisma-warm.json" --export-markdown "$OUT/time-prisma-warm.md"
 
 log "Full commands as CI runs them (cold generation)"
@@ -219,7 +219,7 @@ hyperfine --runs "$COLD_RUNS" --prepare 'rm -rf dist/generated/prisma' \
   -n 'pnpm type-check' 'pnpm type-check' \
   -n 'pnpm type-check:tsgo' 'pnpm type-check:tsgo' \
   --export-json "$OUT/time-full-command.json" --export-markdown "$OUT/time-full-command.md"
-node scripts/generate/generate-prisma-client.mjs
+node scripts/generate/generate-prisma-contract.mjs
 
 run_diagnostics() {
   local phase="$1" entry name cmd status

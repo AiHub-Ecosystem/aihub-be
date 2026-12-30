@@ -29,9 +29,10 @@
     ".github/codeql/tests/**"
   ],
   "entry": [
-    // Nest bootstrap: package `start` points at dist/main.js; the nest plugin
-    // does not always map that back to the TypeScript entry on its own.
-    "src/main.ts",
+    // Prisma CLI and `db:seed` resolve these through prisma.config.ts, an edge
+    // Knip does not follow from the package scripts.
+    "prisma/schema.prisma",
+    "prisma/seed.ts",
     // Operation catalog split files are composed by operation-catalog.ts; list
     // them explicitly so knip sees the same entry graph as the source files.
     "src/catalog/operations/operation-catalog-speaking.ts",
@@ -70,6 +71,8 @@
     // Container runtime evidence that package.json scripts do not name:
     // Dockerfile ENTRYPOINT; compose uses the same bootstrap as entrypoint.
     "scripts/runtime/runtime-entrypoint.mjs",
+    // The signer image runtime dispatches this script through the entrypoint.
+    "scripts/runtime/prisma-signer/sign-database-contract.mjs",
     // Compose invokes these through bind mounts and a separate k6 container,
     // so their runtime edges are outside Knip's JavaScript import graph.
     "scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js",

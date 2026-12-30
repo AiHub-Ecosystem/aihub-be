@@ -1,14 +1,20 @@
 import { internalError } from '@/common/errors/app-error';
 import {
+  type PostgresRawParameter,
+  type PostgresRawRow,
+  type PrismaClient,
+  type PrismaTransactionClient,
+  type RawRowCodecs,
   createPrismaClient,
+  executeRaw,
   isLifecycleProperty,
   isRowlessWrite,
-  normalizeRawRows,
   organizationTransaction,
+  queryRawRows,
   runGuardedTransaction,
 } from '@/modules/persistence/persistence.module';
+
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
-import { type Prisma, PrismaClient } from '@prisma-client/client';
 
 /**
  * What a repository takes: the shared Prisma client, or the runner that wraps
@@ -18,21 +24,27 @@ export type IdentityRepositoryClient = PrismaClient;
 
 /** Query API a database-lane fixture adds to its Prisma client for assertions. */
 export interface PostgresIdentityQueryClient {
-  query(text: string, values: readonly unknown[]): Promise<readonly unknown[]>;
+  query(
+    text: string,
+    values: readonly PostgresRawParameter[],
+    returnsRow?: RawRowCodecs,
+  ): Promise<readonly PostgresRawRow[]>;
+  execute?(
+    text: string,
+    values: readonly PostgresRawParameter[],
+  ): Promise<number>;
 }
 
 /** The fixture's transaction helper, over the same guarded Prisma transaction. */
 export interface PostgresIdentityTransactionalClient
   extends PostgresIdentityQueryClient {
-  transaction<T>(
+  withTransaction<T>(
     callback: (client: PostgresIdentityQueryClient) => Promise<T>,
   ): Promise<T>;
 }
 
-type PrismaRawQueryClient = Pick<
-  PrismaClient,
-  '$queryRawUnsafe' | '$executeRawUnsafe'
->;
+type PrismaRawQueryClient = Pick<PrismaClient, 'raw' | 'query' | 'execute'>;
+type PrismaTransactionOptions = Parameters<PrismaClient['transaction']>[1];
 
 class PostgresIdentityTransactionExpiredError extends Error {
   constructor() {
@@ -42,29 +54,29 @@ class PostgresIdentityTransactionExpiredError extends Error {
 }
 
 /** Executes Identity SQL through Prisma, mapping rows back to `pg` types. */
-export async function identityRows(
+export async function identityRows<Row extends object = PostgresRawRow>(
   client: PrismaRawQueryClient,
   text: string,
-  values: readonly unknown[] = [],
-): Promise<readonly Record<string, unknown>[]> {
+  values: readonly PostgresRawParameter[] = [],
+  returnsRow?: RawRowCodecs,
+): Promise<readonly Row[]> {
   if (isRowlessWrite(text)) {
-    await client.$executeRawUnsafe(text, ...values); // arch-check: shared SQL wrapper binds values separately
+    await executeRaw(client, text, [...values]); // arch-check: shared SQL wrapper binds values separately
     return [];
   }
 
+  if (returnsRow === undefined) {
+    throw internalError('Identity raw row codecs are required');
+  }
   // arch-check: shared SQL wrapper binds values separately
-  const rows = await client.$queryRawUnsafe<readonly Record<string, unknown>[]>(
-    text,
-    ...values,
-  );
-  return normalizeRawRows(rows);
+  return queryRawRows<Row>(client, text, values, returnsRow);
 }
 
 async function runPrismaTransaction<T>(
   prisma: PrismaClient,
-  callback: (transaction: Prisma.TransactionClient) => Promise<T>,
+  callback: (transaction: PrismaTransactionClient) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(
+  return prisma.transaction(
     async (transaction) =>
       runGuardedTransaction(transaction, callback, {
         expired: () => new PostgresIdentityTransactionExpiredError(),
@@ -75,7 +87,7 @@ async function runPrismaTransaction<T>(
 
 export function identityTransaction<T>(
   client: IdentityRepositoryClient,
-  callback: (transaction: Prisma.TransactionClient) => Promise<T>,
+  callback: (transaction: PrismaTransactionClient) => Promise<T>,
 ): Promise<T>;
 /**
  * Organization-scoped form (#785). The write path passes the Organization
@@ -85,14 +97,14 @@ export function identityTransaction<T>(
 export function identityTransaction<T>(
   client: IdentityRepositoryClient,
   organizationId: string,
-  callback: (transaction: Prisma.TransactionClient) => Promise<T>,
+  callback: (transaction: PrismaTransactionClient) => Promise<T>,
 ): Promise<T>;
 export async function identityTransaction<T>(
   client: IdentityRepositoryClient,
   organizationIdOrCallback:
     | string
-    | ((transaction: Prisma.TransactionClient) => Promise<T>),
-  maybeCallback?: (transaction: Prisma.TransactionClient) => Promise<T>,
+    | ((transaction: PrismaTransactionClient) => Promise<T>),
+  maybeCallback?: (transaction: PrismaTransactionClient) => Promise<T>,
 ): Promise<T> {
   if (typeof organizationIdOrCallback === 'function') {
     return runPrismaTransaction(client, organizationIdOrCallback);
@@ -115,40 +127,27 @@ export function createIdentityTransactionRunner(
   prisma: PrismaClient,
 ): PrismaClient {
   return new Proxy({} as PrismaClient, {
-    get(target, property) {
+    get(_target, property) {
+      if (property === 'close') {
+        return Reflect.get(_target, property);
+      }
       if (isLifecycleProperty(property)) {
         return undefined;
       }
       if (property === 'constructor') {
-        return PrismaClient;
+        return Object;
       }
-      if (Object.prototype.hasOwnProperty.call(target, property)) {
-        const value: unknown = Reflect.get(target, property, target);
-        return value;
+      if (property === 'transaction') {
+        return async <Result>(
+          callback: (transaction: PrismaTransactionClient) => Promise<Result>,
+          _options?: PrismaTransactionOptions,
+        ) => runPrismaTransaction(prisma, callback);
       }
-      if (property === '$transaction') {
-        return (callback: unknown, options?: unknown) => {
-          if (typeof callback !== 'function') {
-            return Reflect.apply(
-              Reflect.get(prisma, '$transaction', prisma) as (
-                ...args: unknown[]
-              ) => unknown,
-              prisma,
-              [callback, options],
-            );
-          }
-          return runPrismaTransaction(
-            prisma,
-            callback as (tx: Prisma.TransactionClient) => Promise<unknown>,
-          );
-        };
-      }
-      const value: unknown = Reflect.get(prisma, property, prisma);
+      const value = prisma[property as keyof PrismaClient];
       if (typeof value !== 'function') {
         return value;
       }
-      const bound: unknown = value.bind(prisma);
-      return bound;
+      return value.bind(prisma);
     },
   });
 }
@@ -175,25 +174,46 @@ function testIdentityClient(
   return new Proxy(runtimeClient as IdentityFixtureClient, {
     get(target, property, receiver) {
       if (property === 'query') {
-        return async (text: string, values: readonly unknown[]) =>
-          identityRows(runtimeClient, text, values);
+        return (
+          statement: string | Parameters<PrismaClient['query']>[0],
+          values: readonly PostgresRawParameter[] = [],
+          returnsRow?: RawRowCodecs,
+        ):
+          | Promise<readonly PostgresRawRow[]>
+          | ReturnType<PrismaClient['query']> => {
+          if (typeof statement === 'string')
+            return identityRows(runtimeClient, statement, values, returnsRow);
+          return runtimeClient.query(statement);
+        };
       }
-      if (property === 'transaction') {
+      if (property === 'execute') {
+        return async (
+          statement: string | Parameters<PrismaClient['execute']>[0],
+          values: readonly PostgresRawParameter[] = [],
+        ) => {
+          if (typeof statement === 'string')
+            return executeRaw(runtimeClient, statement, values);
+          return runtimeClient.execute(statement);
+        };
+      }
+      if (property === 'withTransaction') {
         return async <T>(
           callback: (transaction: PostgresIdentityQueryClient) => Promise<T>,
         ) =>
-          runtimeClient.$transaction(async (transaction) =>
+          runtimeClient.transaction(async (transaction) =>
             callback({
-              query: async (text, values) =>
-                identityRows(transaction, text, values),
+              query: async (text, values, returnsRow) =>
+                identityRows(transaction, text, values, returnsRow),
+              execute: async (text, values) =>
+                executeRaw(transaction, text, values),
             }),
           );
       }
       if (property === 'close') {
         return close;
       }
-      const value: unknown = Reflect.get(target, property, receiver);
-      return value;
+      const value = target[property as keyof IdentityFixtureClient];
+      return typeof value === 'function' ? value.bind(receiver) : value;
     },
   });
 }

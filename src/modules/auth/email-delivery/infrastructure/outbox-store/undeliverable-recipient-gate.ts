@@ -105,14 +105,27 @@ export async function reserveAttemptUnlessUndeliverable(
     readonly held: boolean;
     readonly leaseExpiresAt: unknown;
     readonly reservationGeneration: unknown;
-  }>(client, RESERVE_SQL, [
-    input.id,
-    input.owner,
-    input.attemptedAt,
-    fingerprints.map(({ keyVersion }) => keyVersion),
-    fingerprints.map(({ addressHmac }) => addressHmac),
-    input.leaseExpiresAt,
-  ]);
+  }>(
+    client,
+    RESERVE_SQL,
+    [
+      input.id,
+      input.owner,
+      input.attemptedAt,
+      fingerprints.map(({ keyVersion }) => keyVersion),
+      fingerprints.map(({ addressHmac }) => addressHmac),
+      input.leaseExpiresAt,
+    ],
+    {
+      leaseExpiresAt: {
+        codecId: 'pg/timestamptz-date@1',
+        nullable: true,
+      },
+      reservationGeneration: { codecId: 'pg/int4@1', nullable: true },
+      blocked: 'pg/bool@1',
+      held: 'pg/bool@1',
+    },
+  );
   const row = rows[0];
   const leaseExpiresAt =
     row === undefined ? undefined : dateValue(row, 'leaseExpiresAt');
@@ -135,6 +148,7 @@ export async function hasUnavailableUndeliverableListing(
     client,
     HELD_CHECK_SQL,
     [loadedKeyVersions(secrets)],
+    { held: 'pg/bool@1' },
   );
   return rows[0]?.held === true;
 }

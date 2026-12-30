@@ -121,15 +121,17 @@ async function signIn(
 async function observe(
   restored: RestoredContext,
 ): Promise<Record<string, unknown>> {
-  const account = await restored.runtime.userAccount.findUnique({
-    where: { id: state.account.id },
-    select: { username: true, status: true },
-  });
+  const account = await restored.runtime.orm.public.UserAccount.where({
+    id: state.account.id,
+  })
+    .select('username', 'status')
+    .first();
   const accountWorkflow =
-    await restored.runtime.userAccountErasureWorkflow.findFirst({
-      where: { userAccountId: state.account.id },
-      select: { status: true },
-    });
+    await restored.runtime.orm.public.UserAccountErasureWorkflow.where({
+      userAccountId: state.account.id,
+    })
+      .select('status')
+      .first();
   const endUsers = new PostgresEndUserErasureRepository(restored.runtime);
   const endUserWorkflow = await restored.database.pool.query<{
     operation_id: string;

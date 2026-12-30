@@ -88,6 +88,7 @@ export async function lockMutationContext(
     transaction,
     LOCK_ORGANIZATION_FOR_MUTATION_SQL,
     [input.organizationId],
+    { id: 'pg/text@1', status: 'pg/text@1' },
   );
   const organization = organizationRows[0];
   if (!isRecord(organization)) throw forbidden(routeDenial);
@@ -108,6 +109,13 @@ export async function lockMutationContext(
     transaction,
     LOCK_MEMBERSHIPS_FOR_MUTATION_SQL,
     [input.organizationId, input.userId, input.username],
+    {
+      organization_id: 'pg/text@1',
+      user_account_id: 'pg/text@1',
+      username: 'pg/text@1',
+      role: 'pg/text@1',
+      membership_status: 'pg/text@1',
+    },
   );
   const memberships = membershipRows.map((value) => {
     const membership = mapMutationMembershipRow(value);
@@ -184,9 +192,12 @@ export async function isLastActiveOwner(
   transaction: IdentitySqlClient,
   organizationId: string,
 ): Promise<boolean> {
-  const ownerRows = await identityRows(transaction, COUNT_ACTIVE_OWNERS_SQL, [
-    organizationId,
-  ]);
+  const ownerRows = await identityRows(
+    transaction,
+    COUNT_ACTIVE_OWNERS_SQL,
+    [organizationId],
+    { owner_count: 'pg/int4@1' },
+  );
   const count = ownerCount(ownerRows[0]);
   if (count === undefined) {
     throw invalidIdentityData();

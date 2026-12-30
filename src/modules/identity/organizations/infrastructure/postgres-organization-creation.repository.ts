@@ -55,15 +55,18 @@ export class PostgresOrganizationCreationRepository
             transaction,
             LOCK_ACCOUNT_SQL,
             [input.creatorUserId],
+            { status: 'pg/text@1' },
           );
           const account = accountRows[0];
           if (!isRecord(account) || account['status'] !== 'active') {
             return { kind: 'account_inactive' as const };
           }
 
-          const creations = await transaction.organization.count({
-            where: { createdByUserAccountId: input.creatorUserId },
-          });
+          const creations = await transaction.orm.public.Organization.where({
+            createdByUserAccountId: input.creatorUserId,
+          })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count);
           if (creations >= input.creationLimit) {
             // No Organization exists to own an audit event, so the refusal is
             // left as a log line; the requested name stays out of it.
@@ -75,25 +78,21 @@ export class PostgresOrganizationCreationRepository
             return { kind: 'limit_reached' as const };
           }
 
-          await transaction.organization.create({
-            data: {
-              id: organizationId,
-              name: input.name,
-              entitlements: [...input.terms.entitlements],
-              rateLimitRpm: input.terms.rateLimitRpm,
-              maxConcurrent: input.terms.maxConcurrent,
-              monthlyRequestQuota: input.terms.monthlyRequestQuota,
-              hardStopOnQuota: input.terms.hardStopOnQuota,
-              createdByUserAccountId: input.creatorUserId,
-            },
+          await transaction.orm.public.Organization.create({
+            id: organizationId,
+            name: input.name,
+            entitlements: [...input.terms.entitlements],
+            rateLimitRpm: input.terms.rateLimitRpm,
+            maxConcurrent: input.terms.maxConcurrent,
+            monthlyRequestQuota: input.terms.monthlyRequestQuota,
+            hardStopOnQuota: input.terms.hardStopOnQuota,
+            createdByUserAccountId: input.creatorUserId,
           });
-          await transaction.organizationMembership.create({
-            data: {
-              organizationId,
-              userAccountId: input.creatorUserId,
-              role: 'owner',
-              status: 'active',
-            },
+          await transaction.orm.public.OrganizationMembership.create({
+            organizationId,
+            userAccountId: input.creatorUserId,
+            role: 'owner',
+            status: 'active',
           });
           await recordOrganizationAuditEvent(
             transaction,

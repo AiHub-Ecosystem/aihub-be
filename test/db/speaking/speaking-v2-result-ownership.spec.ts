@@ -1,3 +1,7 @@
+import {
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 import { ulid } from 'ulid';
 
 import type {
@@ -25,10 +29,10 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
 
   beforeAll(async () => {
     for (const organizationId of [base.organizationId, otherOrganizationId]) {
-      await client.$executeRawUnsafe(
+      await executeRaw(
+        client,
         `INSERT INTO organizations (id, name, status) VALUES ($1, $2, 'active')`,
-        organizationId,
-        `Speaking ownership ${organizationId}`,
+        [organizationId, `Speaking ownership ${organizationId}`],
       );
     }
   });
@@ -78,13 +82,13 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
       environment: 'sandbox',
       endUserId: 'Learner-Sandbox',
     };
-    const sandboxOrganizations = await sandboxClient.$queryRawUnsafe<
-      readonly { count: bigint }[]
-    >(
+    const sandboxOrganizations = await queryRawRows<{ count: string }>(
+      sandboxClient,
       `SELECT count(*) AS count FROM organizations WHERE id = $1`,
-      sandboxOwner.organizationId,
+      [sandboxOwner.organizationId],
+      { count: 'pg/int8@1' },
     );
-    expect(sandboxOrganizations[0]?.count).toBe(0n);
+    expect(sandboxOrganizations[0]?.count).toBe('0');
 
     await sandboxRepository.record(sandboxOwner, 'response', id);
     await expect(
@@ -145,15 +149,13 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
         [id],
       ),
     ).resolves.toEqual([id]);
-    const rows = await client.$queryRawUnsafe<readonly { count: bigint }[]>(
+    const rows = await queryRawRows<{ count: string }>(
+      client,
       `SELECT count(*) AS count FROM speaking_v2_result_ownership
        WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND kind = $4 AND id = $5`,
-      base.organizationId,
-      base.environment,
-      base.endUserId,
-      'response',
-      id,
+      [base.organizationId, base.environment, base.endUserId, 'response', id],
+      { count: 'pg/int8@1' },
     );
-    expect(rows[0]?.count).toBe(1n);
+    expect(rows[0]?.count).toBe('1');
   });
 });

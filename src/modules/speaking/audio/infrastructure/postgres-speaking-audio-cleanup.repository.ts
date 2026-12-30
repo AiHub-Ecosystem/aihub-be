@@ -1,6 +1,10 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
 import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
+import {
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 import type { SpeakingAudioCleanupCandidate } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
   type SpeakingAudioEnvironment,
@@ -40,20 +44,24 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     }[]
   > {
     const rows = await this.run(async () =>
-      this.client.$queryRawUnsafe<
-        readonly {
-          assetId: string;
-          organizationId: string;
-          environment: AihubEnvironment;
-        }[]
-      >(
+      queryRawRows<{
+        assetId: string;
+        organizationId: string;
+        environment: AihubEnvironment;
+      }>(
+        this.client,
         `SELECT id AS "assetId", organization_id AS "organizationId", environment
          FROM speaking_audio_assets
          WHERE staging_cleanup_pending = true
            AND accepted_at <= clock_timestamp() - interval '5 minutes'
          ORDER BY accepted_at, id
          LIMIT $1`,
-        input.limit,
+        [input.limit],
+        {
+          assetId: 'pg/text@1',
+          organizationId: 'pg/text@1',
+          environment: 'pg/text@1',
+        },
       ),
     );
     return rows.map((row) => ({
@@ -71,17 +79,14 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     const cleared = await this.transaction(
       input.organizationId,
       async (client) =>
-        client.speakingAudioAsset.updateMany({
-          where: {
-            id: input.assetId,
-            organizationId: input.organizationId,
-            environment: input.environment,
-            stagingCleanupPending: true,
-          },
-          data: { stagingCleanupPending: false },
-        }),
+        client.orm.public.SpeakingAudioAsset.where({
+          id: input.assetId,
+          organizationId: input.organizationId,
+          environment: input.environment,
+          stagingCleanupPending: true,
+        }).updateAndCount({ stagingCleanupPending: false }),
     );
-    return cleared.count === 1;
+    return cleared === 1;
   }
 
   async markStagingCleanupPending(input: {
@@ -90,14 +95,11 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     readonly environment: SpeakingAudioEnvironment;
   }): Promise<void> {
     await this.transaction(input.organizationId, async (client) =>
-      client.speakingAudioAsset.updateMany({
-        where: {
-          id: input.assetId,
-          organizationId: input.organizationId,
-          environment: input.environment,
-        },
-        data: { stagingCleanupPending: true },
-      }),
+      client.orm.public.SpeakingAudioAsset.where({
+        id: input.assetId,
+        organizationId: input.organizationId,
+        environment: input.environment,
+      }).updateAndCount({ stagingCleanupPending: true }),
     ).catch(() => undefined);
   }
 
@@ -107,7 +109,8 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly SpeakingAudioCleanupCandidate[]> {
     const rows = await this.run(async () =>
-      this.client.$queryRawUnsafe<readonly CleanupRow[]>(
+      queryRawRows<CleanupRow>(
+        this.client,
         `WITH candidates AS (
           SELECT 'intent'::text AS kind, id AS candidate_id, id AS asset_id,
                  organization_id, end_user_id, environment, object_key,
@@ -157,10 +160,28 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
                (created_at, candidate_id) > ($2, $3::text))
         ORDER BY created_at, candidate_id
         LIMIT $4`,
-        input.expiredBefore,
-        input.after?.createdAt ?? null,
-        input.after?.assetId ?? null,
-        input.limit,
+        [
+          input.expiredBefore,
+          input.after?.createdAt ?? null,
+          input.after?.assetId ?? null,
+          input.limit,
+        ],
+        {
+          kind: 'pg/text@1',
+          candidateId: 'pg/text@1',
+          assetId: 'pg/text@1',
+          organizationId: 'pg/text@1',
+          endUserId: 'pg/text@1',
+          environment: 'pg/text@1',
+          objectKey: 'pg/text@1',
+          contentType: { codecId: 'pg/text@1', nullable: true },
+          byteSize: { codecId: 'pg/int4@1', nullable: true },
+          createdAt: 'pg/timestamptz-date@1',
+          expiresAt: 'pg/timestamptz-date@1',
+          status: 'pg/text@1',
+          reservationId: { codecId: 'pg/text@1', nullable: true },
+          lastCleanedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+        },
       ),
     );
     return rows.map((row) => {
@@ -218,7 +239,8 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     const { candidate } = input;
     return this.transaction(candidate.organizationId, async (client) => {
       if (candidate.kind === 'intent') {
-        const claimed = await client.$executeRawUnsafe(
+        const claimed = await executeRaw(
+          client,
           `UPDATE speaking_audio_upload_intents i
            SET cleanup_claim_id = $8,
                cleanup_claim_expires_at =
@@ -238,19 +260,22 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
                SELECT 1 FROM speaking_audio_assets a
                WHERE a.id = i.id AND a.object_key = i.object_key
              )`,
-          candidate.assetId,
-          candidate.organizationId,
-          candidate.endUserId,
-          candidate.environment,
-          candidate.objectKey,
-          candidate.status,
-          input.orphanBefore,
-          input.claimId,
-          input.leaseMs,
+          [
+            candidate.assetId,
+            candidate.organizationId,
+            candidate.endUserId,
+            candidate.environment,
+            candidate.objectKey,
+            candidate.status,
+            input.orphanBefore,
+            input.claimId,
+            input.leaseMs,
+          ],
         );
         return claimed === 1;
       }
-      const claimed = await client.$executeRawUnsafe(
+      const claimed = await executeRaw(
+        client,
         `UPDATE speaking_audio_publication_reservations r
          SET status = 'abandoned', cleanup_claim_id = $7,
              cleanup_claim_expires_at =
@@ -266,15 +291,17 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
              SELECT 1 FROM speaking_audio_assets a
              WHERE a.id = r.asset_id AND a.object_key = r.object_key
            )`,
-        candidate.reservationId,
-        candidate.assetId,
-        candidate.organizationId,
-        candidate.endUserId,
-        candidate.environment,
-        candidate.objectKey,
-        input.claimId,
-        input.leaseMs,
-        input.orphanBefore,
+        [
+          candidate.reservationId ?? candidate.candidateId,
+          candidate.assetId,
+          candidate.organizationId,
+          candidate.endUserId,
+          candidate.environment,
+          candidate.objectKey,
+          input.claimId,
+          input.leaseMs,
+          input.orphanBefore,
+        ],
       );
       return claimed === 1;
     });
@@ -288,7 +315,8 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     const { candidate } = input;
     return this.transaction(candidate.organizationId, async (client) => {
       if (candidate.kind === 'intent') {
-        const removed = await client.$executeRawUnsafe(
+        const removed = await executeRaw(
+          client,
           `DELETE FROM speaking_audio_upload_intents i
            WHERE id = $1 AND organization_id = $2 AND end_user_id = $3
              AND environment = $4 AND object_key = $5 AND status = $6
@@ -305,19 +333,22 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
                SELECT 1 FROM speaking_audio_assets a
                WHERE a.id = i.id AND a.object_key = i.object_key
              )`,
-          candidate.assetId,
-          candidate.organizationId,
-          candidate.endUserId,
-          candidate.environment,
-          candidate.objectKey,
-          candidate.status,
-          input.claimId,
-          input.expiredBefore,
+          [
+            candidate.assetId,
+            candidate.organizationId,
+            candidate.endUserId,
+            candidate.environment,
+            candidate.objectKey,
+            candidate.status,
+            input.claimId,
+            input.expiredBefore,
+          ],
         );
         return removed === 1;
       }
       if (candidate.lastCleanedAt !== undefined) {
-        const removed = await client.$executeRawUnsafe(
+        const removed = await executeRaw(
+          client,
           `DELETE FROM speaking_audio_publication_reservations
            WHERE id = $1 AND asset_id = $2 AND organization_id = $3
              AND end_user_id = $4 AND environment = $5 AND object_key = $6
@@ -329,18 +360,21 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
                WHERE a.id = speaking_audio_publication_reservations.asset_id
                  AND a.object_key = speaking_audio_publication_reservations.object_key
              )`,
-          candidate.reservationId,
-          candidate.assetId,
-          candidate.organizationId,
-          candidate.endUserId,
-          candidate.environment,
-          candidate.objectKey,
-          input.claimId,
-          input.expiredBefore,
+          [
+            candidate.reservationId ?? candidate.candidateId,
+            candidate.assetId,
+            candidate.organizationId,
+            candidate.endUserId,
+            candidate.environment,
+            candidate.objectKey,
+            input.claimId,
+            input.expiredBefore,
+          ],
         );
         return removed === 1;
       }
-      const released = await client.$executeRawUnsafe(
+      const released = await executeRaw(
+        client,
         `UPDATE speaking_audio_publication_reservations
          SET last_cleaned_at = clock_timestamp(), cleanup_claim_id = NULL,
              cleanup_claim_expires_at = NULL
@@ -349,14 +383,16 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
            AND status = 'abandoned' AND cleanup_claim_id = $7
            AND cleanup_claim_expires_at > clock_timestamp()
            AND expires_at <= $8`,
-        candidate.reservationId,
-        candidate.assetId,
-        candidate.organizationId,
-        candidate.endUserId,
-        candidate.environment,
-        candidate.objectKey,
-        input.claimId,
-        input.expiredBefore,
+        [
+          candidate.reservationId ?? candidate.candidateId,
+          candidate.assetId,
+          candidate.organizationId,
+          candidate.endUserId,
+          candidate.environment,
+          candidate.objectKey,
+          input.claimId,
+          input.expiredBefore,
+        ],
       );
       return released === 1;
     });

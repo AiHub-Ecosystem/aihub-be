@@ -17,6 +17,19 @@ installPasswordChangeVerificationLifecycle((created) => {
   fixture = created;
 });
 
+async function expectOneRefreshTokenAndWebSession(): Promise<void> {
+  expect(
+    await fixture.client.orm.public.RefreshToken.aggregate((aggregate) => ({
+      count: aggregate.count(),
+    })).then(({ count }) => count),
+  ).toBe(1);
+  expect(
+    await fixture.client.orm.public.WebSession.aggregate((aggregate) => ({
+      count: aggregate.count(),
+    })).then(({ count }) => count),
+  ).toBe(1);
+}
+
 describe.each(['browser', 'bff'] as const)(
   '%s verification across password change',
   (flow) => {
@@ -45,10 +58,9 @@ describe.each(['browser', 'bff'] as const)(
         await expect(
           verify(target.token.raw, BINDING, requiresPassword),
         ).resolves.toBeUndefined();
-        expect(await fixture.client.refreshToken.count()).toBe(1);
-        expect(await fixture.client.webSession.count()).toBe(1);
+        await expectOneRefreshTokenAndWebSession();
         const notice =
-          await fixture.client.emailDeliveryRequest.findFirstOrThrow();
+          await fixture.client.orm.public.EmailDeliveryRequest.firstOrThrow();
         expect(notice.kind).toBe('password_changed_notification');
         expect(notice.payloadCiphertext).not.toBeNull();
         if (notice.payloadCiphertext === null)
@@ -75,12 +87,16 @@ describe.each(['browser', 'bff'] as const)(
         );
         expect(result).toBeDefined();
         expect(
-          await fixture.client.refreshToken.count({
-            where: { revokedAt: null },
-          }),
+          await fixture.client.orm.public.RefreshToken.where({
+            revokedAt: null,
+          })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ).toBe(flow === 'browser' ? 2 : 1);
         expect(
-          await fixture.client.webSession.count({ where: { revokedAt: null } }),
+          await fixture.client.orm.public.WebSession.where({ revokedAt: null })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ).toBe(flow === 'bff' ? 2 : 1);
         await expect(
           verify(target.token.raw, BINDING, requiresPassword),
@@ -98,16 +114,14 @@ describe.each(['browser', 'bff'] as const)(
       ] as const)('preserves the control for %s', async (control) => {
         const target = await fixture.seed();
         if (control === 'claimed token') {
-          await fixture.client.emailVerificationToken.update({
-            where: { id: target.token.id },
-            data: { signedInAt: NOW },
-          });
+          await fixture.client.orm.public.EmailVerificationToken.where({
+            id: target.token.id,
+          }).updateFirst({ signedInAt: NOW });
         }
         if (control === 'expired token') {
-          await fixture.client.emailVerificationToken.update({
-            where: { id: target.token.id },
-            data: { expiresAt: CHANGED_AT },
-          });
+          await fixture.client.orm.public.EmailVerificationToken.where({
+            id: target.token.id,
+          }).updateFirst({ expiresAt: CHANGED_AT });
         }
         if (control === 'enabled MFA') {
           await fixture.pool.query(
@@ -140,8 +154,7 @@ describe.each(['browser', 'bff'] as const)(
               }
             : { status: 'fulfilled', value: undefined },
         );
-        expect(await fixture.client.refreshToken.count()).toBe(1);
-        expect(await fixture.client.webSession.count()).toBe(1);
+        await expectOneRefreshTokenAndWebSession();
       });
     });
   },
@@ -191,9 +204,9 @@ describe('verification that commits before password change', () => {
       await expect(
         fixture.verifyAccessToken(response.accessToken),
       ).resolves.toMatchObject({ userId: target.userId });
-      const token = await fixture.client.refreshToken.findUniqueOrThrow({
-        where: { tokenHash: fixture.refreshTokens.hash(response.refreshToken) },
-      });
+      const token = await fixture.client.orm.public.RefreshToken.where((f) =>
+        f.tokenHash.eq(fixture.refreshTokens.hash(response.refreshToken)),
+      ).firstOrThrow();
       await expect(
         new PostgresRefreshSessionRepository(fixture.client).rotateRefreshToken(
           {
@@ -227,10 +240,14 @@ describe('verification that commits before password change', () => {
       bff.exchangeWebSession({ token: response?.token }, '127.0.0.1'),
     ).rejects.toMatchObject({ code: 'AUTH_WEB_SESSION_INVALID' });
     expect(
-      await fixture.client.webSession.count({ where: { revokedAt: null } }),
+      await fixture.client.orm.public.WebSession.where({ revokedAt: null })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).toBe(0);
     expect(
-      await fixture.client.refreshToken.count({ where: { revokedAt: null } }),
+      await fixture.client.orm.public.RefreshToken.where({ revokedAt: null })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).toBe(1);
   });
 });

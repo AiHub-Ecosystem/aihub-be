@@ -23,10 +23,11 @@ export async function replayEndUserErasureStarted(
     record,
     apply,
     async (transaction) => {
-      const organization = await transaction.organization.findUnique({
-        where: { id: entry.organizationId },
-        select: { id: true },
-      });
+      const organization = await transaction.orm.public.Organization.where({
+        id: entry.organizationId,
+      })
+        .select('id')
+        .first();
       if (organization === null) return { outcome: 'absent' };
       const result = await startEndUserErasureInTransaction(
         transaction,

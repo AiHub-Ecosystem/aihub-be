@@ -13,6 +13,8 @@ import { AppModule } from '@/app.module';
 import {
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
+  executeRaw,
+  queryRawRows,
 } from '@/modules/persistence/persistence.module';
 import { ulid } from 'ulid';
 
@@ -52,20 +54,29 @@ class PgBouncerProbeController {
     prepared: boolean;
     timeouts: ConnectQueryTimeouts;
   }> {
-    return this.runtime.prisma.$transaction(async (transaction) => {
-      const rows = await transaction.$queryRaw<{ value: string }[]>`
-        SELECT ${value}::text AS value
-      `;
-      const statements = await transaction.$queryRaw<{ statement: string }[]>`
-        SELECT statement
-        FROM pg_prepared_statements
-        WHERE statement LIKE '%SELECT $1::text AS value%'
-      `;
-      const [timeouts] = await transaction.$queryRaw<ConnectQueryTimeouts[]>`
-        SELECT (EXTRACT(EPOCH FROM current_setting('statement_timeout')::interval) * 1000)::int AS statement,
-               (EXTRACT(EPOCH FROM current_setting('lock_timeout')::interval) * 1000)::int AS lock,
-               (EXTRACT(EPOCH FROM current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::int AS "idleTransaction"
-      `;
+    return this.runtime.prisma.transaction(async (transaction) => {
+      const rows = await queryRawRows<{ value: string }>(
+        transaction,
+        '\n        SELECT $1::text AS value\n      ',
+        [value],
+        { value: 'pg/text@1' },
+      );
+      const statements = await queryRawRows<{ statement: string }>(
+        transaction,
+        "\n        SELECT statement\n        FROM pg_prepared_statements\n        WHERE statement LIKE '%SELECT $1::text AS value%'\n      ",
+        [],
+        { statement: 'pg/text@1' },
+      );
+      const [timeouts] = await queryRawRows<ConnectQueryTimeouts>(
+        transaction,
+        "\n        SELECT (EXTRACT(EPOCH FROM current_setting('statement_timeout')::interval) * 1000)::int AS statement,\n               (EXTRACT(EPOCH FROM current_setting('lock_timeout')::interval) * 1000)::int AS lock,\n               (EXTRACT(EPOCH FROM current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::int AS \"idleTransaction\"\n      ",
+        [],
+        {
+          statement: 'pg/int4@1',
+          lock: 'pg/int4@1',
+          idleTransaction: 'pg/int4@1',
+        },
+      );
       return {
         value: rows[0]?.value ?? '',
         prepared: statements.length > 0,
@@ -76,22 +87,28 @@ class PgBouncerProbeController {
 
   @Post('write/:id')
   async write(@Param('id') id: string): Promise<{ saved: true }> {
-    await this.runtime.prisma.$executeRaw`
-      INSERT INTO aihub_pgbouncer_http_probe (id) VALUES (${id})
-    `;
+    await executeRaw(
+      this.runtime.prisma,
+      '\n      INSERT INTO aihub_pgbouncer_http_probe (id) VALUES ($1)\n    ',
+      [id],
+    );
     return { saved: true };
   }
 
   @Post('sleep-and-write/:id')
   async sleepAndWrite(@Param('id') id: string): Promise<{ saved: true }> {
-    return this.runtime.prisma.$transaction(async (transaction) => {
-      await transaction.$queryRaw`
-        SELECT true AS waited
-        FROM pg_sleep(${SLEEP_SECONDS}) /* real-timer-ok: hold a real PostgreSQL backend during the PgBouncer HTTP probe */ /* aihub_pgbouncer_http_probe */
-      `;
-      await transaction.$executeRaw`
-        INSERT INTO aihub_pgbouncer_http_probe (id) VALUES (${id})
-      `;
+    return this.runtime.prisma.transaction(async (transaction) => {
+      await queryRawRows<{ waited: boolean }>(
+        transaction,
+        'SELECT true AS waited FROM pg_sleep($1) /* real-timer-ok: hold a real PostgreSQL backend during the PgBouncer HTTP probe */ /* aihub_pgbouncer_http_probe */',
+        [SLEEP_SECONDS],
+        { waited: 'pg/bool@1' },
+      );
+      await executeRaw(
+        transaction,
+        '\n        INSERT INTO aihub_pgbouncer_http_probe (id) VALUES ($1)\n      ',
+        [id],
+      );
       return { saved: true };
     });
   }

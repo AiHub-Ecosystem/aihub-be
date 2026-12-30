@@ -20,7 +20,8 @@
 -- each role password to the -v value passed, so pass the current passwords.
 -- Re-run this script after any migration that adds a table or column the
 -- narrow logins (sandbox reader, email budget) need, and after adding a table
--- to either database so existing-object grants reach it.
+-- to either database so existing-object grants reach it. Re-run after Prisma
+-- db sign creates prisma.signatures, so runtime clients can verify the contract.
 
 -- Roles -----------------------------------------------------------------------
 
@@ -126,6 +127,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aihub_pro
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aihub_production_runtime;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO aihub_production_runtime;
+
+DO $$
+BEGIN
+  IF to_regclass('prisma.signatures') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE ON SCHEMA prisma TO aihub_production_runtime, aihub_sandbox_reader, aihub_email_budget';
+    EXECUTE 'GRANT SELECT ON TABLE prisma.signatures TO aihub_production_runtime, aihub_sandbox_reader, aihub_email_budget';
+  END IF;
+END
+$$;
 
 -- Append-only tables: INSERT/SELECT only for the runtime role (#393).
 DO $$
@@ -271,6 +281,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aihub_san
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aihub_sandbox_runtime;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO aihub_sandbox_runtime;
+
+DO $$
+BEGIN
+  IF to_regclass('prisma.signatures') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE ON SCHEMA prisma TO aihub_sandbox_runtime';
+    EXECUTE 'GRANT SELECT ON TABLE prisma.signatures TO aihub_sandbox_runtime';
+  END IF;
+END
+$$;
 
 DO $$
 BEGIN

@@ -1,6 +1,12 @@
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  executeRaw,
+  organizationTransaction,
+} from '@/modules/persistence/persistence.module';
+
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import type {
   SpeakingGradingJobAdmission,
@@ -18,12 +24,11 @@ import {
   selectKeyedJob,
 } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
 import { throwStoreUnavailable } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-store-errors';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 async function withOrganizationTransaction<T>(
   client: PrismaClient,
   organizationId: string,
-  callback: (transaction: Prisma.TransactionClient) => Promise<T>,
+  callback: (transaction: PrismaTransactionClient) => Promise<T>,
 ): Promise<T> {
   try {
     return await organizationTransaction(client, organizationId, callback);
@@ -127,18 +132,16 @@ export async function createSpeakingJobWithAdmission(
       input.job.organizationId,
       async (transaction): Promise<SpeakingGradingJobCreationOutcome> => {
         // Every new writer in an Environment shares this serialization point.
-        await transaction.$executeRawUnsafe(
-          SPEAKING_ADMISSION_LOCK_SQL,
+        await executeRaw(transaction, SPEAKING_ADMISSION_LOCK_SQL, [
           `speaking-grading-backlog:${input.job.environment}`,
-        );
+        ]);
         // Serialization point: one lock per Organization, not per month,
         // serializes the authoritative in-flight count with the job insert.
         // Reservations carry over a month boundary, so admissions on either
         // side of it must serialize here.
-        await transaction.$executeRawUnsafe(
-          SPEAKING_ADMISSION_LOCK_SQL,
+        await executeRaw(transaction, SPEAKING_ADMISSION_LOCK_SQL, [
           `speaking-grading-quota:${input.job.organizationId}`,
-        );
+        ]);
         if (input.job.idempotencyKey !== undefined) {
           const existing = requireMatchingKeyedJob(
             await selectKeyedJob(transaction, {

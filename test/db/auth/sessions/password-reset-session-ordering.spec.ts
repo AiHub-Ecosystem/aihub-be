@@ -252,14 +252,13 @@ describe('a password reset and a Refresh Token rotation', () => {
 
   it('queues a rotation behind a reset that holds the account instead of deadlocking', async () => {
     const { userId, resetHash, refresh } = await seedTarget();
-    // The reset takes its locks, then stops just before it revokes the Refresh
-    // Tokens, so a rotation can reach the account while the reset holds it.
+    // Stop at the token read, after the reset holds the account lock. Rotation
+    // must queue on that lock before it can lock the Refresh Token.
     const gated = pauseAtStatement(
       client,
       (statement) =>
-        statement.kind === 'model' &&
-        statement.model === 'refreshToken' &&
-        statement.action === 'updateMany',
+        statement.kind === 'raw' &&
+        statement.text.includes('FROM password_reset_tokens token'),
     );
 
     const resetting = reset(

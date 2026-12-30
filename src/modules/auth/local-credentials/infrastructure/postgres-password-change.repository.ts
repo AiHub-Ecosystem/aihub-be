@@ -43,6 +43,7 @@ export class PostgresPasswordChangeRepository
         transaction,
         LOCK_ACCOUNT_SQL,
         [input.userId],
+        { status: 'pg/text@1' },
       );
       if (accountRows[0]?.status !== 'active') return false;
 
@@ -50,6 +51,7 @@ export class PostgresPasswordChangeRepository
         transaction,
         LOCK_PASSWORD_IDENTITY_SQL,
         [input.userId],
+        { passwordHash: 'pg/text@1' },
       );
       const identity = identities[0];
       if (
@@ -59,29 +61,29 @@ export class PostgresPasswordChangeRepository
         return false;
       }
 
-      const updated = await transaction.authIdentity.updateMany({
-        where: {
-          userAccountId: input.userId,
-          provider: 'password',
-          passwordHash: input.expectedPasswordHash,
-        },
-        data: { passwordHash: input.passwordHash, updatedAt: input.now },
+      const updated = await transaction.orm.public.AuthIdentity.where({
+        userAccountId: input.userId,
+        provider: 'password',
+        passwordHash: input.expectedPasswordHash,
+      }).updateAndCount({
+        passwordHash: input.passwordHash,
+        updatedAt: input.now,
       });
-      if (updated.count === 0) return false;
-      await transaction.passwordResetToken.updateMany({
-        where: { userAccountId: input.userId, consumedAt: null },
-        data: { consumedAt: input.now },
-      });
-      await transaction.refreshToken.updateMany({
-        where: {
-          userAccountId: input.userId,
-          revokedAt: null,
-          ...(input.session.kind === 'refresh'
-            ? { familyId: { not: input.session.id } }
-            : {}),
-        },
-        data: { revokedAt: input.now },
-      });
+      if (updated === 0) return false;
+      await transaction.orm.public.PasswordResetToken.where({
+        userAccountId: input.userId,
+        consumedAt: null,
+      }).updateAndCount({ consumedAt: input.now });
+      await transaction.orm.public.RefreshToken.where({
+        userAccountId: input.userId,
+        revokedAt: null,
+      })
+        .with((query) =>
+          input.session.kind === 'refresh'
+            ? query.where((f) => f.familyId.neq(input.session.id))
+            : query,
+        )
+        .updateAndCount({ revokedAt: input.now });
       await revokeUserWebSessions(
         transaction,
         input.userId,

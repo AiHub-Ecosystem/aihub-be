@@ -1,16 +1,22 @@
 import {
+  AUTH_DATABASE_NOW_OVERRIDE,
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
-import { createPrismaClient } from '@/modules/persistence/persistence.module';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PostgresRawParameter,
+  type PostgresRawRow,
+  type PrismaClient,
+  type PrismaTransactionClient,
+  createPrismaClient,
+} from '@/modules/persistence/persistence.module';
 
 /** Query API a database-lane fixture adds to its Prisma client for assertions. */
 export interface PostgresAuthQueryClient {
   query(
     text: string,
-    values: readonly unknown[],
-  ): Promise<readonly Record<string, unknown>[]>;
+    values: readonly PostgresRawParameter[],
+  ): Promise<readonly PostgresRawRow[]>;
 }
 
 /**
@@ -24,29 +30,42 @@ export type PostgresAuthClient = PrismaClient &
     /** The callback's handle is the guarded Prisma transaction, plus `query`. */
     transaction<T>(
       callback: (
-        client: Prisma.TransactionClient & PostgresAuthQueryClient,
+        client: PrismaTransactionClient & PostgresAuthQueryClient,
       ) => Promise<T>,
     ): Promise<T>;
     close(): Promise<void>;
   };
 
+type PrismaQueryPlan = Parameters<PrismaClient['query']>[0];
+type PrismaQueryResult = ReturnType<PrismaClient['query']>;
+type PostgresAuthQuery = {
+  (
+    text: string,
+    values: readonly PostgresRawParameter[],
+  ): Promise<readonly PostgresRawRow[]>;
+  (plan: PrismaQueryPlan): PrismaQueryResult;
+};
+
+function queryFor(target: PrismaClient | PrismaTransactionClient) {
+  return ((
+    input: string | PrismaQueryPlan,
+    values: readonly PostgresRawParameter[],
+  ): Promise<readonly PostgresRawRow[]> | PrismaQueryResult => {
+    if (typeof input === 'string') return authQueryRows(target, input, values);
+    return target.query(input);
+  }) as PostgresAuthQuery;
+}
+
 function withQuery(
-  transaction: Prisma.TransactionClient,
-): Prisma.TransactionClient & PostgresAuthQueryClient {
+  transaction: PrismaTransactionClient,
+): PrismaTransactionClient & PostgresAuthQueryClient {
   return new Proxy(transaction, {
     get(target, property) {
-      if (property === 'query') {
-        return async (text: string, values: readonly unknown[]) =>
-          authQueryRows(target, text, values);
-      }
-      const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        const result: unknown = Reflect.apply(value, target, args);
-        return result;
-      };
+      if (property === 'query') return queryFor(target);
+      const value = target[property as keyof PrismaTransactionClient];
+      return typeof value === 'function' ? value.bind(target) : value;
     },
-  }) as Prisma.TransactionClient & PostgresAuthQueryClient;
+  }) as PrismaTransactionClient & PostgresAuthQueryClient;
 }
 
 function fixtureClient(
@@ -55,11 +74,11 @@ function fixtureClient(
   close: () => Promise<void>,
 ): PostgresAuthClient {
   const helpers = {
-    query: async (text: string, values: readonly unknown[]) =>
+    query: async (text: string, values: readonly PostgresRawParameter[]) =>
       authQueryRows(prisma, text, values),
     transaction: async <T>(
       callback: (
-        client: Prisma.TransactionClient & PostgresAuthQueryClient,
+        client: PrismaTransactionClient & PostgresAuthQueryClient,
       ) => Promise<T>,
     ) =>
       authTransaction(prisma, async (transaction) =>
@@ -72,14 +91,11 @@ function fixtureClient(
   return new Proxy(prisma, {
     get(target, property) {
       if (property in helpers) {
+        if (property === 'query') return queryFor(target);
         return helpers[property as keyof typeof helpers];
       }
-      const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        const result: unknown = Reflect.apply(value, target, args);
-        return result;
-      };
+      const value = target[property as keyof PrismaClient];
+      return typeof value === 'function' ? value.bind(target) : value;
     },
   }) as PostgresAuthClient;
 }
@@ -113,44 +129,31 @@ export function withAuthDatabaseClock(
   client: PostgresAuthClient,
   readNow: () => Date,
 ): PostgresAuthClient {
-  const wrap = (target: object): object =>
+  const wrap = <T extends object>(target: T): T =>
     new Proxy(target, {
       get(owner, property) {
-        const value: unknown = Reflect.get(owner, property, owner);
-        if (property === '$queryRawUnsafe' && typeof value === 'function') {
-          return (text: string, ...values: unknown[]) => {
-            if (
-              /^\s*SELECT\s+clock_timestamp\(\)\s+AS\s+now\s*$/iu.test(text)
-            ) {
-              return Promise.resolve([{ now: readNow() }]);
-            }
-            const result: unknown = Reflect.apply(value, owner, [
-              text,
-              ...values,
-            ]);
-            return result;
-          };
-        }
-        if (property === '$transaction' && typeof value === 'function') {
-          return (
-            callback: (transaction: Prisma.TransactionClient) => unknown,
-            options?: unknown,
-          ) => {
-            const result: unknown = Reflect.apply(value, owner, [
-              (transaction: Prisma.TransactionClient) =>
-                callback(wrap(transaction) as Prisma.TransactionClient),
+        const value = Reflect.get(owner, property, owner);
+        if (property === AUTH_DATABASE_NOW_OVERRIDE) return readNow;
+        if (property === 'transaction' && typeof value === 'function') {
+          const transaction = value.bind(owner) as PrismaClient['transaction'];
+          return async <TResult>(
+            callback: (
+              transaction: PrismaTransactionClient,
+            ) => Promise<TResult>,
+            options?: Parameters<PrismaClient['transaction']>[1],
+          ): Promise<TResult> =>
+            transaction(
+              async (transaction) => callback(wrap(transaction)),
               options,
-            ]);
-            return result;
-          };
+            );
         }
         if (typeof value !== 'function') return value;
-        return (...args: unknown[]) => {
-          const result: unknown = Reflect.apply(value, owner, args);
-          return result;
-        };
+        const method = owner[property as keyof T];
+        return typeof method === 'function'
+          ? (method.bind(owner) as T[keyof T])
+          : method;
       },
     });
 
-  return wrap(client) as PostgresAuthClient;
+  return wrap(client);
 }

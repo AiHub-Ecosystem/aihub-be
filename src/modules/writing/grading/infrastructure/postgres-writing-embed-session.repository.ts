@@ -1,8 +1,11 @@
+import {
+  type PrismaClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 import type {
   WritingEmbedSession,
   WritingEmbedSessionRepositoryPort,
 } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
-import type { PrismaClient } from '@prisma-client/client';
 
 export class PostgresWritingEmbedSessionRepository
   implements WritingEmbedSessionRepositoryPort
@@ -10,25 +13,23 @@ export class PostgresWritingEmbedSessionRepository
   constructor(private readonly client: PrismaClient) {}
 
   async insert(session: WritingEmbedSession): Promise<void> {
-    await this.client.writingEmbedSession.create({
-      data: {
-        tokenHash: session.tokenHash,
-        apiKeyHash: session.apiKeyHash,
-        environment: session.environment,
-        organizationId: session.organizationId,
-        endUserId: session.endUserId,
-        exerciseId: session.exerciseId,
-        embedId: session.embedId,
-        parentOrigin: session.parentOrigin,
-        expiresAt: session.expiresAt,
-      },
+    await this.client.orm.public.WritingEmbedSession.create({
+      tokenHash: session.tokenHash,
+      apiKeyHash: session.apiKeyHash,
+      environment: session.environment,
+      organizationId: session.organizationId,
+      endUserId: session.endUserId,
+      exerciseId: session.exerciseId,
+      embedId: session.embedId,
+      parentOrigin: session.parentOrigin,
+      expiresAt: session.expiresAt,
     });
   }
 
   async find(tokenHash: string): Promise<WritingEmbedSession | undefined> {
-    const row = await this.client.writingEmbedSession.findUnique({
-      where: { tokenHash },
-    });
+    const row = await this.client.orm.public.WritingEmbedSession.where({
+      tokenHash,
+    }).first();
     return row === null
       ? undefined
       : {
@@ -45,10 +46,11 @@ export class PostgresWritingEmbedSessionRepository
   }
 
   async deleteExpired(cutoff: Date, limit: number): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<{ token_hash: string }[]>(
+    const rows = await queryRawRows<{ token_hash: string }>(
+      this.client,
       `WITH expired AS (SELECT token_hash FROM writing_embed_sessions WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED) DELETE FROM writing_embed_sessions s USING expired e WHERE s.token_hash = e.token_hash RETURNING s.token_hash`,
-      cutoff,
-      limit,
+      [cutoff, limit],
+      { token_hash: 'pg/text@1' },
     );
     return rows.length;
   }

@@ -200,16 +200,32 @@ export class PostgresOrganizationAuditReadRepository
         this.client,
         input.organizationId,
         async (transaction) =>
-          identityRows(transaction, LIST_AUDIT_EVENTS_SQL, [
-            input.organizationId,
-            after?.occurredAt ?? null,
-            after?.id ?? null,
-            filter.actions === undefined ? null : [...filter.actions],
-            filter.outcome ?? null,
-            filter.from ?? null,
-            filter.to ?? null,
-            input.limit,
-          ]),
+          identityRows(
+            transaction,
+            LIST_AUDIT_EVENTS_SQL,
+            [
+              input.organizationId,
+              after?.occurredAt ?? null,
+              after?.id ?? null,
+              filter.actions === undefined ? null : [...filter.actions],
+              filter.outcome ?? null,
+              filter.from ?? null,
+              filter.to ?? null,
+              input.limit,
+            ],
+            {
+              id: 'pg/text@1',
+              action: 'pg/text@1',
+              outcome: 'pg/text@1',
+              actor_source: 'pg/text@1',
+              target_type: 'pg/text@1',
+              target_label: 'pg/text@1',
+              detail: 'pg/jsonb@1',
+              actor_username: 'pg/text@1',
+              request_id: 'pg/text@1',
+              occurred_at: 'pg/timestamptz-date@1',
+            },
+          ),
       );
     } catch (error) {
       throw identityStoreUnavailable(error);

@@ -6,7 +6,10 @@ import type {
   RevokeOperatorApiKeyInput,
   RevokeOperatorApiKeyResult,
 } from '@/modules/identity/api-keys/application/operator-api-key.port';
-import type { Prisma } from '@prisma-client/client';
+import {
+  type PrismaTransactionClient,
+  recordSecurityJournalEntry,
+} from '@/modules/persistence/persistence.module';
 
 import { isRecord } from '@/common/is-record';
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
@@ -25,12 +28,11 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
-import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 // Creation keeps the operator CLI's own rule: the Organization must be active.
 // Entitlements and the active-key cap are the Bearer path's, not this one's.
 const LOCK_ACTIVE_ORGANIZATION_SQL = `
-  SELECT 1
+  SELECT 1 AS id
   FROM organizations
   WHERE id = $1
     AND status = 'active'
@@ -59,7 +61,7 @@ export type OperatorApiKeyRevocationOutcome =
   | { readonly kind: 'revoked'; readonly keyHash: string };
 
 export async function revokeOperatorApiKeyInTransaction(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   input: {
     readonly apiKeyId: string;
     readonly expectedOrganizationId?: string;
@@ -73,9 +75,18 @@ export async function revokeOperatorApiKeyInTransaction(
   },
 ): Promise<OperatorApiKeyRevocationOutcome> {
   // Locked on the key alone: an operator revokes by key id, including after Organization suspension.
-  const keyRows = await identityRows(transaction, LOCK_API_KEY_SQL, [
-    input.apiKeyId,
-  ]);
+  const keyRows = await identityRows(
+    transaction,
+    LOCK_API_KEY_SQL,
+    [input.apiKeyId],
+    {
+      organization_id: 'pg/text@1',
+      hash_hex: 'pg/text@1',
+      name: 'pg/text@1',
+      key_prefix: 'pg/text@1',
+      status: 'pg/text@1',
+    },
+  );
   const row = keyRows[0];
   if (!isRecord(row)) return { kind: 'key_not_found' };
   const organizationId = stringValue(row, 'organization_id');
@@ -100,10 +111,10 @@ export async function revokeOperatorApiKeyInTransaction(
   if (row['status'] !== 'active') return { kind: 'unchanged', keyHash };
 
   // Only an active key changes, so a repeat keeps the moment the credential actually stopped working.
-  await transaction.apiKey.updateMany({
-    where: { id: input.apiKeyId, status: 'active' },
-    data: { status: 'revoked', revokedAt: input.occurredAt },
-  });
+  await transaction.orm.public.ApiKey.where({
+    id: input.apiKeyId,
+    status: 'active',
+  }).updateAndCount({ status: 'revoked', revokedAt: input.occurredAt });
   await recordOrganizationAuditEvent(
     transaction,
     auditStamp(
@@ -161,22 +172,21 @@ export class PostgresOperatorApiKeyRepository implements OperatorApiKeyPort {
           transaction,
           LOCK_ACTIVE_ORGANIZATION_SQL,
           [input.organizationId],
+          { id: 'pg/int4@1' },
         );
         if (organizationRows.length !== 1) {
           return { kind: 'organization_unavailable' as const };
         }
 
-        await transaction.apiKey.create({
-          data: {
-            id: input.apiKeyId,
-            organizationId: input.organizationId,
-            keyHash: Buffer.from(input.keyHash, 'hex'),
-            keyPrefix: input.keyPrefix,
-            name: input.name,
-            scopes: [...input.scopes],
-            allowedEnvironments: [...input.allowedEnvironments],
-            internal: input.internal === true,
-          },
+        await transaction.orm.public.ApiKey.create({
+          id: input.apiKeyId,
+          organizationId: input.organizationId,
+          keyHash: Buffer.from(input.keyHash, 'hex'),
+          keyPrefix: input.keyPrefix,
+          name: input.name,
+          scopes: [...input.scopes],
+          allowedEnvironments: [...input.allowedEnvironments],
+          internal: input.internal === true,
         });
         await recordOrganizationAuditEvent(
           transaction,

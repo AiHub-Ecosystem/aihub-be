@@ -3,6 +3,7 @@ import { ulid } from 'ulid';
 
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { createPrismaClient } from '@/modules/persistence/infrastructure/prisma-client';
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import { createTestPool, testDatabaseUrl, waitForBlockedBy } from '../database';
 
@@ -36,7 +37,12 @@ describe('PostgreSQL request timeouts', () => {
          VALUES ($1, 'Lock timeout fixture', ARRAY['writing'], 60, 5, 100, true)`,
         [organizationId],
       );
-      await holder.prisma.$queryRaw`SELECT 1`;
+      await queryRawRows<{ ready: number }>(
+        holder.prisma,
+        'SELECT 1 AS ready',
+        [],
+        { ready: 'pg/int4@1' },
+      );
       const prismaPool = holder.pool;
       const expectedTotal = prismaPool.totalCount;
       expect(expectedTotal).toBeGreaterThan(0);
@@ -55,12 +61,11 @@ describe('PostgreSQL request timeouts', () => {
 
       const startedAt = Date.now();
       const transaction = holder.prisma
-        .$transaction(
+        .transaction(
           (tx) =>
-            tx.organization.update({
-              where: { id: organizationId },
-              data: { name: 'Blocked update' },
-            }),
+            tx.orm.public.Organization.where({
+              id: organizationId,
+            }).updateFirst({ name: 'Blocked update' }),
           CONTROL_PLANE_TRANSACTION_OPTIONS,
         )
         .then(

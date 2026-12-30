@@ -27,17 +27,15 @@ export class PostgresOrganizationCreateRepository
         this.client,
         input.id,
         async (transaction) => {
-          await transaction.organization.create({
-            data: {
-              id: input.id,
-              name: input.name,
-              status: 'active',
-              entitlements: [...input.entitlements],
-              rateLimitRpm: input.rateLimitRpm,
-              maxConcurrent: input.maxConcurrent,
-              monthlyRequestQuota: input.monthlyRequestQuota,
-              hardStopOnQuota: input.hardStopOnQuota,
-            },
+          await transaction.orm.public.Organization.create({
+            id: input.id,
+            name: input.name,
+            status: 'active',
+            entitlements: [...input.entitlements],
+            rateLimitRpm: input.rateLimitRpm,
+            maxConcurrent: input.maxConcurrent,
+            monthlyRequestQuota: input.monthlyRequestQuota,
+            hardStopOnQuota: input.hardStopOnQuota,
           });
           return { kind: 'created', id: input.id };
         },

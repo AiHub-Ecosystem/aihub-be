@@ -44,6 +44,25 @@ import {
   readVerificationToken,
 } from './postgres-verification-token-support';
 
+const ACCOUNT_CODECS = {
+  id: 'pg/text@1',
+  status: 'pg/text@1',
+} as const;
+const TOKEN_CODECS = {
+  id: 'pg/text@1',
+  expires_at: 'pg/timestamptz-date@1',
+  consumed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  consumed_reason: { codecId: 'pg/text@1', nullable: true },
+  browser_binding_hash: { codecId: 'pg/text@1', nullable: true },
+  signed_in_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  requires_password: 'pg/bool@1',
+} as const;
+const CREDENTIAL_CODECS = {
+  user_account_id: 'pg/text@1',
+  requires_password: 'pg/bool@1',
+  password_hash: 'pg/text@1',
+} as const;
+
 /**
  * One Verification Token: rotation on resend, and consumption, whose outcome
  * carries the Verification Sign-in decision and its session.
@@ -79,20 +98,21 @@ export class PostgresVerificationTokenRepository
           return undefined;
         }
 
-        await transaction.emailVerificationToken.updateMany({
-          where: { userAccountId: row.id, consumedAt: null },
-          data: { consumedAt: input.now, consumedReason: 'superseded' },
+        await transaction.orm.public.EmailVerificationToken.where({
+          userAccountId: row.id,
+          consumedAt: null,
+        }).updateAndCount({
+          consumedAt: input.now,
+          consumedReason: 'superseded',
         });
-        await transaction.emailVerificationToken.create({
-          data: {
-            id: input.tokenId,
-            userAccountId: row.id,
-            tokenHash: input.tokenHash,
-            expiresAt: input.tokenExpiresAt,
-            createdAt: input.now,
-            browserBindingHash: input.browserBindingHash ?? null,
-            requiresPassword: input.requiresPassword,
-          },
+        await transaction.orm.public.EmailVerificationToken.create({
+          id: input.tokenId,
+          userAccountId: row.id,
+          tokenHash: input.tokenHash,
+          expiresAt: input.tokenExpiresAt,
+          createdAt: input.now,
+          browserBindingHash: input.browserBindingHash ?? null,
+          requiresPassword: input.requiresPassword,
         });
         await insertEmailDelivery(
           transaction,
@@ -147,6 +167,7 @@ export class PostgresVerificationTokenRepository
         FOR UPDATE OF account
       `,
       [input.tokenHash],
+      ACCOUNT_CODECS,
     );
     const account = readVerificationAccount(accountRows[0]);
     if (account === undefined) return undefined;
@@ -161,6 +182,7 @@ export class PostgresVerificationTokenRepository
         FOR UPDATE
       `,
       [account.id, input.tokenHash],
+      TOKEN_CODECS,
     );
     const admittedAt = await authDatabaseNow(transaction);
     const token = readVerificationToken(tokenRows[0], admittedAt);
@@ -251,19 +273,21 @@ export class PostgresVerificationTokenRepository
     tokenId: string,
     now: Date,
   ): Promise<boolean> {
-    const consumed = await transaction.emailVerificationToken.updateMany({
-      where: { id: tokenId, consumedAt: null },
-      data: { consumedAt: now, consumedReason: 'verified' },
-    });
-    if (consumed.count === 0) return false;
+    const consumed = await transaction.orm.public.EmailVerificationToken.where({
+      id: tokenId,
+      consumedAt: null,
+    }).updateAndCount({ consumedAt: now, consumedReason: 'verified' });
+    if (consumed === 0) return false;
 
-    const activated = await transaction.userAccount.updateMany({
-      where: { id: accountId, status: 'pending_verification' },
-      // The proof lands with the activation, so no later status change can
-      // leave an account active without it (ADR-0272, #2216).
-      data: { status: 'active', emailVerifiedAt: now, updatedAt: now },
+    const activated = await transaction.orm.public.UserAccount.where({
+      id: accountId,
+      status: 'pending_verification',
+    }).updateAndCount({
+      status: 'active',
+      emailVerifiedAt: now,
+      updatedAt: now,
     });
-    return activated.count > 0;
+    return activated > 0;
   }
 
   private async claimVerificationSignIn(
@@ -284,15 +308,12 @@ export class PostgresVerificationTokenRepository
     if (admission === undefined) return VERIFIED;
 
     // The conditional update keeps concurrent requests from claiming twice.
-    const claimed = await transaction.emailVerificationToken.updateMany({
-      where: {
-        id: tokenId,
-        signedInAt: null,
-        consumedReason: 'verified',
-      },
-      data: { signedInAt: admittedAt },
-    });
-    if (claimed.count === 0) return VERIFIED;
+    const claimed = await transaction.orm.public.EmailVerificationToken.where({
+      id: tokenId,
+      signedInAt: null,
+      consumedReason: 'verified',
+    }).updateAndCount({ signedInAt: admittedAt });
+    if (claimed === 0) return VERIFIED;
 
     if (input.signInSession.kind === 'refresh') {
       await insertRefreshSession(
@@ -339,6 +360,7 @@ export class PostgresVerificationTokenRepository
           AND account.status = 'pending_verification'
       `,
       [input.tokenHash, input.now],
+      CREDENTIAL_CODECS,
     );
     const row = rows[0];
     if (
@@ -374,6 +396,7 @@ export class PostgresVerificationTokenRepository
         RETURNING id
       `,
       [input.tokenHash, input.now, input.limit],
+      { id: 'pg/text@1' },
     );
   }
 
@@ -391,6 +414,7 @@ export class PostgresVerificationTokenRepository
         WHERE user_account_id = $1 AND provider = 'password'
       `,
       [accountId],
+      { password_hash: 'pg/text@1' },
     );
     return rows[0]?.['password_hash'] === verifiedPasswordHash;
   }

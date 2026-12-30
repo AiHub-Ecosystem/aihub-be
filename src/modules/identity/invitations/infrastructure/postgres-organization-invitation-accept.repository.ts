@@ -148,10 +148,12 @@ export class PostgresOrganizationInvitationAcceptRepository
 
     try {
       return await identityTransaction(this.client, async (transaction) => {
-        const foundRows = await identityRows(transaction, FIND_INVITATION_SQL, [
-          input.tokenHash,
-          input.now,
-        ]);
+        const foundRows = await identityRows(
+          transaction,
+          FIND_INVITATION_SQL,
+          [input.tokenHash, input.now],
+          { id: 'pg/text@1', organization_id: 'pg/text@1' },
+        );
         const found = foundRows[0];
         if (!isRecord(found)) {
           return { kind: 'token_invalid' };
@@ -166,11 +168,13 @@ export class PostgresOrganizationInvitationAcceptRepository
           transaction,
           ACCEPTING_ACCOUNT_SQL,
           [input.userId],
+          { canonical_email: { codecId: 'pg/text@1', nullable: true } },
         );
         const organizationRows = await identityRows(
           transaction,
           LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL,
           [foundOrganizationId],
+          { id: 'pg/text@1', status: 'pg/text@1' },
         );
         const organizationRow = organizationRows[0];
         if (!isRecord(organizationRow)) {
@@ -188,6 +192,16 @@ export class PostgresOrganizationInvitationAcceptRepository
           transaction,
           LOCK_INVITATION_SQL,
           [foundId],
+          {
+            id: 'pg/text@1',
+            organization_id: 'pg/text@1',
+            email: 'pg/text@1',
+            role: 'pg/text@1',
+            invited_by: 'pg/text@1',
+            token_hash: 'pg/text@1',
+            consumed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+            expires_at: 'pg/timestamptz-date@1',
+          },
         );
         const invitation = invitationRows[0];
         if (!isRecord(invitation)) {
@@ -255,6 +269,7 @@ export class PostgresOrganizationInvitationAcceptRepository
           transaction,
           SHARE_MEMBERSHIP_AUTHORITY_SQL,
           [organizationId, inviterId],
+          { role: 'pg/text@1', membership_status: 'pg/text@1' },
         );
         const inviter = membershipAuthority(inviterRows[0]);
         if (
@@ -271,6 +286,7 @@ export class PostgresOrganizationInvitationAcceptRepository
           transaction,
           LOCK_EXISTING_MEMBERSHIP_SQL,
           [organizationId, input.userId],
+          { status: 'pg/text@1' },
         );
         const existing = existingRows[0];
         const reactivating =
@@ -280,6 +296,7 @@ export class PostgresOrganizationInvitationAcceptRepository
           transaction,
           UPSERT_MEMBERSHIP_SQL,
           [organizationId, input.userId, invitedRole, input.now],
+          { role: 'pg/text@1' },
         );
         const membershipRow = membershipRows[0];
         const grantedRole = isRecord(membershipRow)
@@ -289,10 +306,10 @@ export class PostgresOrganizationInvitationAcceptRepository
           throw invalidIdentityData();
         }
 
-        await transaction.organizationInvitation.updateMany({
-          where: { tokenHash: input.tokenHash, consumedAt: null },
-          data: { consumedAt: input.now },
-        });
+        await transaction.orm.public.OrganizationInvitation.where({
+          tokenHash: input.tokenHash,
+          consumedAt: null,
+        }).updateAndCount({ consumedAt: input.now });
 
         // The granted role, not the invited one: an already-active membership
         // keeps the authority it has, and the trail must say what was granted.

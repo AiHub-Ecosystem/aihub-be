@@ -3,10 +3,15 @@ import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-re
 import { isTotpStepAccepted } from '@/modules/auth/mfa/public/mfa-policy';
 import {
   type AuthSqlClient,
+  type AuthTransactionClient,
   authDatabaseNow,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
+import { and, or } from '@prisma/orm-postgres/orm-client';
+
+const ACCOUNT_STATUS_CODECS = { status: 'pg/text@1' } as const;
+const FACTOR_ID_CODECS = { factor_id: 'pg/text@1' } as const;
 
 declare const admitted: unique symbol;
 
@@ -54,7 +59,7 @@ export function assertAdmitted(
  * account with no factor is admitted.
  */
 export async function authorizeMfaSession(
-  transaction: AuthSqlClient,
+  transaction: AuthTransactionClient,
   userId: string,
   proof: MfaSessionProof | undefined,
   now: Date,
@@ -64,14 +69,17 @@ export async function authorizeMfaSession(
     transaction,
     'SELECT status FROM user_accounts WHERE id = $1 FOR SHARE',
     [userId],
+    ACCOUNT_STATUS_CODECS,
   );
   if (accounts[0]?.['status'] !== 'active') return undefined;
   if (expectedPasswordHash !== undefined) {
     // Check the password snapshot under the account lock before spending MFA proof.
-    const identity = await transaction.authIdentity.findFirst({
-      where: { userAccountId: userId, provider: 'password' },
-      select: { passwordHash: true },
-    });
+    const identity = await transaction.orm.public.AuthIdentity.where({
+      userAccountId: userId,
+      provider: 'password',
+    })
+      .select('passwordHash')
+      .first();
     if (identity?.passwordHash !== expectedPasswordHash) return undefined;
   }
   if (proof?.kind === 'totp') {
@@ -90,21 +98,19 @@ export async function authorizeMfaSession(
     `SELECT factor_id FROM user_mfa_factors
      WHERE user_account_id = $1 AND status = 'enabled' FOR SHARE`,
     [userId],
+    FACTOR_ID_CODECS,
   );
   const factorId = factors[0]?.['factor_id'];
   if (factorId === undefined) {
     return proof === undefined ? admit(userId) : undefined;
   }
   if (typeof factorId !== 'string' || proof === undefined) return undefined;
-  const consumed = await transaction.userMfaRecoveryCode.updateMany({
-    where: {
-      userAccountId: userId,
-      codeHash: proof.codeHash,
-      consumedAt: null,
-    },
-    data: { consumedAt: now },
-  });
-  if (consumed.count === 0) return undefined;
+  const consumed = await transaction.orm.public.UserMfaRecoveryCode.where({
+    userAccountId: userId,
+    codeHash: proof.codeHash,
+    consumedAt: null,
+  }).updateAndCount({ consumedAt: now });
+  if (consumed === 0) return undefined;
   await recordSecurityJournalEntry(transaction, {
     act: 'mfa.recovery_code_consumed',
     userAccountId: userId,
@@ -125,20 +131,20 @@ export async function claimTotpStep(
      WHERE factor_id = $1 AND user_account_id = $2 AND status = 'enabled'
      FOR UPDATE`,
     [factorId, userId],
+    FACTOR_ID_CODECS,
   );
   if (factors.length === 0) return false;
   if (!isTotpStepAccepted(step, await authDatabaseNow(transaction))) {
     return false;
   }
   const counter = BigInt(step);
-  const claimed = await transaction.userMfaFactor.updateMany({
-    where: {
-      factorId,
-      userAccountId: userId,
-      status: 'enabled',
-      OR: [{ lastTotpStep: null }, { lastTotpStep: { lt: counter } }],
-    },
-    data: { lastTotpStep: counter },
-  });
-  return claimed.count === 1;
+  const claimed = await transaction.orm.public.UserMfaFactor.where((f) =>
+    and(
+      f.factorId.eq(factorId),
+      f.userAccountId.eq(userId),
+      f.status.eq('enabled'),
+      or(f.lastTotpStep.eq(null), f.lastTotpStep.lt(counter)),
+    ),
+  ).updateAndCount({ lastTotpStep: counter });
+  return claimed === 1;
 }

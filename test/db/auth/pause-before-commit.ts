@@ -1,17 +1,32 @@
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 import type { Pool } from 'pg';
 
 // oxlint-disable typescript/promise-function-async -- transaction wrappers
-// return $transaction's promise unchanged; ordering specs race its commit.
+// return transaction's promise unchanged; ordering specs race its commit.
 
-import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
+import {
+  type StatementProbe,
+  interceptStatements,
+} from '@/modules/persistence/testing/query-fake-client';
 import { waitForBlockedBy } from '../shared/database';
 import type { PostgresAuthClient } from './postgres-auth.client';
 
+function forwardClientProperty(
+  target: PostgresAuthClient,
+  property: keyof PostgresAuthClient,
+): PostgresAuthClient[keyof PostgresAuthClient] {
+  const value = target[property];
+  return typeof value === 'function' ? value.bind(target) : value;
+}
+
 /**
- * The real client with `$transaction` held open after its callback, so a
+ * The real client with `transaction` held open after its callback, so a
  * spec decides when the lock the repository took is released.
  */
+
 export function pauseBeforeCommit(client: PostgresAuthClient): {
   readonly client: PostgresAuthClient;
   readonly locked: Promise<number>;
@@ -29,23 +44,25 @@ export function pauseBeforeCommit(client: PostgresAuthClient): {
     locked,
     release,
     // Holds the transaction open after its callback: the real client, with
-    // `$transaction` replaced, so whatever statements the repository issues
+    // `transaction` replaced, so whatever statements the repository issues
     // inside it are the engine's and the lock outlives the callback.
     client: new Proxy(client, {
       get(target, property) {
-        if (property !== '$transaction') {
-          const value: unknown = Reflect.get(target, property, target);
-          if (typeof value !== 'function') return value;
-          return (...args: unknown[]) => {
-            const result: unknown = Reflect.apply(value, target, args);
-            return result;
-          };
-        }
-        return (callback: (transaction: unknown) => Promise<unknown>) =>
-          target.$transaction(async (transaction) => {
+        if (property !== 'transaction')
+          return forwardClientProperty(
+            target,
+            property as keyof PostgresAuthClient,
+          );
+        return <T>(
+          callback: (transaction: PrismaTransactionClient) => Promise<T>,
+        ) =>
+          target.transaction(async (transaction) => {
             const result = await callback(transaction);
-            const rows = await transaction.$queryRawUnsafe<{ pid: number }[]>(
+            const rows = await queryRawRows<{ pid: number }>(
+              transaction,
               'SELECT pg_backend_pid() AS pid',
+              [],
+              { pid: 'pg/int4@1' },
             );
             const pid = rows[0]?.pid;
             if (typeof pid !== 'number')
@@ -97,11 +114,7 @@ export async function racePausedFirst<First, Second>(
  */
 export function pauseAtStatement(
   client: PostgresAuthClient,
-  stopAt: Parameters<typeof interceptStatements>[1] extends (
-    statement: infer Statement,
-  ) => unknown
-    ? (statement: Statement) => boolean
-    : never,
+  stopAt: (statement: StatementProbe) => boolean,
 ): {
   readonly client: PostgresAuthClient;
   readonly reached: Promise<void>;
@@ -123,30 +136,29 @@ export function pauseAtStatement(
     pid: () => backendPid,
     client: new Proxy(client, {
       get(target, property) {
-        if (property !== '$transaction') {
-          const value: unknown = Reflect.get(target, property, target);
-          if (typeof value !== 'function') return value;
-          return (...args: unknown[]) => {
-            const result: unknown = Reflect.apply(value, target, args);
-            return result;
-          };
-        }
-        return (callback: (transaction: PrismaClient) => Promise<unknown>) =>
-          target.$transaction(async (transaction) => {
-            const rows = await transaction.$queryRawUnsafe<{ pid: number }[]>(
+        if (property !== 'transaction')
+          return forwardClientProperty(
+            target,
+            property as keyof PostgresAuthClient,
+          );
+        return <T>(
+          callback: (transaction: PrismaTransactionClient) => Promise<T>,
+        ) =>
+          target.transaction(async (transaction) => {
+            const rows = await queryRawRows<{ pid: number }>(
+              transaction,
               'SELECT pg_backend_pid() AS pid',
+              [],
+              { pid: 'pg/int4@1' },
             );
             backendPid = rows[0]?.pid ?? 0;
             return callback(
-              interceptStatements(
-                transaction as unknown as PrismaClient,
-                async (statement) => {
-                  if (stopAt(statement)) {
-                    reach();
-                    await resumed;
-                  }
-                },
-              ),
+              interceptStatements(transaction, async (statement) => {
+                if (stopAt(statement)) {
+                  reach();
+                  await resumed;
+                }
+              }),
             );
           });
       },

@@ -22,6 +22,7 @@ import {
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
+import { and } from '@prisma/orm-postgres/orm-client';
 import { ulid } from 'ulid';
 
 /*
@@ -48,6 +49,13 @@ const LOCK_USER_ACCOUNT_SQL = `
   WHERE id = $1 OR username = $1
   FOR UPDATE
 `;
+const ACTIVE_ACTOR_CODECS = { id: 'pg/text@1' } as const;
+const LOCKED_USER_ACCOUNT_CODECS = {
+  id: 'pg/text@1',
+  username: 'pg/text@1',
+  status: 'pg/text@1',
+  email_verified_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+} as const;
 
 export function accountStatus(value: string): LocalAccountStatus {
   if (!isAccountStatus(value)) {
@@ -74,6 +82,7 @@ export async function findActiveActorId(
     transaction,
     FIND_ACTIVE_ACTOR_SQL,
     [username],
+    ACTIVE_ACTOR_CODECS,
   );
   return actorRows[0]?.id;
 }
@@ -110,7 +119,12 @@ export async function lockActorAndTarget(
       username: string;
       status: string;
       email_verified_at: Date | null;
-    }>(transaction, LOCK_USER_ACCOUNT_SQL, [input.user])
+    }>(
+      transaction,
+      LOCK_USER_ACCOUNT_SQL,
+      [input.user],
+      LOCKED_USER_ACCOUNT_CODECS,
+    )
   )[0];
   if (row === undefined) return { kind: 'user_not_found' };
   return {
@@ -185,19 +199,17 @@ export async function recordStatusAudit(
 ): Promise<void> {
   const auditId = `uasa_${ulid()}`;
   const transition = 'fromStatus' in input ? input : undefined;
-  await transaction.userAccountStatusAudit.create({
-    data: {
-      id: auditId,
-      userAccountId: input.userAccountId,
-      actorUserAccountId: input.actorUserAccountId,
-      actorSource: input.actorSource ?? 'self_declared_operator',
-      action: input.action,
-      reason: transition?.reason ?? null,
-      fromStatus: transition?.fromStatus ?? null,
-      toStatus: transition?.toStatus ?? null,
-      requestId: input.requestId,
-      occurredAt: input.occurredAt,
-    },
+  await transaction.orm.public.UserAccountStatusAudit.create({
+    id: auditId,
+    userAccountId: input.userAccountId,
+    actorUserAccountId: input.actorUserAccountId,
+    actorSource: input.actorSource ?? 'self_declared_operator',
+    action: input.action,
+    reason: transition?.reason ?? null,
+    fromStatus: transition?.fromStatus ?? null,
+    toStatus: transition?.toStatus ?? null,
+    requestId: input.requestId,
+    occurredAt: input.occurredAt,
   });
 }
 
@@ -207,16 +219,16 @@ export async function cancelVerificationSignIn(
   userAccountId: string,
   at: Date,
 ): Promise<number> {
-  const result = await transaction.emailVerificationToken.updateMany({
-    where: {
-      userAccountId,
-      consumedReason: 'verified',
-      browserBindingHash: { not: null },
-      signedInAt: null,
-    },
-    data: { signedInAt: at },
-  });
-  return result.count;
+  const result = await transaction.orm.public.EmailVerificationToken.where(
+    (f) =>
+      and(
+        f.userAccountId.eq(userAccountId),
+        f.consumedReason.eq('verified'),
+        f.browserBindingHash.neq(null),
+        f.signedInAt.eq(null),
+      ),
+  ).updateAndCount({ signedInAt: at });
+  return result;
 }
 
 /** Ends every session and open credential of one account (ADR-0158). */
@@ -225,33 +237,34 @@ export async function revokeAccountSessions(
   userAccountId: string,
   at: Date,
 ): Promise<RevokedSessionsCount> {
-  const refreshResult = await transaction.refreshToken.updateMany({
-    where: { userAccountId, revokedAt: null },
-    data: { revokedAt: at },
-  });
-  const webSessionResult = await transaction.webSession.updateMany({
-    where: { userAccountId, revokedAt: null },
-    data: { revokedAt: at },
-  });
+  const refreshResult = await transaction.orm.public.RefreshToken.where({
+    userAccountId,
+    revokedAt: null,
+  }).updateAndCount({ revokedAt: at });
+  const webSessionResult = await transaction.orm.public.WebSession.where({
+    userAccountId,
+    revokedAt: null,
+  }).updateAndCount({ revokedAt: at });
   const verificationResult =
-    await transaction.emailVerificationToken.updateMany({
-      where: { userAccountId, consumedAt: null },
-      data: { consumedAt: at, consumedReason: 'superseded' },
-    });
-  const passwordResetResult = await transaction.passwordResetToken.updateMany({
-    where: { userAccountId, consumedAt: null },
-    data: { consumedAt: at },
-  });
+    await transaction.orm.public.EmailVerificationToken.where({
+      userAccountId,
+      consumedAt: null,
+    }).updateAndCount({ consumedAt: at, consumedReason: 'superseded' });
+  const passwordResetResult =
+    await transaction.orm.public.PasswordResetToken.where({
+      userAccountId,
+      consumedAt: null,
+    }).updateAndCount({ consumedAt: at });
   const verificationSignIns = await cancelVerificationSignIn(
     transaction,
     userAccountId,
     at,
   );
   return {
-    refreshTokens: refreshResult.count,
-    webSessions: webSessionResult.count,
-    verificationTokens: verificationResult.count,
-    passwordResetTokens: passwordResetResult.count,
+    refreshTokens: refreshResult,
+    webSessions: webSessionResult,
+    verificationTokens: verificationResult,
+    passwordResetTokens: passwordResetResult,
     verificationSignIns,
   };
 }
@@ -276,10 +289,9 @@ export async function disableUserAccountInTransaction(
     };
   }
 
-  await transaction.userAccount.update({
-    where: { id: input.userId },
-    data: { status: 'disabled', updatedAt: input.occurredAt },
-  });
+  await transaction.orm.public.UserAccount.where({
+    id: input.userId,
+  }).updateFirst({ status: 'disabled', updatedAt: input.occurredAt });
   const revokedSessions = await revokeAccountSessions(
     transaction,
     input.userId,

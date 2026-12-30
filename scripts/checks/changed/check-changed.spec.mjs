@@ -1526,11 +1526,11 @@ await test('all gates in bun run verify have commands and a tested path mapping'
     ...packageJson.scripts.verify.matchAll(/\bbun run\s+([\w:-]+)/g),
   ]
     .map((match) => match[1] ?? '')
-    .filter((gate) => gate !== 'generate:prisma-client');
+    .filter((gate) => gate !== 'generate:prisma-contract');
   assert.equal(
     [
       ...packageJson.scripts.verify.matchAll(
-        /\bbun run\s+generate:prisma-client\b/g,
+        /\bbun run\s+generate:prisma-contract\b/g,
       ),
     ].length,
     1,
@@ -1573,7 +1573,7 @@ await test('CI runs every gate that verify runs, so verify can stay optional loc
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   /** @type {Readonly<Record<string, string>>} */
   const ciName = {
-    'generate:prisma-client': 'generate:prisma-client',
+    'generate:prisma-contract': 'generate:prisma-contract',
     'knip:verify': 'knip',
     'lint:verify': 'lint',
     'type-check:verify': 'type-check',

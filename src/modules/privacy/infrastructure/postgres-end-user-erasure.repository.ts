@@ -1,10 +1,13 @@
 import { internalError } from '@/common/errors/app-error';
 import {
+  type JavaScriptValue,
   type OrganizationTransactionClient,
+  type PrismaClient,
   postgresError,
   recordSecurityJournalEntry,
   runGuardedTransaction,
 } from '@/modules/persistence/persistence.module';
+
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import { mergeEvidence } from '@/modules/privacy/application/end-user-erasure-batch-evidence';
 import type {
@@ -23,7 +26,6 @@ import {
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-import type { PrismaClient } from '@prisma-client/client';
 import { outcomeMapping } from './end-user-erasure-evidence';
 import { markHeldSteps } from './end-user-erasure-held-steps';
 import type {
@@ -45,7 +47,7 @@ async function erasureTransaction<T>(
   callback: (transaction: OrganizationTransactionClient) => Promise<T>,
 ): Promise<T> {
   return client
-    .$transaction(
+    .transaction(
       async (transaction) =>
         runGuardedTransaction(transaction, callback, {
           expired: () =>
@@ -54,9 +56,9 @@ async function erasureTransaction<T>(
         }),
       CONTROL_PLANE_TRANSACTION_OPTIONS,
     )
-    .catch((error: unknown) => {
-      throw postgresError(error);
-    });
+    .catch(async (error: JavaScriptValue) =>
+      Promise.reject(postgresError(error)),
+    );
 }
 
 export class PostgresEndUserErasureRepository implements EndUserErasureStore {
@@ -89,6 +91,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
            AND status IN ${FENCED_STATUSES}
        ) AS fenced`,
       [subject.organizationId, subject.endUserId],
+      { fenced: 'pg/bool@1' },
     );
     return rows[0]?.fenced ?? false;
   }
@@ -98,6 +101,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       this.client,
       'SELECT now() AS now',
       [],
+      { now: 'pg/timestamptz-date@1' },
     );
     if (row === undefined) {
       throw internalError('Postgres now() returned no row');
@@ -157,6 +161,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
           JSON.stringify(HELD_BY),
           JSON.stringify(STEP_PREREQUISITES),
         ],
+        { operation_id: 'pg/text@1' },
       );
       const claims: StepClaim[] = [];
       for (const { operation_id: operationId } of operations) {
@@ -187,6 +192,17 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
                      workflow.organization_id, workflow.end_user_id,
                      workflow.fence_started_at`,
             [worker, environment, stepName, operationId],
+            {
+              operation_id: 'pg/text@1',
+              environment: 'pg/text@1',
+              step_name: 'pg/text@1',
+              claim_token: 'pg/text@1',
+              cursor: { codecId: 'pg/jsonb@1', nullable: true },
+              attempts: 'pg/int4@1',
+              organization_id: 'pg/text@1',
+              end_user_id: 'pg/text@1',
+              fence_started_at: 'pg/timestamptz-date@1',
+            },
           );
           const claimed = rows[0];
           if (claimed === undefined) continue;
@@ -223,6 +239,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
           claim.stepName,
           claim.claimToken,
         ],
+        { completion_evidence: { codecId: 'pg/jsonb@1', nullable: true } },
       );
       if (current === undefined) return false;
       const mapped = outcomeMapping(outcome);
@@ -256,6 +273,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
             ? (outcome.notBefore ?? null)
             : null,
         ],
+        { step_name: 'pg/text@1' },
       );
       if (rows.length === 0) return false;
       await this.finalizeIn(transaction, claim.operationId);
@@ -280,6 +298,15 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
        WHERE organization_id = $1 AND end_user_id = $2
        ORDER BY created_at DESC LIMIT 1`,
       [subject.organizationId, subject.endUserId],
+      {
+        operation_id: 'pg/text@1',
+        organization_id: 'pg/text@1',
+        end_user_id: 'pg/text@1',
+        status: 'pg/text@1',
+        created_at: 'pg/timestamptz-date@1',
+        updated_at: 'pg/timestamptz-date@1',
+        completed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+      },
     );
     if (workflow === undefined) return undefined;
     const steps = await queryRows<StatusStepRow>(
@@ -289,6 +316,15 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
        FROM end_user_erasure_steps WHERE operation_id = $1
        ORDER BY environment, step_name`,
       [workflow.operation_id],
+      {
+        environment: 'pg/text@1',
+        step_name: 'pg/text@1',
+        status: 'pg/text@1',
+        attempts: 'pg/int4@1',
+        last_error_code: { codecId: 'pg/text@1', nullable: true },
+        completion_evidence: { codecId: 'pg/jsonb@1', nullable: true },
+        updated_at: 'pg/timestamptz-date@1',
+      },
     );
     return {
       operationId: workflow.operation_id,
@@ -328,6 +364,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
            AND step.status IN ('unresolved', 'action_required')
          RETURNING step.step_name`,
         [subject.organizationId, subject.endUserId],
+        { step_name: 'pg/text@1' },
       );
       if (rows.length === 0) return false;
       await queryRows(
@@ -358,6 +395,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
            AND status IN ${FENCED_STATUSES}
          RETURNING operation_id`,
         [subject.organizationId, subject.endUserId, actor, reason],
+        { operation_id: 'pg/text@1' },
       );
       const abandoned = rows[0];
       if (abandoned !== undefined) {
@@ -403,6 +441,11 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
          AND (step.lease_expires_at IS NULL OR step.lease_expires_at <= now())
          AND (step.not_before IS NULL OR step.not_before <= now())`,
       [environment, operationId],
+      {
+        environment: 'pg/text@1',
+        step_name: 'pg/text@1',
+        status: 'pg/text@1',
+      },
     );
     return rows.map((row) => ({
       environment: row.environment,
@@ -419,6 +462,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       transaction,
       'SELECT status FROM end_user_erasure_steps WHERE operation_id = $1',
       [operationId],
+      { status: 'pg/text@1' },
     );
     const status = workflowStatusFor(statuses.map((row) => row.status));
     await queryRows(

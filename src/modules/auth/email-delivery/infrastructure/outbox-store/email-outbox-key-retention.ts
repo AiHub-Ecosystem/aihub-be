@@ -18,6 +18,7 @@ export async function missingQueuedEmailPayloadKeyVersions(
        AND split_part(payload_ciphertext, '.', 2) <> ''
      ORDER BY key_version`,
     [],
+    { key_version: 'pg/text@1' },
   );
   const retained = new Set(Object.keys(secrets.keys));
   return rows

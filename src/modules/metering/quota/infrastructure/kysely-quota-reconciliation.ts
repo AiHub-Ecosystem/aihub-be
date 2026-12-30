@@ -1,6 +1,6 @@
-import type { DB } from '@kysely-types/types';
 import { type CompiledQuery, Kysely, PostgresDialect, sql } from 'kysely';
 import type { Pool } from 'pg';
+import type { DB } from './kysely-database.types';
 
 export interface KyselyQuotaReconciliationRow {
   readonly organization_id: string;

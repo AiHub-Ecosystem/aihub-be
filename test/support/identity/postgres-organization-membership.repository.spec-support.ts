@@ -1,10 +1,11 @@
 import type { RequestContext } from '@/common/request-context/request-context';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { PostgresOrganizationMembershipRepository } from '@/modules/identity/membership/infrastructure/postgres-organization-membership.repository';
+import type { PostgresIdentityQueryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import type {
-  PostgresIdentityQueryClient,
-  PostgresIdentityTransactionalClient,
-} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+  PostgresRawParameter,
+  PostgresRawRow,
+} from '@/modules/persistence/persistence.module';
 
 export const membershipRow = {
   organization_id: 'org_acme',
@@ -68,25 +69,25 @@ export const mutationContext = createRequestContext({
 });
 
 export class FakePostgres implements PostgresIdentityQueryClient {
-  queries: Array<{ values: readonly unknown[] }> = [];
-  result: readonly unknown[] = [membershipRow];
+  queries: Array<{ values: readonly PostgresRawParameter[] }> = [];
+  result: readonly PostgresRawRow[] = [membershipRow];
   shouldFail = false;
   /** Fails only a transaction after the first, which is where a denial is recorded. */
   failDirectQuery = false;
   /** Fails only the Security journal insert, leaving the act's other writes intact. */
   failSecurityJournal = false;
-  transactionRows: readonly (readonly unknown[])[] = [];
+  transactionRows: readonly (readonly PostgresRawRow[])[] = [];
   /** Every statement of every transaction, with the transaction it ran in (1 is the mutation). */
   transactionQueries: Array<{
-    values: readonly unknown[];
+    values: readonly PostgresRawParameter[];
     transaction: number;
   }> = [];
   private transactionCount = 0;
 
   query(
     _text: string,
-    values: readonly unknown[],
-  ): Promise<readonly unknown[]> {
+    values: readonly PostgresRawParameter[],
+  ): Promise<readonly PostgresRawRow[]> {
     this.queries.push({ values });
     if (this.shouldFail || this.failDirectQuery) {
       return Promise.reject(new Error('database unavailable'));
@@ -99,7 +100,7 @@ export class FakePostgres implements PostgresIdentityQueryClient {
   }
 
   transaction<T>(
-    callback: Parameters<PostgresIdentityTransactionalClient['transaction']>[0],
+    callback: (client: PostgresIdentityQueryClient) => Promise<T>,
   ): Promise<T> {
     let index = 0;
     this.transactionCount += 1;
@@ -122,20 +123,24 @@ export class FakePostgres implements PostgresIdentityQueryClient {
         index += 1;
         return rows;
       },
-    }) as Promise<T>;
+    });
   }
 }
 
 export function membershipAuditWrites(
-  calls: readonly { readonly values: readonly unknown[] }[],
+  calls: readonly { readonly values: readonly PostgresRawParameter[] }[],
 ) {
-  return calls.filter(({ values }) =>
-    [
-      'membership.role_changed',
-      'membership.disabled',
-      'membership.owner_transferred',
-    ].includes(String(values[4])),
-  );
+  return calls.filter(({ values }) => {
+    const action = values[4];
+    return (
+      typeof action === 'string' &&
+      [
+        'membership.role_changed',
+        'membership.disabled',
+        'membership.owner_transferred',
+      ].includes(action)
+    );
+  });
 }
 
 export const organizationRow = { id: 'org_acme', status: 'active' };

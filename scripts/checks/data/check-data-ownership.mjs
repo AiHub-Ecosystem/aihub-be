@@ -168,6 +168,26 @@ const allowlist = new Map([
     'src/modules/auth/accounts/infrastructure/postgres-pending-registration-records.ts::organization_members',
     'skips a pending account a Membership retains so expiry never fails on the foreign key (#1041)',
   ],
+  [
+    'src/modules/identity/invitations/infrastructure/postgres-organization-invitation-create.repository.ts::user_accounts',
+    'reads the inviter username for the invitation email (ADR-0121)',
+  ],
+  [
+    'src/modules/identity/invitations/infrastructure/postgres-organization-invitation-create.repository.ts::auth_identities',
+    'checks whether the invitee email belongs to an active password member',
+  ],
+  [
+    'src/modules/identity/membership/infrastructure/postgres-organization-membership-mutation.repository.ts::user_accounts',
+    'checks and reads the account becoming the new Organization owner',
+  ],
+  [
+    'src/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-revocation-audit.repository.ts::user_accounts',
+    'checks the active operator account before writing the revocation audit',
+  ],
+  [
+    'src/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension.ts::user_accounts',
+    'checks the operator account before recording an operation suspension',
+  ],
 ]);
 
 /** @param {string} s @returns {string} */

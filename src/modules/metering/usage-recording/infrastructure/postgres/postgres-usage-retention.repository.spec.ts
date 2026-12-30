@@ -2,22 +2,35 @@ import type {
   UsageRetentionBatchRequest,
   UsageRetentionPort,
 } from '@/modules/metering/usage-recording/application/retention/usage-retention';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresUsageRetentionRepository } from './postgres-usage-retention.repository';
 
-function fakePrisma(rows: readonly unknown[] = []) {
+interface UsageRetentionFakeRow {
+  readonly created_at?: string;
+  readonly request_id?: string;
+  readonly deleted?: number;
+  readonly dispatch_attempts_deleted?: number;
+  readonly advanced?: boolean;
+  readonly attempt_id?: string;
+  readonly usage_records?: string;
+  readonly dispatch_attempts?: string;
+  readonly undelivered_responses?: string;
+}
+
+function fakePrisma(rows: readonly UsageRetentionFakeRow[] = []) {
   const query = jest.fn().mockResolvedValue(rows);
   const transaction = {
     $queryRawUnsafe: query,
-  } as unknown as Prisma.TransactionClient;
+  };
   const runTransaction = jest.fn(
-    async (callback: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+    async <Result>(callback: (tx: typeof transaction) => Promise<Result>) =>
       callback(transaction),
   );
-  const client = {
+  const client = prismaFromLegacyUnsafe({
     $queryRawUnsafe: query,
-    $transaction: runTransaction,
-  } as unknown as PrismaClient;
+    transaction: runTransaction,
+  }) as PrismaClient;
   return { client, query, runTransaction, transaction };
 }
 
@@ -53,6 +66,9 @@ describe('PostgresUsageRetentionRepository', () => {
       1000,
       null,
       null,
+      null,
+      null,
+      null,
     );
   });
 
@@ -72,6 +88,9 @@ describe('PostgresUsageRetentionRepository', () => {
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining('prune_expired_usage_records'),
       1000,
+      after.createdAt,
+      after.requestId,
+      after.createdAt,
       after.createdAt,
       after.requestId,
     );
@@ -142,6 +161,9 @@ describe('PostgresUsageRetentionRepository', () => {
       1000,
       after.createdAt,
       after.requestId,
+      after.createdAt,
+      after.createdAt,
+      after.requestId,
     );
   });
 
@@ -162,6 +184,12 @@ describe('PostgresUsageRetentionRepository', () => {
       undeliveredResponses: 3,
     });
 
-    expect(query).toHaveBeenCalledWith(expect.any(String), cutoff);
+    expect(query).toHaveBeenCalledWith(
+      expect.any(String),
+      cutoff,
+      cutoff,
+      cutoff,
+      cutoff,
+    );
   });
 });

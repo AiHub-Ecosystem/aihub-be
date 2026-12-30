@@ -92,7 +92,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   await pool.end();
-  await client.$disconnect();
+  await client.close();
 });
 
 beforeEach(async () => {

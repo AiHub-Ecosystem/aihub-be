@@ -21,7 +21,7 @@ let repository: PostgresEmailDeliveryRequestRepository;
 /** A terminal request whose failure has not been reported yet. */
 async function seedUnreportedFailure(): Promise<string> {
   const id = `edr_${ulid()}`;
-  await client.$transaction(async (transaction) => {
+  await client.transaction(async (transaction) => {
     await repository.insert(createEmailDeliveryTransaction(transaction), {
       id,
       kind: 'verification_email',

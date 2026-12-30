@@ -1,3 +1,4 @@
+import { executeRaw } from '@/modules/persistence/persistence.module';
 import type Redis from 'ioredis';
 import { Pool } from 'pg';
 import { ulid } from 'ulid';
@@ -109,11 +110,11 @@ function makeJob(organizationId: string): NewSpeakingGradingJob {
 }
 
 async function createOrganization(organizationId: string): Promise<void> {
-  await submitClient.$executeRawUnsafe(
+  await executeRaw(
+    submitClient,
     `INSERT INTO organizations (id, name, status) VALUES ($1, $2, 'active')
      ON CONFLICT DO NOTHING`,
-    organizationId,
-    'Speaking quota settlement test',
+    [organizationId, 'Speaking quota settlement test'],
   );
 }
 

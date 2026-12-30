@@ -9,6 +9,7 @@ import {
   requiredEnvironment,
 } from './postgres-speaking-audio-upload.repository-support';
 
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 interface ErasureRow {
   readonly kind: 'intent' | 'asset';
   readonly assetId: string;
@@ -30,7 +31,8 @@ export class PostgresSpeakingAudioErasureRepository
     limit: number,
   ): Promise<readonly SpeakingAudioErasureCandidate[]> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<readonly ErasureRow[]>(
+      const rows = await queryRawRows<ErasureRow>(
+        this.client,
         `WITH candidates AS (
            SELECT 'intent'::text AS kind, i.id AS asset_id,
                   i.organization_id, i.end_user_id, i.environment,
@@ -57,9 +59,21 @@ export class PostgresSpeakingAudioErasureRepository
          FROM candidates
          ORDER BY created_at, asset_id
          LIMIT $3`,
-        subject.organizationId,
-        subject.endUserId,
-        limit,
+        [subject.organizationId, subject.endUserId, limit],
+        {
+          kind: 'pg/text@1',
+          assetId: 'pg/text@1',
+          organizationId: 'pg/text@1',
+          endUserId: 'pg/text@1',
+          environment: 'pg/text@1',
+          objectKey: 'pg/text@1',
+          status: 'pg/text@1',
+          expiresAt: 'pg/timestamptz-date@1',
+          publicationLeaseExpiresAt: {
+            codecId: 'pg/timestamptz-date@1',
+            nullable: true,
+          },
+        },
       );
       return rows.map((row) => ({
         ...row,
@@ -76,16 +90,19 @@ export class PostgresSpeakingAudioErasureRepository
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number> {
-    const where = {
-      organizationId: subject.organizationId,
-      endUserId: subject.endUserId,
-    };
-    return this.transaction(
-      subject.organizationId,
-      async (client) =>
-        (await client.speakingAudioUploadIntent.count({ where })) +
-        (await client.speakingAudioAsset.count({ where })),
-    );
+    return this.transaction(subject.organizationId, async (client) => {
+      const { count: intents } =
+        await client.orm.public.SpeakingAudioUploadIntent.where({
+          organizationId: subject.organizationId,
+          endUserId: subject.endUserId,
+        }).aggregate((aggregate) => ({ count: aggregate.count() }));
+      const { count: assets } =
+        await client.orm.public.SpeakingAudioAsset.where({
+          organizationId: subject.organizationId,
+          endUserId: subject.endUserId,
+        }).aggregate((aggregate) => ({ count: aggregate.count() }));
+      return intents + assets;
+    });
   }
 
   async removeErasedAudio(
@@ -94,18 +111,17 @@ export class PostgresSpeakingAudioErasureRepository
   ): Promise<boolean> {
     return this.transaction(candidate.organizationId, async (client) => {
       if (candidate.kind === 'asset') {
-        const removed = await client.speakingAudioAsset.deleteMany({
-          where: {
-            id: candidate.assetId,
-            organizationId: candidate.organizationId,
-            endUserId: candidate.endUserId,
-            environment: candidate.environment,
-            objectKey: candidate.objectKey,
-          },
-        });
-        return removed.count === 1;
+        const removed = await client.orm.public.SpeakingAudioAsset.where({
+          id: candidate.assetId,
+          organizationId: candidate.organizationId,
+          endUserId: candidate.endUserId,
+          environment: candidate.environment,
+          objectKey: candidate.objectKey,
+        }).deleteAndCount();
+        return removed === 1;
       }
-      const rows = await client.$queryRawUnsafe<readonly { id: string }[]>(
+      const rows = await queryRawRows<{ id: string }>(
+        client,
         `DELETE FROM speaking_audio_upload_intents i
          WHERE id = $1 AND organization_id = $2 AND end_user_id = $3
            AND environment = $4 AND object_key = $5 AND status = $6
@@ -117,14 +133,17 @@ export class PostgresSpeakingAudioErasureRepository
            AND (status <> 'open'
              OR expires_at + ($8 * interval '1 second') <= $7)
          RETURNING id`,
-        candidate.assetId,
-        candidate.organizationId,
-        candidate.endUserId,
-        candidate.environment,
-        candidate.objectKey,
-        candidate.status,
-        now,
-        SPEAKING_AUDIO_UPLOAD_URL_TTL_SECONDS,
+        [
+          candidate.assetId,
+          candidate.organizationId,
+          candidate.endUserId,
+          candidate.environment,
+          candidate.objectKey,
+          candidate.status,
+          now,
+          SPEAKING_AUDIO_UPLOAD_URL_TTL_SECONDS,
+        ],
+        { id: 'pg/text@1' },
       );
       return rows.length === 1;
     });

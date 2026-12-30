@@ -60,39 +60,33 @@ beforeEach(async () => {
 async function seedFactor(status: 'pending' | 'enabled' = 'enabled') {
   const userId = `usr_${ulid()}`;
   const factorId = `mfa_${ulid()}`;
-  await client.userAccount.create({
-    data: {
-      id: userId,
-      username: `user_${ulid().toLowerCase()}`,
-      status: 'active',
-      createdAt: NOW,
-      updatedAt: NOW,
-    },
+  await client.orm.public.UserAccount.create({
+    id: userId,
+    username: `user_${ulid().toLowerCase()}`,
+    status: 'active',
+    createdAt: NOW,
+    updatedAt: NOW,
   });
-  await client.authIdentity.create({
-    data: {
-      id: `auth_${ulid()}`,
-      userAccountId: userId,
-      provider: 'password',
-      canonicalEmail: `${userId}@example.com`,
-      passwordHash: ARGON2ID_DUMMY_HASH,
-      createdAt: NOW,
-      updatedAt: NOW,
-    },
+  await client.orm.public.AuthIdentity.create({
+    id: `auth_${ulid()}`,
+    userAccountId: userId,
+    provider: 'password',
+    canonicalEmail: `${userId}@example.com`,
+    passwordHash: ARGON2ID_DUMMY_HASH,
+    createdAt: NOW,
+    updatedAt: NOW,
   });
   const sealed = previous.encrypt(SEED, { userId, factorId });
-  await client.userMfaFactor.create({
-    data: {
-      factorId,
-      userAccountId: userId,
-      secretKeyId: sealed.keyId,
-      secretCiphertext: sealed.ciphertext,
-      status,
-      lastTotpStep: 0n,
-      recoveryCodesRevision: 7n,
-      createdAt: NOW,
-      updatedAt: NOW,
-    },
+  await client.orm.public.UserMfaFactor.create({
+    factorId,
+    userAccountId: userId,
+    secretKeyId: sealed.keyId,
+    secretCiphertext: sealed.ciphertext,
+    status,
+    lastTotpStep: 0n,
+    recoveryCodesRevision: 7n,
+    createdAt: NOW,
+    updatedAt: NOW,
   });
   return {
     userId,
@@ -164,9 +158,10 @@ describe('MFA re-sealing on PostgreSQL', () => {
       createSession(factor.userId, proof),
     ]);
     expect([resealed, admitted]).toEqual([true, true]);
-    const stored = await client.userMfaFactor.findUniqueOrThrow({
-      where: { factorId: factor.factorId },
-    });
+    const stored = await client.orm.public.UserMfaFactor.where({
+      factorId: factor.factorId,
+    }).first();
+    if (stored === null) throw new Error('factor is missing');
     expect(stored).toMatchObject({
       secretKeyId: 'next',
       status: 'enabled',
@@ -190,9 +185,10 @@ describe('MFA re-sealing on PostgreSQL', () => {
       repository.resealFactor(replacement(factor)),
     ]);
     expect(results.sort()).toEqual([false, true]);
-    const stored = await client.userMfaFactor.findUniqueOrThrow({
-      where: { factorId: factor.factorId },
-    });
+    const stored = await client.orm.public.UserMfaFactor.where({
+      factorId: factor.factorId,
+    }).first();
+    if (stored === null) throw new Error('factor is missing');
     expect(stored.status).toBe('pending');
     expect(
       switched.decrypt(stored.secretKeyId, stored.secretCiphertext, factor),
@@ -202,59 +198,55 @@ describe('MFA re-sealing on PostgreSQL', () => {
   it('checks the old ciphertext even when another writer keeps the same key ID', async () => {
     const factor = await seedFactor();
     const changed = previous.encrypt(SEED, factor);
-    await client.userMfaFactor.update({
-      where: { factorId: factor.factorId },
-      data: { secretCiphertext: changed.ciphertext },
-    });
+    await client.orm.public.UserMfaFactor.where({
+      factorId: factor.factorId,
+    }).updateFirst({ secretCiphertext: changed.ciphertext });
     expect(await repository.resealFactor(replacement(factor))).toBe(false);
-    expect(
-      (
-        await client.userMfaFactor.findUniqueOrThrow({
-          where: { factorId: factor.factorId },
-        })
-      ).secretCiphertext,
-    ).toBe(changed.ciphertext);
+    const stored = await client.orm.public.UserMfaFactor.where({
+      factorId: factor.factorId,
+    }).first();
+    expect(stored?.secretCiphertext).toBe(changed.ciphertext);
   });
 
   it('does not restore a removed factor or overwrite a replacement enrollment', async () => {
     const factor = await seedFactor('pending');
-    await client.userMfaFactor.delete({ where: { factorId: factor.factorId } });
+    await client.orm.public.UserMfaFactor.where({
+      factorId: factor.factorId,
+    }).deleteFirst();
     expect(await repository.resealFactor(replacement(factor))).toBe(false);
     const newFactorId = `mfa_${ulid()}`;
     const fresh = previous.encrypt('JBSWY3DPEHPK3PXP', {
       userId: factor.userId,
       factorId: newFactorId,
     });
-    await client.userMfaFactor.create({
-      data: {
-        factorId: newFactorId,
-        userAccountId: factor.userId,
-        secretKeyId: fresh.keyId,
-        secretCiphertext: fresh.ciphertext,
-        status: 'pending',
-        createdAt: NOW,
-        updatedAt: NOW,
-      },
+    await client.orm.public.UserMfaFactor.create({
+      factorId: newFactorId,
+      userAccountId: factor.userId,
+      secretKeyId: fresh.keyId,
+      secretCiphertext: fresh.ciphertext,
+      status: 'pending',
+      createdAt: NOW,
+      updatedAt: NOW,
     });
     expect(await repository.resealFactor(replacement(factor))).toBe(false);
-    expect(await client.userMfaFactor.count()).toBe(1);
     expect(
-      (
-        await client.userMfaFactor.findUniqueOrThrow({
-          where: { factorId: newFactorId },
-        })
-      ).secretCiphertext,
-    ).toBe(fresh.ciphertext);
+      await client.orm.public.UserMfaFactor.aggregate((aggregate) => ({
+        count: aggregate.count(),
+      })).then(({ count }) => count),
+    ).toBe(1);
+    const stored = await client.orm.public.UserMfaFactor.where({
+      factorId: newFactorId,
+    }).first();
+    expect(stored?.secretCiphertext).toBe(fresh.ciphertext);
   });
 
   it('resumes a partially completed pass while skipping and counting unreadable rows', async () => {
     const first = await seedFactor();
     await seedFactor('pending');
     const broken = await seedFactor();
-    await client.userMfaFactor.update({
-      where: { factorId: broken.factorId },
-      data: { secretKeyId: 'missing' },
-    });
+    await client.orm.public.UserMfaFactor.where({
+      factorId: broken.factorId,
+    }).updateFirst({ secretKeyId: 'missing' });
     await repository.resealFactor(replacement(first));
     await expect(
       resealMfaFactors({
@@ -273,21 +265,26 @@ describe('MFA re-sealing on PostgreSQL', () => {
   it('consumes a Recovery Code at most once without reading an unreadable seed', async () => {
     const factor = await seedFactor();
     const codeHash = hashMfaRecoveryCode('ABCD-EFGH-IJKL-MNOP');
-    await client.userMfaFactor.update({
-      where: { factorId: factor.factorId },
-      data: { secretKeyId: 'missing', secretCiphertext: 'unreadable' },
-    });
-    await client.userMfaRecoveryCode.create({
-      data: { userAccountId: factor.userId, codeHash, createdAt: NOW },
+    await client.orm.public.UserMfaFactor.where({
+      factorId: factor.factorId,
+    }).updateFirst({ secretKeyId: 'missing', secretCiphertext: 'unreadable' });
+    await client.orm.public.UserMfaRecoveryCode.create({
+      userAccountId: factor.userId,
+      codeHash,
+      createdAt: NOW,
     });
     const results = await Promise.all([
       createSession(factor.userId, { kind: 'recovery', codeHash }),
       createSession(factor.userId, { kind: 'recovery', codeHash }),
     ]);
     expect(results.sort()).toEqual([false, true]);
-    expect(await client.webSession.count()).toBe(1);
     expect(
-      (await client.userMfaRecoveryCode.findFirstOrThrow()).consumedAt,
+      await client.orm.public.WebSession.aggregate((aggregate) => ({
+        count: aggregate.count(),
+      })).then(({ count }) => count),
+    ).toBe(1);
+    expect(
+      (await client.orm.public.UserMfaRecoveryCode.first())?.consumedAt,
     ).toEqual(NOW);
   });
 });

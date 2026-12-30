@@ -130,8 +130,8 @@ describe('PostgresOrganizationApiKeyRepository organization context', () => {
           expiresAt: null,
           lastUsedAt: null,
           createdAt: now,
-          createdByAccount: { username: 'alice' },
-          lastRotatedByAccount: { username: 'bob' },
+          userAccounts: { username: 'alice' },
+          userAccountsUserAccounts: { username: 'bob' },
         },
         {
           id: 'ak_01J00000000000000000000001',
@@ -143,8 +143,8 @@ describe('PostgresOrganizationApiKeyRepository organization context', () => {
           expiresAt: null,
           lastUsedAt: null,
           createdAt: now,
-          createdByAccount: null,
-          lastRotatedByAccount: null,
+          userAccounts: null,
+          userAccountsUserAccounts: null,
         },
       ],
     ];

@@ -31,6 +31,39 @@ RUN HUSKY=0 bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
+# Prisma's CLI is used only to sign the deployed database contract. Keep it in
+# a separately published one-shot image instead of the application image.
+FROM base AS contract-signer-deps
+
+WORKDIR /signer
+COPY scripts/runtime/prisma-signer/package.json ./package.json
+COPY scripts/runtime/prisma-signer/bun.lock ./bun.lock
+RUN HUSKY=0 bun install --frozen-lockfile --production
+
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS contract-signer
+
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-be" \
+      org.opencontainers.image.revision="${VCS_REF}"
+
+WORKDIR /app
+ENV DO_NOT_TRACK=1
+RUN groupadd --system --gid 10001 aihub \
+  && useradd --system --uid 10001 --gid 10001 --no-create-home aihub
+COPY --from=contract-signer-deps --chown=10001:10001 /signer/node_modules ./node_modules
+COPY --from=build --chown=10001:10001 /app/dist/modules/secrets/infrastructure/runtime-connection.environment.js ./dist/modules/secrets/infrastructure/runtime-connection.environment.js
+COPY --from=build --chown=10001:10001 /app/dist/modules/secrets/infrastructure/runtime-tier.verification.js ./dist/modules/secrets/infrastructure/runtime-tier.verification.js
+COPY --from=build --chown=10001:10001 /app/dist/common/security/secret-document.js ./dist/common/security/secret-document.js
+COPY --from=build --chown=10001:10001 /app/dist/common/is-record.js ./dist/common/is-record.js
+COPY --from=build --chown=10001:10001 /app/dist/generated/prisma ./dist/generated/prisma
+COPY --from=build --chown=10001:10001 /app/prisma/schema.prisma ./prisma/schema.prisma
+COPY --from=build --chown=10001:10001 /app/prisma.config.ts ./prisma.config.ts
+COPY --from=build --chown=10001:10001 /app/scripts/runtime/runtime-entrypoint.mjs ./scripts/runtime/runtime-entrypoint.mjs
+COPY --from=build --chown=10001:10001 /app/scripts/runtime/prisma-signer/sign-database-contract.mjs ./scripts/runtime/prisma-signer/sign-database-contract.mjs
+
+USER 10001:10001
+ENTRYPOINT ["node", "scripts/runtime/runtime-entrypoint.mjs"]
+
 FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
 
 # `revision` is the commit the running image came from. The deployed checkout

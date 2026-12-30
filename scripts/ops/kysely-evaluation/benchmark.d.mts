@@ -64,22 +64,6 @@ export interface PgModule {
   Pool: new (config: PoolConfig) => Pool;
 }
 
-export interface PrismaAdapterModule {
-  PrismaPg: new (pool: Pool) => object;
-}
-
-export interface PrismaClientModule {
-  PrismaClient: new (options: {
-    adapter: object;
-  }) => {
-    $queryRawUnsafe(
-      sql: string,
-      ...values: unknown[]
-    ): Promise<readonly DatabaseBenchmarkRow[]>;
-    $disconnect(): Promise<void>;
-  };
-}
-
 export interface PostgresPoolModule {
   createPostgresPool: (name: string, config: PoolConfig) => Pool;
   postgresPoolOptions: (url: string, max: number) => PoolConfig;

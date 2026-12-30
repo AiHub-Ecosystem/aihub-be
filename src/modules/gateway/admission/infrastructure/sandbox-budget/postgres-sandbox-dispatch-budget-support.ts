@@ -7,7 +7,12 @@ import {
   sandboxOrganizationPolicy,
   sandboxPolicyUnavailable,
 } from '@/modules/gateway/admission/application/sandbox-dispatch-budget-policy';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PostgresJsonValue,
+  type PrismaClient,
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 const trialReservations = new Counter({
   name: 'aihub_sandbox_trial_reservations_total',
@@ -33,27 +38,26 @@ export interface SandboxDispatchBudgetConfiguration {
 }
 
 export type PersistenceClient = PrismaClient & { close?: () => Promise<void> };
-export type AllowanceReader = Pick<
-  PrismaClient,
-  'sandboxAllowanceOverride' | 'sandboxAllowanceDefault'
->;
+export type AllowanceReader =
+  | Pick<PrismaClient, 'orm'>
+  | Pick<PrismaTransactionClient, 'orm'>;
 
 /** Lets callers release reservations inside an existing Organization transaction. */
 export async function releaseSandboxDispatchReservations(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   organizationId: string,
   requestIds: string | string[],
   releasedAt: Date,
 ): Promise<void> {
-  await transaction.sandboxDispatchReservation.updateMany({
-    where: {
-      organizationId,
-      requestId:
-        typeof requestIds === 'string' ? requestIds : { in: requestIds },
-      status: 'reserved',
-    },
-    data: { status: 'released', releasedAt },
-  });
+  await transaction.orm.public.SandboxDispatchReservation.where((f, { fns }) =>
+    fns.and(
+      f.organizationId.eq(organizationId),
+      typeof requestIds === 'string'
+        ? f.requestId.eq(requestIds)
+        : f.requestId.in(requestIds),
+      f.status.eq('reserved'),
+    ),
+  ).updateAndCount({ status: 'released', releasedAt });
 }
 
 export async function effectiveAllowance(
@@ -61,14 +65,17 @@ export async function effectiveAllowance(
   organizationId: string,
   monthStart: Date,
 ): Promise<number | null> {
+  const month = monthStart.toISOString().slice(0, 10);
   const [override, persistedDefault] = await Promise.all([
-    reader.sandboxAllowanceOverride.findUnique({
-      where: { organizationId_monthStart: { organizationId, monthStart } },
-    }),
-    reader.sandboxAllowanceDefault.findFirst({
-      where: { monthStart: { lte: monthStart } },
-      orderBy: { monthStart: 'desc' },
-    }),
+    reader.orm.public.SandboxAllowanceOverride.where({
+      organizationId,
+      monthStart: month,
+    }).first(),
+    reader.orm.public.SandboxAllowanceDefault.where((f) =>
+      f.monthStart.lte(month),
+    )
+      .orderBy((f) => f.monthStart.desc())
+      .first(),
   ]);
   return override?.allowance ?? persistedDefault?.allowance ?? null;
 }
@@ -89,17 +96,17 @@ export async function organizationPolicySnapshot(
 ): Promise<OrganizationPolicySnapshot> {
   if (reader === undefined) throw sandboxPolicyUnavailable();
   try {
-    const [organization] = await reader.$queryRaw<
-      {
-        readonly createdByUserAccountId: string | null;
-        readonly entitlements: readonly string[];
-        readonly siblingOrganizationIds: readonly string[];
-        readonly readFromStandby: boolean;
-      }[]
-    >`
+    const [organization] = await queryRawRows<{
+      readonly createdByUserAccountId: string | null;
+      readonly entitlements: PostgresJsonValue;
+      readonly siblingOrganizationIds: PostgresJsonValue;
+      readonly readFromStandby: boolean;
+    }>(
+      reader,
+      `
       SELECT organization.created_by_user_account_id AS "createdByUserAccountId",
-             organization.entitlements,
-             COALESCE(siblings.ids, ARRAY[]::text[]) AS "siblingOrganizationIds",
+             to_jsonb(organization.entitlements) AS entitlements,
+             COALESCE(to_jsonb(siblings.ids), '[]'::jsonb) AS "siblingOrganizationIds",
              pg_is_in_recovery() AS "readFromStandby"
       FROM organizations AS organization
       LEFT JOIN LATERAL (
@@ -108,19 +115,37 @@ export async function organizationPolicySnapshot(
         WHERE sibling.created_by_user_account_id IS NOT NULL
           AND sibling.created_by_user_account_id = organization.created_by_user_account_id
       ) AS siblings ON TRUE
-      WHERE organization.id = ${organizationId}
-    `;
+      WHERE organization.id = $1
+    `,
+      [organizationId],
+      {
+        createdByUserAccountId: 'pg/text@1',
+        entitlements: 'pg/jsonb@1',
+        siblingOrganizationIds: 'pg/jsonb@1',
+        readFromStandby: 'pg/bool@1',
+      },
+    );
     if (organization === undefined || organization.readFromStandby)
       throw sandboxPolicyUnavailable();
     return {
       policy: sandboxOrganizationPolicy({
         creatorId: organization.createdByUserAccountId,
-        entitlements: organization.entitlements,
+        entitlements: stringArray(organization.entitlements),
       }),
-      siblingOrganizationIds: organization.siblingOrganizationIds,
+      siblingOrganizationIds: stringArray(organization.siblingOrganizationIds),
     };
   } catch (error) {
     if (error instanceof Error && error.name === 'AppError') throw error;
     throw sandboxPolicyUnavailable();
   }
+}
+
+function stringArray(value: PostgresJsonValue): readonly string[] {
+  if (
+    Array.isArray(value) &&
+    value.every((entry) => typeof entry === 'string')
+  ) {
+    return value;
+  }
+  throw sandboxPolicyUnavailable();
 }

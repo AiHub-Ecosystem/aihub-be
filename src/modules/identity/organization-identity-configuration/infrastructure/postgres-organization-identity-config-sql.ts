@@ -3,7 +3,7 @@ const ACTIVE_CONFIG_COLUMNS_SQL = `
   issuer,
   jwks_url AS "jwksUrl",
   public_keys_jwks AS "publicKeysJwks",
-  allowed_algorithms AS "allowedAlgorithms",
+  to_jsonb(allowed_algorithms) AS "allowedAlgorithms",
   max_assertion_ttl_seconds AS "maxAssertionTtlSeconds",
   status,
   jwks_cache_version AS "jwksCacheVersion"
@@ -13,26 +13,6 @@ export const STORED_CONFIG_COLUMNS_SQL = `${ACTIVE_CONFIG_COLUMNS_SQL},
   updated_at AS "updatedAt",
   revision
 `;
-
-// The same columns, selected through the generated client. The upsert below
-// cannot be expressed there, so its `RETURNING` list stays SQL under the same
-// field names and one mapper reads both.
-export const ACTIVE_CONFIG_SELECT = {
-  organizationId: true,
-  issuer: true,
-  jwksUrl: true,
-  publicKeysJwks: true,
-  allowedAlgorithms: true,
-  maxAssertionTtlSeconds: true,
-  status: true,
-  jwksCacheVersion: true,
-} as const;
-
-export const STORED_CONFIG_SELECT = {
-  ...ACTIVE_CONFIG_SELECT,
-  updatedAt: true,
-  revision: true,
-} as const;
 
 const INSERT_CONFIG_SQL = `
   INSERT INTO organization_identity_configs (
