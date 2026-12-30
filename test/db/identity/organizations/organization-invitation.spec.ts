@@ -802,14 +802,50 @@ describe('organization invitation acceptance against PostgreSQL', () => {
     expect(await membershipRow(ORGANIZATION_ID, accepterId)).toBeUndefined();
   });
 
-  it('rejects an already consumed token', async () => {
+  it('returns the same acceptance when the committed response was lost', async () => {
     await invite({ inviterId, tokenHash: token });
     const accepterId = await seedAccount({ email: INVITED_EMAIL });
-    await accept({ accepterId, tokenHash: token });
+    const first = await accept({ accepterId, tokenHash: token });
 
     const replay = await accept({ accepterId, tokenHash: token });
 
-    expect(replay).toEqual({ kind: 'token_invalid' });
+    expect(replay).toEqual(first);
+    expect(replay).toEqual({
+      kind: 'accepted',
+      organizationId: ORGANIZATION_ID,
+      role: 'member',
+    });
+    expect(await membershipRow(ORGANIZATION_ID, accepterId)).toEqual({
+      role: 'member',
+      status: 'active',
+    });
+    expect((await invitationByHash(token))?.consumed_at).not.toBeNull();
+    const audit = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM organization_audit_events event
+       JOIN organization_invitations invitation
+         ON invitation.id = event.target_id
+       WHERE invitation.token_hash = $1
+         AND event.action = 'invitation.accepted'`,
+      [token],
+    );
+    expect(audit.rows[0]?.count).toBe(1);
+  });
+
+  it('still refuses a consumed token replayed by another account', async () => {
+    await invite({ inviterId, tokenHash: token });
+    const accepterId = await seedAccount({ email: INVITED_EMAIL });
+    const strangerId = await seedAccount({ email: 'stranger@example.com' });
+    await accept({ accepterId, tokenHash: token });
+
+    const stolen = await accept({ accepterId: strangerId, tokenHash: token });
+
+    expect(stolen).toEqual({ kind: 'token_invalid' });
+    expect(await membershipRow(ORGANIZATION_ID, strangerId)).toBeUndefined();
+    expect(await membershipRow(ORGANIZATION_ID, accepterId)).toEqual({
+      role: 'member',
+      status: 'active',
+    });
   });
 
   it('rejects a token superseded by a resend', async () => {
@@ -962,7 +998,7 @@ describe('organization invitation acceptance against PostgreSQL', () => {
     }
   });
 
-  it('grants exactly one redemption when four race for the same token', async () => {
+  it('grants once and converges same-account retries when four race for the token', async () => {
     await invite({ inviterId, tokenHash: token });
     const accepterId = await seedAccount({ email: INVITED_EMAIL });
 
@@ -970,12 +1006,24 @@ describe('organization invitation acceptance against PostgreSQL', () => {
       Array.from({ length: 4 }, () => accept({ accepterId, tokenHash: token })),
     );
 
-    // A repository that granted every racer would spend one invitation four
-    // times over.
-    expect(outcomes.filter(({ kind }) => kind === 'accepted')).toHaveLength(1);
-    expect(
-      outcomes.filter(({ kind }) => kind === 'token_invalid'),
-    ).toHaveLength(3);
+    // Waiters see the committed acceptance and converge to the same result;
+    // the durable mutation still happened exactly once.
+    expect(outcomes).toHaveLength(4);
+    expect(outcomes.every((outcome) => outcome.kind === 'accepted')).toBe(true);
+    expect(await membershipRow(ORGANIZATION_ID, accepterId)).toEqual({
+      role: 'member',
+      status: 'active',
+    });
+    const audit = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM organization_audit_events event
+       JOIN organization_invitations invitation
+         ON invitation.id = event.target_id
+       WHERE invitation.token_hash = $1
+         AND event.action = 'invitation.accepted'`,
+      [token],
+    );
+    expect(audit.rows[0]?.count).toBe(1);
     expect((await invitationByHash(token))?.consumed_at).not.toBeNull();
   });
 

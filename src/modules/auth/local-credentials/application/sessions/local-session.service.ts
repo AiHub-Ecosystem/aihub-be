@@ -208,7 +208,7 @@ export class LocalSessionService implements LocalSessionPort {
       successor,
       now,
     });
-    if (rotation.kind !== 'rotated') {
+    if (rotation.kind === 'invalid') {
       if (rotation.reason === 'used' || rotation.reason === 'revoked') {
         this.securityEvents.record({
           event: 'refresh_reuse',
@@ -219,6 +219,15 @@ export class LocalSessionService implements LocalSessionPort {
       await this.enforceRefreshFailureLimits(ip, tokenHash);
       throw invalidRefreshToken();
     }
+    if (rotation.kind === 'grace_rotated') {
+      // The retry of a lost refresh response is not reuse, but it stays
+      // visible and distinguishable from ordinary rotation.
+      this.securityEvents.record({
+        event: 'refresh_grace_reuse',
+        userAccountId: rotation.userId,
+        occurredAt: now,
+      });
+    }
 
     try {
       return await issueSession(
@@ -227,6 +236,13 @@ export class LocalSessionService implements LocalSessionPort {
         successor,
       );
     } catch {
+      // The successor is durable but unreachable because no response carried
+      // it. Revoke the family so that orphan cannot remain live; the cleared
+      // cookie sends the caller back to sign-in.
+      await this.refreshSessions.revokeRefreshFamilyByTokenHash({
+        tokenHash,
+        now,
+      });
       throw new RefreshRotationCommittedError();
     }
   }

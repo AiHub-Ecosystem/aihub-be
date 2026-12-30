@@ -173,6 +173,72 @@ describe('Refresh Token logout and rotation ordering', () => {
     }
   });
 
+  it('converges a lost refresh response for the latest used token', async () => {
+    const { userId, predecessor, current } = await seedFamily();
+    const firstSuccessor = newRefreshToken(current.familyId);
+    admissionNow = new Date(NOW.getTime() + 1_000);
+    await expect(
+      rotate(refreshSessions, current, firstSuccessor),
+    ).resolves.toEqual({ kind: 'rotated', userId });
+
+    const retrySuccessor = newRefreshToken(current.familyId);
+    admissionNow = new Date(NOW.getTime() + 5_000);
+    await expect(
+      rotate(refreshSessions, current, retrySuccessor),
+    ).resolves.toEqual({ kind: 'grace_rotated', userId });
+
+    const tokens = await pool.query<{
+      id: string;
+      used_at: Date | null;
+      revoked_at: Date | null;
+    }>(
+      `SELECT id, used_at, revoked_at
+       FROM refresh_tokens
+       WHERE family_id = $1`,
+      [current.familyId],
+    );
+    const byId = new Map(tokens.rows.map((token) => [token.id, token]));
+    expect(byId.get(current.id)?.used_at).toBeInstanceOf(Date);
+    expect(byId.get(current.id)?.revoked_at).toBeNull();
+    expect(byId.get(firstSuccessor.id)?.used_at).toBeNull();
+    expect(byId.get(firstSuccessor.id)?.revoked_at).toBeInstanceOf(Date);
+    expect(byId.get(retrySuccessor.id)?.used_at).toBeNull();
+    expect(byId.get(retrySuccessor.id)?.revoked_at).toBeNull();
+    expect(
+      tokens.rows.filter(
+        (token) => token.used_at === null && token.revoked_at === null,
+      ),
+    ).toHaveLength(1);
+
+    // An older token is not the family's latest used token, even inside the
+    // time window, so its replay keeps the strict reuse response.
+    await expect(rotate(refreshSessions, predecessor)).resolves.toEqual({
+      kind: 'invalid',
+      reason: 'used',
+    });
+    expect(await familyState(current.familyId)).toEqual({
+      total: 4,
+      open: 0,
+    });
+  });
+
+  it('revokes the family when the latest token is replayed after the grace window', async () => {
+    const { current } = await seedFamily();
+    const successor = newRefreshToken(current.familyId);
+    admissionNow = new Date(NOW.getTime() + 1_000);
+    await rotate(refreshSessions, current, successor);
+
+    admissionNow = new Date(NOW.getTime() + 32_000);
+    await expect(rotate(refreshSessions, current)).resolves.toEqual({
+      kind: 'invalid',
+      reason: 'used',
+    });
+    expect(await familyState(current.familyId)).toEqual({
+      total: 3,
+      open: 0,
+    });
+  });
+
   it('revokes a successor when logout of a used predecessor waits behind rotation', async () => {
     const { userId, predecessor, current } = await seedFamily();
     const successor = newRefreshToken(current.familyId);
