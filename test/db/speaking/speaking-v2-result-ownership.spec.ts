@@ -5,12 +5,16 @@ import type {
   SpeakingV2ResultOwner,
 } from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
-import { testDatabaseUrl } from '../shared/database';
+import { sandboxTestDatabaseUrl, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 
 describe('Speaking v2 result ownership in PostgreSQL', () => {
   const client = createFixturePrismaClient(testDatabaseUrl());
   const repository = new PostgresSpeakingV2ResultOwnershipRepository(client);
+  const sandboxClient = createFixturePrismaClient(sandboxTestDatabaseUrl());
+  const sandboxRepository = new PostgresSpeakingV2ResultOwnershipRepository(
+    sandboxClient,
+  );
   const id = `shared-${ulid()}`;
   const otherOrganizationId = `org_${ulid()}`;
   const base: SpeakingV2ResultOwner = {
@@ -29,7 +33,10 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
     }
   });
 
-  afterAll(async () => client.close());
+  afterAll(async () => {
+    await client.close();
+    await sandboxClient.close();
+  });
 
   it('erases every kind and environment for the exact Organization and End-User only, idempotently', async () => {
     const target = { ...base, endUserId: "Learner-B' OR true --" };
@@ -65,14 +72,24 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
     ).resolves.toEqual([id]);
   });
 
-  it('refuses a record for an Organization that does not exist', async () => {
+  it('records and reads Sandbox ownership when no organizations row exists', async () => {
+    const sandboxOwner: SpeakingV2ResultOwner = {
+      organizationId: `org_${ulid()}`,
+      environment: 'sandbox',
+      endUserId: 'Learner-Sandbox',
+    };
+    const sandboxOrganizations = await sandboxClient.$queryRawUnsafe<
+      readonly { count: bigint }[]
+    >(
+      `SELECT count(*) AS count FROM organizations WHERE id = $1`,
+      sandboxOwner.organizationId,
+    );
+    expect(sandboxOrganizations[0]?.count).toBe(0n);
+
+    await sandboxRepository.record(sandboxOwner, 'response', id);
     await expect(
-      repository.record(
-        { ...base, organizationId: `org_${ulid()}` },
-        'response',
-        id,
-      ),
-    ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+      sandboxRepository.findOwnedIds(sandboxOwner, 'response', [id]),
+    ).resolves.toEqual([id]);
   });
 
   it('isolates by Organization, End-User ID and environment, and ignores duplicate inserts', async () => {

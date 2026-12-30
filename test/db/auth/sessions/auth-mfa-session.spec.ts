@@ -429,7 +429,9 @@ describe('MFA session persistence on PostgreSQL', () => {
       mfa.replaceRecoveryCodes(input),
       mfa.replaceRecoveryCodes(other),
     ]);
-    expect(outcomes.toSorted()).toEqual(['replaced', 'stale']);
+    // Both requests present the same version and TOTP step, so the request
+    // that loses the race is answered as a retry of the committed replacement.
+    expect(outcomes.toSorted()).toEqual(['already_regenerated', 'replaced']);
     const after = await mfa.readRecoveryCodeStatus(userId);
     if (after === undefined) throw new Error('expected an enabled factor');
     expect(after.remaining).toBe(8);

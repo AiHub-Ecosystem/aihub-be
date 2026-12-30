@@ -94,9 +94,9 @@ export const AUTH_PUBLIC_ROUTES = {
     publishedIdentityScope: 'none',
     idempotency: 'none',
     requestSchema: ConfirmMfaEnrollmentRequestSchema,
-    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
+    errorCodes: ['AUTH_MFA_UNAVAILABLE', 'AUTH_MFA_ALREADY_ENABLED'],
     responseSchema: ConfirmMfaEnrollmentResponseSchema,
-    errorStatuses: [400, 401, 429, 500, 503],
+    errorStatuses: [400, 401, 409, 429, 500, 503],
   },
   'auth.mfa.remove': {
     cacheControl: { value: 'no-store' },
@@ -135,7 +135,10 @@ export const AUTH_PUBLIC_ROUTES = {
     publishedIdentityScope: 'none',
     idempotency: 'none',
     requestSchema: RegenerateRecoveryCodesRequestSchema,
-    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
+    errorCodes: [
+      'AUTH_MFA_UNAVAILABLE',
+      'AUTH_RECOVERY_CODES_ALREADY_REGENERATED',
+    ],
     responseSchema: ConfirmMfaEnrollmentResponseSchema,
     errorStatuses: [400, 401, 409, 429, 500, 503],
   },

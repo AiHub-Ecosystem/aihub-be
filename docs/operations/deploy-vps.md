@@ -4442,6 +4442,143 @@ Only use `rollback <tier>` after that tier has a successful blue-green deploy
 record in `releases.tsv`; the direct-Compose history above is not input to this
 helper.
 
+### Vault preflight before rollback (#2299)
+
+Manual rollback, post-cutover automatic recovery, and rollback rehearsal use
+the same Vault preflight before changing rollback inputs, starting a retained
+slot, or changing nginx routing. Production requires `vault-agent`; Sandbox
+also requires `vault-agent-sandbox`. Recovery to disabled Sandbox after its
+first cutover uses the same checks. Pre-routing candidate cleanup is not a
+rollback and still stops a rejected candidate.
+
+Each required Agent must be running, have nonempty `runtime-secrets.json`,
+`auth-mfa-secrets.json`, `connection-secrets.json`, and `email-wal-secrets.json`
+snapshots, answer its local metrics endpoint, and have a successful
+authentication or token-renewal message in the last hour of readable Agent
+logs. These are the existing Agent checks, not a new direct Vault health probe
+or a replacement for the application's typed secret validation at startup.
+
+A failed check stops rollback even when the old slot is already running and
+its snapshot files remain readable: there is no stale-secret bypass. Existing
+application processes continue using their validated startup snapshots through
+a temporary Vault outage ([ADR-0013](../adr/0013-vault-runtime-secret-management.md));
+refusing rollback does not stop either slot. Restore Agent availability and
+authentication evidence before retrying. This policy deliberately favors
+preserving the current route and both slot states over attempting an
+unverified recovery during a Vault outage.
+
+Preflight refusal preserves the image selection, deployment inputs, release
+history, pending recovery state, and caller-IP gate. A final health-window
+failure cannot clear that gate when its rollback failed. Inspect the failed
+attempt in `rollback-attempts.tsv` and the bounded failure category in stderr;
+the helper does not print Agent logs, secret file contents, or raw command
+errors. Do not delete recovery state or treat a refusal as a confirmed rollback.
+
+### Rollback timing and rehearsal evidence (#1857)
+
+The helper appends operator-only events to
+`.aihub-deploy-state/rollback-attempts.tsv` (mode `0600`, inside the existing
+`0700` state directory). It leaves the eight-column `releases.tsv` format
+unchanged. No rollback means no rollback event; an ordinary successful deploy
+does not prove that recovery was rehearsed.
+
+Each attempt has a `started` row and, when the process can finish recording, a
+`success` or `failed` row with the same attempt ID. The ten tab-separated columns
+have no header:
+
+| Column | Value                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| 1      | Attempt ID (UTC start, process ID, process-local sequence)                                      |
+| 2      | Started at, UTC                                                                                 |
+| 3      | Finished at, UTC; `-` on the starting row                                                       |
+| 4      | Elapsed whole seconds; `-` on the starting row                                                  |
+| 5      | Mode: `automatic`, `manual`, or `rehearsal`                                                     |
+| 6      | Tier: `production` or `sandbox`                                                                 |
+| 7      | Source revision: 40-character SHA, `disabled`, or `unknown`                                     |
+| 8      | Target revision: 40-character SHA, `disabled`, or `unknown`                                     |
+| 9      | Result: `started`, `success`, or `failed`                                                       |
+| 10     | Exit status: `-` on start, `0` on confirmed recovery, otherwise the failure status (at least 1) |
+
+Timing uses the Bash elapsed-seconds counter. An automatic attempt starts when
+the helper enters recovery, not at the beginning of candidate deployment. A
+manual attempt starts inside `rollback`, after the deploy lock and managed
+host-job suspension/drain; it includes image preparation, routing, verification,
+and the old-slot drain. `manual` identifies an explicit `rollback <tier>` command,
+including one invoked by CD after its external caller-IP check fails;
+`automatic` identifies recovery entered inside the deploy helper. Confirmation uses the existing health, readiness,
+dependency, identity, and resource checks applicable to that rollback path.
+Guarded rate-format rollback includes its maintenance wait. A rollback to a
+disabled Sandbox instead verifies withdrawal, remaining Production health, and
+Sandbox shutdown. Automatic recovery after a failed first Sandbox cutover also
+records the candidate-to-`disabled` attempt and checks remaining Production
+health after withdrawing the route and stopping its candidate, before clearing
+pending state. A rejected
+candidate that never acquired a public route is cleanup, not a rollback attempt.
+The earlier legacy 9-second rehearsal is a historical,
+different measurement, not a baseline for this timer.
+
+Revisions can be `unknown` on the start row because preparation has not yet read
+the release history or container metadata. The completion row records resolved
+revisions when available. Only bounded revision metadata is written: never
+credentials, request bodies, downstream responses, or environment values.
+
+An unresolved attempt is finalized as failed on process exit, including `INT`
+(130) and `TERM` (143). If a caller caught the error and exits zero, the unresolved
+attempt still records failure status 1. A new attempt first finalizes a previous
+unconfirmed one as failed. `SIGKILL` or host loss can leave only a starting row;
+that is incomplete evidence, never successful recovery. Evidence-write failures
+emit a warning without blocking recovery or changing its exit status. A missing
+completion row or a recording warning requires operator investigation; do not
+claim a measured recovery from it.
+
+After an authorized attempt, inspect the protected file from `APP_DIR`:
+
+```bash
+tail -n 10 .aihub-deploy-state/rollback-attempts.tsv
+awk -F '\t' '$9 == "success" || $9 == "failed" { print $2, $5, $6, $7, "->", $8, $9, $4 "s", "exit=" $10 }' \
+  .aihub-deploy-state/rollback-attempts.tsv
+```
+
+Attach the matching start/completion rows, release SHAs, public/dependency probe
+results, and CI/CD run links to the issue or incident. A successful automatic
+rollback can coexist with a failed deployment: the recovery result is separate
+from the deploy result. The helper does not add a duration threshold or change
+the rollback triggers.
+
+CI's `shell-specs` job runs
+`test/ops/blue-green/blue-green-rollback-rehearsal.spec.sh`. It drives the real
+cutover/recovery functions with stubbed host boundaries and checks confirmed
+rehearsal, automatic recovery, failed restored health/dependencies, interruption,
+elapsed-time recording, evidence-write failure, and recovery to disabled Sandbox
+(manual and automatic bootstrap failure). Existing image, readiness,
+configuration-retention, practice-block, and rate-format suites cover their
+respective rollback boundaries. These are regression checks, not a live Docker
+or staging rehearsal. CI never invokes `rehearse sandbox` on a customer-facing
+host.
+
+For a live rehearsal, obtain separate maintenance authorization, pause CD and
+verify no deployment is active as described above, then use the existing
+`rehearse sandbox` command during an approved quiet window. Sandbox is
+customer-facing and the command really changes its upstream. Verify Production
+stayed on the same revision, Sandbox returned to its previous revision, all
+required probes passed, and the matching completion event is `success` before
+resuming CD. An unconfirmed rollback retains both slots and pending state for
+operator repair; do not delete state to make the rehearsal appear successful.
+The rehearsal refuses a rate-counter format transition before creating pending
+state: that path needs the reviewed maintenance procedure, not an ordinary
+blue-green rehearsal that could otherwise skip the injected rollback.
+
+Issue #1857 acceptance mapping:
+
+- The existing Sandbox rehearsal command, rollback validation, and playbook are
+  reused; CI now exercises the failure/recovery path and timed evidence.
+- Automatic, manual, and rehearsal attempts produce structured timing/results;
+  new host evidence is still required after shipping this helper.
+- A separate staging environment and a pre-Production rehearsal gate remain
+  dependent on #483. Production still deploys before Sandbox; customer-facing
+  Sandbox is not isolated staging. Do not mark that original staging criterion
+  complete or close #1857 based only on these local checks.
+
 ### Rate-counter format maintenance (#2243, #2419)
 
 [ADR-0228](../adr/0228-gateway-rate-window-clock-and-format-cutover.md) changes

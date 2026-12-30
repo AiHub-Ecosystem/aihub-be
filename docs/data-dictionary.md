@@ -22,7 +22,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | OrganizationIdentityConfig          | identity    | 13      |
 | OrganizationInvitation              | identity    | 11      |
 | OrganizationMembership              | identity    | 8       |
-| Organization                        | identity    | 22      |
+| Organization                        | identity    | 21      |
 | PasswordResetToken                  | auth        | 7       |
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
@@ -45,7 +45,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
 | SpeakingGradingJob                  | speaking    | 29      |
-| SpeakingV2ResultOwnership           | speaking    | 7       |
+| SpeakingV2ResultOwnership           | speaking    | 6       |
 | SpeakingAudioUploadIntent           | speaking    | 12      |
 | WritingPracticeSessionAssignment    | gateway     | 4       |
 | WritingPracticeDevControl           | gateway     | 2       |
@@ -360,30 +360,29 @@ Owner: `identity`
 
 Owner: `identity`
 
-| Column                     | Type                        | Attributes                                                                                                                       |
-| -------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| id                         | String                      | @id                                                                                                                              |
-| name                       | String                      |                                                                                                                                  |
-| status                     | String                      | @default("active")                                                                                                               |
-| entitlements               | String[]                    | @default([])                                                                                                                     |
-| rateLimitRpm               | Int                         | @default(600) @map("rate_limit_rpm")                                                                                             |
-| maxConcurrent              | Int                         | @default(20) @map("max_concurrent")                                                                                              |
-| monthlyRequestQuota        | Int?                        | @map("monthly_request_quota")                                                                                                    |
-| hardStopOnQuota            | Boolean                     | @default(false) @map("hard_stop_on_quota")                                                                                       |
-| createdAt                  | DateTime                    | @default(now()) @map("created_at") @db.Timestamptz(6)                                                                            |
-| updatedAt                  | DateTime                    | @default(now()) @map("updated_at") @db.Timestamptz(6)                                                                            |
-| createdByUserAccountId     | String?                     | @map("created_by_user_account_id")                                                                                               |
-| apiKeys                    | ApiKey[]                    |                                                                                                                                  |
-| auditEvents                | OrganizationAuditEvent[]    |                                                                                                                                  |
-| billingAdjustments         | BillingAdjustment[]         |                                                                                                                                  |
-| billingMonthClosures       | BillingMonthClosure[]       |                                                                                                                                  |
-| identityConfig             | OrganizationIdentityConfig? |                                                                                                                                  |
-| invitations                | OrganizationInvitation[]    |                                                                                                                                  |
-| memberships                | OrganizationMembership[]    |                                                                                                                                  |
-| notificationEvents         | NotificationEvent[]         |                                                                                                                                  |
-| speakingV2ResultOwnerships | SpeakingV2ResultOwnership[] |                                                                                                                                  |
-| createdByUserAccount       | UserAccount?                | @relation("organization_created_by", fields: [createdByUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
-| legalAcceptances           | LegalAcceptance[]           |                                                                                                                                  |
+| Column                 | Type                        | Attributes                                                                                                                       |
+| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| id                     | String                      | @id                                                                                                                              |
+| name                   | String                      |                                                                                                                                  |
+| status                 | String                      | @default("active")                                                                                                               |
+| entitlements           | String[]                    | @default([])                                                                                                                     |
+| rateLimitRpm           | Int                         | @default(600) @map("rate_limit_rpm")                                                                                             |
+| maxConcurrent          | Int                         | @default(20) @map("max_concurrent")                                                                                              |
+| monthlyRequestQuota    | Int?                        | @map("monthly_request_quota")                                                                                                    |
+| hardStopOnQuota        | Boolean                     | @default(false) @map("hard_stop_on_quota")                                                                                       |
+| createdAt              | DateTime                    | @default(now()) @map("created_at") @db.Timestamptz(6)                                                                            |
+| updatedAt              | DateTime                    | @default(now()) @map("updated_at") @db.Timestamptz(6)                                                                            |
+| createdByUserAccountId | String?                     | @map("created_by_user_account_id")                                                                                               |
+| apiKeys                | ApiKey[]                    |                                                                                                                                  |
+| auditEvents            | OrganizationAuditEvent[]    |                                                                                                                                  |
+| billingAdjustments     | BillingAdjustment[]         |                                                                                                                                  |
+| billingMonthClosures   | BillingMonthClosure[]       |                                                                                                                                  |
+| identityConfig         | OrganizationIdentityConfig? |                                                                                                                                  |
+| invitations            | OrganizationInvitation[]    |                                                                                                                                  |
+| memberships            | OrganizationMembership[]    |                                                                                                                                  |
+| notificationEvents     | NotificationEvent[]         |                                                                                                                                  |
+| createdByUserAccount   | UserAccount?                | @relation("organization_created_by", fields: [createdByUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
+| legalAcceptances       | LegalAcceptance[]           |                                                                                                                                  |
 
 ## PasswordResetToken
 
@@ -741,15 +740,14 @@ Owner: `speaking`
 
 Owner: `speaking`
 
-| Column         | Type         | Attributes                                                                                    |
-| -------------- | ------------ | --------------------------------------------------------------------------------------------- |
-| organizationId | String       | @map("organization_id")                                                                       |
-| environment    | String       |                                                                                               |
-| endUserId      | String       | @map("end_user_id")                                                                           |
-| kind           | String       |                                                                                               |
-| id             | String       |                                                                                               |
-| recordedAt     | DateTime     | @default(now()) @map("recorded_at") @db.Timestamptz(6)                                        |
-| organization   | Organization | @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
+| Column         | Type     | Attributes                                             |
+| -------------- | -------- | ------------------------------------------------------ |
+| organizationId | String   | @map("organization_id")                                |
+| environment    | String   |                                                        |
+| endUserId      | String   | @map("end_user_id")                                    |
+| kind           | String   |                                                        |
+| id             | String   |                                                        |
+| recordedAt     | DateTime | @default(now()) @map("recorded_at") @db.Timestamptz(6) |
 
 ## SpeakingAudioUploadIntent
 

@@ -47,7 +47,7 @@ const input = {
 } as const;
 
 describe('admitGradedRequest', () => {
-  it('hands the port the key, quota, and hard-stop flag of a production request', async () => {
+  it('hands the port the production request and retry-budget policy', async () => {
     const { port, calls } = portReturning({ stage: 'admitted' });
 
     await expect(admitGradedRequest(port, input)).resolves.toEqual({
@@ -64,23 +64,16 @@ describe('admitGradedRequest', () => {
         idempotencyKey: 'key-1',
         monthlyRequestQuota: 100,
         hardStopOnQuota: true,
+        retryBudgetPolicy: {
+          seenKeyCap: 10_000,
+          windowMs: 60_000,
+          windowTtlSeconds: 120,
+          retentionMs: 86_400_000,
+          retentionTtlSeconds: 86_460,
+          repeatAllowanceRatio: 0.1,
+        },
       }),
     ]);
-  });
-
-  it('hands the port the application-owned retry-budget policy', async () => {
-    const { port, calls } = portReturning({ stage: 'admitted' });
-
-    await admitGradedRequest(port, input);
-
-    expect(calls[0]?.retryBudgetPolicy).toEqual({
-      seenKeyCap: 10_000,
-      windowMs: 60_000,
-      windowTtlSeconds: 120,
-      retentionMs: 86_400_000,
-      retentionTtlSeconds: 86_460,
-      repeatAllowanceRatio: 0.1,
-    });
   });
 
   it('does not track a monthly quota for a sandbox key', async () => {

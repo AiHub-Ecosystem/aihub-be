@@ -3,6 +3,7 @@ import { Counter, Gauge, Histogram } from '@prometheus-io/client';
 
 import { Singleflight } from '@/common/cache/singleflight';
 import { registry } from '@/common/observability/metrics/metrics';
+import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type {
   RecordSpeakingGradingJobOutcome,
   SpeakingGradingJobMetricsPort,
@@ -77,6 +78,94 @@ export const recordSpeakingGradingJobOutcome: RecordSpeakingGradingJobOutcome =
   (outcome, count) => {
     if (count > 0) jobOutcomes.inc({ outcome }, count);
   };
+
+export type SpeakingGradingJobSweepOutcome =
+  | 'success'
+  | 'partial_failure'
+  | 'rejected';
+
+const speakingGradingJobSweepSteps = [
+  'staleQueued',
+  'staleQueuedEnqueue',
+  'releaseExpiredLeases',
+  'expiredLeaseEnqueue',
+  'interruptStaleDispatches',
+  'expireQueued',
+  'releaseExpiredSandboxReservation',
+  'releaseSettledQuotaReservations',
+  'deleteCreatedBefore',
+  'other',
+] as const;
+
+type SpeakingGradingJobSweepStep =
+  (typeof speakingGradingJobSweepSteps)[number];
+
+const sweepPasses = new Counter({
+  name: 'aihub_speaking_grading_job_sweep_passes_total',
+  help: 'Speaking grading job sweep passes by bounded outcome.',
+  labelNames: ['outcome'],
+  registers: [registry],
+});
+
+const sweepFailedSteps = new Counter({
+  name: 'aihub_speaking_grading_job_sweep_failed_steps_total',
+  help: 'Speaking grading job sweep steps that returned or threw a failure.',
+  labelNames: ['step'],
+  registers: [registry],
+});
+
+const sweepLastSuccess = new Gauge({
+  name: 'aihub_speaking_grading_job_sweep_last_success_timestamp_seconds',
+  help: 'Unix timestamp of the last fully successful Speaking grading job sweep.',
+  registers: [registry],
+});
+
+const sweepNeverSucceeded = new Gauge({
+  name: 'aihub_speaking_grading_job_sweep_never_succeeded',
+  help: 'Whether this process has not yet completed a successful Speaking grading job sweep.',
+  registers: [registry],
+});
+
+const sweepMaxAge = new Gauge({
+  name: 'aihub_speaking_grading_job_sweep_max_age_seconds',
+  help: 'Maximum allowed age for a successful Speaking grading job sweep.',
+  registers: [registry],
+});
+
+for (const outcome of ['success', 'partial_failure', 'rejected'] as const) {
+  sweepPasses.inc({ outcome }, 0);
+}
+for (const step of speakingGradingJobSweepSteps) {
+  sweepFailedSteps.inc({ step }, 0);
+}
+sweepLastSuccess.set(0);
+sweepNeverSucceeded.set(1);
+sweepMaxAge.set((SPEAKING_GRADING_JOB_POLICY.sweepIntervalMs * 3) / 1_000);
+
+function sweepStep(step: string): SpeakingGradingJobSweepStep {
+  return (
+    speakingGradingJobSweepSteps.find((candidate) => candidate === step) ??
+    'other'
+  );
+}
+
+export function recordSpeakingGradingJobSweepPass(
+  outcome: SpeakingGradingJobSweepOutcome,
+  failedSteps: readonly string[] = [],
+): void {
+  try {
+    sweepPasses.inc({ outcome });
+    for (const step of new Set(failedSteps)) {
+      sweepFailedSteps.inc({ step: sweepStep(step) });
+    }
+    if (outcome === 'success') {
+      sweepLastSuccess.set(Date.now() / 1_000);
+      sweepNeverSucceeded.set(0);
+    }
+  } catch {
+    // Metrics cannot interrupt durable job recovery.
+  }
+}
 
 const queueWait = new Histogram({
   name: 'aihub_speaking_grading_job_queue_wait_seconds',

@@ -9,6 +9,18 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.42.0] - Unreleased
+
+### Added
+
+- `POST /v2/auth/mfa/recovery-codes/regenerate` answers `409`
+  `AUTH_RECOVERY_CODES_ALREADY_REGENERATED` when a retry presents the TOTP step
+  its own committed replacement consumed, and
+  `POST /v2/auth/mfa/enrollment/confirm` answers `409`
+  `AUTH_MFA_ALREADY_ENABLED` when its retry lands after the factor was enabled.
+  Both name the path to a new Recovery Code set instead of the generic
+  invalid-credentials refusal (#2407, ADR-0087).
+
 ## [2.41.0] - Unreleased
 
 ### Added
@@ -110,6 +122,15 @@ out.
 
 - The `/v1` Organization Writing iframe origin routes match contract 2.41.0
   (#2625, ADR-0254 decision 28, ADR-0283).
+
+## [1.36.0] - Unreleased
+
+### Added
+
+- The `/v1` MFA lost-response convergence matches contract 2.41.0: a
+  confirmation retry answers `409` `AUTH_MFA_ALREADY_ENABLED` and a regeneration
+  retry answers `409` `AUTH_RECOVERY_CODES_ALREADY_REGENERATED` (#2407,
+  ADR-0087).
 
 ## [2.37.0] - Unreleased
 

@@ -1,5 +1,8 @@
+import { performance } from 'node:perf_hooks';
+
 import { Counter, Gauge } from '@prometheus-io/client';
 
+import { recordMetricsCollectorRun } from './collector-metrics';
 import { registry } from './registry';
 
 const postgresPoolErrorsTotal = new Counter({
@@ -46,10 +49,11 @@ let pending: Promise<void> | undefined;
  * read, so the source is sampled once instead of once per gauge (#1658),
  * mirroring the email outbox backlog metric.
  */
-async function readPostgresPoolStats(): Promise<void> {
+export async function refreshPostgresPoolStats(): Promise<void> {
   const currentSource = postgresPoolStatsSource;
   if (currentSource === undefined) return Promise.resolve();
   pending ??= (async () => {
+    const startedAt = performance.now();
     try {
       const samples = currentSource();
       if (postgresPoolStatsSource !== currentSource) return;
@@ -65,11 +69,21 @@ async function readPostgresPoolStats(): Promise<void> {
           postgresPoolRole.set({ pool: sample.pool, role }, 1);
         }
       }
+      recordMetricsCollectorRun(
+        'postgres_pool',
+        'success',
+        performance.now() - startedAt,
+      );
     } catch {
       postgresPoolTotal.reset();
       postgresPoolIdle.reset();
       postgresPoolWaiting.reset();
       postgresPoolRole.reset();
+      recordMetricsCollectorRun(
+        'postgres_pool',
+        'failure',
+        performance.now() - startedAt,
+      );
     }
   })().finally(() => {
     pending = undefined;
@@ -82,7 +96,6 @@ const postgresPoolTotal = new Gauge({
   help: 'Total PostgreSQL clients in each application pool.',
   labelNames: ['pool'],
   registers: [registry],
-  collect: readPostgresPoolStats,
 });
 
 const postgresPoolIdle = new Gauge({
@@ -90,7 +103,6 @@ const postgresPoolIdle = new Gauge({
   help: 'Idle PostgreSQL clients in each application pool.',
   labelNames: ['pool'],
   registers: [registry],
-  collect: readPostgresPoolStats,
 });
 
 const postgresPoolWaiting = new Gauge({
@@ -98,7 +110,6 @@ const postgresPoolWaiting = new Gauge({
   help: 'Requests waiting for a PostgreSQL client in each application pool.',
   labelNames: ['pool'],
   registers: [registry],
-  collect: readPostgresPoolStats,
 });
 
 // One series per pool and role it serves, always 1. The counts above belong to
@@ -110,7 +121,6 @@ const postgresPoolRole = new Gauge({
   help: 'Connection roles served by each application pool.',
   labelNames: ['pool', 'role'],
   registers: [registry],
-  collect: readPostgresPoolStats,
 });
 
 export function setPostgresPoolStatsSource(

@@ -6,6 +6,8 @@ import { securityJournalWrites } from '../../../../../test/support/security-jour
 import { SHARE_MEMBERSHIP_AUTHORITY_SQL } from './organization-invitation-membership-authority';
 import {
   ACCEPTING_ACCOUNT_SQL,
+  FIND_ACCEPTED_MEMBERSHIP_SQL,
+  FIND_INVITATION_ACCEPTANCE_AUDIT_SQL,
   FIND_INVITATION_SQL,
   LOCK_EXISTING_MEMBERSHIP_SQL,
   LOCK_INVITATION_SQL,
@@ -221,6 +223,42 @@ function acceptScenario(
   }
 }
 
+function consumedAcceptScenario(
+  prisma: ScriptedPrisma,
+  options: {
+    readonly email?: string;
+    readonly acceptedAudit?: boolean;
+    readonly membership?: Record<string, unknown>;
+  } = {},
+): void {
+  scriptRows(prisma, FIND_INVITATION_SQL, {
+    id: OPEN_INVITATION_ROW.id,
+    organization_id: OPEN_INVITATION_ROW.organization_id,
+  });
+  scriptRows(prisma, ACCEPTING_ACCOUNT_SQL, {
+    canonical_email: options.email ?? 'member@example.test',
+  });
+  scriptRows(prisma, LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL, {
+    id: 'org_acme',
+    status: 'active',
+  });
+  scriptRows(prisma, LOCK_INVITATION_SQL, {
+    ...OPEN_INVITATION_ROW,
+    role: 'member',
+    consumed_at: now,
+  });
+  if (options.acceptedAudit === true) {
+    scriptRows(prisma, FIND_INVITATION_ACCEPTANCE_AUDIT_SQL, {
+      accepted: 1,
+    });
+    if (options.membership !== undefined) {
+      scriptRows(prisma, FIND_ACCEPTED_MEMBERSHIP_SQL, options.membership);
+    }
+  } else {
+    prisma.inside.push([]);
+  }
+}
+
 describe('Organization Invitation inviter-authority admission (ADR-0188)', () => {
   it('refuses an invitation whose inviter can no longer grant its role', async () => {
     // Transfer-then-accept: the inviter was an owner when the invitation was
@@ -340,31 +378,59 @@ describe('Organization Invitation inviter-authority admission (ADR-0188)', () =>
     });
   });
 
-  it('refuses a consumed token without touching the membership', async () => {
-    // The pre-read only sees unconsumed tokens, so a token consumed between
-    // the pre-read and the locked re-read is refused at the lock.
+  it('refuses a consumed token without an acceptance audit', async () => {
+    // A revoked or manually closed token has `consumed_at` but no acceptance
+    // audit, so it stays indistinguishable from any other invalid token.
     const prisma = new ScriptedPrisma();
-    scriptRows(prisma, FIND_INVITATION_SQL, {
-      id: OPEN_INVITATION_ROW.id,
-      organization_id: OPEN_INVITATION_ROW.organization_id,
+    consumedAcceptScenario(prisma);
+
+    await expect(accept(prisma, context())).resolves.toEqual({
+      kind: 'token_invalid',
     });
-    scriptRows(prisma, ACCEPTING_ACCOUNT_SQL, {
-      canonical_email: 'member@example.test',
+    expect(prisma.statements).toHaveLength(5);
+    expect(
+      prisma.statements.some(({ name }) => name.includes('INSERT INTO')),
+    ).toBe(false);
+  });
+
+  it('replays a consumed acceptance for the same account without another write', async () => {
+    const prisma = new ScriptedPrisma();
+    consumedAcceptScenario(prisma, {
+      acceptedAudit: true,
+      membership: { role: 'member', status: 'active' },
     });
-    scriptRows(prisma, LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL, {
-      id: 'org_acme',
-      status: 'active',
-    });
-    scriptRows(prisma, LOCK_INVITATION_SQL, {
-      ...OPEN_INVITATION_ROW,
+
+    await expect(accept(prisma, context())).resolves.toEqual({
+      kind: 'accepted',
+      organizationId: 'org_acme',
       role: 'member',
-      consumed_at: now,
+    });
+    expect(prisma.statements).toHaveLength(6);
+    expect(
+      prisma.statements.every(({ name }) =>
+        name.trimStart().startsWith('SELECT'),
+      ),
+    ).toBe(true);
+  });
+
+  it('refuses a consumed acceptance replayed by another account', async () => {
+    const prisma = new ScriptedPrisma();
+    consumedAcceptScenario(prisma, {
+      email: 'stranger@example.test',
     });
 
     await expect(accept(prisma, context())).resolves.toEqual({
       kind: 'token_invalid',
     });
-    expect(prisma.statements).toHaveLength(4);
+    expect(prisma.statements).toHaveLength(5);
+    expect(
+      prisma.statements.some(({ name }) =>
+        name.includes('organization_audit_events'),
+      ),
+    ).toBe(true);
+    expect(
+      prisma.statements.some(({ name }) => name.includes('INSERT INTO')),
+    ).toBe(false);
   });
 
   it('writes a membership.reactivated Lift entry when accepting reactivates a disabled member', async () => {

@@ -36,6 +36,9 @@ export type RefreshTokenFailureReason =
 
 export type RefreshTokenRotationResult =
   | { readonly kind: 'rotated'; readonly userId: string }
+  /** The presented token was the family's most recently rotated one; the
+   * rotation converged a response the caller may never have received. */
+  | { readonly kind: 'grace_rotated'; readonly userId: string }
   | {
       readonly kind: 'invalid';
       readonly reason: RefreshTokenFailureReason;
@@ -54,7 +57,9 @@ export interface RotateRefreshTokenInput {
  *
  * `rotateRefreshToken` consumes the presented token and stores its successor
  * as one durable step, and revokes the whole family when a used or revoked
- * token is presented.
+ * token is presented. The one exception is the family's most recently rotated
+ * token presented again within the replay grace window: its unacknowledged
+ * successor is revoked and the retry's successor is stored in its place.
  */
 export interface RefreshSessionRepositoryPort {
   createRefreshSession(input: CreateRefreshSessionInput): Promise<boolean>;

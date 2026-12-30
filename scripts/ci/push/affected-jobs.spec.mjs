@@ -216,8 +216,12 @@ await test('push and PR select the unit lane for Markdown consumed by unit specs
   const markdown = patterns.filter(
     (pattern) => !pattern.startsWith('!') && pattern.endsWith('.md'),
   );
-  // The release and duplication register checks already run in static.
-  const staticOnly = ['CHANGELOG.md', 'docs/agents/duplication-register.md'];
+  // The release, duplication register, and marker ledger checks run in static.
+  const staticOnly = [
+    'CHANGELOG.md',
+    'docs/agents/duplication-register.md',
+    'docs/agents/marker-ledger.md',
+  ];
 
   for (const path of [GUIDE, 'docs/local-demo.md', ...staticOnly])
     assert.ok(

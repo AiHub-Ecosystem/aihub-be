@@ -282,3 +282,69 @@ describe('Squawk migration policy', () => {
     expect(config).not.toContain('0041_future_migration');
   });
 });
+
+describe('Sandbox organization foreign-key guard', () => {
+  // Only tables written exclusively to the control-plane database (or, for
+  // `legal_acceptances`, written on the runtime path only with `organization_id`
+  // NULL) may hold a foreign key to `organizations`. Sandbox has no
+  // `organizations` rows (ADR-0056, #1975, #2722). CI's `check:prisma-drift`
+  // keeps `prisma/schema.prisma` aligned with `prisma/migrations/`.
+  const CONTROL_PLANE_TABLES_REFERENCING_ORGANIZATIONS = [
+    'api_keys',
+    'billing_adjustments',
+    'billing_month_closures',
+    'legal_acceptances',
+    'notification_events',
+    'organization_audit_events',
+    'organization_identity_configs',
+    'organization_invitations',
+    'organization_members',
+  ];
+
+  function tablesReferencingOrganizations(schema: string): string[] {
+    const tables: string[] = [];
+    for (const [, modelName, body = ''] of schema.matchAll(
+      /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm,
+    )) {
+      if (!/^\s*\w+\s+Organization\??\s+@relation\b/m.test(body)) continue;
+      const mapped = /@@map\("([^"]+)"\)/.exec(body)?.[1];
+      tables.push(mapped ?? modelName ?? '');
+    }
+    return tables.sort();
+  }
+
+  it('detects a model referencing Organization', () => {
+    const fixture = [
+      'model SandboxWidget {',
+      '  organizationId String       @map("organization_id")',
+      '  organization   Organization @relation(fields: [organizationId], references: [id])',
+      '  @@map("sandbox_widgets")',
+      '}',
+      'model SandboxOptionalWidget {',
+      '  organizationId String?       @map("organization_id")',
+      '  organization   Organization? @relation(fields: [organizationId], references: [id])',
+      '  @@map("sandbox_optional_widgets")',
+      '}',
+      'model SandboxUnlinkedWidget {',
+      '  organizationId String @map("organization_id")',
+      '  @@map("sandbox_unlinked_widgets")',
+      '}',
+    ].join('\n');
+
+    expect(tablesReferencingOrganizations(fixture)).toEqual([
+      'sandbox_optional_widgets',
+      'sandbox_widgets',
+    ]);
+  });
+
+  it('restricts foreign keys to organizations to the control-plane allowlist', () => {
+    const schema = readFileSync(
+      join(repositoryRoot, 'prisma', 'schema.prisma'),
+      'utf8',
+    );
+
+    expect(tablesReferencingOrganizations(schema)).toEqual(
+      CONTROL_PLANE_TABLES_REFERENCING_ORGANIZATIONS,
+    );
+  });
+});

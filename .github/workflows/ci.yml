@@ -633,6 +633,12 @@ jobs:
       - name: Exercise rollback image sourcing without a registry login
         run: bash test/ops/blue-green/blue-green-rollback-image.spec.sh
 
+      - name: Rehearse confirmed and failed rollback with timed evidence
+        run: bash test/ops/blue-green/blue-green-rollback-rehearsal.spec.sh
+
+      - name: Exercise fail-closed rollback Vault preflight
+        run: bash test/ops/blue-green/blue-green-rollback-vault.spec.sh
+
       - name: Exercise resuming a half-deployed release past the caller-IP gate
         run: bash test/ops/blue-green/blue-green-resume.spec.sh
 

@@ -74,7 +74,7 @@ unset -f sleep
 
 # Drive the actual deploy/rollback entry points. Stubs model host boundaries;
 # admission can reopen only with no old writer and a verified elapsed interval.
-for name in deploy_tier rollback; do
+for name in deploy_tier rollback record_rollback_attempt start_rollback_record finish_rollback_record check_tier_vault_agents; do
   eval "$(extract "$name" scripts/ops/blue-green/blue-green-host.sh)"
 done
 API_CONFIG=api.conf
@@ -150,6 +150,7 @@ start_candidate() {
 wait_rate_counter_expiry() {
   [[ "$running" == false && "$candidate" == true ]] || fail 'wait started before final writer stopped'
   [[ "$failure" != time ]] || return 1
+  SECONDS=$((SECONDS + 120))
   elapsed=true
 }
 probe_container_dependencies() { [[ "$failure" != dependencies ]]; }
@@ -188,6 +189,11 @@ for action in deploy rollback; do
     if [[ "$failure" == none ]]; then
       "${command[@]}" || fail "$action should complete"
       [[ "$opened" == true && "$gated" == false && ! -e "$PENDING_FILE" ]] || fail 'successful transition did not reopen'
+      if [[ "$action" == rollback ]]; then
+        assert_equals "$(tail -n 1 "$STATE_DIR/rollback-attempts.tsv" | cut -f5-10)" \
+          "$(printf 'manual\tproduction\t%s\t%s\tsuccess\t0' "$new_sha" "$old_sha")" 'guarded rate-format rollback records confirmed timing and identity'
+        (( $(tail -n 1 "$STATE_DIR/rollback-attempts.tsv" | cut -f4) >= 120 )) || fail 'rollback elapsed time excludes its simulated maintenance wait'
+      fi
     else
       assert_fails "${command[@]}"
       [[ "$gated" == true && -e "$STATE_DIR/rate-maintenance-production" ]] || fail "$action/$failure left gate open"

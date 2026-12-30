@@ -1,5 +1,6 @@
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
+import { performance } from 'node:perf_hooks';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { AppError, internalError } from '@/common/errors/app-error';
@@ -7,14 +8,45 @@ import { AppError, internalError } from '@/common/errors/app-error';
 import { S3Client } from '@aws-sdk/client-s3';
 
 import { isRecord } from '@/common/is-record';
-import { setObjectStorageQueueSource } from '@/common/observability/metrics/metrics';
 import {
   DEFAULT_SEAWEEDFS_ENDPOINT,
   DEFAULT_SEAWEEDFS_REGION,
 } from '@/config/runtime-configuration';
 import type { SeaweedFsRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
+import {
+  type ObjectStorageOperation,
+  type ObjectStorageRequestOutcome,
+  recordObjectStorageRequest,
+  setObjectStorageInFlightSource,
+  setObjectStorageQueueSource,
+} from '@/modules/secrets/public/object-storage';
 
 const MAX_CONCURRENT_OBJECT_STORAGE_REQUESTS = 16;
+
+function operationForCommand(commandName: string): ObjectStorageOperation {
+  switch (commandName) {
+    case 'GetObjectCommand':
+      return 'get_object';
+    case 'PutObjectCommand':
+      return 'put_object';
+    case 'HeadObjectCommand':
+      return 'head_object';
+    case 'DeleteObjectCommand':
+      return 'delete_object';
+    default:
+      return 'other';
+  }
+}
+
+function outcomeForError(error: unknown): ObjectStorageRequestOutcome {
+  if (error instanceof Error && error.name === 'AbortError') {
+    return 'cancelled';
+  }
+  if (isRecord(error) && error['name'] === 'AbortError') {
+    return 'cancelled';
+  }
+  return 'failure';
+}
 
 export function objectStorageBulkheadExhausted(): AppError {
   return new AppError({
@@ -88,9 +120,28 @@ export function createSeaweedFsS3Client(
     },
   });
   let inFlight = 0;
+  setObjectStorageInFlightSource(
+    () => inFlight,
+    MAX_CONCURRENT_OBJECT_STORAGE_REQUESTS,
+  );
   client.middlewareStack.add(
-    (next) => async (args) => {
+    (next, context) => async (args) => {
+      const startedAt = performance.now();
+      const operation = operationForCommand(context.commandName ?? '');
+      const observe = (outcome: ObjectStorageRequestOutcome): void => {
+        if (operator) return;
+        try {
+          recordObjectStorageRequest(
+            operation,
+            outcome,
+            performance.now() - startedAt,
+          );
+        } catch {
+          // Storage requests must not fail because metrics could not be recorded.
+        }
+      };
       if (inFlight >= MAX_CONCURRENT_OBJECT_STORAGE_REQUESTS) {
+        observe('failure');
         throw objectStorageBulkheadExhausted();
       }
       inFlight += 1;
@@ -108,16 +159,37 @@ export function createSeaweedFsS3Client(
           isRecord(result.output) && 'Body' in result.output
             ? result.output.Body
             : undefined;
-        if (
-          body instanceof Readable &&
-          !body.readableEnded &&
-          !body.destroyed
-        ) {
-          holdPermitForBody = true;
-          // GetObject resolves at headers while its body still owns a socket.
-          void finished(body, { cleanup: true }).then(release, release);
+        if (body instanceof Readable) {
+          if (!body.readableEnded && !body.destroyed) {
+            holdPermitForBody = true;
+            // GetObject resolves at headers while its body still owns a socket.
+            void finished(body, { cleanup: true })
+              .then(
+                () => observe('success'),
+                () =>
+                  observe(
+                    body.errored === null
+                      ? 'cancelled'
+                      : outcomeForError(body.errored),
+                  ),
+              )
+              .finally(release);
+          } else if (body.readableEnded) {
+            observe('success');
+          } else {
+            observe(
+              body.errored === null
+                ? 'cancelled'
+                : outcomeForError(body.errored),
+            );
+          }
+        } else {
+          observe('success');
         }
         return result;
+      } catch (error) {
+        observe(outcomeForError(error));
+        throw error;
       } finally {
         if (!holdPermitForBody) release();
       }
