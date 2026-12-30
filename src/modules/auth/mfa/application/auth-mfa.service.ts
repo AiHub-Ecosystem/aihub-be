@@ -290,7 +290,15 @@ export class AuthMfaService implements AuthMfaServicePort {
       ),
       now,
     });
-    if (!confirmed) throw invalidCredentials();
+    if (!confirmed) {
+      // A concurrent confirmation commits between this request's pending read
+      // and its write; the factor is enabled by then, not invalid.
+      const active = await this.repository.findActiveFactor(input.userId);
+      if (active?.factorId === factor.factorId) {
+        throw enrollmentAlreadyConfirmed();
+      }
+      throw invalidCredentials();
+    }
     return recoveryCodes;
   }
 

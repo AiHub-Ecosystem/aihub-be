@@ -117,6 +117,11 @@ out.
 
 - The `/v1` Organization Writing iframe origin routes match contract 2.41.0
   (#2625, ADR-0254 decision 28, ADR-0283).
+
+## [1.36.0] - Unreleased
+
+### Added
+
 - The `/v1` MFA lost-response convergence matches contract 2.41.0: a
   confirmation retry answers `409 AUTH_MFA_ALREADY_ENABLED` and a regeneration
   retry answers `409 AUTH_RECOVERY_CODES_ALREADY_REGENERATED` (#2407,

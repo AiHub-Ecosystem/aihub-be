@@ -149,6 +149,53 @@ describe('AuthMfaService', () => {
     expect(state.emailDeliveryRequests).toHaveLength(1);
   });
 
+  it('converges for the losing request when two confirmations overlap after their pending reads', async () => {
+    const { service, state, repository } = harness();
+    state.mfaFactors.set(USER_ID, {
+      factorId: FACTOR_ID,
+      status: 'pending',
+      email: EMAIL,
+      secret: new FakeCipher().encrypt(RFC_TOTP_SECRET).ciphertext,
+    });
+    // Both requests read the pending factor before either one commits.
+    const pending = await repository.findPendingFactor(USER_ID);
+    jest
+      .spyOn(repository, 'findPendingFactor')
+      .mockImplementation(async () => pending);
+
+    const outcomes = await Promise.allSettled([
+      service.confirmEnrollment({
+        userId: USER_ID,
+        code: '287082',
+        ip: '192.0.2.1',
+      }),
+      service.confirmEnrollment({
+        userId: USER_ID,
+        code: '287082',
+        ip: '192.0.2.1',
+      }),
+    ]);
+
+    const confirmed = outcomes.filter(
+      (outcome): outcome is PromiseFulfilledResult<readonly string[]> =>
+        outcome.status === 'fulfilled',
+    );
+    const refusals = outcomes.flatMap((outcome) =>
+      outcome.status === 'rejected' ? [outcome.reason as unknown] : [],
+    );
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]?.value).toHaveLength(8);
+    expect(refusals).toEqual([
+      expect.objectContaining({
+        code: 'AUTH_MFA_ALREADY_ENABLED',
+        httpStatus: 409,
+      }),
+    ]);
+    expect(state.mfaFactors.get(USER_ID)?.status).toBe('enabled');
+    expect(state.recoveryCodes.get(USER_ID)?.size).toBe(8);
+    expect(state.emailDeliveryRequests).toHaveLength(1);
+  });
+
   it('converges on a regeneration retry that presents the step its own commit consumed', async () => {
     const { service, state } = harness();
     state.mfaFactors.set(USER_ID, {

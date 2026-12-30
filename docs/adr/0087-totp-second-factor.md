@@ -87,6 +87,9 @@ converges on the committed state ([#2407](https://github.com/AiHub-Ecosystem/aih
   the factor enabled and answers `409 AUTH_MFA_ALREADY_ENABLED` instead of the
   generic invalid-credentials refusal. The answer names the path: read
   `GET /v1/auth/mfa` and regenerate the Recovery Codes with a fresh TOTP code.
+  Two confirmations that both read the pending factor before either commits
+  converge the same way: one enables the factor, the other answers
+  `409 AUTH_MFA_ALREADY_ENABLED` and receives no second copy of the codes.
 - A retry of `POST /v1/auth/mfa/recovery-codes/regenerate` that presents the
   TOTP step its own committed replacement consumed answers
   `409 AUTH_RECOVERY_CODES_ALREADY_REGENERATED`. A superseded version that
