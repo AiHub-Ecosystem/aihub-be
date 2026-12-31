@@ -51,31 +51,6 @@ part of the locked build inputs. Declare PostgreSQL 16 and the PostgreSQL
 driver as the required capabilities. The contract comes from the same
 immutable release revision as the runtime image and signer.
 
-### Check-expression normalization after signing evidence (2026-12-31)
-
-Production and Sandbox have the same two check predicates as migration replay,
-but PostgreSQL prints them with different AND parenthesization. Prisma's
-mapped-name declaration adopts the existing physical constraint name and
-compares its body byte-for-byte. The Production/Sandbox form therefore signs
-those databases but fails a fresh replay; the replay form has the opposite
-result.
-
-Keep both mapped-name declarations and every historical migration unchanged.
-Add two append-only SQL migrations. The first adds canonical equivalents as
-NOT VALID, so the existing validated constraints stay active and the new
-checks are enforced for writes without scanning existing rows. The second
-validates each equivalent check, then drops and renames the constraints in the
-same migration transaction. The only resulting difference is PostgreSQL's
-printed expression text; accepted values and N-1 write behavior stay the
-same. The SQL runner remains the only DDL owner, and no migration updates
-business data.
-
-This narrowly scoped normalization supersedes the earlier blanket rejection
-of physical DDL changes only for these two exact predicates. Changes to either
-check's accepted values remain out of scope. PostgreSQL's NOT VALID form
-enforces new writes without scanning existing rows; validation permits
-concurrent updates while it checks existing rows.
-
 The runtime replaces `PrismaClient` and `PrismaPg` with the Prisma 8 PostgreSQL
 client constructed from that contract and the existing shared `pg` pool. Keep
 one client per distinct connection URL, the existing instrumented pool,
@@ -173,17 +148,14 @@ existing guarantee.
   database safely. The inferred native schema records those existing objects
   without changing business DDL or SQL migration ownership.
 - **Change business SQL while changing the contract source.** Rejected:
-  query rewrites and changes to business-rule predicates would add unrelated
-  behavior. The later expression-text normalization above preserves both
-  predicates' accepted values.
+  query rewrites and physical DDL changes would add unrelated behavior.
 
 ## Consequences
 
 The full upgrade changes every Prisma-dependent consumer and test fixture, not
 only the launcher. Contract signing adds a Prisma-owned metadata schema and
-supporting files. The append-only migration history preserves all prior
-definitions and adds only the two staged, semantics-preserving check
-normalizations above. The replay and signing proof passed on disposable
-PostgreSQL 16. The new transaction API still must fit AIHUB's timeout and
-handle-lifetime contracts; those proofs gate runtime implementation and
-release readiness.
+supporting files while leaving AIHUB business tables, partial indexes, RLS
+policies and SQL migration history unchanged. The replay and signing proof
+passed on disposable PostgreSQL 16. The new transaction API still must fit
+AIHUB's timeout and handle-lifetime contracts; those proofs gate runtime
+implementation and release readiness.
