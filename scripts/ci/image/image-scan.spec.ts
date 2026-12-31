@@ -132,17 +132,21 @@ describe('container image vulnerability scanning (#331)', () => {
     expect(imageJob).toContain('if: always()');
   });
 
-  it('pins both build and runtime stages to one versioned Node 22 digest', () => {
+  it('pins build and hardened runtime stages to one versioned Node 22 digest', () => {
     const dockerfile = readFileSync('Dockerfile', 'utf8');
     const base = dockerfile.match(
       /^FROM (node:22\.\d+\.\d+-bookworm-slim@sha256:[a-f0-9]{64}) AS base$/m,
     )?.[1];
-    const runtime = dockerfile.match(
-      /^FROM (node:22\.\d+\.\d+-bookworm-slim@sha256:[a-f0-9]{64}) AS runtime$/m,
+    const hardenedRuntime = dockerfile.match(
+      /^FROM (node:22\.\d+\.\d+-bookworm-slim@sha256:[a-f0-9]{64}) AS hardened-node-runtime$/m,
     )?.[1];
 
     expect(base).toBeDefined();
-    expect(runtime).toBe(base);
+    expect(hardenedRuntime).toBe(base);
+    expect(dockerfile).toMatch(
+      /^FROM hardened-node-runtime AS contract-signer$/m,
+    );
+    expect(dockerfile).toMatch(/^FROM hardened-node-runtime AS runtime$/m);
   });
 
   describe('scanner pins and vulnerability database freshness (#2123)', () => {
@@ -212,20 +216,25 @@ describe('container image vulnerability scanning (#331)', () => {
     });
   });
 
-  describe('runtime image remediation (#2123)', () => {
+  describe('shared runtime base remediation (#2123)', () => {
     const dockerfile = readFileSync('Dockerfile', 'utf8');
-    const runtime = dockerfile.slice(dockerfile.indexOf(' AS runtime'));
+    const hardenedRuntime = dockerfile.slice(
+      dockerfile.indexOf(' AS hardened-node-runtime'),
+      dockerfile.indexOf('\nFROM hardened-node-runtime AS contract-signer'),
+    );
 
-    it('drops npm from the runtime stage, which runs only node', () => {
-      expect(runtime).toMatch(
+    it('drops npm before either runtime image is built', () => {
+      expect(hardenedRuntime).toMatch(
         /rm -rf[^\n]*(?:\\\n[^\n]*)*\/usr\/local\/lib\/node_modules\/npm/,
       );
-      expect(runtime).toContain('/usr/local/bin/npm');
-      expect(runtime).toContain('/usr/local/bin/npx');
+      expect(hardenedRuntime).toContain('/usr/local/bin/npm');
+      expect(hardenedRuntime).toContain('/usr/local/bin/npx');
     });
 
-    it('pins every Debian package the runtime stage upgrades', () => {
-      const install = runtime.match(/apt-get install[\s\S]*?(?=&&|\n\n)/)?.[0];
+    it('pins every Debian package the shared runtime base upgrades', () => {
+      const install = hardenedRuntime.match(
+        /apt-get install[\s\S]*?(?=&&|\n\n)/,
+      )?.[0];
       const packages = (install ?? '')
         .split(/\s+/)
         .filter((word) => /^[a-z0-9][a-z0-9.+-]*=/.test(word));
