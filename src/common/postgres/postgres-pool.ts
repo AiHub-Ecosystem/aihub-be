@@ -132,6 +132,7 @@ export function postgresPoolOptions(
     // rather than the wait for a slot; the two budgets are separate.
     connectionTimeoutMillis: POSTGRES_CONNECT_TIMEOUT_MS,
     idleTimeoutMillis: 30_000,
+    // Transaction pooling gets server-side limits from PgBouncer's connect_query.
     ...(!transactionPoolerEnabled ? timeouts : {}),
     // statement_timeout is enforced by the server, so a server that stops
     // answering on an open connection would hold the query forever.

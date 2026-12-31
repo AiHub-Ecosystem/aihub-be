@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { REQUEST_POSTGRES_TIMEOUTS } from '@/common/postgres/postgres-pool-timeouts';
 import {
   CI_PGBOUNCER,
   connectQueryTimeouts,
@@ -45,6 +46,15 @@ describe('CI PgBouncer configuration renderer', () => {
       statement: 4000,
       lock: 1000,
       idleTransaction: 10000,
+    });
+  });
+
+  it('keeps PgBouncer request timeouts equal to the direct pool policy', () => {
+    expect(connectQueryTimeouts(TEMPLATE)).toEqual({
+      statement: REQUEST_POSTGRES_TIMEOUTS.statement_timeout,
+      lock: REQUEST_POSTGRES_TIMEOUTS.lock_timeout,
+      idleTransaction:
+        REQUEST_POSTGRES_TIMEOUTS.idle_in_transaction_session_timeout,
     });
   });
 

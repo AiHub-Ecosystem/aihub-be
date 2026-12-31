@@ -26,6 +26,8 @@ import { createTestPool, testDatabaseUrl } from '../shared/database';
 
 const PGBOUNCER_URL = process.env['AIHUB_PGBOUNCER_TEST_URL']?.trim();
 const HTTP_PROBE_SQL = 'aihub_pgbouncer_http_probe';
+const STATEMENT_TIMEOUT_SQL = 'aihub_pgbouncer_statement_timeout_probe';
+const LOCK_TIMEOUT_SQL = 'aihub_pgbouncer_lock_timeout_probe';
 const BACKEND_HOLDER_SQL = 'aihub_pgbouncer_backend_wait_probe';
 const POOLER_APPLICATION_NAME = 'aihub_pgbouncer_http_test';
 const SLEEP_SECONDS = 1.25;
@@ -120,6 +122,40 @@ class PgBouncerProbeController {
       return { saved: true };
     });
   }
+
+  @Get('timeout/statement')
+  async statementTimeout(): Promise<{ completed: true }> {
+    await queryRawRows<{ waited: boolean }>(
+      this.runtime.prisma,
+      'SELECT true AS waited FROM pg_sleep(8) /* real-timer-ok: prove PostgreSQL statement_timeout through PgBouncer */ /* aihub_pgbouncer_statement_timeout_probe */',
+      [],
+      { waited: 'pg/bool@1' },
+    );
+    return { completed: true };
+  }
+
+  @Post('timeout/lock')
+  async lockTimeout(): Promise<{ completed: true }> {
+    await executeRaw(
+      this.runtime.prisma,
+      "UPDATE aihub_pgbouncer_timeout_probe SET touched = touched + 1 WHERE id = 'locked' /* aihub_pgbouncer_lock_timeout_probe */",
+      [],
+    );
+    return { completed: true };
+  }
+
+  @Get('transaction-state')
+  async transactionState(): Promise<{ timeout: string }> {
+    return this.runtime.prisma.transaction(async (transaction) => {
+      const [row] = await queryRawRows<{ timeout: string }>(
+        transaction,
+        "SELECT set_config('statement_timeout', '50ms', true) AS timeout",
+        [],
+        { timeout: 'pg/text@1' },
+      );
+      return { timeout: row!.timeout };
+    });
+  }
 }
 
 const describePgBouncer =
@@ -148,6 +184,12 @@ describePgBouncer('PgBouncer transaction pooling over HTTP', () => {
         id text PRIMARY KEY
       )
     `);
+    await adminPool.query(`
+      CREATE TABLE IF NOT EXISTS aihub_pgbouncer_timeout_probe (
+        id text PRIMARY KEY,
+        touched integer NOT NULL DEFAULT 0
+      )
+    `);
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
       controllers: [PgBouncerProbeController],
@@ -163,10 +205,15 @@ describePgBouncer('PgBouncer transaction pooling over HTTP', () => {
   beforeEach(async () => {
     if (PGBOUNCER_URL === undefined) return;
     await adminPool.query('TRUNCATE aihub_pgbouncer_http_probe');
+    await adminPool.query('TRUNCATE aihub_pgbouncer_timeout_probe');
+    await adminPool.query(
+      "INSERT INTO aihub_pgbouncer_timeout_probe (id) VALUES ('locked')",
+    );
   });
 
   afterAll(async () => {
     if (PGBOUNCER_URL === undefined) return;
+    await adminPool.query('DROP TABLE IF EXISTS aihub_pgbouncer_timeout_probe');
     await adminPool.query('DROP TABLE IF EXISTS aihub_pgbouncer_http_probe');
     await app.close();
     await Promise.all([holderPool.end(), adminPool.end()]);
@@ -258,6 +305,84 @@ describePgBouncer('PgBouncer transaction pooling over HTTP', () => {
     expect(recovered.json()).toMatchObject({
       value: 'backend-recovered',
       prepared: true,
+    });
+  });
+
+  it('enforces the server statement timeout and returns the backend', async () => {
+    // real-timer-ok: this request outlasts both the 4 s server cap and 5 s client fallback.
+    const response = await app.inject({
+      method: 'GET',
+      url: '/__test/pgbouncer/timeout/statement',
+    });
+    expectUnavailable(response);
+    // real-timer-ok: the real PgBouncer socket and backend pool must progress
+    await expectNoActiveQuery(adminPool, STATEMENT_TIMEOUT_SQL);
+    await expectNoOrphanBackends(adminPool);
+
+    const recovered = await app.inject({
+      method: 'GET',
+      url: '/__test/pgbouncer/prepared/after-statement-timeout',
+    });
+    expect(recovered.statusCode).toBe(200);
+    expect(recovered.json()).toMatchObject({
+      value: 'after-statement-timeout',
+      prepared: true,
+      timeouts: TEMPLATE_TIMEOUTS,
+    });
+  });
+
+  it('enforces the server lock timeout and returns the backend', async () => {
+    const blocker = await adminPool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(
+        "SELECT id FROM aihub_pgbouncer_timeout_probe WHERE id = 'locked' FOR UPDATE",
+      );
+      const request = app.inject({
+        method: 'POST',
+        url: '/__test/pgbouncer/timeout/lock',
+      });
+      const startedAt = performance.now();
+      // real-timer-ok: the real lock holder and PgBouncer backend must progress
+      await waitForActiveQuery(adminPool, LOCK_TIMEOUT_SQL, 1);
+      expectUnavailable(await request);
+      expect(performance.now() - startedAt).toBeLessThan(3_000);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+
+    // real-timer-ok: the real PgBouncer socket and backend pool must progress
+    await expectNoActiveQuery(adminPool, LOCK_TIMEOUT_SQL);
+    await expectNoOrphanBackends(adminPool);
+    const recovered = await app.inject({
+      method: 'GET',
+      url: '/__test/pgbouncer/prepared/after-lock-timeout',
+    });
+    expect(recovered.statusCode).toBe(200);
+    expect(recovered.json()).toMatchObject({
+      value: 'after-lock-timeout',
+      prepared: true,
+      timeouts: TEMPLATE_TIMEOUTS,
+    });
+  });
+
+  it('does not leak transaction-local settings to the next pooled borrower', async () => {
+    const local = await app.inject({
+      method: 'GET',
+      url: '/__test/pgbouncer/transaction-state',
+    });
+    expect(local.json()).toEqual({ timeout: '50ms' });
+
+    const next = await app.inject({
+      method: 'GET',
+      url: '/__test/pgbouncer/prepared/after-local-setting',
+    });
+    expect(next.statusCode).toBe(200);
+    expect(next.json()).toMatchObject({
+      value: 'after-local-setting',
+      prepared: true,
+      timeouts: TEMPLATE_TIMEOUTS,
     });
   });
 

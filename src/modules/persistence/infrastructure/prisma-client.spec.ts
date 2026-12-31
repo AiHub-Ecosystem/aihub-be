@@ -1,3 +1,5 @@
+import type { PoolConfig } from 'pg';
+
 import {
   createOperatorPrismaClient,
   createPrismaClient,
@@ -156,6 +158,9 @@ describe('createSharedPrismaClients', () => {
       expect(
         clients.runtime.pool.options.idle_in_transaction_session_timeout,
       ).toBeUndefined();
+      expect((clients.runtime.pool.options as PoolConfig).query_timeout).toBe(
+        5_000,
+      );
       expect(clients.runtime.pool.options.connectionTimeoutMillis).toBe(3_000);
     } finally {
       await clients.close();
