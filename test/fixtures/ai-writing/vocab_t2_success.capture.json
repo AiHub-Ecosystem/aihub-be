@@ -1,0 +1,405 @@
+{
+  "case_id": "vocab_t2_success",
+  "captured_at": "2026-12-31T16:19:31Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "POST",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/vocab-suggestion-task2",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ]
+    ],
+    "body": {
+      "question": "The global demand for green technologies is increasing mineral extraction in developing countries. What are the primary causes and what solutions can governments implement?",
+      "topic": "Environment",
+      "level": "Band 7.0"
+    }
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "706733fe20214b2388411561d8b884c0"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "vocabulary": [
+          {
+            "word": "extraction",
+            "type": "N",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự khai thác (khoáng sản)",
+            "similar_words": [
+              "mining",
+              "retrieval",
+              "harvesting"
+            ],
+            "example_sentence": "The increasing demand for green technologies has led to heightened mineral extraction in developing countries."
+          },
+          {
+            "word": "sustainability",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Sự bền vững",
+            "similar_words": [
+              "viability",
+              "eco-friendliness",
+              "durability"
+            ],
+            "example_sentence": "The challenge lies in balancing economic growth with environmental sustainability."
+          },
+          {
+            "word": "impact",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Tác động",
+            "similar_words": [
+              "effect",
+              "influence",
+              "consequence"
+            ],
+            "example_sentence": "The impact of increased extraction on local ecosystems cannot be underestimated."
+          },
+          {
+            "word": "regulation",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Quy định, sự quản lý",
+            "similar_words": [
+              "rule",
+              "law",
+              "guideline"
+            ],
+            "example_sentence": "Effective regulation is crucial to mitigate the adverse effects of mineral extraction."
+          },
+          {
+            "word": "detrimental",
+            "type": "Adj",
+            "CEFR_level": "C1",
+            "meaning_vi": "Có hại, bất lợi",
+            "similar_words": [
+              "harmful",
+              "damaging",
+              "injurious"
+            ],
+            "example_sentence": "Unregulated extraction practices can have detrimental effects on the environment."
+          },
+          {
+            "word": "implement",
+            "type": "V",
+            "CEFR_level": "B2",
+            "meaning_vi": "Triển khai, thực thi",
+            "similar_words": [
+              "execute",
+              "apply",
+              "enforce"
+            ],
+            "example_sentence": "Governments must implement stringent measures to control mineral extraction."
+          },
+          {
+            "word": "balance",
+            "type": "V",
+            "CEFR_level": "B2",
+            "meaning_vi": "Cân bằng",
+            "similar_words": [
+              "equilibrate",
+              "offset",
+              "counteract"
+            ],
+            "example_sentence": "It is essential to balance economic interests with environmental protection."
+          },
+          {
+            "word": "disruption",
+            "type": "N",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự gián đoạn",
+            "similar_words": [
+              "disturbance",
+              "interruption",
+              "dislocation"
+            ],
+            "example_sentence": "Mineral extraction can lead to significant disruption of local communities."
+          },
+          {
+            "word": "incentive",
+            "type": "N",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự khuyến khích, động lực",
+            "similar_words": [
+              "motivation",
+              "enticement",
+              "stimulus"
+            ],
+            "example_sentence": "Governments can provide incentives for companies to adopt sustainable practices."
+          },
+          {
+            "word": "vulnerable",
+            "type": "Adj",
+            "CEFR_level": "C1",
+            "meaning_vi": "Dễ bị tổn thương",
+            "similar_words": [
+              "susceptible",
+              "exposed",
+              "at risk"
+            ],
+            "example_sentence": "Developing countries are often vulnerable to the negative impacts of mineral extraction."
+          },
+          {
+            "word": "resource",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Tài nguyên",
+            "similar_words": [
+              "asset",
+              "supply",
+              "material"
+            ],
+            "example_sentence": "Natural resources must be managed wisely to ensure long-term sustainability."
+          },
+          {
+            "word": "consequence",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Hệ quả",
+            "similar_words": [
+              "result",
+              "outcome",
+              "effect"
+            ],
+            "example_sentence": "The consequences of unchecked mineral extraction can be severe for the environment."
+          },
+          {
+            "word": "environmental",
+            "type": "Adj",
+            "CEFR_level": "B2",
+            "meaning_vi": "Thuộc về môi trường",
+            "similar_words": [
+              "ecological",
+              "green",
+              "nature-related"
+            ],
+            "example_sentence": "Environmental concerns must be prioritized in the context of mineral extraction."
+          },
+          {
+            "word": "sustainable",
+            "type": "Adj",
+            "CEFR_level": "B2",
+            "meaning_vi": "Bền vững",
+            "similar_words": [
+              "eco-friendly",
+              "long-lasting",
+              "renewable"
+            ],
+            "example_sentence": "Sustainable practices are essential for the future of mineral extraction."
+          },
+          {
+            "word": "cooperation",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Sự hợp tác",
+            "similar_words": [
+              "collaboration",
+              "partnership",
+              "alliance"
+            ],
+            "example_sentence": "International cooperation is necessary to address the challenges of mineral extraction."
+          },
+          {
+            "word": "advocate",
+            "type": "V",
+            "CEFR_level": "C1",
+            "meaning_vi": "Biện hộ, ủng hộ",
+            "similar_words": [
+              "support",
+              "promote",
+              "champion"
+            ],
+            "example_sentence": "Activists advocate for stricter regulations on mineral extraction in developing countries."
+          },
+          {
+            "word": "challenge",
+            "type": "N",
+            "CEFR_level": "B2",
+            "meaning_vi": "Thách thức",
+            "similar_words": [
+              "difficulty",
+              "obstacle",
+              "problem"
+            ],
+            "example_sentence": "One major challenge is ensuring that extraction methods are environmentally friendly."
+          },
+          {
+            "word": "innovation",
+            "type": "N",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự đổi mới",
+            "similar_words": [
+              "advancement",
+              "improvement",
+              "breakthrough"
+            ],
+            "example_sentence": "Innovation in extraction technologies can lead to more sustainable practices."
+          },
+          {
+            "word": "monitoring",
+            "type": "N",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự giám sát",
+            "similar_words": [
+              "supervision",
+              "oversight",
+              "tracking"
+            ],
+            "example_sentence": "Ongoing monitoring of extraction activities is essential to prevent environmental harm."
+          }
+        ],
+        "collocations": [
+          {
+            "phrase": "green technologies",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Công nghệ xanh",
+            "example_sentence": "The rise of green technologies is driving the demand for various minerals."
+          },
+          {
+            "phrase": "mineral extraction",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Khai thác khoáng sản",
+            "example_sentence": "Mineral extraction is often associated with significant environmental challenges."
+          },
+          {
+            "phrase": "economic growth",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Tăng trưởng kinh tế",
+            "example_sentence": "Economic growth in developing countries frequently relies on mineral extraction."
+          },
+          {
+            "phrase": "environmental impact",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Tác động môi trường",
+            "example_sentence": "Assessing the environmental impact of extraction activities is crucial for sustainability."
+          },
+          {
+            "phrase": "natural resources",
+            "type": "Collocation",
+            "CEFR_level": "B1",
+            "meaning_vi": "Tài nguyên thiên nhiên",
+            "example_sentence": "Developing countries are often rich in natural resources necessary for green technologies."
+          },
+          {
+            "phrase": "implement solutions",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Triển khai giải pháp",
+            "example_sentence": "Governments need to implement solutions that address both extraction and sustainability."
+          },
+          {
+            "phrase": "hold accountable",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Bắt chịu trách nhiệm",
+            "example_sentence": "Companies must be held accountable for their environmental practices in mineral extraction."
+          },
+          {
+            "phrase": "renewable resources",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Tài nguyên tái tạo",
+            "example_sentence": "Investing in renewable resources can reduce reliance on mineral extraction."
+          },
+          {
+            "phrase": "environmental regulations",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Quy định về môi trường",
+            "example_sentence": "Stricter environmental regulations are needed to protect ecosystems from extraction."
+          },
+          {
+            "phrase": "economic incentives",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Động lực kinh tế",
+            "example_sentence": "Providing economic incentives can encourage sustainable practices in mineral extraction."
+          },
+          {
+            "phrase": "community engagement",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự tham gia của cộng đồng",
+            "example_sentence": "Community engagement is vital for ensuring that extraction practices are socially responsible."
+          },
+          {
+            "phrase": "sustainable practices",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Thực hành bền vững",
+            "example_sentence": "Adopting sustainable practices in mineral extraction is essential for environmental protection."
+          },
+          {
+            "phrase": "long-term solutions",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Giải pháp lâu dài",
+            "example_sentence": "Identifying long-term solutions to mineral extraction is critical for future generations."
+          },
+          {
+            "phrase": "environmental sustainability",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Sự bền vững về môi trường",
+            "example_sentence": "Environmental sustainability must be a priority in all extraction-related policies."
+          },
+          {
+            "phrase": "global demand",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Nhu cầu toàn cầu",
+            "example_sentence": "The global demand for minerals is increasing due to the rise of green technologies."
+          },
+          {
+            "phrase": "address the issue",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Giải quyết vấn đề",
+            "example_sentence": "Governments must take action to address the issue of unsustainable mineral extraction."
+          },
+          {
+            "phrase": "collaborative efforts",
+            "type": "Collocation",
+            "CEFR_level": "C1",
+            "meaning_vi": "Nỗ lực hợp tác",
+            "example_sentence": "Collaborative efforts between countries can enhance the management of mineral resources."
+          },
+          {
+            "phrase": "potential solutions",
+            "type": "Collocation",
+            "CEFR_level": "B2",
+            "meaning_vi": "Giải pháp tiềm năng",
+            "example_sentence": "Identifying potential solutions to the challenges of mineral extraction is essential."
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 3849,
+        "output_tokens": 2581,
+        "total_tokens": 6430,
+        "cost": 0.00212595
+      },
+      "metrics": {
+        "ai_processing_ms": 43015
+      }
+    }
+  }
+}

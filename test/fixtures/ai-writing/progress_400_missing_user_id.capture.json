@@ -1,0 +1,40 @@
+{
+  "case_id": "progress_400_missing_user_id",
+  "captured_at": "2026-12-31T16:19:31Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "GET",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/progress-insights",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ]
+    ],
+    "body": null
+  },
+  "response": {
+    "status_code": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "d79345ca5f6c409fb11790ab888b8e60"
+    },
+    "body": {
+      "success": false,
+      "status_code": 400,
+      "error_code": "invalid_request",
+      "message": "Missing required header: 'X-AIHUB-User-Id'.",
+      "detail": "Missing required header: 'X-AIHUB-User-Id'.",
+      "details": {
+        "code": "USER_CONTEXT_REQUIRED",
+        "field": "X-AIHUB-User-Id"
+      }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "case_id": "vocab_t1_422_image_unreadable",
+  "captured_at": "2026-12-31T16:18:48Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "POST",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/vocab-suggestion-task1",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ]
+    ],
+    "body": {
+      "question": "The line graph illustrates exports from 1990 to 2012.",
+      "url": "http://charts.example.com/non-https-chart.png",
+      "topic": "Line Graph",
+      "level": "Band 7.0"
+    }
+  },
+  "response": {
+    "status_code": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "85168525771240c9a77875b105c6b424"
+    },
+    "body": {
+      "success": false,
+      "status_code": 422,
+      "error_code": "image_unreadable",
+      "message": "Unable to download or process Task 1 chart image.",
+      "detail": "Unable to download or process Task 1 chart image.",
+      "details": null
+    }
+  }
+}

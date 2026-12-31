@@ -1,0 +1,214 @@
+{
+  "case_id": "vocab_t1_success",
+  "captured_at": "2026-12-31T16:18:48Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "POST",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/vocab-suggestion-task1",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ]
+    ],
+    "body": {
+      "question": "The line graph illustrates the percentage of Australian exports to four countries from 1990 to 2012.",
+      "url": "https://s3.wispace.app/wispace/task1-user-images/673f1271-040d-486e-bd38-c9b107cdd1be.png",
+      "topic": "Line Graph",
+      "level": "Band 7.0"
+    }
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "b88be2a82b394ddb87b5a1032ce4e375"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "vocabulary_cards": {
+          "chart_specific_vocabulary": [
+            {
+              "word": "illustrate",
+              "type": "V",
+              "cefr_level": "B2",
+              "meaning": "Minh họa",
+              "chart_function": "Dùng để mô tả cách mà biểu đồ thể hiện thông tin",
+              "example": "The line graph illustrates the percentage of Australian exports to various countries over time."
+            },
+            {
+              "word": "percentage",
+              "type": "N",
+              "cefr_level": "B1",
+              "meaning": "Tỷ lệ phần trăm",
+              "chart_function": "Diễn tả phần trăm của một nhóm trong tổng thể",
+              "example": "The percentage of exports to Japan was significant in the early 2000s."
+            },
+            {
+              "word": "export",
+              "type": "N",
+              "cefr_level": "B2",
+              "meaning": "Xuất khẩu",
+              "chart_function": "Đề cập đến hàng hóa được gửi ra nước ngoài",
+              "example": "Australian exports to China increased dramatically from 2000 to 2012."
+            },
+            {
+              "word": "trend",
+              "type": "N",
+              "cefr_level": "B2",
+              "meaning": "Xu hướng",
+              "chart_function": "Mô tả hướng đi của dữ liệu theo thời gian",
+              "example": "The trend in Australian exports indicates a growing market in Asia."
+            },
+            {
+              "word": "data",
+              "type": "N",
+              "cefr_level": "A2",
+              "meaning": "Dữ liệu",
+              "chart_function": "Thông tin được thể hiện trong biểu đồ",
+              "example": "The data shows fluctuations in export percentages over the years."
+            },
+            {
+              "word": "comparison",
+              "type": "N",
+              "cefr_level": "B2",
+              "meaning": "Sự so sánh",
+              "chart_function": "Đề cập đến việc đối chiếu các số liệu trong biểu đồ",
+              "example": "A comparison of the data reveals that exports to China outperformed others."
+            },
+            {
+              "word": "fluctuation",
+              "type": "N",
+              "cefr_level": "B2",
+              "meaning": "Sự dao động",
+              "chart_function": "Mô tả sự thay đổi thất thường của dữ liệu theo thời gian",
+              "example": "There was a noticeable fluctuation in the percentage of exports to Japan."
+            },
+            {
+              "word": "significant",
+              "type": "Adj",
+              "cefr_level": "B2",
+              "meaning": "Đáng kể",
+              "chart_function": "Nhấn mạnh sự quan trọng của một thay đổi trong dữ liệu",
+              "example": "There was a significant increase in exports to China in 2012."
+            },
+            {
+              "word": "overall",
+              "type": "Adj",
+              "cefr_level": "B2",
+              "meaning": "Tổng thể",
+              "chart_function": "Mô tả tổng quan về dữ liệu",
+              "example": "Overall, Australian exports showed a positive trend during the period."
+            },
+            {
+              "word": "destination",
+              "type": "N",
+              "cefr_level": "B2",
+              "meaning": "Điểm đến",
+              "chart_function": "Đề cập đến các quốc gia nhận hàng hóa xuất khẩu",
+              "example": "China emerged as the leading destination for Australian exports."
+            }
+          ],
+          "trend_collocations": [
+            {
+              "phrase": "rose steadily",
+              "type": "Collocation",
+              "cefr_level": "B2",
+              "meaning": "Tăng đều đặn",
+              "chart_function": "Mô tả sự tăng ổn định qua thời gian",
+              "example": "Exports to China rose steadily from 2000 to 2012."
+            },
+            {
+              "phrase": "fell sharply",
+              "type": "Collocation",
+              "cefr_level": "B2",
+              "meaning": "Giảm mạnh",
+              "chart_function": "Mô tả mức giảm đột ngột",
+              "example": "Exports to Japan fell sharply after 2005."
+            },
+            {
+              "phrase": "remained stable",
+              "type": "Collocation",
+              "cefr_level": "B1",
+              "meaning": "Giữ ổn định",
+              "chart_function": "Mô tả dữ liệu không thay đổi nhiều",
+              "example": "The percentage of exports to the US remained stable during the late 1990s."
+            },
+            {
+              "phrase": "experienced a significant drop",
+              "type": "Collocation",
+              "cefr_level": "C1",
+              "meaning": "Trải qua sự sụt giảm đáng kể",
+              "chart_function": "Mô tả sự giảm đáng kể của dữ liệu",
+              "example": "Australian exports to Japan experienced a significant drop between 2000 and 2010."
+            },
+            {
+              "phrase": "reached a peak",
+              "type": "Collocation",
+              "cefr_level": "B2",
+              "meaning": "Đạt đỉnh điểm",
+              "chart_function": "Mô tả giá trị cao nhất trong giai đoạn",
+              "example": "Exports to China reached a peak of 32% in 2012."
+            },
+            {
+              "phrase": "remained constant",
+              "type": "Collocation",
+              "cefr_level": "B2",
+              "meaning": "Giữ nguyên không thay đổi",
+              "chart_function": "Mô tả giá trị không biến động theo thời gian",
+              "example": "Exports to Korea remained constant for nearly a decade."
+            },
+            {
+              "phrase": "fluctuated mildly",
+              "type": "Collocation",
+              "cefr_level": "C1",
+              "meaning": "Dao động nhẹ",
+              "chart_function": "Mô tả biến động nhỏ trong dữ liệu",
+              "example": "The export rate to the US fluctuated mildly between 1995 and 2005."
+            },
+            {
+              "phrase": "saw a gradual rise",
+              "type": "Collocation",
+              "cefr_level": "B2",
+              "meaning": "Chứng kiến sự tăng dần",
+              "chart_function": "Mô tả xu hướng tăng từ từ qua thời gian",
+              "example": "Exports to China saw a gradual rise throughout the period."
+            },
+            {
+              "phrase": "dropped to a low point",
+              "type": "Collocation",
+              "cefr_level": "B2",
+              "meaning": "Giảm xuống mức thấp nhất",
+              "chart_function": "Mô tả giá trị thấp nhất của dữ liệu",
+              "example": "Exports to Japan dropped to a low point in 2010."
+            },
+            {
+              "phrase": "remained the leading destination",
+              "type": "Collocation",
+              "cefr_level": "C1",
+              "meaning": "Vẫn là điểm đến chính",
+              "chart_function": "Mô tả quốc gia hoặc hạng mục chiếm ưu thế trong dữ liệu",
+              "example": "Japan remained the leading destination for Australian exports until 2005."
+            }
+          ]
+        }
+      },
+      "usage": {
+        "input_tokens": 10864,
+        "output_tokens": 1593,
+        "total_tokens": 12457,
+        "cost": 0.0025854
+      },
+      "metrics": {
+        "ai_processing_ms": 27692
+      }
+    }
+  }
+}
