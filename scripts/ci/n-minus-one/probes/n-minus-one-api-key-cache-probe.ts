@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 
 import {
   CANDIDATE_PORT,
+  type HttpResult,
   PREVIOUS_PORT,
   check,
   docker,
@@ -12,6 +13,19 @@ import {
   expectStatus,
   request,
 } from '../runtime/n-minus-one-runtime';
+
+export function isRetryBudgetRefusal(result: HttpResult): boolean {
+  const error = result.body?.['error'];
+  return (
+    result.status === 429 &&
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'RATE_LIMITED' &&
+    'message' in error &&
+    error.message === 'Organization retry budget exceeded'
+  );
+}
 
 export async function verifyApiKeyCacheCompatibility(input: {
   readonly database: Pool;
@@ -135,12 +149,9 @@ export async function verifyApiKeyCacheCompatibility(input: {
     },
   );
   expect2xx(oldReplay, 'N-1 JWKS read and retry replay');
-  // Since #2404 the candidate scopes its retry budget by environment, so the
-  // N-1-written Organization window (pre-#2404 keys without the environment
-  // segment) no longer feeds the candidate's pool. The runner's candidate
-  // grade was the first attempt there; this same-key repeat stays inside the
-  // one-repeat floor, and the next repeat is refused from the candidate's own
-  // window.
+  // The active predecessor may predate #2404 and write a separate legacy
+  // window, or already use the environment-scoped Production window shared
+  // with the candidate. Either way, no more than one repeat is admitted.
   const candidateRepeat = await request(
     CANDIDATE_PORT,
     'POST',
@@ -152,21 +163,34 @@ export async function verifyApiKeyCacheCompatibility(input: {
       body: gradeBody,
     },
   );
-  expect2xx(candidateRepeat, 'candidate repeat inside the one-repeat floor');
-  const retryRefusal = await request(
-    CANDIDATE_PORT,
-    'POST',
-    '/v1/ielts/writing/task1/grade',
-    {
-      apiKey,
-      assertion: signAssertion(),
-      idempotencyKey: gradeKey,
-      body: gradeBody,
-    },
-  );
-  expectStatus(retryRefusal, 429, 'environment-scoped retry-budget refusal');
-  report.push(
-    'PASS: N-1 replayed a request using shared JWKS state; the candidate classified the replayed key inside its own environment-scoped retry window, admitted one repeat, and refused the next with 429 (#2404).',
-  );
+  if (candidateRepeat.status === 429) {
+    check(
+      isRetryBudgetRefusal(candidateRepeat),
+      'candidate repeat was refused for a reason other than the shared retry budget',
+    );
+    report.push(
+      'PASS: the N-1 replay consumed the one admitted repeat in the shared Production retry window, and the candidate refused the next repeat with the retry-budget 429 (#2404).',
+    );
+  } else {
+    expect2xx(candidateRepeat, 'candidate repeat inside the one-repeat floor');
+    const retryRefusal = await request(
+      CANDIDATE_PORT,
+      'POST',
+      '/v1/ielts/writing/task1/grade',
+      {
+        apiKey,
+        assertion: signAssertion(),
+        idempotencyKey: gradeKey,
+        body: gradeBody,
+      },
+    );
+    check(
+      isRetryBudgetRefusal(retryRefusal),
+      'environment-scoped retry-budget refusal did not return its expected 429',
+    );
+    report.push(
+      'PASS: N-1 used a separate legacy retry window; the candidate admitted one repeat in its environment-scoped window and refused the next with the retry-budget 429 (#2404).',
+    );
+  }
   return keyCacheKey;
 }
