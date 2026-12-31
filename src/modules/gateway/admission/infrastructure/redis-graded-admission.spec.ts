@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { AppError } from '@/common/errors/app-error';
 import { stableOffsetMs } from '@/common/ids/stable-offset';
 import type { GradedAdmissionRequest } from '@/modules/gateway/admission/application/graded-admission.port';
@@ -11,6 +13,10 @@ import {
   organizationRateLimitKey,
   sandboxApiKeyRateLimitKey,
 } from './redis-rate-limiter';
+
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
 
 class FakeRedis implements RedisGradedAdmissionClient {
   readonly calls: {
@@ -60,6 +66,7 @@ const request: GradedAdmissionRequest = {
   requestId: 'req_1',
   operation: 'writing.task1.grade',
   idempotencyKey: 'same-key',
+  environment: 'production',
   monthlyRequestQuota: null,
   hardStopOnQuota: false,
   retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,
@@ -123,9 +130,15 @@ describe('RedisGradedAdmission', () => {
     });
     expect(redis.calls[0]?.args.slice(0, 5)).toEqual([
       organizationRateLimitKey('org_1'),
-      expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:first$/),
-      expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:repeats$/),
-      expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:seen$/),
+      expect.stringMatching(
+        /^aihub:v1:org-retry:\{[0-9a-f]{64}\}:production:first$/,
+      ),
+      expect.stringMatching(
+        /^aihub:v1:org-retry:\{[0-9a-f]{64}\}:production:repeats$/,
+      ),
+      expect.stringMatching(
+        /^aihub:v1:org-retry:\{[0-9a-f]{64}\}:production:seen$/,
+      ),
       sandboxApiKeyRateLimitKey('ak_1'),
     ]);
     expect(redis.calls[0]?.args.slice(5)).toEqual([
@@ -151,6 +164,29 @@ describe('RedisGradedAdmission', () => {
     });
     expect(GRADED_ADMISSION_SCRIPT).not.toContain("redis.call('EXISTS'");
     expect(GRADED_ADMISSION_SCRIPT).not.toContain("redis.call('GET'");
+  });
+
+  it('scopes the retry keys by environment, so Sandbox never touches Production state (#2404)', async () => {
+    const redis = new FakeRedis();
+    const admission = new RedisGradedAdmission(redis, () => NOW);
+
+    await admission.consume(request);
+    await admission.consume({ ...request, environment: 'sandbox' });
+
+    expect(redis.calls).toHaveLength(2);
+    const [production, sandbox] = redis.calls.map((call) =>
+      call.args.slice(1, 4),
+    );
+    const suffixes = ['first', 'repeats', 'seen'] as const;
+    suffixes.forEach((suffix, index) => {
+      expect(production?.[index]).toBe(
+        `aihub:v1:org-retry:{${digest('org_1')}}:production:${suffix}`,
+      );
+      expect(sandbox?.[index]).toBe(
+        `aihub:v1:org-retry:{${digest('org_1')}}:sandbox:${suffix}`,
+      );
+    });
+    expect(production).not.toEqual(sandbox);
   });
 
   it('forwards the application-owned retry-budget policy to the Lua script', async () => {
@@ -264,6 +300,7 @@ describe('RedisGradedAdmission', () => {
       organizationId: request.organizationId,
       requestId: request.requestId,
       operation: 'speaking.grading',
+      environment: 'production',
       monthlyRequestQuota: null,
       hardStopOnQuota: false,
       retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,

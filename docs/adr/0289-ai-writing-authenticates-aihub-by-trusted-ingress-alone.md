@@ -1,4 +1,4 @@
-# ADR-0288: AI Writing authenticates AIHUB by trusted ingress alone
+# ADR-0289: AI Writing authenticates AIHUB by trusted ingress alone
 
 - Status: Proposed; awaiting the AIHUB owner's approval in [#313](https://github.com/AiHub-Ecosystem/aihub-be/issues/313)
 - Date: 2026-12-29

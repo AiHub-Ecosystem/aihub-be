@@ -233,7 +233,11 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
     quota: number | null,
     quotaCount: number | undefined,
   ): Promise<readonly [number, number, number, number, number, number]> {
-    const retryPrefix = `aihub:v1:org-retry:{${digest(request.organizationId)}}`;
+    // The environment is part of the key (#2404): Sandbox and Production keep
+    // separate counters and seen-ledgers per Organization, so Sandbox firsts
+    // neither grow nor consume the Production allowance. The `{digest}`
+    // hash tag stays intact, so the keys keep sharing one Redis Cluster slot.
+    const retryPrefix = `aihub:v1:org-retry:{${digest(request.organizationId)}}:${request.environment}`;
     const applyRetryBudget = request.idempotencyKey !== undefined;
     const policy = request.retryBudgetPolicy;
     let reply: readonly number[];

@@ -507,6 +507,7 @@ describe('Speaking quota settlement', () => {
         organizationId,
         requestId: job.jobId,
         operation: 'speaking.v2.question-grading',
+        environment: 'production',
         monthlyRequestQuota: 1,
         hardStopOnQuota: false,
         retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,

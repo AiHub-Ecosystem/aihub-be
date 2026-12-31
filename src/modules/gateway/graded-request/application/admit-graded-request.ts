@@ -105,6 +105,7 @@ export async function admitGradedRequest(
     organizationId: input.organizationId,
     requestId: input.requestId,
     operation: input.operation,
+    environment: input.environment,
     ...(policy.retryBudgetKey === undefined
       ? {}
       : { idempotencyKey: policy.retryBudgetKey }),

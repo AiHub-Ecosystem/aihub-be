@@ -71,6 +71,7 @@ function request(
     organizationId: ORGANIZATION_A,
     requestId: `req_${randomUUID()}`,
     operation: 'writing.task2.grade',
+    environment: 'production',
     monthlyRequestQuota: 100,
     hardStopOnQuota: false,
     retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,

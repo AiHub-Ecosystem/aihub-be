@@ -43,6 +43,7 @@ function gradedRequest(
     organizationId,
     requestId: `req_quota_concurrency_${requestNumber}`,
     operation: 'writing.task1.grade',
+    environment: 'production',
     monthlyRequestQuota: null,
     hardStopOnQuota: false,
     retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,

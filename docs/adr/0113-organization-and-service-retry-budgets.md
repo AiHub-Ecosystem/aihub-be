@@ -69,6 +69,23 @@ The edge policy gives retry-capable operations a measurable Organization-level c
 
 The numeric per-service retry rate cannot be stated yet without inventing capacity. The accepted implementation target is 10% of the lower confirmed sustainable throughput at the bucket's deployment scope; closing #632 before those measurements would leave its tokens-per-second criterion unverified.
 
+## Implementation update: environment-scoped counters (#2404, 2026-12-31)
+
+The Organization edge budget's counters and remembered-key ledger are scoped
+by environment as well as by Organization: the Redis keys
+`aihub:v1:org-retry:{<sha256(org)>}:<environment>:first/repeats/seen` keep one
+set of counters and one seen-ledger per Organization per environment
+(`production` or `sandbox`). This decision states the environment dimension
+the original decision left unstated: unlike the Organization-wide counter
+across AIHUB instances above, sharing between environments was never decided,
+and it stops. Sandbox first attempts no longer grow the Production allowance,
+and Sandbox repeats no longer consume the Production pool; the sharing ran in
+both directions before #2404. Switching the API key inside one environment
+does not reset the counts — the ledger is keyed by (Organization, operation,
+Idempotency-Key) within the environment, not by API key. Sandbox requests
+remain quota-free (ADR-0056); this change only isolates their retry-budget
+accounting.
+
 ## Implementation update: HTTP/2 protocol replays (#632, 2026-11-06)
 
 Undici 8.12.4 can replay an eligible HTTP/2 stream inside one gateway dispatch.

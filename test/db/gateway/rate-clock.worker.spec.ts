@@ -44,6 +44,7 @@ describe('rate clock worker', () => {
                 organizationId,
                 requestId: 'req_clock',
                 operation: 'writing.task1.grade',
+                environment: 'production',
                 monthlyRequestQuota: null,
                 hardStopOnQuota: false,
                 retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,

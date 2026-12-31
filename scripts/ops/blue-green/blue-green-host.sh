@@ -177,13 +177,23 @@ if [[ "$sandbox_enabled" == true && -z "$(read_env AIHUB_SANDBOX_ORG_IDS)" ]]; t
 fi
 
 write_image_env() {
-  local image="$1"
+  local image="$1" signer_image="${AIHUB_SIGNER_IMAGE:-}"
   # A digest, not a tag: a tag can be overwritten after CI booted the image (#366).
   [[ "$image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]] || {
     printf 'AIHUB_IMAGE must be an AIHUB image digest reference (ghcr.io/aihub-ecosystem/aihub-be@sha256:<digest>)\n' >&2
     return 1
   }
-  printf 'AIHUB_IMAGE=%s\n' "$image" >"$DEPLOY_ENV"
+  if [[ -n "$signer_image" && ! "$signer_image" =~ ^ghcr\.io/aihub-ecosystem/aihub-be@sha256:[a-f0-9]{64}$ ]]; then
+    printf 'AIHUB_SIGNER_IMAGE must be an AIHUB image digest reference (ghcr.io/aihub-ecosystem/aihub-be@sha256:<digest>)\n' >&2
+    return 1
+  fi
+  # Compose runs through sudo, which does not preserve CI's image variables.
+  {
+    printf 'AIHUB_IMAGE=%s\n' "$image"
+    if [[ -n "$signer_image" ]]; then
+      printf 'AIHUB_SIGNER_IMAGE=%s\n' "$signer_image"
+    fi
+  } >"$DEPLOY_ENV"
   chmod 600 "$DEPLOY_ENV"
   AIHUB_IMAGE="$image"
 }
