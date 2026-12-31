@@ -56,10 +56,13 @@ function isLegacySpeakingResponse(
 async function fetchSpeakingPage(
   transport: LegacyContentTransport,
   page: number,
+  signal?: AbortSignal,
 ): Promise<PagedLegacyItems<LegacySpeakingItem>> {
   const raw = await transport.fetchJson<unknown>(
     `${transport.baseUrl}/api/Speaking/library?page=${page}&pageSize=1`,
     'SpeakingLibrary',
+    {},
+    signal,
   );
   if (!isLegacySpeakingResponse(raw)) {
     throw new AppError({
@@ -77,9 +80,10 @@ export async function fetchSpeakingLibrary(
   transport: LegacyContentTransport,
   requestId: string,
   random: () => number,
+  signal?: AbortSignal,
 ): Promise<SpeakingLibraryResponse> {
   const selected = await fetchRandomPagedItem(
-    async (page) => fetchSpeakingPage(transport, page),
+    async (page) => fetchSpeakingPage(transport, page, signal),
     random,
   );
   const mapped = selected.map((item) => ({

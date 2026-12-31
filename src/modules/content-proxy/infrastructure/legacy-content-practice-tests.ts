@@ -87,10 +87,13 @@ async function fetchPracticeTestPage(
   path: string,
   resource: string,
   page: number,
+  signal?: AbortSignal,
 ): Promise<PagedLegacyItems<LegacyPracticeTestItem>> {
   const raw = await transport.fetchJson<unknown>(
     `${transport.baseUrl}${path}?page=${page}&pageSize=1&unitMode=full`,
     resource,
+    {},
+    signal,
   );
   if (!isLegacyPracticeTestsResponse(raw)) {
     throw new AppError({
@@ -111,6 +114,7 @@ export async function fetchListeningTests(
   transport: LegacyContentTransport,
   requestId: string,
   random: () => number,
+  signal?: AbortSignal,
 ): Promise<ListeningTestsResponse> {
   const selected = await fetchRandomPagedItem(
     async (page) =>
@@ -119,6 +123,7 @@ export async function fetchListeningTests(
         '/v1/listening/tests',
         'ListeningTests',
         page,
+        signal,
       ),
     random,
   );
@@ -149,6 +154,7 @@ export async function fetchReadingTests(
   transport: LegacyContentTransport,
   requestId: string,
   random: () => number,
+  signal?: AbortSignal,
 ): Promise<ReadingTestsResponse> {
   const selected = await fetchRandomPagedItem(
     async (page) =>
@@ -157,6 +163,7 @@ export async function fetchReadingTests(
         '/v1/reading/tests',
         'ReadingTests',
         page,
+        signal,
       ),
     random,
   );
@@ -191,11 +198,14 @@ function contractViolation(): AppError {
 async function fetchTestDetail(
   transport: LegacyContentTransport,
   path: string,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   try {
     return await transport.fetchJson<unknown>(
       `${transport.baseUrl}${path}`,
       'TestDetail',
+      {},
+      signal,
     );
   } catch (error) {
     if (error instanceof AppError && error.downstreamStatus === 404) {
@@ -216,8 +226,13 @@ export async function fetchListeningTest(
   transport: LegacyContentTransport,
   id: number,
   requestId: string,
+  signal?: AbortSignal,
 ): Promise<ListeningTestResponse> {
-  const raw = await fetchTestDetail(transport, `/v1/listening/tests/${id}`);
+  const raw = await fetchTestDetail(
+    transport,
+    `/v1/listening/tests/${id}`,
+    signal,
+  );
   if (!isRecord(raw) || !isRecord(raw['audios'])) throw contractViolation();
   // The closed schema is the recursive field allowlist, including nested content.
   const test = Value.Clean(ListeningTestSchema, {
@@ -238,10 +253,12 @@ export async function fetchReadingTest(
   transport: LegacyContentTransport,
   id: number,
   requestId: string,
+  signal?: AbortSignal,
 ): Promise<ReadingTestResponse> {
   const raw = await fetchTestDetail(
     transport,
     `/v1/reading/tests/${id}?includePassages=true`,
+    signal,
   );
   const test = Value.Clean(ReadingTestSchema, raw);
   if (!Value.Check(ReadingTestSchema, test) || test.id !== id) {

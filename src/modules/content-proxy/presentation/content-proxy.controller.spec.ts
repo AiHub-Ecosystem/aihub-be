@@ -57,7 +57,9 @@ describe('ContentProxyController /v2', () => {
       } as unknown as FastifyRequest;
 
       await controller.getWritingTask1Templates(request);
-      expect(fetchWritingTask1Templates.mock.calls).toEqual([[REQ_ID]]);
+      expect(fetchWritingTask1Templates.mock.calls).toEqual([
+        [REQ_ID, expect.any(AbortSignal)],
+      ]);
     });
 
     it.each([
@@ -72,7 +74,9 @@ describe('ContentProxyController /v2', () => {
       } as unknown as FastifyRequest;
 
       await controller.getWritingTask1Templates(request);
-      expect(fetchWritingTask1Templates.mock.calls).toEqual([[REQ_ID]]);
+      expect(fetchWritingTask1Templates.mock.calls).toEqual([
+        [REQ_ID, expect.any(AbortSignal)],
+      ]);
     });
 
     it.each([
@@ -105,7 +109,9 @@ describe('ContentProxyController /v2', () => {
       } as unknown as FastifyRequest;
 
       await controller.getWritingTask2Templates(request);
-      expect(fetchWritingTask2Templates.mock.calls).toEqual([[REQ_ID]]);
+      expect(fetchWritingTask2Templates.mock.calls).toEqual([
+        [REQ_ID, expect.any(AbortSignal)],
+      ]);
     });
   });
 
@@ -118,7 +124,9 @@ describe('ContentProxyController /v2', () => {
       } as unknown as FastifyRequest;
 
       await controller.getSpeakingLibrary(request);
-      expect(fetchSpeakingLibrary.mock.calls).toEqual([[REQ_ID]]);
+      expect(fetchSpeakingLibrary.mock.calls).toEqual([
+        [REQ_ID, expect.any(AbortSignal)],
+      ]);
     });
   });
 
@@ -131,7 +139,9 @@ describe('ContentProxyController /v2', () => {
       } as unknown as FastifyRequest;
 
       await controller.getListeningTests(request);
-      expect(fetchListeningTests.mock.calls).toEqual([[REQ_ID]]);
+      expect(fetchListeningTests.mock.calls).toEqual([
+        [REQ_ID, expect.any(AbortSignal)],
+      ]);
     });
   });
 
@@ -144,7 +154,9 @@ describe('ContentProxyController /v2', () => {
       } as unknown as FastifyRequest;
 
       await controller.getReadingTests(request);
-      expect(fetchReadingTests.mock.calls).toEqual([[REQ_ID]]);
+      expect(fetchReadingTests.mock.calls).toEqual([
+        [REQ_ID, expect.any(AbortSignal)],
+      ]);
     });
   });
 });

@@ -110,13 +110,19 @@ export const fixtures = new Map(
   ]),
 );
 
-export async function createApp(scope: 'production' | 'sandbox') {
-  let upstreamResponse: (() => Response) | undefined;
+export async function createApp(
+  scope: 'production' | 'sandbox',
+  trustedProxyIp = TRUSTED_PROXY,
+) {
+  let upstreamResponse:
+    | ((signal: AbortSignal) => Response | Promise<Response>)
+    | undefined;
   const state = {
     consumed: [] as string[],
     evidence: [] as unknown[],
     usage: [] as MeteringFinalizeInput[],
     upstreamCalls: 0,
+    upstreamSignal: undefined as AbortSignal | undefined,
     lookupBudgetCalls: 0,
     sandboxLookupCalls: 0,
   };
@@ -151,6 +157,8 @@ export async function createApp(scope: 'production' | 'sandbox') {
   );
   const fetchFn: typeof undiciFetch = async (input, init) => {
     state.upstreamCalls += 1;
+    if (init?.signal !== undefined)
+      state.upstreamSignal = init.signal as AbortSignal;
     const url = new URL(
       typeof input === 'string'
         ? input
@@ -161,7 +169,8 @@ export async function createApp(scope: 'production' | 'sandbox') {
     const headers = new Headers(init?.headers);
     expect(headers.has('x-api-key')).toBe(false);
     expect(headers.get('x-internal-key')).toBe('test-internal-key');
-    if (upstreamResponse !== undefined) return upstreamResponse();
+    if (upstreamResponse !== undefined)
+      return upstreamResponse(init?.signal as AbortSignal);
     if (url.pathname.startsWith('/v1/reading/tests/')) {
       expect(url.searchParams.get('includePassages')).toBe('true');
     }
@@ -215,7 +224,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
   }).compile();
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter({
-      ...createAppFastifyProxyOptions(TRUSTED_PROXY),
+      ...createAppFastifyProxyOptions(trustedProxyIp),
       genReqId: generateRequestId,
     }),
   );
@@ -247,11 +256,14 @@ export async function createApp(scope: 'production' | 'sandbox') {
       state.evidence.length = 0;
       state.usage.length = 0;
       state.upstreamCalls = 0;
+      state.upstreamSignal = undefined;
       state.lookupBudgetCalls = 0;
       state.sandboxLookupCalls = 0;
       limiter = new RedisContentRateLimiter('', () => 1_000);
     },
-    setUpstreamResponse(response: () => Response) {
+    setUpstreamResponse(
+      response: (signal: AbortSignal) => Response | Promise<Response>,
+    ) {
       upstreamResponse = response;
     },
     request(route: string, apiKey?: string) {
@@ -273,9 +285,9 @@ export class ContentProxyAuthHarness {
   production!: Awaited<ReturnType<typeof createApp>>;
   sandbox!: Awaited<ReturnType<typeof createApp>>;
 
-  async init(): Promise<void> {
-    this.production = await createApp('production');
-    this.sandbox = await createApp('sandbox');
+  async init(trustedProxyIp = TRUSTED_PROXY): Promise<void> {
+    this.production = await createApp('production', trustedProxyIp);
+    this.sandbox = await createApp('sandbox', trustedProxyIp);
   }
 
   async close(): Promise<void> {

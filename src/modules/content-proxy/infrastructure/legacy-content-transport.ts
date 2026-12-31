@@ -16,6 +16,19 @@ export const PRACTICE_CONTENT_FAILURE_MESSAGE =
  */
 export const MAX_LEGACY_CONTENT_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+export class CallerDisconnectedError extends Error {
+  constructor() {
+    super('Content caller disconnected');
+    this.name = 'CallerDisconnectedError';
+  }
+}
+
+interface SharedBody {
+  readonly controller: AbortController;
+  readonly promise: Promise<string>;
+  consumers: number;
+}
+
 function responseTooLarge(): AppError {
   return new AppError({
     code: 'AI_SERVICE_CONTRACT_VIOLATION',
@@ -40,6 +53,7 @@ async function cancelQuietly(
 async function readBodyWithin(
   body: ReadableStream<Uint8Array> | null,
   contentLength: string | null,
+  signal: AbortSignal,
 ): Promise<string> {
   // Content-Length is the wire size; the counter below bounds the decoded bytes.
   const declared = contentLength === null ? Number.NaN : Number(contentLength);
@@ -55,6 +69,11 @@ async function readBodyWithin(
   }
 
   const reader = body.getReader();
+  const cancelOnAbort = () => {
+    void cancelQuietly(reader);
+  };
+  signal.addEventListener('abort', cancelOnAbort, { once: true });
+  if (signal.aborted) cancelOnAbort();
   const chunks: Uint8Array[] = [];
   let received = 0;
   try {
@@ -70,7 +89,9 @@ async function readBodyWithin(
       }
       chunks.push(next.value);
     }
+    if (signal.aborted) throw new CallerDisconnectedError();
   } finally {
+    signal.removeEventListener('abort', cancelOnAbort);
     reader.releaseLock();
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -80,7 +101,7 @@ export class LegacyContentTransport {
   readonly baseUrl: string;
   private readonly fetchFn: typeof undiciFetch;
   private readonly internalKeyHeader: Readonly<Record<string, string>>;
-  private readonly inFlightBodies = new Map<string, Promise<string>>();
+  private readonly inFlightBodies = new Map<string, SharedBody>();
 
   constructor(
     baseUrl: string,
@@ -112,8 +133,9 @@ export class LegacyContentTransport {
     url: string,
     resource: string,
     headers: Readonly<Record<string, string>> = {},
+    signal?: AbortSignal,
   ): Promise<T> {
-    const body = await this.fetchBody(url, headers);
+    const body = await this.fetchBody(url, headers, signal);
     try {
       return JSON.parse(body) as T;
     } catch (error) {
@@ -141,22 +163,70 @@ export class LegacyContentTransport {
   private async fetchBody(
     url: string,
     headers: Readonly<Record<string, string>>,
+    signal?: AbortSignal,
   ): Promise<string> {
+    if (signal?.aborted === true) throw new CallerDisconnectedError();
     const key = inFlightKey(url, headers);
-    const existing = this.inFlightBodies.get(key);
-    if (existing !== undefined) {
-      return existing;
+    let shared = this.inFlightBodies.get(key);
+    if (shared === undefined) {
+      const controller = new AbortController();
+      const entry: SharedBody = {
+        controller,
+        consumers: 0,
+        promise: this.fetchBodyUncached(
+          url,
+          headers,
+          controller.signal,
+        ).finally(() => {
+          if (this.inFlightBodies.get(key) === entry)
+            this.inFlightBodies.delete(key);
+        }),
+      };
+      shared = entry;
+      this.inFlightBodies.set(key, entry);
     }
-    const pending = this.fetchBodyUncached(url, headers).finally(() => {
-      this.inFlightBodies.delete(key);
+    const entry = shared;
+    entry.consumers += 1;
+    return new Promise<string>((resolve, reject) => {
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.consumers -= 1;
+        if (entry.consumers === 0 && signal?.aborted === true) {
+          if (this.inFlightBodies.get(key) === entry)
+            this.inFlightBodies.delete(key);
+          entry.controller.abort();
+        }
+      };
+      const onAbort = () => {
+        release();
+        reject(new CallerDisconnectedError());
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      entry.promise.then(
+        (body) => {
+          release();
+          resolve(body);
+          return undefined;
+        },
+        (error: unknown) => {
+          release();
+          reject(
+            signal?.aborted === true ? new CallerDisconnectedError() : error,
+          );
+          return undefined;
+        },
+      );
+      if (signal?.aborted === true) onAbort();
     });
-    this.inFlightBodies.set(key, pending);
-    return pending;
   }
 
   private async fetchBodyUncached(
     url: string,
     headers: Readonly<Record<string, string>>,
+    signal: AbortSignal,
   ): Promise<string> {
     try {
       const response = await this.fetchFn(url, {
@@ -167,7 +237,10 @@ export class LegacyContentTransport {
           ...headers,
           ...this.internalKeyHeader,
         },
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        ]),
       });
 
       if (!response.ok) {
@@ -187,12 +260,14 @@ export class LegacyContentTransport {
       return await readBodyWithin(
         response.body,
         response.headers.get('content-length'),
+        signal,
       );
     } catch (error) {
       if (error instanceof AppError) {
         throw error;
       }
 
+      if (signal.aborted) throw new CallerDisconnectedError();
       const isTimeout =
         isRecord(error) &&
         (error['name'] === 'TimeoutError' || error['name'] === 'AbortError');

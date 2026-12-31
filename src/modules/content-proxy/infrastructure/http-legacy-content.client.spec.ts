@@ -851,4 +851,56 @@ describe('HttpLegacyContentClient /v2', () => {
       new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(REQ_ID),
     ).rejects.toMatchObject({ code });
   });
+
+  it('cancels an upstream request when its only caller disconnects', async () => {
+    const caller = new AbortController();
+    let upstreamSignal: AbortSignal | undefined;
+    const fetchFn: typeof undiciFetch = async (_input, init) => {
+      upstreamSignal = init?.signal as AbortSignal;
+      return new Promise<Response>((_resolve, reject) => {
+        upstreamSignal?.addEventListener(
+          'abort',
+          () => reject(upstreamSignal?.reason),
+          { once: true },
+        );
+      });
+    };
+    const pending = new HttpLegacyContentClient(
+      BASE_URL,
+      fetchFn,
+    ).fetchReadingTests(REQ_ID, caller.signal);
+
+    await Promise.resolve();
+    caller.abort();
+    await expect(pending).rejects.toMatchObject({
+      name: 'CallerDisconnectedError',
+    });
+    expect(upstreamSignal?.aborted).toBe(true);
+  });
+
+  it('keeps a coalesced upstream request alive for a caller that is still waiting', async () => {
+    let finish!: (response: Response) => void;
+    let upstreamSignal: AbortSignal | undefined;
+    const fetchFn: typeof undiciFetch = async (_input, init) => {
+      upstreamSignal = init?.signal as AbortSignal;
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    };
+    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+    const first = new AbortController();
+    const second = new AbortController();
+    const firstRead = client.fetchReadingTests(REQ_ID, first.signal);
+    const secondRead = client.fetchReadingTests(REQ_ID, second.signal);
+
+    await Promise.resolve();
+    first.abort();
+    await expect(firstRead).rejects.toMatchObject({
+      name: 'CallerDisconnectedError',
+    });
+    expect(upstreamSignal?.aborted).toBe(false);
+    finish(new Response(fixture('reading-tests.200.json')));
+    const result = await secondRead;
+    expect(Array.isArray(result.data.tests)).toBe(true);
+  });
 });

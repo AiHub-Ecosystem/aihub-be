@@ -68,11 +68,13 @@ export async function fetchWritingTask1Templates(
   transport: LegacyContentTransport,
   requestId: string,
   random: () => number,
+  signal?: AbortSignal,
 ): Promise<WritingTask1TemplatesResponse> {
   const raw = await transport.fetchJson<unknown>(
     `${transport.baseUrl}/api/WritingTemplate`,
     'WritingTemplate',
     { 'x-task-type': 'task 1' },
+    signal,
   );
   if (!Array.isArray(raw) || !raw.every(isLegacyWritingItem)) {
     throw new AppError({
@@ -104,11 +106,13 @@ export async function fetchWritingTask2Templates(
   transport: LegacyContentTransport,
   requestId: string,
   random: () => number,
+  signal?: AbortSignal,
 ): Promise<WritingTask2TemplatesResponse> {
   const raw = await transport.fetchJson<unknown>(
     `${transport.baseUrl}/api/WritingTemplate`,
     'WritingTemplate',
     { 'x-task-type': 'task 2' },
+    signal,
   );
   if (!Array.isArray(raw) || !raw.every(isLegacyWritingItem)) {
     throw new AppError({

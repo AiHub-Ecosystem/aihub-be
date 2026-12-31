@@ -42,43 +42,62 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
 
   async fetchWritingTask1Templates(
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<WritingTask1TemplatesResponse> {
-    return fetchWritingTask1Templates(this.transport, requestId, this.random);
+    return fetchWritingTask1Templates(
+      this.transport,
+      requestId,
+      this.random,
+      signal,
+    );
   }
 
   async fetchWritingTask2Templates(
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<WritingTask2TemplatesResponse> {
-    return fetchWritingTask2Templates(this.transport, requestId, this.random);
+    return fetchWritingTask2Templates(
+      this.transport,
+      requestId,
+      this.random,
+      signal,
+    );
   }
 
   async fetchSpeakingLibrary(
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<SpeakingLibraryResponse> {
-    return fetchSpeakingLibrary(this.transport, requestId, this.random);
+    return fetchSpeakingLibrary(this.transport, requestId, this.random, signal);
   }
 
   async fetchListeningTests(
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<ListeningTestsResponse> {
-    return fetchListeningTests(this.transport, requestId, this.random);
+    return fetchListeningTests(this.transport, requestId, this.random, signal);
   }
 
   async fetchListeningTest(
     id: number,
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<ListeningTestResponse> {
-    return fetchListeningTest(this.transport, id, requestId);
+    return fetchListeningTest(this.transport, id, requestId, signal);
   }
 
   async fetchReadingTest(
     id: number,
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<ReadingTestResponse> {
-    return fetchReadingTest(this.transport, id, requestId);
+    return fetchReadingTest(this.transport, id, requestId, signal);
   }
 
-  async fetchReadingTests(requestId: string): Promise<ReadingTestsResponse> {
-    return fetchReadingTests(this.transport, requestId, this.random);
+  async fetchReadingTests(
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<ReadingTestsResponse> {
+    return fetchReadingTests(this.transport, requestId, this.random, signal);
   }
 }

@@ -18,20 +18,36 @@ export interface FetchLegacyContentPort {
   fetchListeningTest(
     id: number,
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<ListeningTestResponse>;
-  fetchReadingTest(id: number, requestId: string): Promise<ReadingTestResponse>;
+  fetchReadingTest(
+    id: number,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<ReadingTestResponse>;
 
   fetchWritingTask1Templates(
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<WritingTask1TemplatesResponse>;
 
   fetchWritingTask2Templates(
     requestId: string,
+    signal?: AbortSignal,
   ): Promise<WritingTask2TemplatesResponse>;
 
-  fetchSpeakingLibrary(requestId: string): Promise<SpeakingLibraryResponse>;
+  fetchSpeakingLibrary(
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<SpeakingLibraryResponse>;
 
-  fetchListeningTests(requestId: string): Promise<ListeningTestsResponse>;
+  fetchListeningTests(
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<ListeningTestsResponse>;
 
-  fetchReadingTests(requestId: string): Promise<ReadingTestsResponse>;
+  fetchReadingTests(
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<ReadingTestsResponse>;
 }
