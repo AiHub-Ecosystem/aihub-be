@@ -6,6 +6,9 @@ import {
 import { PostgresOrganizationIdentityIssuerReleaseRepository } from './postgres-organization-identity-issuer-release.repository';
 
 const NOW = new Date('2026-09-22T12:34:56.000Z');
+type ReleaseClient = ConstructorParameters<
+  typeof PostgresOrganizationIdentityIssuerReleaseRepository
+>[0];
 
 function input() {
   return {
@@ -36,13 +39,9 @@ function script(
   return prisma;
 }
 
-type ReleaseClient = ConstructorParameters<
-  typeof PostgresOrganizationIdentityIssuerReleaseRepository
->[0];
-
 function repositoryOver(prisma: ScriptedPrisma) {
   return new PostgresOrganizationIdentityIssuerReleaseRepository(
-    prisma.client() as unknown as ReleaseClient,
+    prisma.client() satisfies ReleaseClient,
   );
 }
 

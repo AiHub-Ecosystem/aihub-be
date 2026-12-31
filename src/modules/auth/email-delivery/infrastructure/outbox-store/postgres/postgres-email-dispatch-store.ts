@@ -36,8 +36,9 @@ import {
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { authQueryRows } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import { executeRaw } from '@/modules/persistence/persistence.module';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-import type { Prisma } from '@prisma-client/client';
+import type { JsonValue } from '@prisma/orm-framework/contract/types';
 import { readEmailOutboxCancellationTimestamps } from './postgres-email-outbox-cancellation-metrics';
 import { readEmailOutboxWalSlotHealth } from './postgres-email-outbox-wal-slot-health';
 
@@ -131,31 +132,20 @@ export class PostgresEmailDispatchStore
   async readDispatchState(
     id: string,
   ): Promise<EmailDeliveryDispatchState | null> {
-    const row = await this.client.emailDeliveryRequest.findUnique({
-      where: { id },
-      select: {
-        status: true,
-        attempts: true,
-        lastAttemptAt: true,
-        leaseExpiresAt: true,
-      },
-    });
+    const row = await this.client.orm.public.EmailDeliveryRequest.where({ id })
+      .select('status', 'attempts', 'lastAttemptAt', 'leaseExpiresAt')
+      .first();
     return row === null ? null : toDispatchState(row);
   }
 
   async readDispatchStates(
     ids: readonly string[],
   ): Promise<ReadonlyMap<string, EmailDeliveryDispatchState>> {
-    const rows = await this.client.emailDeliveryRequest.findMany({
-      where: { id: { in: [...ids] } },
-      select: {
-        id: true,
-        status: true,
-        attempts: true,
-        lastAttemptAt: true,
-        leaseExpiresAt: true,
-      },
-    });
+    const rows = await this.client.orm.public.EmailDeliveryRequest.where((f) =>
+      f.id.in([...ids]),
+    )
+      .select('id', 'status', 'attempts', 'lastAttemptAt', 'leaseExpiresAt')
+      .all();
     return new Map(
       rows.map(({ id, ...state }) => [id, toDispatchState(state)]),
     );
@@ -164,10 +154,11 @@ export class PostgresEmailDispatchStore
   async readKinds(
     ids: readonly string[],
   ): Promise<ReadonlyMap<string, PersistedEmailDeliveryKind>> {
-    const rows = await this.client.emailDeliveryRequest.findMany({
-      where: { id: { in: [...ids] } },
-      select: { id: true, kind: true },
-    });
+    const rows = await this.client.orm.public.EmailDeliveryRequest.where((f) =>
+      f.id.in([...ids]),
+    )
+      .select('id', 'kind')
+      .all();
     return new Map(rows.map(({ id, kind }) => [id, kind]));
   }
 
@@ -180,6 +171,7 @@ export class PostgresEmailDispatchStore
       this.client,
       QUEUED_IDS_SQL,
       [input.kinds, input.excludeIds, input.limit],
+      { id: 'pg/text@1' },
     );
     return rows.map(({ id }) => id);
   }
@@ -195,6 +187,7 @@ export class PostgresEmailDispatchStore
        FROM pg_replication_slots
        WHERE slot_name = $1 AND slot_type = 'logical'`,
       [this.walSlotName],
+      { confirmed_flush_lsn: 'pg/text@1' },
     );
     return rows[0]?.confirmed_flush_lsn ?? null;
   }
@@ -205,34 +198,28 @@ export class PostgresEmailDispatchStore
     readonly handedOffAt: Date;
     readonly providerMessageId: string | undefined;
   }): Promise<boolean> {
-    const result = await this.client.emailDeliveryRequest.updateMany({
-      where: {
-        id: input.id,
-        status: 'queued',
-        leaseOwner: input.owner,
-        firstProviderHandoffAt: null,
-      },
-      data: {
-        firstProviderHandoffAt: input.handedOffAt,
-        ...(input.providerMessageId === undefined
-          ? {}
-          : { providerMessageId: input.providerMessageId }),
-      },
+    const result = await this.client.orm.public.EmailDeliveryRequest.where({
+      id: input.id,
+      status: 'queued',
+      leaseOwner: input.owner,
+      firstProviderHandoffAt: null,
+    }).updateAndCount({
+      firstProviderHandoffAt: input.handedOffAt,
+      ...(input.providerMessageId === undefined
+        ? {}
+        : { providerMessageId: input.providerMessageId }),
     });
-    if (result.count === 1) return true;
+    if (result === 1) return true;
     if (input.providerMessageId !== undefined) {
       // An earlier handoff already recorded the timestamp without an ID
       // (#2339): stage this accepted retry's ID, preserving the original
       // timestamp and never replacing a different staged ID.
-      await this.client.emailDeliveryRequest.updateMany({
-        where: {
-          id: input.id,
-          status: 'queued',
-          leaseOwner: input.owner,
-          providerMessageId: null,
-        },
-        data: { providerMessageId: input.providerMessageId },
-      });
+      await this.client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+        providerMessageId: null,
+      }).updateAndCount({ providerMessageId: input.providerMessageId });
     }
     return false;
   }
@@ -301,7 +288,7 @@ export class PostgresEmailDispatchStore
   async releaseUnspentAttempt(
     input: ReleaseUnspentEmailAttemptInput,
   ): Promise<'committed' | 'unresolved' | 'refused' | void> {
-    const intent: Prisma.InputJsonObject = {
+    const intent: Readonly<Record<string, JsonValue>> = {
       owner: input.owner,
       reservationGeneration: input.reservationGeneration ?? 0,
       previousAttempts: input.previousAttempts,
@@ -317,27 +304,26 @@ export class PostgresEmailDispatchStore
       reservationGeneration: input.reservationGeneration ?? 0,
     } as const;
     try {
-      await this.client.emailDeliveryRequest.updateMany({
+      await this.client.orm.public.EmailDeliveryRequest.where(
         where,
-        data: { refundIntent: intent },
-      });
+      ).updateAndCount({ refundIntent: intent });
     } catch (error) {
       const state = await this.unspentAttemptState(input);
       if (state === 'committed' || state === 'refused') return state;
       if (state === 'unresolved') return 'unresolved';
       throw error;
     }
-    const refunded = await this.client.emailDeliveryRequest.updateMany({
-      where: { ...where, refundIntent: { equals: intent } },
-      data: {
-        attempts: input.previousAttempts,
-        lastAttemptAt: input.previousAttemptAt,
-        leaseOwner: null,
-        leaseExpiresAt: input.retryAt,
-        refundCommittedAt: new Date(),
-      },
+    const refunded = await this.client.orm.public.EmailDeliveryRequest.where({
+      ...where,
+      refundIntent: intent,
+    }).updateAndCount({
+      attempts: input.previousAttempts,
+      lastAttemptAt: input.previousAttemptAt,
+      leaseOwner: null,
+      leaseExpiresAt: input.retryAt,
+      refundCommittedAt: new Date(),
     });
-    if (refunded.count > 0) return 'committed';
+    if (refunded > 0) return 'committed';
     const state = await this.unspentAttemptState(input);
     if (state === 'committed' || state === 'refused') return state;
     if (state === 'unresolved') return 'unresolved';
@@ -349,7 +335,9 @@ export class PostgresEmailDispatchStore
   }
 
   async recoverPendingRefunds(): Promise<void> {
-    await this.client.$executeRawUnsafe(`
+    await executeRaw(
+      this.client,
+      `
       UPDATE email_delivery_requests
       SET attempts = (refund_intent->>'previousAttempts')::integer,
           last_attempt_at = NULLIF(refund_intent->>'previousAttemptAt', '')::timestamptz,
@@ -362,7 +350,9 @@ export class PostgresEmailDispatchStore
         AND attempts = (refund_intent->>'previousAttempts')::integer + 1
         AND reservation_generation =
           COALESCE((refund_intent->>'reservationGeneration')::integer, 0)
-    `);
+    `,
+      [],
+    );
   }
 
   /**
@@ -377,19 +367,20 @@ export class PostgresEmailDispatchStore
   private async unspentAttemptState(
     input: ReleaseUnspentEmailAttemptInput,
   ): Promise<'committed' | 'refused' | 'unresolved' | 'still_ours'> {
-    const row = await this.client.emailDeliveryRequest.findUnique({
-      where: { id: input.id },
-      select: {
-        status: true,
-        attempts: true,
-        lastAttemptAt: true,
-        leaseExpiresAt: true,
-        leaseOwner: true,
-        reservationGeneration: true,
-        refundIntent: true,
-        refundCommittedAt: true,
-      },
-    });
+    const row = await this.client.orm.public.EmailDeliveryRequest.where({
+      id: input.id,
+    })
+      .select(
+        'status',
+        'attempts',
+        'lastAttemptAt',
+        'leaseExpiresAt',
+        'leaseOwner',
+        'reservationGeneration',
+        'refundIntent',
+        'refundCommittedAt',
+      )
+      .first();
     const storedIntent = row?.refundIntent;
     const sameIntent =
       isRecord(storedIntent) &&

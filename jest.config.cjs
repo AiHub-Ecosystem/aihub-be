@@ -37,7 +37,7 @@ module.exports = {
     '<rootDir>/test/silence-nest-logger.ts',
   ],
   transform: {
-    '^.+\\.(t|j)s?$': ['@swc/jest'],
+    '^.+\\.(?:[cm]?js|ts)$': ['@swc/jest'],
   },
   testMatch: [
     '<rootDir>/src/**/*.spec.ts',
@@ -63,8 +63,9 @@ module.exports = {
   // @fastify/middie 9.4 also requires the ESM-only path-to-regexp 9 from its
   // own nested node_modules, so that package is compiled too.
   // fast-check 5 and its pure-rand dependency also expose only ESM.
+  // Prisma ORM 8's runtime, ArkType/ArkRegex, and uniku/Noble hash dependencies are ESM.
   transformIgnorePatterns: [
-    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|\\.pnpm/fast-check|\\.pnpm/pure-rand|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|fast-check/|pure-rand/|.pnpm/cookie|cookie/)',
+    '/node_modules/(?!\\.pnpm/@prisma\\+|\\.pnpm/@ark\\+|\\.pnpm/@noble\\+|\\.pnpm/arktype|\\.pnpm/arkregex|\\.pnpm/uniku|\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|\\.pnpm/fast-check|\\.pnpm/pure-rand|@prisma/|@ark/|@noble/|arktype/|arkregex/|uniku/|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|fast-check/|pure-rand/|.pnpm/cookie|cookie/)',
   ],
   collectCoverageFrom: ['<rootDir>/src/**/*.ts'],
   // Freeze today's measured coverage as the floor so a regression in the unit

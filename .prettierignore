@@ -1,3 +1,7 @@
 bun.lock
 artifacts/capacity-benchmark
 .workbuddy-ai/
+.agents/skills/
+.claude/skills/
+.cursor/skills/
+.devin/skills/

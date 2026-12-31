@@ -53,6 +53,12 @@ describe('database lane migration template', () => {
     const fingerprint = migrationFingerprint(migrations);
     expect(
       databaseTemplateAction(
+        `aihub:db-lane-template:v1:${fingerprint}:ready`,
+        fingerprint,
+      ),
+    ).toBe('rebuild');
+    expect(
+      databaseTemplateAction(
         databaseTemplateDescription('a'.repeat(64), 'ready'),
         fingerprint,
       ),

@@ -23,9 +23,9 @@ One broad unit run at a time is allowed on a machine. `scripts/cli/run-bun-test.
 
 1. Start it on a free port and wait for `pg_isready`: `docker run -d --name aihub-lane-tmp -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres -p 5441:5432 postgres:16`.
 2. Mark it as the lane's: `docker exec aihub-lane-tmp psql -U postgres -c "ALTER DATABASE postgres SET aihub.test_lane_marker = 'aihub_db_lane_v1'"`. Without the marker the lane stops with "does not point to an AIHUB-owned PostgreSQL service".
-3. Generate the runtime client: `node scripts/generate/generate-prisma-client.mjs --runtime`.
+3. Generate the runtime client: `node scripts/generate/generate-prisma-contract.mjs`.
 4. Run it: `DB_LANE_ADMIN_URL=postgres://postgres:postgres@localhost:5441/postgres AIHUB_JEST_MAX_WORKERS=1 npx jest --config jest.config.db.cjs --runInBand <spec-pattern>`.
-5. Remove the container, then run `bun run lint` before any `bun run verify`: the lane regenerates `dist/generated/prisma` in runtime mode, and lint regenerates the plain client that type-aware lint needs.
+5. Remove the container, then run `bun run lint` before any `bun run verify`: the lane may generate `dist/generated/prisma`, which lint and type-check also consume.
 
 Specs that need Redis fail with `ECONNREFUSED` when no throwaway Redis exists; that is the environment, not the code. Do not run the lane while `bun run verify` runs, since both write `dist/generated/prisma`.
 

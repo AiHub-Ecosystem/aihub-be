@@ -6,6 +6,7 @@ import type {
   ClaimEmailDeliveryRequestsInput,
   EmailDeliveryRequestRecord,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import { EMAIL_DELIVERY_REQUEST_ROW_CODECS } from '@/modules/auth/email-delivery/infrastructure/postgres/email-delivery-request-row-codecs';
 import {
   type AuthRepositoryClient,
   type AuthSqlClient,
@@ -34,11 +35,11 @@ const CLAIM_SQL = `
       AND kind = ANY($5::text[])
       AND (attempts < 3 OR provider_message_id IS NOT NULL)
       AND (refund_intent IS NULL OR refund_committed_at IS NOT NULL)
-      AND ($6::text[] IS NULL OR id = ANY($6::text[]))
-      AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
+      AND ($6::boolean = false OR id = ANY($7::text[]))
+      AND (lease_expires_at IS NULL OR lease_expires_at <= $1::timestamptz)
       AND (
         last_attempt_at IS NULL
-        OR last_attempt_at <= $1 - CASE attempts
+        OR last_attempt_at <= $1::timestamptz - CASE attempts
              WHEN 0 THEN interval '0 seconds'
              WHEN 1 THEN interval '1 minute'
              ELSE interval '5 minutes'
@@ -119,14 +120,15 @@ const CLAIM_SQL = `
     JOIN claim_candidates candidate ON candidate.id = request.id
     WHERE request.status = 'queued'
       AND (request.refund_intent IS NULL OR request.refund_committed_at IS NOT NULL)
-      AND (request.lease_expires_at IS NULL OR request.lease_expires_at <= $1)
+      AND (request.lease_expires_at IS NULL OR request.lease_expires_at <= $1::timestamptz)
     ORDER BY candidate.priority, candidate.candidate_tier,
              candidate.created_at, candidate.id
     LIMIT $2
     FOR UPDATE OF request SKIP LOCKED
   )
   UPDATE email_delivery_requests request
-  SET lease_owner = $3, lease_expires_at = $1 + ($4 || ' milliseconds')::interval
+  SET lease_owner = $3,
+      lease_expires_at = $1::timestamptz + ($4 || ' milliseconds')::interval
   FROM claimable
   WHERE request.id = claimable.id
   RETURNING request.id, request.kind, request.status,
@@ -142,6 +144,13 @@ const CLAIM_SQL = `
             request.refund_committed_at AS "refundCommittedAt",
             request.outcome_unknown_reason AS "outcomeUnknownReason"
 `;
+const CLAIM_ROW_CODECS = {
+  ...EMAIL_DELIVERY_REQUEST_ROW_CODECS,
+  completedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  reservationGeneration: { codecId: 'pg/int4@1', nullable: true },
+  refundCommittedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  outcomeUnknownReason: { codecId: 'pg/text@1', nullable: true },
+} as const;
 
 async function claimEmailDeliveryRequestsInTransaction(
   client: AuthSqlClient,
@@ -150,14 +159,20 @@ async function claimEmailDeliveryRequestsInTransaction(
     rows: readonly Record<string, unknown>[],
   ) => readonly EmailDeliveryRequestRecord[],
 ): Promise<readonly EmailDeliveryRequestRecord[]> {
-  const rows = await authQueryRows(client, CLAIM_SQL, [
-    input.now,
-    input.limit,
-    input.owner,
-    String(input.leaseMs),
-    EMAIL_DELIVERY_KINDS,
-    input.ids ?? null,
-  ]);
+  const rows = await authQueryRows(
+    client,
+    CLAIM_SQL,
+    [
+      input.now,
+      input.limit,
+      input.owner,
+      String(input.leaseMs),
+      EMAIL_DELIVERY_KINDS,
+      input.ids !== undefined,
+      input.ids ?? [],
+    ],
+    CLAIM_ROW_CODECS,
+  );
   return [...toKnownRecords(rows)].sort(
     (left, right) =>
       EMAIL_KIND_POLICIES[left.kind].priorityTier -
@@ -181,8 +196,9 @@ export async function claimEmailDeliveryRequests(
       `WITH claim_lock AS MATERIALIZED (
          SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
        )
-       SELECT 1 FROM claim_lock`,
+       SELECT 1 AS lock_acquired FROM claim_lock`,
       [EMAIL_OUTBOX_CLAIM_LOCK],
+      { lock_acquired: 'pg/int4@1' },
     );
     return claimEmailDeliveryRequestsInTransaction(
       transaction,

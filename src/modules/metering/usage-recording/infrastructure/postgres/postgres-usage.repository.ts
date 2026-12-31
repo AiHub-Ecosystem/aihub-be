@@ -2,8 +2,6 @@ import type {
   UsageRecord,
   UsageRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
-import { Prisma } from '@prisma-client/client';
-
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 export type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
@@ -20,8 +18,8 @@ export class PostgresUsageRepository implements UsageRepositoryPort {
       this.client,
       record.organizationId,
       async (transaction) => {
-        await transaction.usageRecord.createMany({
-          data: [
+        await transaction.orm.public.UsageRecord.createAndCount(
+          [
             {
               requestId: record.requestId,
               organizationId: record.organizationId,
@@ -39,7 +37,7 @@ export class PostgresUsageRepository implements UsageRepositoryPort {
               totalTokens: record.usage?.totalTokens ?? null,
               models:
                 record.models === undefined
-                  ? Prisma.DbNull
+                  ? null
                   : record.models.map(({ provider, name }) => ({
                       provider,
                       name,
@@ -55,17 +53,13 @@ export class PostgresUsageRepository implements UsageRepositoryPort {
                 : { createdAt: record.occurredAt }),
             },
           ],
-          skipDuplicates: true,
-        });
+          { onConflict: 'skip' },
+        );
       },
     );
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.close();
+    await this.client.close();
   }
 }

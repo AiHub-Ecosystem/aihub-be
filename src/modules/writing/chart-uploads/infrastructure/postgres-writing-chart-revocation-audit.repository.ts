@@ -1,5 +1,9 @@
 import { internalError } from '@/common/errors/app-error';
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
@@ -51,10 +55,12 @@ export class PostgresWritingChartRevocationAuditRepository
   async findActiveOperatorAccount(
     username: string,
   ): Promise<string | undefined> {
-    const account = await this.client.userAccount.findFirst({
-      where: { username, status: 'active' },
-      select: { id: true },
-    });
+    const account = await this.client.orm.public.UserAccount.where({
+      username,
+      status: 'active',
+    })
+      .select('id')
+      .first();
     return account?.id;
   }
 
@@ -65,35 +71,36 @@ export class PostgresWritingChartRevocationAuditRepository
     readonly publicationPending: boolean;
     readonly objectKeys: readonly string[];
   }> {
-    return this.client.$transaction(async (transaction) => {
-      const upload = await transaction.writingChartUpload.findUnique({
-        where: { id: record.assetId },
-        select: { organizationId: true },
-      });
+    return this.client.transaction(async (transaction) => {
+      const upload = await transaction.orm.public.WritingChartUpload.where({
+        id: record.assetId,
+      })
+        .select('organizationId')
+        .first();
       // A pruned row has no publisher left to fence; #816 deletes by key.
       if (upload !== null) {
         // arch-check: imported lock statement uses a bound organization key
-        await transaction.$executeRawUnsafe(
-          WRITING_CHART_LOCK_SQL,
+        await executeRaw(transaction, WRITING_CHART_LOCK_SQL, [
           writingChartPublicationLockKey(upload.organizationId),
-        );
+        ]);
       }
-      await transaction.writingChartRevocationAudit.create({
-        data: auditData(record),
-      });
+      await transaction.orm.public.WritingChartRevocationAudit.create(
+        auditData(record),
+      );
       const current =
         upload === null
           ? null
-          : await transaction.writingChartUpload.findUnique({
-              where: { id: record.assetId },
-              select: {
-                status: true,
-                publishedKey: true,
-                generationKey: true,
-                publicationStartedAt: true,
-                publicationUnresolvedAt: true,
-              },
-            });
+          : await transaction.orm.public.WritingChartUpload.where({
+              id: record.assetId,
+            })
+              .select(
+                'status',
+                'publishedKey',
+                'generationKey',
+                'publicationStartedAt',
+                'publicationUnresolvedAt',
+              )
+              .first();
       const publicationPending =
         current?.publicationUnresolvedAt !== null &&
         current?.publicationUnresolvedAt !== undefined
@@ -105,21 +112,18 @@ export class PostgresWritingChartRevocationAuditRepository
               current.publicationStartedAt !== null &&
               current.publicationStartedAt > publishingSince;
       if (current?.status === 'open' || current?.status === 'publishing') {
-        await transaction.writingChartUpload.updateMany({
-          where: {
-            id: record.assetId,
-            status: current.status,
-            publicationStartedAt: current.publicationStartedAt,
-          },
-          data: {
-            status: 'rejected',
-            // A legacy publisher has no start time; give its in-flight write
-            // the same bounded settle window before declaring the revoke done.
-            // Keep a tracked attempt's time so its completion can clear the fence.
-            publicationStartedAt: publicationPending
-              ? (current.publicationStartedAt ?? record.occurredAt)
-              : null,
-          },
+        await transaction.orm.public.WritingChartUpload.where({
+          id: record.assetId,
+          status: current.status,
+          publicationStartedAt: current.publicationStartedAt,
+        }).updateAndCount({
+          status: 'rejected',
+          // A legacy publisher has no start time; give its in-flight write
+          // the same bounded settle window before declaring the revoke done.
+          // Keep a tracked attempt's time so its completion can clear the fence.
+          publicationStartedAt: publicationPending
+            ? (current.publicationStartedAt ?? record.occurredAt)
+            : null,
         });
       }
       const objectKeys = [
@@ -139,28 +143,29 @@ export class PostgresWritingChartRevocationAuditRepository
   }
 
   async append(record: WritingChartRevocationAuditRecord): Promise<void> {
-    await this.client.writingChartRevocationAudit.create({
-      data: auditData(record),
-    });
+    await this.client.orm.public.WritingChartRevocationAudit.create(
+      auditData(record),
+    );
   }
 
   async pruneExpired(cutoff: Date, batchSize: number): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<readonly { id: string }[]>(
+    const rows = await queryRawRows<{ id: string }>(
+      this.client,
       WRITING_CHART_REVOCATION_AUDIT_PRUNE_SQL,
-      cutoff,
-      batchSize,
+      [cutoff, batchSize],
+      { id: 'pg/text@1' },
     );
     return rows.length;
   }
 
   async countExpired(cutoff: Date): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly { count: string }[]
-    >(
+    const rows = await queryRawRows<{ count: string }>(
+      this.client,
       `SELECT count(*)::text AS count
        FROM writing_chart_revocation_audits
        WHERE occurred_at < $1`,
-      cutoff,
+      [cutoff],
+      { count: 'pg/text@1' },
     );
     const count = Number(rows[0]?.count);
     if (!isUsableCount(count)) {

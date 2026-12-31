@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma-client/client';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresOrganizationTermsRepository } from './postgres-organization-terms.repository';
 
 const HELD = {
@@ -9,36 +9,47 @@ const HELD = {
   monthlyRequestQuota: 0,
   hardStopOnQuota: true,
 };
+type FakeSqlValue =
+  | string
+  | number
+  | boolean
+  | Date
+  | Uint8Array
+  | null
+  | object;
+type FakeSqlRow = Record<string, FakeSqlValue>;
+interface OrganizationUpdate {
+  readonly where: { readonly id: string };
+  readonly data: Record<string, FakeSqlValue>;
+}
 
 /** Answers the raw reads from a script and records the writes. */
-function scriptedClient(...script: readonly (readonly unknown[])[]) {
+function scriptedClient(...script: readonly (readonly FakeSqlRow[])[]) {
   const reads = [...script];
-  const updates: unknown[] = [];
-  const audits: (readonly unknown[])[] = [];
+  const updates: OrganizationUpdate[] = [];
+  const audits: (readonly FakeSqlValue[])[] = [];
   const transaction = {
-    $queryRawUnsafe: async (text: string) =>
+    $queryRawUnsafe: async (text: string, ..._values: FakeSqlValue[]) =>
       text.includes('set_config') ? [] : (reads.shift() ?? []),
-    $executeRawUnsafe: async (_text: string, ...values: unknown[]) => {
+    $executeRawUnsafe: async (_text: string, ...values: FakeSqlValue[]) => {
       audits.push(values);
       return 1;
     },
     apiKey: { findMany: async () => [{ keyHash: Buffer.from('ab', 'hex') }] },
     organization: {
-      update: async (args: unknown) => {
+      update: async (args: OrganizationUpdate) => {
         updates.push(args);
         return {};
       },
     },
   };
-  const client = {
-    $transaction: async <T>(callback: (tx: unknown) => Promise<T>) =>
+  const client = prismaFromLegacyUnsafe({
+    transaction: async <T>(callback: (tx: object) => Promise<T>) =>
       callback(transaction),
     close: async () => undefined,
-  };
+  });
   return {
-    repository: new PostgresOrganizationTermsRepository(
-      client as unknown as PrismaClient & { close(): Promise<void> },
-    ),
+    repository: new PostgresOrganizationTermsRepository(client),
     updates,
     audits,
   };

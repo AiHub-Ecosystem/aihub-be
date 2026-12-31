@@ -231,7 +231,9 @@ describe('Avatar records against PostgreSQL', () => {
       service.requestUpload({ userId, contentType: 'image/png', byteSize: 1 }),
     ).rejects.toBeDefined();
     await expect(
-      client.userAvatarUploadGrant.count({ where: { userAccountId: userId } }),
+      client.orm.public.UserAvatarUploadGrant.where({ userAccountId: userId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(0);
     expect(storage.staging.has(objectKey)).toBe(true);
     expect(storage.final.has(objectKey)).toBe(false);
@@ -265,7 +267,9 @@ describe('Avatar records against PostgreSQL', () => {
     expect(storage.final.has(objectKey)).toBe(false);
     await expect(repository.findByUser(userId)).resolves.toBeUndefined();
     await expect(
-      client.userAvatarAudit.count({ where: { userAccountId: userId } }),
+      client.orm.public.UserAvatarAudit.where({ userAccountId: userId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(1);
   });
 

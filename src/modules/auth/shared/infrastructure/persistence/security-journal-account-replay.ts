@@ -26,6 +26,11 @@ export async function lockAccountForSecurityJournalReplay(
     transaction,
     'SELECT id, username, status FROM user_accounts WHERE id = $1 FOR UPDATE',
     [userAccountId],
+    {
+      id: 'pg/text@1',
+      username: 'pg/text@1',
+      status: 'pg/text@1',
+    },
   );
   return account === undefined
     ? undefined
@@ -46,6 +51,7 @@ async function lockPasswordIdentity(
      WHERE user_account_id = $1 AND provider = 'password'
      ORDER BY id FOR UPDATE`,
     [userAccountId],
+    { id: 'pg/text@1' },
   );
 }
 
@@ -63,9 +69,12 @@ export async function invalidatePasswordInTransaction(
   );
   if (identities.length === 0) return 'already_satisfied';
   if (input.passwordHash !== undefined) {
-    await transaction.authIdentity.updateMany({
-      where: { userAccountId: input.userAccountId, provider: 'password' },
-      data: { passwordHash: input.passwordHash, updatedAt: input.at },
+    await transaction.orm.public.AuthIdentity.where({
+      userAccountId: input.userAccountId,
+      provider: 'password',
+    }).updateAndCount({
+      passwordHash: input.passwordHash,
+      updatedAt: input.at,
     });
   }
   await revokeAccountSessions(transaction, input.userAccountId, input.at);
@@ -88,21 +97,25 @@ export async function invalidateFactorAndPasswordInTransaction(
     transaction,
     'SELECT factor_id FROM user_mfa_factors WHERE user_account_id = $1 FOR UPDATE',
     [input.userAccountId],
+    { factor_id: 'pg/text@1' },
   );
   if (identities.length === 0 && factor === undefined)
     return 'already_satisfied';
   if (identities.length > 0 && input.passwordHash !== undefined) {
-    await transaction.authIdentity.updateMany({
-      where: { userAccountId: input.userAccountId, provider: 'password' },
-      data: { passwordHash: input.passwordHash, updatedAt: input.at },
+    await transaction.orm.public.AuthIdentity.where({
+      userAccountId: input.userAccountId,
+      provider: 'password',
+    }).updateAndCount({
+      passwordHash: input.passwordHash,
+      updatedAt: input.at,
     });
   }
-  await transaction.userMfaRecoveryCode.deleteMany({
-    where: { userAccountId: input.userAccountId },
-  });
-  await transaction.userMfaFactor.deleteMany({
-    where: { userAccountId: input.userAccountId },
-  });
+  await transaction.orm.public.UserMfaRecoveryCode.where({
+    userAccountId: input.userAccountId,
+  }).deleteAndCount();
+  await transaction.orm.public.UserMfaFactor.where({
+    userAccountId: input.userAccountId,
+  }).deleteAndCount();
   await revokeAccountSessions(transaction, input.userAccountId, input.at);
   return 'changed';
 }
@@ -112,9 +125,9 @@ export async function consumeRecoveryCodesInTransaction(
   userAccountId: string,
   at: Date,
 ): Promise<'changed' | 'already_satisfied'> {
-  const result = await transaction.userMfaRecoveryCode.updateMany({
-    where: { userAccountId, consumedAt: null },
-    data: { consumedAt: at },
-  });
-  return result.count === 0 ? 'already_satisfied' : 'changed';
+  const result = await transaction.orm.public.UserMfaRecoveryCode.where({
+    userAccountId,
+    consumedAt: null,
+  }).updateAndCount({ consumedAt: at });
+  return result === 0 ? 'already_satisfied' : 'changed';
 }

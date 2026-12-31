@@ -227,6 +227,10 @@
     "coverage",
     "node_modules",
     "test/fixtures",
-    ".github/codeql/tests"
+    ".github/codeql/tests",
+    ".agents/skills/**",
+    ".claude/skills/**",
+    ".cursor/skills/**",
+    ".devin/skills/**"
   ]
 }

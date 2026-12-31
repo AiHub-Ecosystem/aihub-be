@@ -15,23 +15,25 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {import('./benchmark.d.mts').KyselyBenchmarkModule} KyselyBenchmarkModule */
 /** @typedef {import('./benchmark.d.mts').PrismaBenchmarkModule} PrismaBenchmarkModule */
 /** @typedef {import('./benchmark.d.mts').PgModule} PgModule */
-/** @typedef {import('./benchmark.d.mts').PrismaAdapterModule} PrismaAdapterModule */
-/** @typedef {import('./benchmark.d.mts').PrismaClientModule} PrismaClientModule */
 /** @typedef {import('./benchmark.d.mts').PostgresPoolModule} PostgresPoolModule */
 /** @typedef {import('./benchmark.d.mts').DatabaseBenchmarkRow} AggregateRow */
 /** @typedef {import('./benchmark.d.mts').DatabaseQueryResult} AggregateResult */
 /** @typedef {AggregateResult | readonly AggregateRow[]} QueryResult */
 /** @typedef {{ version: string }} VersionRow */
 /** @typedef {{ organization_id: string, quota: number | null, billable_count: string }} NormalizedRow */
+/** @typedef {typeof import('../../../src/modules/persistence/infrastructure/prisma-runtime')} PrismaRuntimeModule */
+/** @typedef {typeof import('../../../src/modules/persistence/infrastructure/prisma-raw')} PrismaRawModule */
 
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { Pool } = /** @type {PgModule} */ (require('pg'));
-const { PrismaPg } = /** @type {PrismaAdapterModule} */ (
-  require('@prisma/adapter-pg')
+const { createPrismaRuntime } = /** @type {PrismaRuntimeModule} */ (
+  require(
+    join(root, 'dist/modules/persistence/infrastructure/prisma-runtime.js'),
+  )
 );
-const { PrismaClient } = /** @type {PrismaClientModule} */ (
-  require(join(root, 'dist/generated/prisma/client.js'))
+const { queryRawRows } = /** @type {PrismaRawModule} */ (
+  require(join(root, 'dist/modules/persistence/infrastructure/prisma-raw.js'))
 );
 const { createPostgresPool, postgresPoolOptions } =
   /** @type {PostgresPoolModule} */ (
@@ -72,11 +74,10 @@ function assertAdminUrl(value) {
   const url = new URL(value);
   if (
     !['localhost', '127.0.0.1'].includes(url.hostname) ||
-    url.port !== '5433' ||
     url.pathname !== '/postgres'
   ) {
     throw new Error(
-      'DB_LANE_ADMIN_URL must use localhost port 5433 and database postgres',
+      'DB_LANE_ADMIN_URL must use a loopback PostgreSQL host and database postgres',
     );
   }
   return value;
@@ -189,7 +190,7 @@ async function main() {
   const adminPool = new Pool({ connectionString: admin, max: 1 });
   /** @type {import('pg').Pool | undefined} */
   let pool;
-  /** @type {{ $queryRawUnsafe: (sql: string, ...values: unknown[]) => Promise<readonly AggregateRow[]>, $disconnect: () => Promise<void> } | undefined} */
+  /** @type {ReturnType<typeof createPrismaRuntime> | undefined} */
   let prisma;
   /** @type {ReturnType<KyselyBenchmarkModule['createKyselyQuotaClient']> | undefined} */
   let database;
@@ -226,16 +227,21 @@ async function main() {
       'integration-test',
       postgresPoolOptions(url, POOL_CONNECTIONS),
     );
-    prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+    prisma = createPrismaRuntime(pool);
     database = createKyselyQuotaClient(pool);
 
     /** @type {Record<string, () => Promise<QueryResult>>} */
     const modes = {
       prismaRaw: async () =>
-        /** @type {NonNullable<typeof prisma>} */ (prisma).$queryRawUnsafe(
+        queryRawRows(
+          /** @type {NonNullable<typeof prisma>} */ (prisma),
           QUOTA_RECONCILIATION_SQL,
-          from,
-          to,
+          [from, to],
+          {
+            organization_id: 'pg/text@1',
+            quota: { codecId: 'pg/int4@1', nullable: true },
+            billable_count: 'pg/int8@1',
+          },
         ),
       rawPg: async () =>
         /** @type {NonNullable<typeof pool>} */ (pool).query(
@@ -297,7 +303,6 @@ async function main() {
     // Kysely.destroy() closes the shared pg pool; calling pool.end() too fails.
     await database?.destroy();
     if (database === undefined) await pool?.end();
-    await prisma?.$disconnect();
     if (created) {
       await adminPool.query(
         `DROP DATABASE ${quoteIdentifier(databaseName)} WITH (FORCE)`,

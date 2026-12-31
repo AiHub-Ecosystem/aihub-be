@@ -228,7 +228,10 @@ function consumedAcceptScenario(
   options: {
     readonly email?: string;
     readonly acceptedAudit?: boolean;
-    readonly membership?: Record<string, unknown>;
+    readonly membership?: {
+      readonly role: 'owner' | 'admin' | 'member';
+      readonly status: 'active' | 'disabled';
+    };
   } = {},
 ): void {
   scriptRows(prisma, FIND_INVITATION_SQL, {

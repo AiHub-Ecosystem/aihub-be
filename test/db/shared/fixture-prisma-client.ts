@@ -1,6 +1,9 @@
 import { internalError } from '@/common/errors/app-error';
-import { createPrismaClient } from '@/modules/persistence/persistence.module';
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  createPrismaClient,
+  prismaClientWithClose,
+} from '@/modules/persistence/persistence.module';
 
 /**
  * Test-only: a client with a pool of its own for the unchanged database-lane
@@ -22,5 +25,5 @@ export function createFixturePrismaClient(
     ...(applicationName === undefined ? {} : { applicationName }),
     ...(max === undefined ? {} : { max }),
   });
-  return Object.assign(holder.prisma, { close: async () => holder.close() });
+  return prismaClientWithClose(holder);
 }

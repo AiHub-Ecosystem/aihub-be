@@ -52,44 +52,46 @@ export class PostgresOrganizationInvitationReadRepository
     // invitation. `consumedAt` is the durable close signal for consumed,
     // superseded, and revoked invitations; expiry is evaluated against the
     // application clock. Keyset pagination orders by createdAt desc, id asc.
+    const after = input.after;
     try {
       const open = await identityTransaction(
         this.client,
         input.organizationId,
         async (transaction) =>
-          transaction.organizationInvitation.findMany({
-            where: {
-              organizationId: input.organizationId,
-              consumedAt: null,
-              expiresAt: { gt: input.now },
-              ...(input.after !== undefined
-                ? {
-                    OR: [
-                      { createdAt: { lt: input.after.createdAt } },
-                      {
-                        createdAt: input.after.createdAt,
-                        id: { gt: input.after.id },
-                      },
-                    ],
-                  }
-                : {}),
-            },
-            take: input.limit,
-            select: {
-              id: true,
-              email: true,
-              role: true,
-              createdAt: true,
-              expiresAt: true,
-              invitedByUser: { select: { username: true } },
-            },
-            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          }),
+          transaction.orm.public.OrganizationInvitation.where(
+            (invitation, { fns }) =>
+              fns.and(
+                invitation.organizationId.eq(input.organizationId),
+                invitation.consumedAt.eq(null),
+                invitation.expiresAt.gt(input.now),
+              ),
+          )
+            .with((query) =>
+              after === undefined
+                ? undefined
+                : query.where((invitation, { fns }) =>
+                    fns.or(
+                      invitation.createdAt.lt(after.createdAt),
+                      fns.and(
+                        invitation.createdAt.eq(after.createdAt),
+                        invitation.id.gt(after.id),
+                      ),
+                    ),
+                  ),
+            )
+            .select('id', 'email', 'role', 'createdAt', 'expiresAt')
+            .include('userAccounts', (user) => user.select('username'))
+            .orderBy([
+              (invitation) => invitation.createdAt.desc(),
+              (invitation) => invitation.id.asc(),
+            ])
+            .limit(input.limit)
+            .all(),
       );
-      return open.map(({ invitedByUser, ...invitation }) => {
+      return open.map(({ userAccounts, ...invitation }) => {
         const item = mapOpenOrganizationInvitation({
           ...invitation,
-          invitedByUsername: invitedByUser.username,
+          invitedByUsername: userAccounts?.username,
         });
         if (item === undefined) {
           throw invalidIdentityData();

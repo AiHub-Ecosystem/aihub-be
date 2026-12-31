@@ -304,7 +304,7 @@ describe('Sandbox organization foreign-key guard', () => {
   function tablesReferencingOrganizations(schema: string): string[] {
     const tables: string[] = [];
     for (const [, modelName, body = ''] of schema.matchAll(
-      /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm,
+      /^\s*model\s+(\w+)\s*\{([\s\S]*?)^\s*\}/gm,
     )) {
       if (!/^\s*\w+\s+Organization\??\s+@relation\b/m.test(body)) continue;
       const mapped = /@@map\("([^"]+)"\)/.exec(body)?.[1];
@@ -315,19 +315,21 @@ describe('Sandbox organization foreign-key guard', () => {
 
   it('detects a model referencing Organization', () => {
     const fixture = [
-      'model SandboxWidget {',
-      '  organizationId String       @map("organization_id")',
-      '  organization   Organization @relation(fields: [organizationId], references: [id])',
-      '  @@map("sandbox_widgets")',
-      '}',
-      'model SandboxOptionalWidget {',
-      '  organizationId String?       @map("organization_id")',
-      '  organization   Organization? @relation(fields: [organizationId], references: [id])',
-      '  @@map("sandbox_optional_widgets")',
-      '}',
-      'model SandboxUnlinkedWidget {',
-      '  organizationId String @map("organization_id")',
-      '  @@map("sandbox_unlinked_widgets")',
+      'namespace public {',
+      '  model SandboxWidget {',
+      '    organizationId String       @map("organization_id")',
+      '    organization   Organization @relation(fields: [organizationId], references: [id])',
+      '    @@map("sandbox_widgets")',
+      '  }',
+      '  model SandboxOptionalWidget {',
+      '    organizationId String?       @map("organization_id")',
+      '    organization   Organization? @relation(fields: [organizationId], references: [id])',
+      '    @@map("sandbox_optional_widgets")',
+      '  }',
+      '  model SandboxUnlinkedWidget {',
+      '    organizationId String @map("organization_id")',
+      '    @@map("sandbox_unlinked_widgets")',
+      '  }',
       '}',
     ].join('\n');
 

@@ -1,11 +1,40 @@
 import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { matchingTotpStep } from '@/modules/auth/mfa/application/mfa-policy';
-import type { Prisma } from '@prisma-client/client';
+import type {
+  PrismaClient,
+  PrismaTransactionClient,
+} from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { authorizeMfaSession } from './auth-mfa-session.guard';
 
 const USER_ID = 'usr_01J00000000000000000000000';
 const FACTOR_ID = 'mfa_01J00000000000000000000000';
 const NOW = new Date(0);
+
+interface MfaUpdateInput {
+  readonly where: {
+    readonly factorId?: string;
+    readonly codeHash?: string;
+    readonly consumedAt?: null;
+    readonly userAccountId?: string;
+  };
+  readonly data: {
+    readonly lastTotpStep?: bigint;
+    readonly consumedAt?: Date;
+  };
+}
+
+interface MfaUpdateDelegate {
+  updateMany(input: MfaUpdateInput): Promise<{ count: number }>;
+}
+type SecurityJournalParameters = [
+  string,
+  string,
+  string,
+  string | null,
+  string | null,
+  string,
+];
 
 function transaction(
   rows: {
@@ -19,22 +48,23 @@ function transaction(
   const updateMany = jest.fn(async () => ({
     count: rows.consumedRecoveryCodes ?? 0,
   }));
-  const executeRawUnsafe = jest.fn(async () => 1);
+  const executeRawUnsafe = jest.fn(
+    async (..._parameters: SecurityJournalParameters) => 1,
+  );
   const queryRawUnsafe = jest.fn(async (text: string) => {
     if (text.includes('clock_timestamp()')) return [{ now: databaseNow }];
     if (text.includes('FROM user_accounts')) return [{ status: rows.status }];
     return rows.factorId === undefined ? [] : [{ factor_id: rows.factorId }];
   });
   const client = {
+    invalidated: false,
     $executeRawUnsafe: executeRawUnsafe,
     $queryRawUnsafe: queryRawUnsafe,
     userMfaFactor: {
-      async updateMany(input: {
-        where: { factorId: string };
-        data: { lastTotpStep: bigint };
-      }) {
+      async updateMany(input: MfaUpdateInput) {
         if (
           input.where.factorId !== rows.factorId ||
+          input.data.lastTotpStep === undefined ||
           input.data.lastTotpStep <= lastTotpStep
         ) {
           return { count: 0 };
@@ -44,8 +74,48 @@ function transaction(
       },
     },
     userMfaRecoveryCode: { updateMany },
-  } as unknown as Prisma.TransactionClient;
-  return { client, updateMany, executeRawUnsafe };
+  };
+  const rawClient = prismaFromLegacyUnsafe(client);
+  const model = (
+    where: MfaUpdateInput['where'],
+    delegate: MfaUpdateDelegate,
+  ) => ({
+    where: () => ({
+      updateAndCount: async (data: MfaUpdateInput['data']) =>
+        (await delegate.updateMany({ where, data })).count,
+    }),
+  });
+  const adaptedClient = new Proxy(rawClient, {
+    get(owner, property) {
+      if (property === 'orm')
+        return {
+          public: {
+            UserMfaFactor: model(
+              rows.factorId === undefined ? {} : { factorId: rows.factorId },
+              client.userMfaFactor,
+            ),
+            UserMfaRecoveryCode: model(
+              {
+                codeHash: 'a'.repeat(64),
+                consumedAt: null,
+                userAccountId: USER_ID,
+              },
+              client.userMfaRecoveryCode,
+            ),
+          },
+        };
+      return Reflect.get(
+        owner,
+        property,
+        owner,
+      ) as PrismaClient[keyof PrismaClient];
+    },
+  });
+  return {
+    client: adaptedClient as object as PrismaTransactionClient,
+    updateMany,
+    executeRawUnsafe,
+  };
 }
 
 const totp = (factorId: string, step = 1): MfaSessionProof => ({
@@ -172,15 +242,9 @@ describe('authorizeMfaSession', () => {
       data: { consumedAt: NOW },
     });
     expect(unused.executeRawUnsafe).toHaveBeenCalledTimes(1);
-    const [sql, id, act, organizationId, userAccountId, state] = unused
-      .executeRawUnsafe.mock.calls[0] as unknown as [
-      string,
-      string,
-      string,
-      string | null,
-      string | null,
-      string,
-    ];
+    const journalCall = unused.executeRawUnsafe.mock.calls[0];
+    if (journalCall === undefined) throw new Error('missing journal insert');
+    const [sql, id, act, organizationId, userAccountId, state] = journalCall;
     expect(sql).toContain('INSERT INTO security_journal');
     expect(id).toMatch(/^sj_/);
     expect(act).toBe('mfa.recovery_code_consumed');

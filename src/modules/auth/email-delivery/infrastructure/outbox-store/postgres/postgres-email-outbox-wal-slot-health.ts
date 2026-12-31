@@ -5,6 +5,7 @@ import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import type { BigNumber } from '@prisma/orm-postgres/runtime';
 
 export async function readEmailOutboxWalSlotHealth(
   client: AuthSqlClient,
@@ -12,8 +13,8 @@ export async function readEmailOutboxWalSlotHealth(
 ): Promise<EmailOutboxWalSlotHealth | null> {
   const rows = await authQueryRows<{
     active: boolean;
-    retained_bytes: string | number;
-    safe_bytes: string | number | null;
+    retained_bytes: BigNumber;
+    safe_bytes: bigint | null;
     status: string;
   }>(
     client,
@@ -24,6 +25,12 @@ export async function readEmailOutboxWalSlotHealth(
      FROM pg_replication_slots
      WHERE slot_name = $1 AND slot_type = 'logical'`,
     [slotName],
+    {
+      active: 'pg/bool@1',
+      retained_bytes: 'pg/numeric-bignumber@1',
+      safe_bytes: { codecId: 'pg/int8@1', nullable: true },
+      status: 'pg/text@1',
+    },
   );
   const row = rows[0];
   if (row === undefined) return null;

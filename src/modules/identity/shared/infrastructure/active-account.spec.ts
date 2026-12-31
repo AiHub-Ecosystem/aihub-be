@@ -1,13 +1,15 @@
-import type { Prisma } from '@prisma-client/client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
 import { findActiveAccountId } from './active-account';
 
 describe('findActiveAccountId', () => {
   it('finds an account by exact username and active status', async () => {
     const query = jest.fn().mockResolvedValue([{ id: 'usr_1' }]);
-    const client = {
+    const client = prismaFromLegacyUnsafe({
+      invalidated: false,
       $queryRawUnsafe: query,
-    } as unknown as Prisma.TransactionClient;
+    }) as PrismaTransactionClient;
 
     await expect(findActiveAccountId(client, 'Operator')).resolves.toBe(
       'usr_1',

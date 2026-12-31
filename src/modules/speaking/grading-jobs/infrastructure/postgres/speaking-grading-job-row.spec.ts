@@ -1,13 +1,16 @@
 import { isRecord } from '@/common/is-record';
+import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
+import { SpeakingV2ErrorPrioritySchema } from '@/contracts/speaking/v2/response.shared';
 import { parseSpeakingV2QuestionResult } from '@/downstream/speaking/speaking-v2-question-response.adapter';
 import {
   type SpeakingGradingJobRow,
   isKeyUniquenessViolation,
   mapJob,
 } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
+import { Value } from '@sinclair/typebox/value';
 import { fixtureJson } from '../../../../../../test/support/fixtures/json-fixtures';
 
-function row(result: unknown): SpeakingGradingJobRow {
+function row(result: SpeakingGradingJobRow['result']): SpeakingGradingJobRow {
   return {
     jobId: 'sgj_01J00000000000000000000001',
     organizationId: 'org_test',
@@ -41,8 +44,8 @@ function row(result: unknown): SpeakingGradingJobRow {
 describe('stored Speaking grading job results', () => {
   it('reads a pre-error_priority result with an empty list', () => {
     const current = resultWithPriorities([]);
-    const legacy: Record<string, unknown> = { ...current };
-    delete legacy['error_priority'];
+    const legacy: NonNullable<SpeakingGradingJobRow['result']> = { ...current };
+    delete legacy.error_priority;
 
     expect(mapJob(row(legacy))?.result?.error_priority).toEqual([]);
   });
@@ -79,18 +82,26 @@ describe('Speaking grading job idempotency key violations', () => {
   });
 });
 
-function prioritySample(resultType: string): unknown[] {
+function prioritySample(
+  resultType: string,
+): SpeakingV2QuestionResult['error_priority'] {
   const sample = fixtureJson(
     'ai-speaking',
     'grading-v2-error-priority.provider-sample.json',
   );
-  if (!isRecord(sample) || !Array.isArray(sample[resultType])) {
+  if (!isRecord(sample)) {
     throw new Error(`provider priority sample has no ${resultType}`);
   }
-  return sample[resultType];
+  const priorities = sample[resultType];
+  if (!Value.Check(SpeakingV2ErrorPrioritySchema, priorities)) {
+    throw new Error(`provider priority sample has no ${resultType}`);
+  }
+  return Value.Parse(SpeakingV2ErrorPrioritySchema, priorities);
 }
 
-function resultWithPriorities(value: unknown) {
+function resultWithPriorities(
+  value: SpeakingV2QuestionResult['error_priority'],
+) {
   const body = fixtureJson('ai-speaking', 'grading-v2-question-post.200.json');
   if (!isRecord(body) || !isRecord(body['data'])) {
     throw new Error('provider fixture has no data object');

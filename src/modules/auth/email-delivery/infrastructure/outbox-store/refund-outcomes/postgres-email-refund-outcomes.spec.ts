@@ -1,12 +1,23 @@
+import type { PostgresRawParameter } from '@/modules/persistence/persistence.module';
+import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
+
 import { readEmailRefundUnresolvedAge } from './postgres-email-refund-outcomes';
 
 describe('readEmailRefundUnresolvedAge', () => {
   it('groups unresolved durable refund evidence by bounded kind', async () => {
-    const query = jest.fn().mockResolvedValue([
-      { kind: 'verification_email', oldest_age_seconds: 600 },
-      { kind: 'unknown', oldest_age_seconds: 720 },
-    ]);
-    const client = { $queryRawUnsafe: query } as never;
+    const calls: Array<{
+      readonly sql: string;
+      readonly values: readonly PostgresRawParameter[];
+    }> = [];
+    const client = prismaFromQueryFake({
+      query: async (sql, values) => {
+        calls.push({ sql, values });
+        return [
+          { kind: 'verification_email', oldest_age_seconds: 600 },
+          { kind: 'unknown', oldest_age_seconds: 720 },
+        ];
+      },
+    });
     const now = new Date('2026-12-08T12:00:00.000Z');
     const kinds = ['verification_email'] as const;
 
@@ -16,15 +27,8 @@ describe('readEmailRefundUnresolvedAge', () => {
       { kind: 'verification_email', oldestAgeSeconds: 600 },
       { kind: 'unknown', oldestAgeSeconds: 720 },
     ]);
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining('refund_intent IS NOT NULL'),
-      now,
-      kinds,
-    );
-    const calls = query.mock.calls as unknown as readonly [
-      string,
-      ...unknown[],
-    ][];
-    expect(calls[0]?.[0]).toContain('refund_committed_at IS NULL');
+    expect(calls[0]?.sql).toContain('refund_intent IS NOT NULL');
+    expect(calls[0]?.sql).toContain('refund_committed_at IS NULL');
+    expect(calls[0]?.values).toEqual(['{"verification_email"}', now]);
   });
 });

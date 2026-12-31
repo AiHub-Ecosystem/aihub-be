@@ -2001,6 +2001,10 @@ deploy() {
     return 2
   }
   [[ -n "$AIHUB_IMAGE" ]] || { printf 'AIHUB_IMAGE is required\n' >&2; return 1; }
+  if [[ "$tier" != sandbox && -z "${AIHUB_SIGNER_IMAGE:-}" ]]; then
+    printf 'AIHUB_SIGNER_IMAGE is required for database signing\n' >&2
+    return 1
+  fi
   preflight
   capture_resources baseline
   # Baseline before the migrations: start_candidate rebaselines per tier, so a
@@ -2010,9 +2014,15 @@ deploy() {
     compose_migrate=("${compose[@]}" --profile migration)
     edge_monitor_start 0 migration
     "${compose_migrate[@]}" run --pull always --no-deps --rm migrate </dev/null || migration_failure='production migration failed'
+    if [[ -z "$migration_failure" ]]; then
+      "${compose_migrate[@]}" run --pull always --no-deps --rm sign-contract </dev/null || migration_failure='production contract signing failed'
+    fi
     if [[ "$sandbox_enabled" == true && -z "$migration_failure" ]]; then
       compose_sandbox_migrate=("${compose[@]}" --profile migration)
       "${compose_sandbox_migrate[@]}" run --pull always --no-deps --rm migrate-sandbox </dev/null || migration_failure='sandbox migration failed'
+      if [[ -z "$migration_failure" ]]; then
+        "${compose_sandbox_migrate[@]}" run --pull always --no-deps --rm sign-contract-sandbox </dev/null || migration_failure='sandbox contract signing failed'
+      fi
     fi
     edge_monitor_stop
     capture_resources after-migrations || migration_failure="${migration_failure:-resource capture failed after migrations}"

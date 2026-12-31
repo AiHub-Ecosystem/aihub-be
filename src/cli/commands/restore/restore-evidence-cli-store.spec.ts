@@ -1,4 +1,5 @@
 import type { BillingIdentityReader } from '@/modules/metering/public/billing-statement';
+import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
 import {
   RestoreEvidenceCliStore,
@@ -21,21 +22,18 @@ function storeWithSandboxStatus(status: string): RestoreEvidenceCliStore {
   };
   return new RestoreEvidenceCliStore({
     // Only the Sandbox read is reached: it runs first and must refuse.
-    database: {
-      $queryRawUnsafe: async <T>() =>
-        [
-          {
-            request_id: 'req_1',
-            organization_id: 'org_a',
-            api_key_id: null,
-            month_start: '2026-12-01',
-            pool: 'customer',
-            status,
-          },
-        ] as unknown as T,
-      $executeRawUnsafe: async () => 0,
-      $transaction: async (work) => work(undefined as never),
-    },
+    database: prismaFromQueryFake({
+      query: async () => [
+        {
+          request_id: 'req_1',
+          organization_id: 'org_a',
+          api_key_id: null,
+          month_start: '2026-12-01',
+          pool: 'customer',
+          status,
+        },
+      ],
+    }),
     redis,
     redisDatabase: 0,
     sandbox,
@@ -73,8 +71,8 @@ describe('RestoreEvidenceCliStore allowance', () => {
       quit: async () => undefined,
     };
     return new RestoreEvidenceCliStore({
-      database: {
-        $queryRawUnsafe: async <T>(sql: string) => {
+      database: prismaFromQueryFake({
+        query: async (sql: string) => {
           // The usage aggregate: one row of zero counts, so it reads cleanly.
           if (sql.includes('COUNT(*) FILTER')) {
             return [
@@ -85,10 +83,10 @@ describe('RestoreEvidenceCliStore allowance', () => {
                 success: 0,
                 billable: 0,
               },
-            ] as unknown as T;
+            ];
           }
           // Every other read is a count (there are no usage or dispatch rows).
-          if (sql.includes('COUNT(*)')) return [{ total: 0 }] as unknown as T;
+          if (sql.includes('COUNT(*)')) return [{ total: 0 }];
           if (sql.includes('FROM sandbox_dispatch_reservations')) {
             return [
               {
@@ -99,13 +97,11 @@ describe('RestoreEvidenceCliStore allowance', () => {
                 month_start: '2026-12-01',
                 pool: 'customer',
               },
-            ] as unknown as T;
+            ];
           }
-          return [] as unknown as T;
+          return [];
         },
-        $executeRawUnsafe: async () => 0,
-        $transaction: async (work) => work(undefined as never),
-      },
+      }),
       redis,
       redisDatabase: 0,
       sandbox: {

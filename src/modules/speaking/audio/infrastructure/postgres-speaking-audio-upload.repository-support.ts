@@ -1,6 +1,11 @@
 import { AppError, internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  organizationTransaction,
+} from '@/modules/persistence/persistence.module';
+
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import { SPEAKING_AUDIO_COMPLETION_TRANSACTION_TIMEOUT_MS } from '@/modules/speaking/audio/application/speaking-audio-completion-timeouts';
 import type { SpeakingAudioUploadOwner } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
@@ -11,12 +16,31 @@ import {
   isSpeakingAudioContentType,
   isSpeakingAudioObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import type {
-  SpeakingAudioAsset as AssetModel,
-  SpeakingAudioUploadIntent as IntentModel,
-  Prisma,
-  PrismaClient,
-} from '@prisma-client/client';
+
+export interface SpeakingAudioUploadIntentRow {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly endUserId: string;
+  readonly environment: string;
+  readonly objectKey: string;
+  readonly contentType: string;
+  readonly byteSize: number;
+  readonly status: string;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+}
+
+type SpeakingAudioAssetRow = {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly endUserId: string;
+  readonly environment: string;
+  readonly objectKey: string;
+  readonly contentType: string;
+  readonly byteSize: number;
+  readonly acceptedAt: Date;
+  readonly retentionExpiresAt: Date;
+};
 
 export function requiredEnvironment(value: string): SpeakingAudioEnvironment {
   if (value !== 'production' && value !== 'sandbox') {
@@ -31,7 +55,7 @@ export function requiredEnvironment(value: string): SpeakingAudioEnvironment {
 }
 
 export function mapIntent(
-  row: IntentModel | undefined,
+  row: SpeakingAudioUploadIntentRow | undefined,
 ): SpeakingAudioUploadIntent | undefined {
   if (row === undefined) return undefined;
   if (
@@ -61,7 +85,7 @@ export function mapIntent(
 }
 
 export function mapAsset(
-  row: AssetModel | undefined,
+  row: SpeakingAudioAssetRow | undefined,
 ): SpeakingAudioAsset | undefined {
   if (row === undefined) return undefined;
   if (
@@ -90,7 +114,10 @@ export function mapAsset(
 
 export function ownerWhere(
   owner: SpeakingAudioUploadOwner,
-): Pick<IntentModel, 'id' | 'organizationId' | 'endUserId' | 'environment'> {
+): Pick<
+  SpeakingAudioUploadIntentRow,
+  'id' | 'organizationId' | 'endUserId' | 'environment'
+> {
   return {
     id: owner.assetId,
     organizationId: owner.organizationId,
@@ -121,21 +148,20 @@ export class SpeakingAudioUploadRepositorySupport {
   constructor(protected readonly client: PrismaClient) {}
 
   protected async findAsset(
-    client: Pick<Prisma.TransactionClient, 'speakingAudioAsset'>,
+    client: Pick<PrismaTransactionClient, 'orm'>,
     owner: SpeakingAudioUploadOwner,
   ): Promise<SpeakingAudioAsset | undefined> {
     return mapAsset(
       (await this.run(async () =>
-        client.speakingAudioAsset.findFirst({ where: ownerWhere(owner) }),
+        client.orm.public.SpeakingAudioAsset.where(ownerWhere(owner)).first(),
       )) ?? undefined,
     );
   }
 
   protected async transaction<T>(
     organizationId: string,
-    run: (client: Prisma.TransactionClient) => Promise<T>,
+    run: (client: PrismaTransactionClient) => Promise<T>,
     options: {
-      readonly maxWait: number;
       readonly timeout: number;
     } = CONTROL_PLANE_TRANSACTION_OPTIONS,
   ): Promise<T> {
@@ -159,7 +185,7 @@ export class SpeakingAudioUploadRepositorySupport {
 
   protected async completionTransaction<T>(
     organizationId: string,
-    run: (client: Prisma.TransactionClient) => Promise<T>,
+    run: (client: PrismaTransactionClient) => Promise<T>,
   ): Promise<T> {
     return this.transaction(organizationId, run, {
       ...CONTROL_PLANE_TRANSACTION_OPTIONS,

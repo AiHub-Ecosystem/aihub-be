@@ -6,6 +6,9 @@ import {
 import { PostgresOrganizationFirstOwnerRepository } from './postgres-organization-first-owner.repository';
 
 const NOW = new Date('2026-09-21T00:00:00.000Z');
+type FirstOwnerClient = ConstructorParameters<
+  typeof PostgresOrganizationFirstOwnerRepository
+>[0];
 
 function input() {
   return {
@@ -33,13 +36,9 @@ function script(existing: Record<string, unknown> | null) {
   return prisma;
 }
 
-type FirstOwnerClient = ConstructorParameters<
-  typeof PostgresOrganizationFirstOwnerRepository
->[0];
-
 function repositoryOver(prisma: ScriptedPrisma) {
   return new PostgresOrganizationFirstOwnerRepository(
-    prisma.client() as unknown as FirstOwnerClient,
+    prisma.client() satisfies FirstOwnerClient,
   );
 }
 
@@ -75,7 +74,7 @@ describe('PostgresOrganizationFirstOwnerRepository Security journal', () => {
 
     await expect(
       new PostgresOrganizationFirstOwnerRepository(
-        withFailingSecurityJournal(prisma) as unknown as FirstOwnerClient,
+        withFailingSecurityJournal(prisma) as FirstOwnerClient,
       ).attachFirstOwner(input()),
     ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
   });

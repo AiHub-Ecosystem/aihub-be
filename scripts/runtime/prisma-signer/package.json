@@ -1,0 +1,11 @@
+{
+  "name": "aihub-prisma-contract-signer",
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "dependencies": {
+    "@prisma/orm-postgres": "8.0.1",
+    "dotenv": "17.4.2",
+    "pg": "8.23.1",
+    "prisma": "8.0.1"
+  }
+}

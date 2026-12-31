@@ -14,9 +14,13 @@ import { LOCK_ORGANIZATION_FOR_MUTATION_SQL } from '@/modules/identity/shared/in
 import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
   type OrganizationTransactionClient,
+  param,
   recordSecurityJournalEntry,
 } from '@/modules/persistence/persistence.module';
-import { storedIdentityConfigFromRow } from './postgres-organization-identity-config-mapping';
+import {
+  STORED_IDENTITY_CONFIG_ROW_CODECS,
+  storedIdentityConfigFromRow,
+} from './postgres-organization-identity-config-mapping';
 import { STORED_CONFIG_COLUMNS_SQL } from './postgres-organization-identity-config-sql';
 
 // Replacing avoids the +1-only trigger; the margin covers cache bumps from identical saves with no journal row.
@@ -45,6 +49,12 @@ const SELECT_IDENTITY_CONFIG_SQL = `
 `;
 const DELETE_IDENTITY_CONFIG_SQL =
   'DELETE FROM organization_identity_configs WHERE organization_id = $1';
+
+const REPLAY_CONFIG_ROW_CODECS = {
+  ...STORED_IDENTITY_CONFIG_ROW_CODECS,
+  issuerClaimed: 'pg/bool@1',
+  createdAt: 'pg/timestamptz-date@1',
+} as const;
 
 interface ReplayConfigRow {
   readonly config: NonNullable<ReturnType<typeof storedIdentityConfigFromRow>>;
@@ -90,9 +100,12 @@ async function lockOrganization(
 ): Promise<boolean> {
   return (
     (
-      await identityRows(transaction, LOCK_ORGANIZATION_FOR_MUTATION_SQL, [
-        organizationId,
-      ])
+      await identityRows(
+        transaction,
+        LOCK_ORGANIZATION_FOR_MUTATION_SQL,
+        [organizationId],
+        { id: 'pg/text@1', status: 'pg/text@1' },
+      )
     ).length > 0
   );
 }
@@ -101,9 +114,12 @@ async function readConfig(
   transaction: OrganizationTransactionClient,
   organizationId: string,
 ): Promise<ReplayConfigRow | undefined> {
-  const [row] = await identityRows(transaction, SELECT_IDENTITY_CONFIG_SQL, [
-    organizationId,
-  ]);
+  const [row] = await identityRows(
+    transaction,
+    SELECT_IDENTITY_CONFIG_SQL,
+    [organizationId],
+    REPLAY_CONFIG_ROW_CODECS,
+  );
   if (row === undefined) return undefined;
   const mapped = replayConfigRow(row);
   if (mapped === undefined) throw invalidIdentityData();
@@ -126,20 +142,21 @@ async function replaceConfig(
     [
       values.organizationId,
       values.issuer,
-      values.jwksUrl,
+      values.jwksUrl ?? param(null, { codecId: 'pg/text@1' }),
       values.publicKeysJwks === null
-        ? null
+        ? param(null, { codecId: 'pg/jsonb@1' })
         : JSON.stringify(values.publicKeysJwks),
       [...values.allowedAlgorithms],
       values.maxAssertionTtlSeconds,
       values.status,
-      current?.createdAt ?? null,
+      current?.createdAt ?? param(null, { codecId: 'pg/timestamptz-date@1' }),
       journaledRevision,
       current?.config.revision ?? '0',
       journaledJwksCacheVersion,
       current?.config.jwksCacheVersion ?? '0',
       values.issuerClaimed,
     ],
+    STORED_IDENTITY_CONFIG_ROW_CODECS,
   );
   const [row] = result;
   const config = storedIdentityConfigFromRow(row);

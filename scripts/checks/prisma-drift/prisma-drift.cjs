@@ -5,11 +5,11 @@
  * `prisma/schema.prisma` describes the control-plane schema, and
  * `prisma/migrations/` builds it. They are two copies of one thing, so this
  * file decides what "they disagree" means and runs the comparison against a
- * shadow database replayed from the migrations. `check-prisma-drift.mjs` is the CLI over
+ * scratch database replayed from the migrations. `check-prisma-drift.mjs` is the CLI over
  * it, and the database lane exercises it against the real migration history.
  *
- * `prisma migrate diff --script` prints a lone comment when the two sides
- * already agree. Anything else is a statement that would change the database.
+ * A strict schema-only contract verification is clean when the replayed SQL
+ * migrations and emitted Prisma contract describe the same database.
  */
 const childProcess = /** @type {typeof import('node:child_process')} */ (
   require('node:child_process')
@@ -19,9 +19,8 @@ const { performance } = require('node:perf_hooks');
 const pg = /** @type {typeof import('pg')} */ (require('pg'));
 const { Client } = pg;
 
-const EMPTY_DIFF = '-- This is an empty migration.';
-const PRISMA_CLI = require.resolve('prisma/build/index.js');
-const PRISMA_DIFF_TIMEOUT_MS = 120_000;
+const PRISMA_CLI = require('../../generate/prisma-tools.cjs').prismaCliPath;
+const PRISMA_CHECK_TIMEOUT_MS = 120_000;
 const POSTGRES_TIMEOUTS = {
   connectionTimeoutMillis: 10_000,
   query_timeout: 30_000,
@@ -32,21 +31,23 @@ const POSTGRES_TIMEOUTS = {
 const SCRATCH_DATABASE_NAME = 'aihub_prisma_drift';
 
 /**
- * The statements a drifted pair produces, or `[]` when the pair agrees.
- *
- * A pure function of the CLI's diff output, so a spec can pin both directions
- * without a PostgreSQL instance.
+ * A pure function of Prisma's JSON verification output, so a spec can pin
+ * both directions without PostgreSQL.
  */
 /** @param {string} output @returns {string[]} */
 function driftStatements(output) {
-  if (output.includes(EMPTY_DIFF)) {
-    return [];
-  }
+  const result =
+    /** @type {{result: {outcome: string; unclaimed?: string[]}; diagnostics: {code: string; summary: string}[]}} */ (
+      JSON.parse(output)
+    );
+  if (result.result.outcome === 'match') return [];
 
-  return output
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith('--'));
+  return [
+    ...(result.result.unclaimed ?? []).map(
+      (element) => `Unclaimed database element: ${element}`,
+    ),
+    ...result.diagnostics.map(({ code, summary }) => `${code}: ${summary}`),
+  ];
 }
 
 /** @param {string} adminUrl @param {string} name */
@@ -112,7 +113,8 @@ function runDiffProcess({ command, args, timeoutMs, phase, cwd, env }) {
     if (result.error) {
       throw new Error(`${phase} could not start: ${result.error.message}`);
     }
-    if (result.status !== 0) {
+    // Prisma db verify exits 4 after completing verification with findings.
+    if (result.status !== 0 && result.status !== 4) {
       const details = redactDatabaseUrls(result.stderr || result.stdout || '');
       throw new Error(
         `${phase} failed with exit code ${result.status}${details ? `: ${details}` : ''}`,
@@ -150,22 +152,18 @@ async function withAdmin(adminUrl, work) {
 }
 
 /**
- * Replays `migrationsDir` into a scratch shadow database and returns the
- * statements Prisma would apply to reach `schemaPath`. `[]` means the two are
- * the same thing. Both scratch databases are created and dropped here, so a
+ * Replays checked-in SQL migrations into a scratch database and verifies the
+ * emitted Prisma contract against it. The scratch database is dropped, so a
  * developer's working database is never touched.
  */
 /**
- * @param {{adminUrl: string, migrationsDir: string, schemaPath: string, scratchName?: string}} options
+ * @param {{adminUrl: string, scratchName?: string}} options
  * @returns {Promise<string[]>}
  */
 async function driftAgainstMigrations({
   adminUrl,
-  migrationsDir,
-  schemaPath,
   scratchName = SCRATCH_DATABASE_NAME,
 }) {
-  const shadowName = `${scratchName}_shadow`;
   let cleanupRequired = false;
   /** @type {unknown} */
   let failure;
@@ -179,33 +177,34 @@ async function driftAgainstMigrations({
         await admin.query(
           `DROP DATABASE IF EXISTS ${scratchName} WITH (FORCE)`,
         );
-        await admin.query(`DROP DATABASE IF EXISTS ${shadowName} WITH (FORCE)`);
         await admin.query(`CREATE DATABASE ${scratchName}`);
-        await admin.query(`CREATE DATABASE ${shadowName}`);
       }),
     );
 
     const scratchUrl = scratchDatabaseUrl(adminUrl, scratchName);
-    const shadowUrl = scratchDatabaseUrl(adminUrl, shadowName);
+    runDiffProcess({
+      command: process.execPath,
+      args: ['scripts/cli/migrate.mjs'],
+      timeoutMs: PRISMA_CHECK_TIMEOUT_MS,
+      phase: 'AIHUB SQL migration replay',
+      env: { ...process.env, DATABASE_URL: scratchUrl },
+    });
     const output = runDiffProcess({
       command: process.execPath,
       args: [
         PRISMA_CLI,
-        'migrate',
-        'diff',
-        '--from-migrations',
-        migrationsDir,
-        '--to-schema',
-        schemaPath,
-        '--script',
+        'db',
+        'verify',
+        '--db',
+        scratchUrl,
+        '--schema-only',
+        '--strict',
+        '--config',
+        'prisma.config.ts',
+        '--json',
       ],
-      timeoutMs: PRISMA_DIFF_TIMEOUT_MS,
-      phase: 'Prisma migrate diff',
-      env: {
-        ...process.env,
-        AIHUB_DRIFT_CHECK_DATABASE_URL: scratchUrl,
-        AIHUB_DRIFT_CHECK_SHADOW_DATABASE_URL: shadowUrl,
-      },
+      timeoutMs: PRISMA_CHECK_TIMEOUT_MS,
+      phase: 'Prisma contract verification',
     });
     drifted = driftStatements(output);
   } catch (error) {
@@ -218,9 +217,6 @@ async function driftAgainstMigrations({
         withAdmin(adminUrl, async (admin) => {
           await admin.query(
             `DROP DATABASE IF EXISTS ${scratchName} WITH (FORCE)`,
-          );
-          await admin.query(
-            `DROP DATABASE IF EXISTS ${shadowName} WITH (FORCE)`,
           );
         }),
       );

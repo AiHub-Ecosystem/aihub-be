@@ -105,10 +105,9 @@ export class PostgresUserAccountStatusRepository
           };
         }
 
-        await transaction.userAccount.update({
-          where: { id: target.id },
-          data: { status: 'active', updatedAt: input.occurredAt },
-        });
+        await transaction.orm.public.UserAccount.where({
+          id: target.id,
+        }).updateFirst({ status: 'active', updatedAt: input.occurredAt });
 
         const verificationSignIns = await cancelVerificationSignIn(
           transaction,
@@ -178,10 +177,12 @@ export class PostgresUserAccountStatusRepository
         // The address is read under the same lock the transition uses. No
         // identity means there is nobody to mail, so the account keeps its
         // state and the operator learns why.
-        const identity = await transaction.authIdentity.findFirst({
-          where: { userAccountId: target.id, provider: 'password' },
-          select: { canonicalEmail: true },
-        });
+        const identity = await transaction.orm.public.AuthIdentity.where({
+          userAccountId: target.id,
+          provider: 'password',
+        })
+          .select('canonicalEmail')
+          .first();
         if (identity === null) {
           return {
             kind: 'identity_missing',
@@ -204,24 +205,27 @@ export class PostgresUserAccountStatusRepository
           };
         }
 
-        await transaction.userAccount.update({
-          where: { id: target.id },
-          data: { status: 'pending_verification', updatedAt: input.occurredAt },
+        await transaction.orm.public.UserAccount.where({
+          id: target.id,
+        }).updateFirst({
+          status: 'pending_verification',
+          updatedAt: input.occurredAt,
         });
-        await transaction.emailVerificationToken.updateMany({
-          where: { userAccountId: target.id, consumedAt: null },
-          data: { consumedAt: input.occurredAt, consumedReason: 'superseded' },
+        await transaction.orm.public.EmailVerificationToken.where({
+          userAccountId: target.id,
+          consumedAt: null,
+        }).updateAndCount({
+          consumedAt: input.occurredAt,
+          consumedReason: 'superseded',
         });
-        await transaction.emailVerificationToken.create({
-          data: {
-            id: token.id,
-            userAccountId: target.id,
-            tokenHash: token.hash,
-            expiresAt: token.expiresAt,
-            createdAt: input.occurredAt,
-            browserBindingHash: null,
-            requiresPassword: input.requiresPassword,
-          },
+        await transaction.orm.public.EmailVerificationToken.create({
+          id: token.id,
+          userAccountId: target.id,
+          tokenHash: token.hash,
+          expiresAt: token.expiresAt,
+          createdAt: input.occurredAt,
+          browserBindingHash: null,
+          requiresPassword: input.requiresPassword,
         });
         await insertEmailDelivery(
           transaction,
@@ -287,6 +291,10 @@ export class PostgresUserAccountStatusRepository
            ORDER BY id
            LIMIT $1`,
           [input.limit],
+          {
+            id: 'pg/text@1',
+            username: 'pg/text@1',
+          },
         );
         return {
           kind: 'listed',
@@ -321,16 +329,14 @@ export class PostgresUserAccountStatusRepository
         // deadlocks against it.
         await authQueryRows(transaction, LIMIT_LOCK_WAIT_SQL, []);
         await authQueryRows(transaction, LOCK_REFRESH_TOKENS_SQL, []);
-        const refreshResult = await transaction.refreshToken.updateMany({
-          where: { revokedAt: null },
-          data: { revokedAt: input.occurredAt },
-        });
+        const refreshResult = await transaction.orm.public.RefreshToken.where({
+          revokedAt: null,
+        }).updateAndCount({ revokedAt: input.occurredAt });
         // ADR-0263 decision 5: the blanket post-restore reset ends Web
         // Sessions too, so the extended command revokes both session kinds.
-        const webSessionResult = await transaction.webSession.updateMany({
-          where: { revokedAt: null },
-          data: { revokedAt: input.occurredAt },
-        });
+        const webSessionResult = await transaction.orm.public.WebSession.where({
+          revokedAt: null,
+        }).updateAndCount({ revokedAt: input.occurredAt });
 
         await recordStatusAudit(transaction, {
           userAccountId: null,
@@ -342,8 +348,8 @@ export class PostgresUserAccountStatusRepository
 
         return {
           kind: 'revoked',
-          revokedCount: refreshResult.count,
-          webSessionCount: webSessionResult.count,
+          revokedCount: refreshResult,
+          webSessionCount: webSessionResult,
         };
       });
     } catch (error) {
@@ -370,17 +376,15 @@ export class PostgresUserAccountStatusRepository
         }
 
         const passwordResetResult =
-          await transaction.passwordResetToken.updateMany({
-            where: { consumedAt: null },
-            data: { consumedAt: input.occurredAt },
-          });
+          await transaction.orm.public.PasswordResetToken.where({
+            consumedAt: null,
+          }).updateAndCount({ consumedAt: input.occurredAt });
         const verificationResult =
-          await transaction.emailVerificationToken.updateMany({
-            where: { consumedAt: null },
-            data: {
-              consumedAt: input.occurredAt,
-              consumedReason: 'superseded',
-            },
+          await transaction.orm.public.EmailVerificationToken.where({
+            consumedAt: null,
+          }).updateAndCount({
+            consumedAt: input.occurredAt,
+            consumedReason: 'superseded',
           });
         const invitations = await this.invalidateInvitations(
           transaction,
@@ -397,8 +401,8 @@ export class PostgresUserAccountStatusRepository
 
         return {
           kind: 'invalidated',
-          passwordResetTokens: passwordResetResult.count,
-          verificationTokens: verificationResult.count,
+          passwordResetTokens: passwordResetResult,
+          verificationTokens: verificationResult,
           invitations,
         };
       });
@@ -408,6 +412,6 @@ export class PostgresUserAccountStatusRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

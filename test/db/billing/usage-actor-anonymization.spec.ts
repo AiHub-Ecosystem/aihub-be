@@ -40,7 +40,7 @@ describe('usage actor anonymization', () => {
   });
 
   afterAll(async () => {
-    await client.$disconnect();
+    await client.close();
     await pool.end();
   });
 

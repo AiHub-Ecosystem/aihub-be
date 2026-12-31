@@ -1,4 +1,7 @@
-import type { Prisma } from '@prisma-client/client';
+import {
+  type PrismaTransactionClient,
+  recordSecurityJournalEntry,
+} from '@/modules/persistence/persistence.module';
 
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
@@ -27,11 +30,9 @@ import {
   stringArrayValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
-import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
-  INVENTORY_SELECT,
   LOCK_API_KEY_FOR_REVOKE_SQL,
   LOCK_API_KEY_SQL,
   handlingAttributionValue,
@@ -47,7 +48,12 @@ import {
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { lockOrganizationAndAuthorize } from './organization-api-key-caller-authority';
 
-import { mapListRow } from './postgres-organization-api-key-mapping';
+import {
+  type ApiKeyRotationLookupRow,
+  lockApiKeyForRevokeRowCodecs,
+  lockApiKeyRowCodecs,
+  mapListRow,
+} from './postgres-organization-api-key-mapping';
 
 export class PostgresOrganizationApiKeyRepository
   implements OrganizationApiKeyPort
@@ -57,7 +63,7 @@ export class PostgresOrganizationApiKeyRepository
   /** Every key mutation declares its Organization before any statement runs. */
   private async scoped<T>(
     organizationId: string,
-    callback: (transaction: Prisma.TransactionClient) => Promise<T>,
+    callback: (transaction: PrismaTransactionClient) => Promise<T>,
   ): Promise<T> {
     return identityTransaction(this.client, organizationId, callback);
   }
@@ -92,10 +98,12 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: locked.refusal } as const;
         }
 
-        const keyRows = await identityRows(transaction, LOCK_API_KEY_SQL, [
-          input.apiKeyId,
-          input.organizationId,
-        ]);
+        const keyRows = await identityRows(
+          transaction,
+          LOCK_API_KEY_SQL,
+          [input.apiKeyId, input.organizationId],
+          lockApiKeyRowCodecs(),
+        );
         const key = keyRows[0];
         if (!isRecord(key)) {
           return { kind: 'key_not_found' as const };
@@ -158,32 +166,28 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: 'key_not_rotatable' as const };
         }
 
-        await transaction.apiKey.updateMany({
-          where: { id: input.apiKeyId },
-          data: { status: 'revoked', revokedAt: now },
-        });
+        await transaction.orm.public.ApiKey.where({
+          id: input.apiKeyId,
+        }).updateAndCount({ status: 'revoked', revokedAt: now });
 
         // Rotation narrows environment authority to one. It is exempt from the
         // active-key cap because it never changes how many keys are active.
         // The replacement keeps the creator and records this caller as the last
         // rotator, so the attribution follows the credential (ADR-0027 as amended).
-        const { createdAt } = await transaction.apiKey.create({
-          data: {
-            id: input.replacementId,
-            organizationId: input.organizationId,
-            keyHash: Buffer.from(input.keyHash, 'hex'),
-            keyPrefix: input.keyPrefix,
-            name,
-            scopes: [...scopes],
-            allowedEnvironments: [...input.replacementAllowedEnvironments],
-            expiresAt: expiresAt ?? null,
-            // The stored creator wins, even when nobody is recorded: falling
-            // back to the caller would attribute a successor to whoever
-            // rotated it.
-            createdBy: storedCreatedBy,
-            lastRotatedBy: input.actorUserId,
-          },
-          select: { createdAt: true },
+        const { createdAt } = await transaction.orm.public.ApiKey.create({
+          id: input.replacementId,
+          organizationId: input.organizationId,
+          keyHash: Buffer.from(input.keyHash, 'hex'),
+          keyPrefix: input.keyPrefix,
+          name,
+          scopes: [...scopes],
+          allowedEnvironments: [...input.replacementAllowedEnvironments],
+          expiresAt: expiresAt ?? null,
+          // The stored creator wins, even when nobody is recorded: falling
+          // back to the caller would attribute a successor to whoever
+          // rotated it.
+          createdBy: storedCreatedBy,
+          lastRotatedBy: input.actorUserId,
         });
 
         await recordOrganizationAuditEvent(
@@ -261,6 +265,7 @@ export class PostgresOrganizationApiKeyRepository
           transaction,
           LOCK_API_KEY_FOR_REVOKE_SQL,
           [input.apiKeyId, input.organizationId],
+          lockApiKeyForRevokeRowCodecs(),
         );
         const row = keyRows[0];
         if (!isRecord(row)) {
@@ -275,10 +280,10 @@ export class PostgresOrganizationApiKeyRepository
         // Only an active key is changed. A key already withdrawn keeps the
         // moment it was withdrawn at: the record should say when the credential
         // actually stopped working, not when somebody last asked for it again.
-        await transaction.apiKey.updateMany({
-          where: { id: input.apiKeyId, status: 'active' },
-          data: { status: 'revoked', revokedAt: input.now },
-        });
+        await transaction.orm.public.ApiKey.where({
+          id: input.apiKeyId,
+          status: 'active',
+        }).updateAndCount({ status: 'revoked', revokedAt: input.now });
 
         // Reported as withdrawn whether this request changed it or a previous
         // one did: revocation is state-idempotent.
@@ -349,28 +354,46 @@ export class PostgresOrganizationApiKeyRepository
     // mint order is process-local and does not imply commit order.
     let rows: readonly unknown[];
     try {
+      const after = input.after;
       rows = await this.scoped(input.organizationId, async (transaction) =>
-        transaction.apiKey.findMany({
-          where: {
-            organizationId: input.organizationId,
-            status: 'active',
-            internal: false,
-            ...(input.after === undefined
-              ? {}
-              : {
-                  OR: [
-                    { createdAt: { lt: input.after.createdAt } },
-                    {
-                      createdAt: input.after.createdAt,
-                      id: { lt: input.after.id },
-                    },
-                  ],
-                }),
-          },
-          select: INVENTORY_SELECT,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: input.limit,
-        }),
+        transaction.orm.public.ApiKey.where((key, { fns }) =>
+          fns.and(
+            key.organizationId.eq(input.organizationId),
+            key.status.eq('active'),
+            key.internal.eq(false),
+          ),
+        )
+          .with((query) =>
+            after === undefined
+              ? undefined
+              : query.where((key, { fns }) =>
+                  fns.or(
+                    key.createdAt.lt(after.createdAt),
+                    fns.and(
+                      key.createdAt.eq(after.createdAt),
+                      key.id.lt(after.id),
+                    ),
+                  ),
+                ),
+          )
+          .select(
+            'id',
+            'name',
+            'keyPrefix',
+            'scopes',
+            'allowedEnvironments',
+            'status',
+            'expiresAt',
+            'lastUsedAt',
+            'createdAt',
+          )
+          .include('userAccounts', (account) => account.select('username'))
+          .include('userAccountsUserAccounts', (account) =>
+            account.select('username'),
+          )
+          .orderBy([(key) => key.createdAt.desc(), (key) => key.id.desc()])
+          .limit(input.limit)
+          .all(),
       );
     } catch (error) {
       throw identityStoreUnavailable(error);
@@ -379,7 +402,14 @@ export class PostgresOrganizationApiKeyRepository
     // An invalid projection fails the whole request rather than quietly
     // yielding a partial inventory.
     return rows.map((row) => {
-      const record = mapListRow(row);
+      if (!isRecord(row)) {
+        throw invalidIdentityData();
+      }
+      const record = mapListRow({
+        ...row,
+        createdByAccount: row['userAccounts'],
+        lastRotatedByAccount: row['userAccountsUserAccounts'],
+      });
       if (record === undefined) {
         throw invalidIdentityData();
       }
@@ -405,18 +435,31 @@ export class PostgresOrganizationApiKeyRepository
     // found by id within its Organization, internal ones included, exactly as
     // the pre-pagination scan found them (ADR-0251 leaves rotation mechanics
     // to #937). Only active rows qualify, again as the scan saw them.
-    let row: unknown;
+    let row: ApiKeyRotationLookupRow | null | undefined;
     try {
-      row = await this.scoped(input.organizationId, async (transaction) =>
-        transaction.apiKey.findFirst({
-          where: {
-            id: input.apiKeyId,
-            organizationId: input.organizationId,
-            status: 'active',
-          },
-          select: INVENTORY_SELECT,
-        }),
-      );
+      row = (await this.scoped(input.organizationId, async (transaction) =>
+        transaction.orm.public.ApiKey.where({
+          id: input.apiKeyId,
+          organizationId: input.organizationId,
+          status: 'active',
+        })
+          .select(
+            'id',
+            'name',
+            'keyPrefix',
+            'scopes',
+            'allowedEnvironments',
+            'status',
+            'expiresAt',
+            'lastUsedAt',
+            'createdAt',
+          )
+          .include('userAccounts', (account) => account.select('username'))
+          .include('userAccountsUserAccounts', (account) =>
+            account.select('username'),
+          )
+          .first(),
+      )) as ApiKeyRotationLookupRow | null | undefined;
     } catch (error) {
       throw identityStoreUnavailable(error);
     }
@@ -424,7 +467,11 @@ export class PostgresOrganizationApiKeyRepository
     if (row === null || row === undefined) {
       return undefined;
     }
-    const record = mapListRow(row);
+    const record = mapListRow({
+      ...row,
+      createdByAccount: row.userAccounts,
+      lastRotatedByAccount: row.userAccountsUserAccounts,
+    });
     if (record === undefined) {
       throw invalidIdentityData();
     }
@@ -491,30 +538,27 @@ export class PostgresOrganizationApiKeyRepository
         // The limit counts customer API keys alone (ADR-0251): internal keys
         // are AIHUB's own credentials and never consume a slot, while
         // operator-minted customer keys do.
-        const activeKeys = await transaction.apiKey.count({
-          where: {
-            organizationId: input.organizationId,
-            status: 'active',
-            internal: false,
-          },
-        });
+        const activeKeys = await transaction.orm.public.ApiKey.where({
+          organizationId: input.organizationId,
+          status: 'active',
+          internal: false,
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count);
         if (reachedOrganizationApiKeyLimit(activeKeys, input.activeKeyLimit)) {
           return { kind: 'limit_reached' as const };
         }
 
-        const { createdAt } = await transaction.apiKey.create({
-          data: {
-            id: input.apiKeyId,
-            organizationId: input.organizationId,
-            keyHash: Buffer.from(input.keyHash, 'hex'),
-            keyPrefix: input.keyPrefix,
-            name: input.name,
-            scopes: [...input.scopes],
-            allowedEnvironments: [...input.allowedEnvironments],
-            expiresAt: input.expiresAt,
-            createdBy: input.actorUserId,
-          },
-          select: { createdAt: true },
+        const { createdAt } = await transaction.orm.public.ApiKey.create({
+          id: input.apiKeyId,
+          organizationId: input.organizationId,
+          keyHash: Buffer.from(input.keyHash, 'hex'),
+          keyPrefix: input.keyPrefix,
+          name: input.name,
+          scopes: [...input.scopes],
+          allowedEnvironments: [...input.allowedEnvironments],
+          expiresAt: input.expiresAt,
+          createdBy: input.actorUserId,
         });
 
         await recordOrganizationAuditEvent(

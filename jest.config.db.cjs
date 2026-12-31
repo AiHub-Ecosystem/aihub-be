@@ -26,7 +26,7 @@ module.exports = {
   globalSetup: '<rootDir>/test/db/shared/global-setup.ts',
   globalTeardown: '<rootDir>/test/db/shared/global-teardown.ts',
   transform: {
-    '^.+.(t|j)s?$': ['@swc/jest'],
+    '^.+\\.(?:[cm]?js|ts)$': ['@swc/jest'],
   },
   testMatch: [
     shard === 'email-wal' ? EMAIL_WAL_SPEC : '<rootDir>/test/db/**/*.spec.ts',
@@ -38,11 +38,10 @@ module.exports = {
     '\\.worker\\.spec\\.ts$',
     ...(shard === 'rest' ? [EMAIL_WAL_SPEC] : []),
   ],
-  // Same reason as the unit lane: NestJS 12 is ESM only (ADR-0047), and
-  // @fastify/middie 9.4 requires the ESM-only path-to-regexp 9.
+  // Prisma ORM 8's runtime dependencies and path-to-regexp 9 are ESM.
   // fast-check 5 and pure-rand need the same transform for model-based specs.
   transformIgnorePatterns: [
-    '/node_modules/(?!\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|\\.pnpm/fast-check|\\.pnpm/pure-rand|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|fast-check/|pure-rand/|.pnpm/cookie|cookie/)',
+    '/node_modules/(?!\\.pnpm/@prisma\\+|\\.pnpm/@ark\\+|\\.pnpm/@noble\\+|\\.pnpm/arktype|\\.pnpm/arkregex|\\.pnpm/uniku|\\.pnpm/@nestjs\\+|\\.pnpm/@fastify\\+|\\.pnpm/jose|\\.pnpm/kysely|\\.pnpm/path-to-regexp|\\.pnpm/fast-check|\\.pnpm/pure-rand|@prisma/|@ark/|@noble/|arktype/|arkregex/|uniku/|@nestjs/|@fastify/|jose/|kysely/|path-to-regexp/|fast-check/|pure-rand/|.pnpm/cookie|cookie/)',
   ],
   testTimeout: 30_000,
   clearMocks: true,

@@ -17,6 +17,12 @@ import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import {
+  type JavaScriptValue,
+  postgresError,
+} from '@/modules/persistence/persistence.module';
+import { and } from '@prisma/orm-postgres/orm-client';
+import { EMAIL_DELIVERY_REQUEST_ROW_CODECS } from './email-delivery-request-row-codecs';
 import { emailDeliveryTransactionClient } from './email-delivery-transaction';
 
 /**
@@ -57,6 +63,15 @@ const FAIL_EXHAUSTED_SQL = `
             provider_message_id AS "providerMessageId",
             outcome_unknown_reason AS "outcomeUnknownReason"
 `;
+const FAILED_REQUEST_CODECS = {
+  ...EMAIL_DELIVERY_REQUEST_ROW_CODECS,
+  completedAt: 'pg/timestamptz-date@1',
+  outcomeUnknownReason: { codecId: 'pg/text@1', nullable: true },
+} as const;
+const SETTLED_REQUEST_CODECS = {
+  ...EMAIL_DELIVERY_REQUEST_ROW_CODECS,
+  completedAt: 'pg/timestamptz-date@1',
+} as const;
 
 export class EmailDeliveryRequestMutations {
   async cancelQueued(
@@ -69,18 +84,17 @@ export class EmailDeliveryRequestMutations {
   ): Promise<void> {
     if (input.ids.length === 0) return;
     const client = emailDeliveryTransactionClient(transaction);
-    await client.emailDeliveryRequest.updateMany({
-      where: {
-        id: { in: [...input.ids] },
-        status: 'queued',
-        leaseOwner: null,
-      },
-      data: {
-        status: 'cancelled',
-        cancelReason: input.reason,
-        payloadCiphertext: null,
-        completedAt: input.cancelledAt,
-      },
+    await client.orm.public.EmailDeliveryRequest.where((f) =>
+      and(
+        f.id.in([...input.ids]),
+        f.status.eq('queued'),
+        f.leaseOwner.eq(null),
+      ),
+    ).updateAndCount({
+      status: 'cancelled',
+      cancelReason: input.reason,
+      payloadCiphertext: null,
+      completedAt: input.cancelledAt,
     });
   }
 
@@ -98,14 +112,15 @@ export class EmailDeliveryRequestMutations {
     // again. Holding a lease until it expired would add the lease length to
     // every retry delay. The attempt itself was already counted.
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: { id: input.id, status: 'queued', leaseOwner: input.owner },
-        data: {
-          lastAttemptAt: input.attemptedAt,
-          lastErrorCode: input.errorCode,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        },
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+      }).updateAndCount({
+        lastAttemptAt: input.attemptedAt,
+        lastErrorCode: input.errorCode,
+        leaseOwner: null,
+        leaseExpiresAt: null,
       }),
     );
   }
@@ -120,24 +135,25 @@ export class EmailDeliveryRequestMutations {
     },
   ): Promise<EmailDeliveryRequestRecord> {
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: { id: input.id, status: 'queued', leaseOwner: input.owner },
-        data: {
-          status: 'provider_accepted',
-          lastAttemptAt: input.attemptedAt,
-          // An absent ID is not evidence that no ID exists: an earlier attempt
-          // may have staged one, and erasing it would break webhook correlation
-          // for a request the provider already accepted (ADR-0223, #2339).
-          ...(input.providerMessageId === undefined
-            ? {}
-            : { providerMessageId: input.providerMessageId }),
-          payloadCiphertext: null,
-          organizationId: null,
-          inviterId: null,
-          completedAt: input.attemptedAt,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        },
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+      }).updateAndCount({
+        status: 'provider_accepted',
+        lastAttemptAt: input.attemptedAt,
+        // An absent ID is not evidence that no ID exists: an earlier attempt
+        // may have staged one, and erasing it would break webhook correlation
+        // for a request the provider already accepted (ADR-0223, #2339).
+        ...(input.providerMessageId === undefined
+          ? {}
+          : { providerMessageId: input.providerMessageId }),
+        payloadCiphertext: null,
+        organizationId: null,
+        inviterId: null,
+        completedAt: input.attemptedAt,
+        leaseOwner: null,
+        leaseExpiresAt: null,
       }),
     );
   }
@@ -149,20 +165,21 @@ export class EmailDeliveryRequestMutations {
     },
   ): Promise<EmailDeliveryRequestRecord> {
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: { id: input.id, status: 'queued', leaseOwner: input.owner },
-        data: {
-          status: 'failed',
-          lastAttemptAt: input.failedAt,
-          lastErrorCode: input.errorCode,
-          outcomeUnknownReason: input.outcomeUnknownReason ?? null,
-          payloadCiphertext: null,
-          organizationId: null,
-          inviterId: null,
-          completedAt: input.failedAt,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        },
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+      }).updateAndCount({
+        status: 'failed',
+        lastAttemptAt: input.failedAt,
+        lastErrorCode: input.errorCode,
+        outcomeUnknownReason: input.outcomeUnknownReason ?? null,
+        payloadCiphertext: null,
+        organizationId: null,
+        inviterId: null,
+        completedAt: input.failedAt,
+        leaseOwner: null,
+        leaseExpiresAt: null,
       }),
     );
   }
@@ -171,10 +188,12 @@ export class EmailDeliveryRequestMutations {
     client: AuthSqlClient,
     input: { at: Date },
   ): Promise<readonly EmailDeliveryRequestRecord[]> {
-    const rows = await authQueryRows(client, FAIL_EXHAUSTED_SQL, [
-      input.at,
-      EMAIL_DELIVERY_KINDS,
-    ]);
+    const rows = await authQueryRows(
+      client,
+      FAIL_EXHAUSTED_SQL,
+      [input.at, EMAIL_DELIVERY_KINDS],
+      FAILED_REQUEST_CODECS,
+    );
     return toKnownRecords(rows);
   }
 
@@ -188,18 +207,19 @@ export class EmailDeliveryRequestMutations {
     },
   ): Promise<EmailDeliveryRequestRecord> {
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: { id: input.id, status: 'queued', leaseOwner: input.owner },
-        data: {
-          status: 'cancelled',
-          cancelReason: input.reason,
-          payloadCiphertext: null,
-          organizationId: null,
-          inviterId: null,
-          completedAt: input.cancelledAt,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        },
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+      }).updateAndCount({
+        status: 'cancelled',
+        cancelReason: input.reason,
+        payloadCiphertext: null,
+        organizationId: null,
+        inviterId: null,
+        completedAt: input.cancelledAt,
+        leaseOwner: null,
+        leaseExpiresAt: null,
       }),
     );
   }
@@ -215,10 +235,11 @@ export class EmailDeliveryRequestMutations {
     // then instead of coming straight back on the next pass. Stale
     // cancellation does not: an ownerless row is cancellable at any time.
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: { id: input.id, status: 'queued', leaseOwner: input.owner },
-        data: { leaseOwner: null, leaseExpiresAt: input.retryAt },
-      }),
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+      }).updateAndCount({ leaseOwner: null, leaseExpiresAt: input.retryAt }),
     );
   }
 
@@ -230,6 +251,7 @@ export class EmailDeliveryRequestMutations {
       client,
       SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL,
       [input.at, input.createdAtOrBefore, input.kinds],
+      SETTLED_REQUEST_CODECS,
     );
     return toKnownRecords(rows);
   }
@@ -244,16 +266,13 @@ export class EmailDeliveryRequestMutations {
     // lease to still be this claim's: a reporter whose lease lapsed and was
     // claimed again matches nothing (#989).
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: {
-          id: input.id,
-          status: 'failed',
-          failureNotifyLeaseExpiresAt: input.claim,
-        },
-        data: {
-          failureReportedAt: input.reportedAt,
-          failureNotifyLeaseExpiresAt: null,
-        },
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'failed',
+        failureNotifyLeaseExpiresAt: input.claim,
+      }).updateAndCount({
+        failureReportedAt: input.reportedAt,
+        failureNotifyLeaseExpiresAt: null,
       }),
     );
   }
@@ -265,32 +284,31 @@ export class EmailDeliveryRequestMutations {
     // Gives up a claim without emitting, so a callback that threw does not
     // lock the row out until the lease lapses. Only the current claim can.
     return this.apply(client, input.id, async () =>
-      client.emailDeliveryRequest.updateMany({
-        where: {
-          id: input.id,
-          status: 'failed',
-          failureReportedAt: null,
-          failureNotifyLeaseExpiresAt: input.claim,
-        },
-        data: { failureNotifyLeaseExpiresAt: null },
-      }),
+      client.orm.public.EmailDeliveryRequest.where({
+        id: input.id,
+        status: 'failed',
+        failureReportedAt: null,
+        failureNotifyLeaseExpiresAt: input.claim,
+      }).updateAndCount({ failureNotifyLeaseExpiresAt: null }),
     );
   }
 
   private async apply(
     client: AuthSqlClient,
     id: string,
-    update: () => Promise<{ readonly count: number }>,
+    update: () => Promise<number>,
   ): Promise<EmailDeliveryRequestRecord> {
-    const updated = await update();
-    if (updated.count === 0) {
+    const updated = await update().catch(async (error) =>
+      Promise.reject(postgresError(error as JavaScriptValue)),
+    );
+    if (updated === 0) {
       throw emailDeliveryStoreError(
         'Email delivery request is not in a queued state',
       );
     }
-    const row = await client.emailDeliveryRequest.findUnique({
-      where: { id },
-    });
+    const row = await client.orm.public.EmailDeliveryRequest.where({
+      id,
+    }).first();
     if (row === null)
       throw emailDeliveryStoreError('Email delivery request is unavailable');
     return toRecord(row);

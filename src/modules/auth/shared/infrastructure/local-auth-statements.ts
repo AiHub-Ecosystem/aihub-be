@@ -14,6 +14,7 @@ import {
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { RefreshSessionRowInput } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
+import type { PostgresRawParameter } from '@/modules/persistence/persistence.module';
 
 /**
  * What two aggregates share inside one transaction. The adapter owning the
@@ -47,6 +48,17 @@ export const LOCK_PASSWORD_IDENTITY_SQL = `
  */
 export const LOCK_ACCOUNT_SQL =
   'SELECT status FROM user_accounts WHERE id = $1 FOR UPDATE';
+const ACCOUNT_STATUS_CODECS = { status: 'pg/text@1' } as const;
+const ACCOUNT_OWNER_CODECS = { user_account_id: 'pg/text@1' } as const;
+const ISSUABLE_IDENTITY_CODECS = {
+  id: 'pg/text@1',
+  canonical_email: 'pg/text@1',
+  status: 'pg/text@1',
+} as const;
+const PASSWORD_IDENTITY_CODECS = {
+  canonical_email: 'pg/text@1',
+  password_hash: 'pg/text@1',
+} as const;
 
 /**
  * Locks the account a token belongs to, found by `ownerSql` (which selects its
@@ -57,14 +69,24 @@ export const LOCK_ACCOUNT_SQL =
 export async function lockOwningAccount(
   transaction: AuthSqlClient,
   ownerSql: string,
-  values: readonly unknown[],
+  values: readonly PostgresRawParameter[],
 ): Promise<boolean> {
-  const owner = await authQueryRows(transaction, ownerSql, values);
+  const owner = await authQueryRows(
+    transaction,
+    ownerSql,
+    values,
+    ACCOUNT_OWNER_CODECS,
+  );
   const accountId = owner[0]?.['user_account_id'];
   if (typeof accountId !== 'string') {
     return false;
   }
-  await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [accountId]);
+  await authQueryRows(
+    transaction,
+    LOCK_ACCOUNT_SQL,
+    [accountId],
+    ACCOUNT_STATUS_CODECS,
+  );
   return true;
 }
 
@@ -99,15 +121,13 @@ export async function insertRefreshSession(
   admission: SessionAdmission,
 ): Promise<void> {
   assertAdmitted(admission, input.userId);
-  await client.refreshToken.create({
-    data: {
-      id: input.token.id,
-      familyId: input.token.familyId,
-      userAccountId: input.userId,
-      tokenHash: input.token.hash,
-      issuedAt: input.issuedAt,
-      expiresAt: input.token.expiresAt,
-    },
+  await client.orm.public.RefreshToken.create({
+    id: input.token.id,
+    familyId: input.token.familyId,
+    userAccountId: input.userId,
+    tokenHash: input.token.hash,
+    issuedAt: input.issuedAt,
+    expiresAt: input.token.expiresAt,
   });
 }
 
@@ -128,9 +148,12 @@ export async function lockIssuableIdentity(
   },
   acceptedStatus: LocalAccountStatus,
 ): Promise<{ readonly id: string; readonly email: string } | undefined> {
-  const rows = await authQueryRows(transaction, LOCK_PASSWORD_IDENTITY_SQL, [
-    input.email,
-  ]);
+  const rows = await authQueryRows(
+    transaction,
+    LOCK_PASSWORD_IDENTITY_SQL,
+    [input.email],
+    ISSUABLE_IDENTITY_CODECS,
+  );
   const row = rows[0];
   if (
     row === undefined ||
@@ -165,13 +188,19 @@ export async function lockActivePasswordIdentity(
   | { readonly canonicalEmail: unknown; readonly passwordHash: unknown }
   | undefined
 > {
-  const accounts = await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [userId]);
+  const accounts = await authQueryRows(
+    transaction,
+    LOCK_ACCOUNT_SQL,
+    [userId],
+    ACCOUNT_STATUS_CODECS,
+  );
   if (accounts[0]?.['status'] !== 'active') return undefined;
   const identities = await authQueryRows(
     transaction,
     `SELECT canonical_email, password_hash FROM auth_identities
      WHERE user_account_id = $1 AND provider = 'password' FOR UPDATE`,
     [userId],
+    PASSWORD_IDENTITY_CODECS,
   );
   const identity = identities[0];
   return identity === undefined

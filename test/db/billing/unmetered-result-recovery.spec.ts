@@ -98,7 +98,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   await pool.end();
-  await client.$disconnect();
+  await client.close();
 });
 
 // A case that times out never reaches the `finally` in
@@ -156,7 +156,7 @@ async function executeWriting(input: {
    * The work waits for this before it returns, so it can finish after the
    * response deadline.
    */
-  readonly workGate?: Promise<unknown>;
+  readonly workGate?: Promise<undefined>;
   readonly responseDeadlineMs?: number;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
   readonly calls: { count: number };
@@ -213,7 +213,7 @@ const BACKGROUND_RESPONSE_DEADLINE_MS = 1_000;
 function heldUntilBackground(
   lifecycle: Partial<IdempotencyBackgroundLifecycle> = {},
 ): {
-  readonly workGate: Promise<unknown>;
+  readonly workGate: Promise<undefined>;
   readonly backgroundLifecycle: IdempotencyBackgroundLifecycle;
 } {
   const background = Promise.withResolvers<undefined>();

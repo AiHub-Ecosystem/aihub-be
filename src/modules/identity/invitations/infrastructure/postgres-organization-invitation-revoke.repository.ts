@@ -95,6 +95,7 @@ export class PostgresOrganizationInvitationRevokeRepository
             transaction,
             LOCK_ORGANIZATION_FOR_REVOKE_SQL,
             [input.organizationId],
+            { id: 'pg/text@1', status: 'pg/text@1' },
           );
           const organization = organizationRows[0];
           if (!isRecord(organization)) {
@@ -120,6 +121,14 @@ export class PostgresOrganizationInvitationRevokeRepository
             transaction,
             LOCK_INVITATION_FOR_REVOKE_SQL,
             [input.invitationId, input.organizationId],
+            {
+              id: 'pg/text@1',
+              organization_id: 'pg/text@1',
+              email: 'pg/text@1',
+              role: 'pg/text@1',
+              consumed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+              expires_at: 'pg/timestamptz-date@1',
+            },
           );
           const invitation = invitationRows[0];
           if (!isRecord(invitation)) {
@@ -158,6 +167,7 @@ export class PostgresOrganizationInvitationRevokeRepository
             transaction,
             LOCK_MEMBERSHIP_AUTHORITY_SQL,
             [input.organizationId, input.actorUserId],
+            { role: 'pg/text@1', membership_status: 'pg/text@1' },
           );
           const caller = membershipAuthority(callerRows[0]);
 
@@ -191,16 +201,17 @@ export class PostgresOrganizationInvitationRevokeRepository
             return { kind: 'closed' };
           }
 
-          const updated = await transaction.organizationInvitation.updateMany({
-            where: {
-              id: input.invitationId,
-              organizationId: input.organizationId,
-              consumedAt: null,
-              expiresAt: { gt: input.now },
-            },
-            data: { consumedAt: input.now },
-          });
-          if (updated.count === 0) {
+          const updated =
+            await transaction.orm.public.OrganizationInvitation.where(
+              (f, { fns }) =>
+                fns.and(
+                  f.id.eq(input.invitationId),
+                  f.organizationId.eq(input.organizationId),
+                  f.consumedAt.eq(null),
+                  f.expiresAt.gt(input.now),
+                ),
+            ).updateAndCount({ consumedAt: input.now });
+          if (updated === 0) {
             return { kind: 'closed' };
           }
 
@@ -224,13 +235,12 @@ export class PostgresOrganizationInvitationRevokeRepository
           async (transaction) => {
             await lockInvitationRecipient(transaction, denial.email);
             const invitation =
-              await transaction.organizationInvitation.findFirst({
-                where: {
-                  id: denial.invitationId,
-                  organizationId: input.organizationId,
-                },
-                select: { id: true },
-              });
+              await transaction.orm.public.OrganizationInvitation.where({
+                id: denial.invitationId,
+                organizationId: input.organizationId,
+              })
+                .select('id')
+                .first();
             return invitation === null ? { ...denial, email: null } : denial;
           },
         );

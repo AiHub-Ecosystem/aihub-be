@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
 
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {

@@ -12,10 +12,12 @@ import type {
 } from '@/modules/identity/public/organization-audit';
 import {
   type OrganizationTransactionClient,
+  type PrismaClient,
+  executeRaw,
   organizationTransaction,
+  queryRawRows,
   recordSecurityJournalEntry,
 } from '@/modules/persistence/persistence.module';
-import type { PrismaClient } from '@prisma-client/client';
 
 import type {
   WritingEmbedConfig,
@@ -28,19 +30,26 @@ type EmbedConfigRow = {
   embedId: string;
   organizationId: string;
   environment: string;
-  origins: string[];
+  origins: readonly (string | null)[];
 };
 
 function toConfig(row: EmbedConfigRow): WritingEmbedConfig {
   if (!isAihubEnvironment(row.environment)) {
     throw internalError('stored writing embed config environment is invalid');
   }
+  const origins: string[] = [];
+  for (const origin of row.origins) {
+    if (typeof origin !== 'string') {
+      throw internalError('stored writing embed config origin is invalid');
+    }
+    origins.push(origin);
+  }
   return {
     embedId: row.embedId,
     organizationId: row.organizationId,
     environment:
       row.environment === AIHUB_ENVIRONMENT.sandbox ? 'sandbox' : 'production',
-    origins: row.origins,
+    origins,
   };
 }
 
@@ -60,12 +69,10 @@ export async function removeWritingEmbedOriginInTransaction(
   if (!config.origins.includes(input.origin))
     return { kind: 'not_present', config };
   const origins = config.origins.filter((origin) => origin !== input.origin);
-  await transaction.$executeRawUnsafe(
+  await executeRaw(
+    transaction,
     'UPDATE writing_embed_configs SET origins = $4::text[], updated_at = now() WHERE embed_id = $1 AND environment = $2 AND organization_id = $3',
-    config.embedId,
-    input.environment,
-    input.organizationId,
-    origins,
+    [config.embedId, input.environment, input.organizationId, origins],
   );
   const saved = { ...config, origins };
   await auditRecorder.record(transaction, stamp, {
@@ -100,19 +107,17 @@ export async function replayWritingEmbedOriginRemovalInTransaction(
     readonly recordedAt: string;
   },
 ): Promise<'absent' | 'subject_mismatch' | 'already_satisfied' | 'applied'> {
-  const organization = await transaction.$queryRawUnsafe<
-    Record<string, unknown>[]
-  >(
+  const organization = await queryRawRows(
+    transaction,
     'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
-    input.organizationId,
+    [input.organizationId],
+    { id: 'pg/text@1' },
   );
   if (!isRecord(organization[0])) return 'absent';
-  const row = await transaction.writingEmbedConfig.findFirst({
-    where: {
-      organizationId: input.organizationId,
-      environment: input.environment,
-    },
-  });
+  const row = await transaction.orm.public.WritingEmbedConfig.where({
+    organizationId: input.organizationId,
+    environment: input.environment,
+  }).first();
   if (row === null) return 'absent';
   const config = toConfig(row);
   if (config.embedId !== input.embedId) return 'subject_mismatch';
@@ -180,16 +185,14 @@ export class PostgresWritingEmbedConfigRepository
           ? [input.origin]
           : [...config.origins, input.origin];
       const embedId = config?.embedId ?? nextEmbedId(input.occurredAt);
-      await transaction.$executeRawUnsafe(
+      await executeRaw(
+        transaction,
         `INSERT INTO writing_embed_configs (
            embed_id, organization_id, environment, origins, created_at, updated_at
          ) VALUES ($1, $2, $3, $4::text[], now(), now())
          ON CONFLICT (organization_id, environment) DO UPDATE
            SET origins = EXCLUDED.origins, updated_at = now()`,
-        embedId,
-        input.organizationId,
-        input.environment,
-        origins,
+        [embedId, input.organizationId, input.environment, origins],
       );
       const saved: WritingEmbedConfig =
         config === undefined
@@ -242,25 +245,26 @@ export class PostgresWritingEmbedConfigRepository
     organizationId: string,
     environment: WritingEmbedEnvironmentPort,
   ): Promise<WritingEmbedConfig | undefined> {
-    const row = await this.readClient.writingEmbedConfig.findFirst({
-      where: { organizationId, environment },
-    });
+    const row = await this.readClient.orm.public.WritingEmbedConfig.where({
+      organizationId,
+      environment,
+    }).first();
     return row === null ? undefined : toConfig(row);
   }
 
   async findByEmbedId(
     embedId: string,
   ): Promise<WritingEmbedConfig | undefined> {
-    const row = await this.readClient.writingEmbedConfig.findUnique({
-      where: { embedId },
-    });
+    const row = await this.readClient.orm.public.WritingEmbedConfig.where({
+      embedId,
+    }).first();
     return row === null ? undefined : toConfig(row);
   }
 
   async close(): Promise<void> {
-    // `$disconnect` leaves the operator client's pg pool open, and the CLI
+    // `close` leaves the operator client's pg pool open, and the CLI
     // process then never exits.
-    await this.client.close?.();
+    await this.client.close();
   }
 
   private async write<Result>(
@@ -283,11 +287,11 @@ export class PostgresWritingEmbedConfigRepository
       this.client,
       input.organizationId,
       async (transaction) => {
-        const organizationRows = await transaction.$queryRawUnsafe<
-          Record<string, unknown>[]
-        >(
+        const organizationRows = await queryRawRows(
+          transaction,
           'SELECT id, status FROM organizations WHERE id = $1 FOR UPDATE',
-          input.organizationId,
+          [input.organizationId],
+          { id: 'pg/text@1', status: 'pg/text@1' },
         );
         const organization = organizationRows[0];
         if (!isRecord(organization))
@@ -315,12 +319,10 @@ export class PostgresWritingEmbedConfigRepository
         }
         if (actorId === undefined) return { kind: 'actor_invalid' as const };
 
-        const row = await transaction.writingEmbedConfig.findFirst({
-          where: {
-            organizationId: input.organizationId,
-            environment: input.environment,
-          },
-        });
+        const row = await transaction.orm.public.WritingEmbedConfig.where({
+          organizationId: input.organizationId,
+          environment: input.environment,
+        }).first();
         return save(
           transaction,
           this.auditRecorder.stamp(

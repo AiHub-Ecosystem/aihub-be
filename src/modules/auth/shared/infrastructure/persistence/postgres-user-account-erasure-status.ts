@@ -1,6 +1,22 @@
 import type { UserAccountErasureStatus } from '@/modules/auth/shared/application/user-account-erasure.port';
 import { type AuthRepositoryClient, authQueryRows } from './auth-prisma';
 
+const WORKFLOW_CODECS = {
+  operation_id: 'pg/text@1',
+  status: 'pg/text@1',
+  created_at: 'pg/timestamptz-date@1',
+  updated_at: 'pg/timestamptz-date@1',
+  completed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+} as const;
+const STEP_CODECS = {
+  step_name: 'pg/text@1',
+  status: 'pg/text@1',
+  attempts: 'pg/int4@1',
+  last_error_code: { codecId: 'pg/text@1', nullable: true },
+  updated_at: 'pg/timestamptz-date@1',
+  lease: 'pg/text@1',
+} as const;
+
 /**
  * Read-only projection of one durable erasure workflow (ADR-0231, #2310).
  * Selects only the columns an operator may see: never the claim owner,
@@ -21,6 +37,7 @@ export async function readUserAccountErasureStatus(
     `SELECT operation_id, status, created_at, updated_at, completed_at
      FROM user_account_erasure_workflows WHERE user_account_id = $1`,
     [userAccountId],
+    WORKFLOW_CODECS,
   );
   if (workflow === undefined) return undefined;
   const steps = await authQueryRows<{
@@ -39,6 +56,7 @@ export async function readUserAccountErasureStatus(
      FROM user_account_erasure_steps
      WHERE operation_id = $1 ORDER BY step_name`,
     [workflow.operation_id],
+    STEP_CODECS,
   );
   return {
     operationId: workflow.operation_id,

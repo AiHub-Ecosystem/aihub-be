@@ -21,7 +21,7 @@ it('prepares the runtime Prisma client before the source CLI compatibility probe
   };
 
   expect(scripts['ci:check-n-minus-one']).toBe(
-    'node scripts/generate/generate-prisma-client.mjs --runtime && tsx scripts/ci/n-minus-one/n-minus-one-compatibility.ts',
+    'node scripts/generate/generate-prisma-contract.mjs && tsx scripts/ci/n-minus-one/n-minus-one-compatibility.ts',
   );
 });
 

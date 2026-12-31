@@ -16,23 +16,26 @@ if (userAccountId === undefined)
 describe('user account erasure crash worker', () => {
   it('claims the Avatar step and waits for the parent to terminate it', async () => {
     const client = createPostgresAuthClient(testDatabaseUrl());
-    const repository = new PostgresUserAccountErasureRepository(
-      client,
-      async () => ({ status: 'already absent' }),
-      {
-        lockInvitationRecipient,
-        findInvitationCredentials,
-        redactAccountAudit,
-        eraseAccountInvitations,
-      },
-    );
+    try {
+      const repository = new PostgresUserAccountErasureRepository(
+        client,
+        async () => ({ status: 'already absent' }),
+        {
+          lockInvitationRecipient,
+          findInvitationCredentials,
+          redactAccountAudit,
+          eraseAccountInvitations,
+        },
+      );
 
-    await repository.beginWorkflow(userAccountId);
-    const claim = await repository.claimStep(userAccountId, 'avatar');
-    expect(claim.kind).toBe('claimed');
-    if (claim.kind !== 'claimed')
-      throw new Error('Avatar step was not claimed');
-    process.stdout.write(`ERASURE_AVATAR_CLAIMED:${claim.claimToken}\n`);
-    await new Promise<void>(() => undefined);
+      await repository.beginWorkflow(userAccountId);
+      const claim = await repository.claimStep(userAccountId, 'avatar');
+      expect(claim.kind).toBe('claimed');
+      if (claim.kind !== 'claimed')
+        throw new Error('Avatar step was not claimed');
+      await new Promise<void>(() => undefined);
+    } finally {
+      await client.close();
+    }
   }, 60_000);
 });

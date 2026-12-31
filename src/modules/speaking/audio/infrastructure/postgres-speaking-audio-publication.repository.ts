@@ -1,4 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import {
+  type PrismaTransactionClient,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import type {
   SpeakingAudioPublicationReservation,
@@ -6,16 +11,39 @@ import type {
   SpeakingAudioUploadOwner,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import type { SpeakingAudioAsset } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import type {
-  SpeakingAudioUploadIntent as IntentModel,
-  Prisma,
-} from '@prisma-client/client';
 import {
+  type SpeakingAudioUploadIntentRow as IntentModel,
   LOCK_INTENT_SQL,
   SpeakingAudioUploadRepositorySupport,
   mapIntent,
   ownerWhere,
 } from './postgres-speaking-audio-upload.repository-support';
+
+const INTENT_CODECS = {
+  id: 'pg/text@1',
+  organizationId: 'pg/text@1',
+  endUserId: 'pg/text@1',
+  environment: 'pg/text@1',
+  objectKey: 'pg/text@1',
+  contentType: 'pg/text@1',
+  byteSize: 'pg/int4@1',
+  status: 'pg/text@1',
+  createdAt: 'pg/timestamptz-date@1',
+  expiresAt: 'pg/timestamptz-date@1',
+} as const;
+
+async function lockIntent(
+  client: PrismaTransactionClient,
+  owner: SpeakingAudioUploadOwner,
+) {
+  // arch-check: fixed parameterized intent-lock SQL is owned by support
+  return queryRawRows<IntentModel>(
+    client,
+    LOCK_INTENT_SQL,
+    [owner.assetId, owner.organizationId, owner.endUserId, owner.environment],
+    INTENT_CODECS,
+  );
+}
 
 export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUploadRepositorySupport {
   async claimRefusal(
@@ -23,52 +51,55 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
     reservationId?: string,
   ): Promise<boolean> {
     return this.transaction(owner.organizationId, async (client) => {
-      // arch-check: fixed parameterized intent-lock SQL is owned by support
-      const [intent] = await client.$queryRawUnsafe<readonly IntentModel[]>(
-        LOCK_INTENT_SQL,
-        owner.assetId,
-        owner.organizationId,
-        owner.endUserId,
-        owner.environment,
-      );
+      const [intent] = await lockIntent(client, owner);
       if (intent === undefined) return false;
       if (reservationId === undefined) {
-        const [live] = await client.$queryRawUnsafe<readonly { id: string }[]>(
+        const [live] = await queryRawRows<{ id: string }>(
+          client,
           `SELECT id FROM speaking_audio_publication_reservations
            WHERE asset_id = $1 AND organization_id = $2 AND end_user_id = $3
              AND environment = $4 AND status = 'active'
              AND expires_at > clock_timestamp() LIMIT 1`,
-          owner.assetId,
-          owner.organizationId,
-          owner.endUserId,
-          owner.environment,
+          [
+            owner.assetId,
+            owner.organizationId,
+            owner.endUserId,
+            owner.environment,
+          ],
+          { id: 'pg/text@1' },
         );
         if (live !== undefined) return false;
       } else {
         await this.lockReservation(client, owner, reservationId);
-        const abandoned = await client.$executeRawUnsafe(
+        const abandoned = await executeRaw(
+          client,
           `UPDATE speaking_audio_publication_reservations
            SET status = 'abandoned'
            WHERE id = $1 AND asset_id = $2 AND organization_id = $3
              AND end_user_id = $4 AND environment = $5 AND status = 'active'
              AND expires_at > clock_timestamp()`,
-          reservationId,
-          owner.assetId,
-          owner.organizationId,
-          owner.endUserId,
-          owner.environment,
+          [
+            reservationId,
+            owner.assetId,
+            owner.organizationId,
+            owner.endUserId,
+            owner.environment,
+          ],
         );
         if (abandoned !== 1) return false;
       }
-      const rejected = await client.$executeRawUnsafe(
+      const rejected = await executeRaw(
+        client,
         `UPDATE speaking_audio_upload_intents SET status = 'rejected'
          WHERE id = $1 AND organization_id = $2 AND end_user_id = $3
            AND environment = $4 AND (status = 'rejected' OR
              (status = 'open' AND expires_at > clock_timestamp()))`,
-        owner.assetId,
-        owner.organizationId,
-        owner.endUserId,
-        owner.environment,
+        [
+          owner.assetId,
+          owner.organizationId,
+          owner.endUserId,
+          owner.environment,
+        ],
       );
       return rejected === 1;
     });
@@ -85,14 +116,7 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
     | 'missing'
   > {
     return this.transaction(input.owner.organizationId, async (client) => {
-      // arch-check: fixed parameterized intent-lock SQL is owned by support
-      const [intentRow] = await client.$queryRawUnsafe<readonly IntentModel[]>(
-        LOCK_INTENT_SQL,
-        input.owner.assetId,
-        input.owner.organizationId,
-        input.owner.endUserId,
-        input.owner.environment,
-      );
+      const [intentRow] = await lockIntent(client, input.owner);
       if (intentRow === undefined) {
         return (await this.findAsset(client, input.owner)) === undefined
           ? 'missing'
@@ -105,58 +129,67 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
       ) {
         return 'missing';
       }
-      const [unexpired] = await client.$queryRawUnsafe<
-        readonly { active: boolean }[]
-      >(
+      const [unexpired] = await queryRawRows<{ active: boolean }>(
+        client,
         `SELECT expires_at > clock_timestamp() AS active
          FROM speaking_audio_upload_intents WHERE id = $1 AND organization_id = $2`,
-        input.owner.assetId,
-        input.owner.organizationId,
+        [input.owner.assetId, input.owner.organizationId],
+        { active: 'pg/bool@1' },
       );
       if (unexpired?.active !== true) return 'missing';
 
-      const [live] = await client.$queryRawUnsafe<readonly { id: string }[]>(
+      const [live] = await queryRawRows<{ id: string }>(
+        client,
         `SELECT id FROM speaking_audio_publication_reservations
          WHERE asset_id = $1 AND organization_id = $2 AND end_user_id = $3
            AND environment = $4 AND status = 'active'
            AND expires_at > clock_timestamp()
          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-        input.owner.assetId,
-        input.owner.organizationId,
-        input.owner.endUserId,
-        input.owner.environment,
+        [
+          input.owner.assetId,
+          input.owner.organizationId,
+          input.owner.endUserId,
+          input.owner.environment,
+        ],
+        { id: 'pg/text@1' },
       );
       if (live !== undefined) return 'in_progress';
 
-      await client.$executeRawUnsafe(
+      await executeRaw(
+        client,
         `UPDATE speaking_audio_publication_reservations
          SET status = 'abandoned'
          WHERE asset_id = $1 AND organization_id = $2 AND end_user_id = $3
            AND environment = $4 AND status = 'active'
            AND expires_at <= clock_timestamp()`,
-        input.owner.assetId,
-        input.owner.organizationId,
-        input.owner.endUserId,
-        input.owner.environment,
+        [
+          input.owner.assetId,
+          input.owner.organizationId,
+          input.owner.endUserId,
+          input.owner.environment,
+        ],
       );
 
       const reservationId = `pub_${randomUUID()}`;
       const objectKey =
         `orgs/${input.owner.organizationId}/speaking/${input.owner.assetId}` +
         `/publication/${reservationId}`;
-      await client.$executeRawUnsafe(
+      await executeRaw(
+        client,
         `INSERT INTO speaking_audio_publication_reservations
            (id, asset_id, organization_id, end_user_id, environment,
             object_key, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp(),
                  clock_timestamp() + ($7 * interval '1 millisecond'))`,
-        reservationId,
-        input.owner.assetId,
-        input.owner.organizationId,
-        input.owner.endUserId,
-        input.owner.environment,
-        objectKey,
-        input.reservationTtlMs,
+        [
+          reservationId,
+          input.owner.assetId,
+          input.owner.organizationId,
+          input.owner.endUserId,
+          input.owner.environment,
+          objectKey,
+          input.reservationTtlMs,
+        ],
       );
       return { reservationId, objectKey };
     });
@@ -171,16 +204,7 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
     return this.completionTransaction(
       input.owner.organizationId,
       async (client) => {
-        // arch-check: fixed parameterized intent-lock SQL is owned by support
-        const [intentRow] = await client.$queryRawUnsafe<
-          readonly IntentModel[]
-        >(
-          LOCK_INTENT_SQL,
-          input.owner.assetId,
-          input.owner.organizationId,
-          input.owner.endUserId,
-          input.owner.environment,
-        );
+        const [intentRow] = await lockIntent(client, input.owner);
         const intent = mapIntent(intentRow);
         if (intent === undefined) {
           const existing = await this.findAsset(client, input.owner);
@@ -190,9 +214,8 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
         }
         if (intent.status !== 'open') return undefined;
         await this.lockReservation(client, input.owner, input.reservationId);
-        const [reservation] = await client.$queryRawUnsafe<
-          readonly { objectKey: string }[]
-        >(
+        const [reservation] = await queryRawRows<{ objectKey: string }>(
+          client,
           `DELETE FROM speaking_audio_publication_reservations r
            WHERE id = $1 AND asset_id = $2 AND organization_id = $3
              AND end_user_id = $4 AND environment = $5 AND status = 'active'
@@ -203,11 +226,14 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
                  AND i.status = 'open' AND i.expires_at > clock_timestamp()
              )
            RETURNING object_key AS "objectKey"`,
-          input.reservationId,
-          input.owner.assetId,
-          input.owner.organizationId,
-          input.owner.endUserId,
-          input.owner.environment,
+          [
+            input.reservationId,
+            input.owner.assetId,
+            input.owner.organizationId,
+            input.owner.endUserId,
+            input.owner.environment,
+          ],
+          { objectKey: 'pg/text@1' },
         );
         if (reservation === undefined) return undefined;
 
@@ -222,22 +248,20 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
           acceptedAt: input.acceptedAt,
           retentionExpiresAt: input.retentionExpiresAt,
         };
-        await client.speakingAudioAsset.create({
-          data: {
-            id: asset.assetId,
-            organizationId: asset.organizationId,
-            endUserId: asset.endUserId,
-            environment: asset.environment,
-            objectKey: asset.objectKey,
-            contentType: asset.contentType,
-            byteSize: asset.byteSize,
-            acceptedAt: asset.acceptedAt,
-            retentionExpiresAt: asset.retentionExpiresAt,
-          },
+        await client.orm.public.SpeakingAudioAsset.create({
+          id: asset.assetId,
+          organizationId: asset.organizationId,
+          endUserId: asset.endUserId,
+          environment: asset.environment,
+          objectKey: asset.objectKey,
+          contentType: asset.contentType,
+          byteSize: asset.byteSize,
+          acceptedAt: asset.acceptedAt,
+          retentionExpiresAt: asset.retentionExpiresAt,
         });
-        await client.speakingAudioUploadIntent.delete({
-          where: ownerWhere(input.owner),
-        });
+        await client.orm.public.SpeakingAudioUploadIntent.where(
+          ownerWhere(input.owner),
+        ).deleteAndCount();
         return { asset, created: true };
       },
     );
@@ -248,35 +272,42 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
     readonly reservationId: string;
   }): Promise<void> {
     await this.transaction(input.owner.organizationId, async (client) =>
-      client.$executeRawUnsafe(
+      executeRaw(
+        client,
         `UPDATE speaking_audio_publication_reservations
          SET status = 'abandoned'
          WHERE id = $1 AND asset_id = $2 AND organization_id = $3
            AND end_user_id = $4 AND environment = $5 AND status = 'active'`,
-        input.reservationId,
-        input.owner.assetId,
-        input.owner.organizationId,
-        input.owner.endUserId,
-        input.owner.environment,
+        [
+          input.reservationId,
+          input.owner.assetId,
+          input.owner.organizationId,
+          input.owner.endUserId,
+          input.owner.environment,
+        ],
       ),
     );
   }
 
   private async lockReservation(
-    client: Prisma.TransactionClient,
+    client: PrismaTransactionClient,
     owner: SpeakingAudioUploadOwner,
     reservationId: string,
   ): Promise<void> {
-    await client.$queryRawUnsafe(
+    await queryRawRows<{ id: string }>(
+      client,
       `SELECT id FROM speaking_audio_publication_reservations
        WHERE id = $1 AND asset_id = $2 AND organization_id = $3
          AND end_user_id = $4 AND environment = $5
        FOR UPDATE`,
-      reservationId,
-      owner.assetId,
-      owner.organizationId,
-      owner.endUserId,
-      owner.environment,
+      [
+        reservationId,
+        owner.assetId,
+        owner.organizationId,
+        owner.endUserId,
+        owner.environment,
+      ],
+      { id: 'pg/text@1' },
     );
   }
 }

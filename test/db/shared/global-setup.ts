@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { Client } from 'pg';
@@ -27,7 +29,13 @@ import {
   prepareTenantIsolationTestRoles,
 } from './tenant-isolation-test-roles';
 
-const MIGRATIONS_DIR = join(__dirname, '../../../prisma/migrations');
+const PROJECT_ROOT = join(__dirname, '../../..');
+const MIGRATIONS_DIR = join(PROJECT_ROOT, 'prisma/migrations');
+const require = createRequire(join(__dirname, 'global-setup.ts'));
+const { prismaCliPath } =
+  require('../../../scripts/generate/prisma-tools.cjs') as {
+    prismaCliPath: string;
+  };
 
 function databaseUrls(): string[] {
   return databaseUrlsForLane(
@@ -190,9 +198,19 @@ export default async function globalSetup(): Promise<void> {
             async () => {
               try {
                 await target.connect();
+                await target.query(`
+                  CREATE TABLE schema_migrations (
+                    filename text PRIMARY KEY,
+                    applied_at timestamptz NOT NULL DEFAULT now()
+                  )
+                `);
                 for (const migration of migrations) {
                   try {
                     await target.query(migration.sql);
+                    await target.query(
+                      'INSERT INTO schema_migrations (filename) VALUES ($1)',
+                      [`${migration.name}.sql`],
+                    );
                   } catch {
                     throw new Error(`Migration failed: ${migration.name}`);
                   }
@@ -202,6 +220,32 @@ export default async function globalSetup(): Promise<void> {
               }
             },
           );
+
+          await timeDatabasePhase('contract signature', async () => {
+            const result = spawnSync(
+              process.execPath,
+              [
+                prismaCliPath,
+                'db',
+                'sign',
+                '--db',
+                templateDatabaseUrl(),
+                '--no-advance-ref',
+                '--config',
+                join(PROJECT_ROOT, 'prisma.config.ts'),
+              ],
+              {
+                cwd: PROJECT_ROOT,
+                env: { ...process.env, PRISMA_DISABLE_TELEMETRY: '1' },
+                stdio: 'inherit',
+              },
+            );
+            if (result.error !== undefined || result.status !== 0) {
+              throw new Error(
+                'Prisma could not sign the database lane template.',
+              );
+            }
+          });
 
           await admin.query(
             `ALTER DATABASE ${DATABASE_LANE_TEMPLATE_NAME} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`,

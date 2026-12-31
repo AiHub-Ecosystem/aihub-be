@@ -1,4 +1,7 @@
-import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClientHolder,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import type {
   ReleaseClosingAccountMemberships,
@@ -10,6 +13,7 @@ import type {
 } from './application/user-account-status.port';
 import { isAccountStatus } from './infrastructure/auth-row';
 import {
+  type AuthSqlClient,
   type AuthTransactionClient,
   authQueryRows,
 } from './infrastructure/persistence/auth-prisma';
@@ -17,12 +21,15 @@ import { PostgresUserAccountClosureRepository } from './infrastructure/persisten
 import { PostgresUserAccountStatusRepository } from './infrastructure/persistence/postgres-user-account-status.repository';
 
 export async function lockUserAccountStatus(
-  transaction: AuthTransactionClient,
+  transaction: AuthSqlClient,
   userId: string,
 ): Promise<string | undefined> {
-  const [account] = await transaction.$queryRaw<readonly { status: string }[]>`
-    SELECT status FROM user_accounts WHERE id = ${userId} FOR SHARE
-  `;
+  const [account] = await queryRawRows<{ status: string }>(
+    transaction,
+    '\n    SELECT status FROM user_accounts WHERE id = $1 FOR SHARE\n  ',
+    [userId],
+    { status: 'pg/text@1' },
+  );
   return account?.status;
 }
 
@@ -34,6 +41,7 @@ export async function tryLockNonClosedUserAccount(
     transaction,
     'SELECT status FROM user_accounts WHERE id = $1 FOR SHARE SKIP LOCKED',
     [userId],
+    { status: 'pg/text@1' },
   );
   const status = account?.['status'];
   return isAccountStatus(status) && status !== 'closed';

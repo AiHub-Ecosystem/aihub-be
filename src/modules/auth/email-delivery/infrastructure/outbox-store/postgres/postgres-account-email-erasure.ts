@@ -16,7 +16,12 @@ import type {
   AccountOrganizationErasure,
   ErasureStoreStatus,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
-import type { Prisma } from '@prisma-client/client';
+import {
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
+import { and, or } from '@prisma/orm-postgres/orm-client';
 
 const PAGE_SIZE = 100;
 // One attempt examines one page; the durable cursor resumes the rest.
@@ -50,36 +55,36 @@ function credentialIds(
 }
 
 async function unrelatedAuthCredentials(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   rows: readonly OutboxCandidate[],
   userAccountId: string,
 ): Promise<ReadonlySet<string>> {
   const verification = credentialIds(rows, 'verification_email');
   const resets = credentialIds(rows, 'password_reset_email');
-  const select = { id: true } as const;
-  const other = { not: userAccountId };
   const verificationRows =
     verification.length === 0
       ? []
-      : await transaction.emailVerificationToken.findMany({
-          where: { id: { in: verification }, userAccountId: other },
-          select,
-        });
+      : await transaction.orm.public.EmailVerificationToken.where((f) =>
+          and(f.id.in(verification), f.userAccountId.neq(userAccountId)),
+        )
+          .select('id')
+          .all();
   const resetRows =
     resets.length === 0
       ? []
-      : await transaction.passwordResetToken.findMany({
-          where: { id: { in: resets }, userAccountId: other },
-          select,
-        });
+      : await transaction.orm.public.PasswordResetToken.where((f) =>
+          and(f.id.in(resets), f.userAccountId.neq(userAccountId)),
+        )
+          .select('id')
+          .all();
   return new Set([...verificationRows, ...resetRows].map(({ id }) => id));
 }
 
 export async function eraseQueuedAccountEmail(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   createCipher: () => EmailPayloadCipherPort,
   subject: AccountErasureSubject,
-  findInvitationCredentials: AccountOrganizationErasure<Prisma.TransactionClient>['findInvitationCredentials'],
+  findInvitationCredentials: AccountOrganizationErasure<PrismaTransactionClient>['findInvitationCredentials'],
   after?: string,
 ): Promise<AccountEmailErasureResult> {
   let cursor = after ?? '';
@@ -88,25 +93,20 @@ export async function eraseQueuedAccountEmail(
   let cipher: EmailPayloadCipherPort | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const pageStart = cursor === '' ? undefined : cursor;
-    const rows = await transaction.emailDeliveryRequest.findMany({
-      where: {
-        status: 'queued',
-        kind: { not: ACCOUNT_CLOSURE_CONFIRMATION_KIND },
-        id: { gt: cursor },
+    const rows = await transaction.orm.public.EmailDeliveryRequest.where((f) =>
+      and(
+        f.status.eq('queued'),
+        f.kind.neq(ACCOUNT_CLOSURE_CONFIRMATION_KIND),
+        f.id.gt(cursor),
         // The ownership index bounds this to the subject's rows; NULL keeps
         // pre-ownership rows reachable until the cursor passes them.
-        OR: [{ userAccountId: subject.id }, { userAccountId: null }],
-      },
-      orderBy: { id: 'asc' },
-      take: PAGE_SIZE,
-      select: {
-        id: true,
-        kind: true,
-        inviterId: true,
-        credentialId: true,
-        payloadCiphertext: true,
-      },
-    });
+        or(f.userAccountId.eq(subject.id), f.userAccountId.eq(null)),
+      ),
+    )
+      .orderBy((f) => f.id.asc())
+      .limit(PAGE_SIZE)
+      .select('id', 'kind', 'inviterId', 'credentialId', 'payloadCiphertext')
+      .all();
     const last = rows.at(-1);
     if (last === undefined) break;
 
@@ -167,42 +167,47 @@ export async function eraseQueuedAccountEmail(
       );
       if (action === 'invalid') return resultAt('failed', pageStart);
       if (action === 'keep') continue;
-      const [clock] = await transaction.$queryRaw<
-        readonly { now: Date }[]
-      >`SELECT clock_timestamp() AS now`;
+      const [clock] = await queryRawRows<{ now: Date }>(
+        transaction,
+        'SELECT clock_timestamp() AS now',
+        [],
+        { now: 'pg/timestamptz-date@1' },
+      );
       if (clock === undefined) return resultAt('failed', pageStart);
-      const { count } = await transaction.emailDeliveryRequest.updateMany({
-        where: {
-          id,
-          status: 'queued',
-          payloadCiphertext,
-          OR: [
-            { leaseOwner: null },
-            { leaseExpiresAt: null },
-            { leaseExpiresAt: { lte: clock.now } },
-          ],
-        },
-        data:
-          typeof action === 'object'
-            ? { payloadCiphertext: cipher.encrypt(action.rewrite, context) }
-            : {
-                status: 'cancelled',
-                payloadCiphertext: null,
-                organizationId: null,
-                inviterId: null,
-                completedAt: clock.now,
-                cancelReason: 'not_actionable',
-                leaseOwner: null,
-                leaseExpiresAt: null,
-              },
-      });
+      const count = await transaction.orm.public.EmailDeliveryRequest.where(
+        (f) =>
+          and(
+            f.id.eq(id),
+            f.status.eq('queued'),
+            f.payloadCiphertext.eq(payloadCiphertext),
+            or(
+              f.leaseOwner.eq(null),
+              f.leaseExpiresAt.eq(null),
+              f.leaseExpiresAt.lte(clock.now),
+            ),
+          ),
+      ).updateAndCount(
+        typeof action === 'object'
+          ? { payloadCiphertext: cipher.encrypt(action.rewrite, context) }
+          : {
+              status: 'cancelled',
+              payloadCiphertext: null,
+              organizationId: null,
+              inviterId: null,
+              completedAt: clock.now,
+              cancelReason: 'not_actionable',
+              leaseOwner: null,
+              leaseExpiresAt: null,
+            },
+      );
       if (count > 0) {
         changed = true;
       } else {
-        const current = await transaction.emailDeliveryRequest.findUnique({
-          where: { id },
-          select: { status: true },
-        });
+        const current = await transaction.orm.public.EmailDeliveryRequest.where(
+          { id },
+        )
+          .select('status')
+          .first();
         inProgress ||= current?.status === 'queued';
       }
     }
@@ -213,15 +218,16 @@ export async function eraseQueuedAccountEmail(
   // A full final page may have more work; the cursor makes the next attempt
   // start after everything this one examined.
   if (cursor !== (after ?? '') && cursor !== '') {
-    const more = await transaction.emailDeliveryRequest.findFirst({
-      where: {
-        status: 'queued',
-        kind: { not: ACCOUNT_CLOSURE_CONFIRMATION_KIND },
-        id: { gt: cursor },
-        OR: [{ userAccountId: subject.id }, { userAccountId: null }],
-      },
-      select: { id: true },
-    });
+    const more = await transaction.orm.public.EmailDeliveryRequest.where((f) =>
+      and(
+        f.status.eq('queued'),
+        f.kind.neq(ACCOUNT_CLOSURE_CONFIRMATION_KIND),
+        f.id.gt(cursor),
+        or(f.userAccountId.eq(subject.id), f.userAccountId.eq(null)),
+      ),
+    )
+      .select('id')
+      .first();
     if (more !== null) return resultAt('in progress', cursor);
   }
   return resultAt(changed ? 'erased' : 'already absent', undefined);

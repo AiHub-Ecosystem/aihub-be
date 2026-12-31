@@ -42,9 +42,9 @@ describe('PostgresOrganizationMembershipRepository', () => {
       ['org_acme', membershipRow.user_account_id, 'bob'],
     ]);
     expect(client.transactionQueries[2]?.values).toEqual([
+      'admin',
       'org_acme',
       'usr_bob',
-      'admin',
     ]);
     // The audit event shares the mutation's transaction, so a failure to
     // record it takes the role change down with it.
@@ -123,6 +123,7 @@ describe('PostgresOrganizationMembershipRepository', () => {
     ]);
     expect(client.transactionQueries[5]?.values).toEqual([
       'org_acme',
+      targetMemberRow.user_account_id,
       targetMemberRow.user_account_id,
     ]);
     expect(securityJournalWrites(client)).toEqual([

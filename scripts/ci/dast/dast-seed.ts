@@ -17,14 +17,13 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PrismaClient } from '@prisma-client/client';
-import { PrismaPg } from '@prisma/adapter-pg';
 import argon2 from 'argon2';
 import { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { ARGON2ID_PARAMETERS } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { generateApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+import { createPrismaRuntime } from '@/modules/persistence/infrastructure/prisma-runtime';
 
 const DAST_EMAIL = 'dast-scanner@example.com';
 const DAST_USERNAME = 'dast_scanner';
@@ -78,7 +77,7 @@ async function seed(): Promise<DastCredentials> {
     max: 1,
     application_name: 'aihub-dast-seed',
   });
-  const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+  const prisma = createPrismaRuntime(pool);
 
   try {
     const now = new Date();
@@ -96,50 +95,48 @@ async function seed(): Promise<DastCredentials> {
 
     // Replace any rows a previous run of the same job left behind, so the
     // seed is idempotent within its disposable database.
-    await prisma.$transaction([
-      prisma.apiKey.deleteMany({ where: { id: key.id } }),
-      prisma.authIdentity.deleteMany({ where: { id: authIdentityId } }),
-      prisma.userAccount.deleteMany({ where: { id: userId } }),
-      prisma.organization.deleteMany({ where: { id: organizationId } }),
-      prisma.organization.create({
-        data: {
-          id: organizationId,
-          name: DAST_ORG_NAME,
-          entitlements: ['writing', 'speaking'],
-        },
-      }),
-      prisma.apiKey.create({
-        data: {
-          id: key.id,
-          organizationId,
-          keyHash: Buffer.from(key.hash, 'hex'),
-          keyPrefix: key.prefix,
-          name: DAST_KEY_NAME,
-          scopes: ['writing.grade', 'speaking.grade'],
-          allowedEnvironments: ['production'],
-        },
-      }),
-      prisma.userAccount.create({
-        data: {
-          id: userId,
-          username: DAST_USERNAME,
-          status: 'active',
-          createdAt: now,
-          updatedAt: now,
-        },
-      }),
-      prisma.authIdentity.create({
-        data: {
-          id: authIdentityId,
-          userAccountId: userId,
-          provider: 'password',
-          canonicalEmail: DAST_EMAIL,
-          passwordHash,
-          createdAt: now,
-          updatedAt: now,
-        },
-      }),
-    ]);
+    await prisma.transaction(async (transaction) => {
+      await transaction.orm.public.ApiKey.where({ id: key.id }).deleteAll();
+      await transaction.orm.public.AuthIdentity.where({
+        id: authIdentityId,
+      }).deleteAll();
+      await transaction.orm.public.UserAccount.where({
+        id: userId,
+      }).deleteAll();
+      await transaction.orm.public.Organization.where({
+        id: organizationId,
+      }).deleteAll();
+      await transaction.orm.public.Organization.create({
+        id: organizationId,
+        name: DAST_ORG_NAME,
+        entitlements: ['writing', 'speaking'],
+      });
+      await transaction.orm.public.ApiKey.create({
+        id: key.id,
+        organizationId,
+        keyHash: Buffer.from(key.hash, 'hex'),
+        keyPrefix: key.prefix,
+        name: DAST_KEY_NAME,
+        scopes: ['writing.grade', 'speaking.grade'],
+        allowedEnvironments: ['production'],
+      });
+      await transaction.orm.public.UserAccount.create({
+        id: userId,
+        username: DAST_USERNAME,
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await transaction.orm.public.AuthIdentity.create({
+        id: authIdentityId,
+        userAccountId: userId,
+        provider: 'password',
+        canonicalEmail: DAST_EMAIL,
+        passwordHash,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
 
     return {
       apiKey: key.raw,
@@ -150,7 +147,7 @@ async function seed(): Promise<DastCredentials> {
       password,
     };
   } finally {
-    await prisma.$disconnect();
+    await prisma.close();
     await pool.end();
   }
 }

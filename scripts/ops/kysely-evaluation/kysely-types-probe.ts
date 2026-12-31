@@ -1,4 +1,4 @@
-import type { DB } from '@kysely-types/types';
+import type { DB } from '@/modules/metering/quota/infrastructure/kysely-database.types';
 import { Kysely, PostgresDialect } from 'kysely';
 
 declare const pool: ConstructorParameters<typeof PostgresDialect>[0]['pool'];

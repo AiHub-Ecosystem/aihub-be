@@ -1,6 +1,11 @@
 import { runGuardedTransaction } from '@/modules/persistence/infrastructure/prisma-raw';
-import { createPrismaClient } from '@/modules/persistence/persistence.module';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  createPrismaClient,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import type { TcpFaultProxy } from '../../../../support/gateway/tcp-fault-proxy';
 import { createTestPool } from '../../../shared/database';
@@ -20,15 +25,15 @@ const LOCK_SQL = 'pg_advisory_xact_lock(182, 24321)';
 // the rollback queued behind it.
 jest.setTimeout(40_000);
 
-type Work = (transaction: Prisma.TransactionClient) => Promise<void>;
+type Work = (transaction: PrismaTransactionClient) => Promise<void>;
 type Run = (prisma: PrismaClient, work: Work) => Promise<void>;
 
 const RUNS: readonly (readonly [string, Run])[] = [
-  ['direct $transaction', (prisma, work) => prisma.$transaction(work)],
+  ['direct transaction', (prisma, work) => prisma.transaction(work)],
   [
     'runGuardedTransaction',
     (prisma, work) =>
-      prisma.$transaction((transaction) =>
+      prisma.transaction((transaction) =>
         runGuardedTransaction(transaction, work, {
           expired: () => new Error('transaction handle expired'),
         }),
@@ -95,10 +100,13 @@ async function lockIsFree(): Promise<boolean> {
 
 /** Takes the lock and returns the transaction's backend. */
 async function lockedBackend(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
 ): Promise<number> {
-  const [row] = await transaction.$queryRawUnsafe<{ pid: number }[]>(
+  const [row] = await queryRawRows<{ pid: number }>(
+    transaction,
     `SELECT pg_backend_pid() AS pid FROM (SELECT ${LOCK_SQL}) AS locked`,
+    [],
+    { pid: 'pg/int4@1' },
   );
   if (row === undefined) throw new Error('no backend pid');
   return row.pid;
@@ -106,10 +114,10 @@ async function lockedBackend(
 
 /** Later work on the same pool commits only its own rows. */
 async function expectCleanReuse(prisma: PrismaClient, run: Run) {
-  await prisma.$executeRawUnsafe(`INSERT INTO ${PROBE} VALUES (2)`);
+  await executeRaw(prisma, `INSERT INTO ${PROBE} VALUES (2)`, []);
   expect(await committedRows()).toEqual([2]);
   await run(prisma, async (transaction) => {
-    await transaction.$executeRawUnsafe(`INSERT INTO ${PROBE} VALUES (3)`);
+    await executeRaw(transaction, `INSERT INTO ${PROBE} VALUES (3)`, []);
   });
   expect(await committedRows()).toEqual([2, 3]);
 }
@@ -130,9 +138,7 @@ describe.each(RUNS)('a transaction through %s', (_name, run) => {
       await expect(
         run(holder.prisma, async (transaction) => {
           pid = await lockedBackend(transaction);
-          await transaction.$executeRawUnsafe(
-            `INSERT INTO ${PROBE} VALUES (1)`,
-          );
+          await executeRaw(transaction, `INSERT INTO ${PROBE} VALUES (1)`, []);
           throw new Error('callback failed');
         }),
       ).rejects.toThrow('callback failed');
@@ -154,12 +160,8 @@ describe.each(RUNS)('a transaction through %s', (_name, run) => {
       await expect(
         run(holder.prisma, async (transaction) => {
           pid = await lockedBackend(transaction);
-          await transaction.$executeRawUnsafe(
-            `INSERT INTO ${PROBE} VALUES (1)`,
-          );
-          await transaction.$executeRawUnsafe(
-            `INSERT INTO ${PROBE} VALUES (1)`,
-          );
+          await executeRaw(transaction, `INSERT INTO ${PROBE} VALUES (1)`, []);
+          await executeRaw(transaction, `INSERT INTO ${PROBE} VALUES (1)`, []);
         }),
       ).rejects.toThrow(/unique|duplicate/i);
 
@@ -180,8 +182,10 @@ describe.each(RUNS)('a transaction through %s', (_name, run) => {
       const running = timed(() =>
         run(holder.prisma, async (transaction) => {
           pid = await lockedBackend(transaction);
-          await transaction.$executeRawUnsafe(
+          await executeRaw(
+            transaction,
             `INSERT INTO ${PROBE} SELECT 1 FROM pg_sleep(3) /* real-timer-ok: hold the backend in PgSleep during tenant connection teardown */`,
+            [],
           );
         }),
       );
@@ -211,9 +215,7 @@ describe.each(RUNS)('a transaction through %s', (_name, run) => {
       const { result } = await timed(() =>
         run(holder.prisma, async (transaction) => {
           pid = await lockedBackend(transaction);
-          await transaction.$executeRawUnsafe(
-            `INSERT INTO ${PROBE} VALUES (1)`,
-          );
+          await executeRaw(transaction, `INSERT INTO ${PROBE} VALUES (1)`, []);
           await proxy.setMode('hang');
           throw new Error('callback failed');
         }),
@@ -237,8 +239,10 @@ describe.each(RUNS)('a transaction through %s', (_name, run) => {
       const running = timed(() =>
         run(holder.prisma, async (transaction) => {
           pid = await lockedBackend(transaction);
-          await transaction.$executeRawUnsafe(
+          await executeRaw(
+            transaction,
             `INSERT INTO ${PROBE} SELECT 1 FROM pg_sleep(3) /* real-timer-ok: keep the PostgreSQL backend in PgSleep while cancellation is injected */`,
+            [],
           );
         }),
       );

@@ -20,7 +20,7 @@ export type FindInvitationCredential<Client> = (
 ) => Promise<{
   readonly expiresAt: Date;
   readonly consumedAt: Date | null;
-  readonly organization: { readonly status: string };
+  readonly organization: { readonly status: string } | null;
 } | null>;
 
 export interface EmailCredentialActionabilityPort {

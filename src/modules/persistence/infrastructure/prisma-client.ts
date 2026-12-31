@@ -1,8 +1,5 @@
-import { createHash } from 'node:crypto';
-
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import { PrismaPg } from '@prisma/adapter-pg';
 import type { QueryConfig } from 'pg';
 
 import type {
@@ -16,13 +13,13 @@ import {
   createPostgresPool,
   postgresPoolOptions,
 } from '@/common/postgres/postgres-pool';
-import { PrismaClient } from '@prisma-client/client';
 import type {
   PrismaClientHolder,
   PrismaClientUrls,
   SharedPrismaClients,
 } from './persistence-client';
 import { isLifecycleProperty } from './prisma-raw';
+import { type PrismaClient, createPrismaRuntime } from './prisma-runtime';
 
 /**
  * The shared Prisma clients (ADR-0088, #81).
@@ -100,24 +97,23 @@ export function createPrismaClient(
     ),
     roles,
   );
-  const adapter =
-    options.transactionPoolerEnabled === true
-      ? new PrismaPg(pool, {
-          statementNameGenerator: ({ sql, argTypes }) =>
-            `aihub_${createHash('sha256')
-              .update(sql)
-              .update(JSON.stringify(argTypes))
-              .digest('hex')
-              .slice(0, 32)}`,
-        })
-      : new PrismaPg(pool);
-  const prisma = new PrismaClient({ adapter });
+  const prisma = createPrismaRuntime(pool);
+  let prismaContractChecked = false;
 
   return {
     prisma,
     pool,
-    checkConnection: async (timeoutMs) =>
-      checkPostgresPoolConnection(pool, timeoutMs),
+    checkConnection: async (timeoutMs) => {
+      await checkPostgresPoolConnection(pool, timeoutMs);
+      if (prismaContractChecked) return;
+      await prisma.query(
+        prisma.raw.sql`SELECT 1 AS ready`
+          .returnsRow({ ready: 'pg/int4@1' })
+          .build(),
+        { signal: AbortSignal.timeout(timeoutMs) },
+      );
+      prismaContractChecked = true;
+    },
     currentDatabase: async (timeoutMs) => {
       // pg reads query_timeout at runtime; @types/pg only declares it on
       // PoolConfig, as in checkPostgresPoolConnection.
@@ -132,7 +128,7 @@ export function createPrismaClient(
       return name;
     },
     close: async () => {
-      await prisma.$disconnect();
+      await prisma.close();
       await pool.end();
     },
   };
@@ -147,6 +143,23 @@ export function createOperatorPrismaClient(
     max: 1,
     applicationName,
     timeouts: OPERATOR_POSTGRES_TIMEOUTS,
+  });
+}
+
+/** Exposes a holder's lifecycle method without replacing Prisma's own close. */
+export function prismaClientWithClose(
+  holder: PrismaClientHolder,
+): PrismaClient & { close(): Promise<void> } {
+  return new Proxy({} as PrismaClient & { close(): Promise<void> }, {
+    has(_target, property) {
+      return property === 'close' || property in holder.prisma;
+    },
+    get(_target, property) {
+      if (property === 'close') return async () => await holder.close();
+      const value = holder.prisma[property as keyof PrismaClient];
+      if (typeof value !== 'function') return value;
+      return value.bind(holder.prisma);
+    },
   });
 }
 

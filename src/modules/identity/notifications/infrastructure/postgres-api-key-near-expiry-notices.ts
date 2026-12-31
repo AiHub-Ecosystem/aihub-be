@@ -26,7 +26,7 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
-import type { Prisma } from '@prisma-client/client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
 
 const KIND: NotificationKind = 'api-key.near-expiry';
 
@@ -159,7 +159,7 @@ function requiredDate(row: unknown, field: string): Date {
   return value;
 }
 
-type IdentityTransactionClient = Prisma.TransactionClient;
+type IdentityTransactionClient = PrismaTransactionClient;
 
 /** The email-delivery kind of this catalog's notice; `KIND` is the event's. */
 const NOTICE_EMAIL_KIND = 'api_key_near_expiry_notification' as const;
@@ -192,10 +192,16 @@ export class PostgresApiKeyNearExpiryNotices
     try {
       return await identityTransaction(this.client, async (transaction) => {
         const due = (
-          await identityRows(transaction, DUE_KEYS_SQL, [
-            input.now,
-            input.windowEnd,
-          ])
+          await identityRows(
+            transaction,
+            DUE_KEYS_SQL,
+            [input.now, input.windowEnd],
+            {
+              id: 'pg/text@1',
+              organization_id: 'pg/text@1',
+              expires_at: 'pg/timestamptz-date@1',
+            },
+          )
         ).map((row) => ({
           id: requiredString(row, 'id'),
           organizationId: requiredString(row, 'organization_id'),
@@ -206,22 +212,36 @@ export class PostgresApiKeyNearExpiryNotices
         }
 
         const recipients = (
-          await identityRows(transaction, RECIPIENTS_SQL, [
-            [...new Set(due.map((key) => key.organizationId))],
-          ])
+          await identityRows(
+            transaction,
+            RECIPIENTS_SQL,
+            [[...new Set(due.map((key) => key.organizationId))]],
+            {
+              organization_id: 'pg/text@1',
+              user_account_id: 'pg/text@1',
+            },
+          )
         ).map((row) => ({
           organizationId: requiredString(row, 'organization_id'),
           userAccountId: requiredString(row, 'user_account_id'),
         }));
         const recorded = (
-          await identityRows(transaction, RECORD_EVENTS_SQL, [
-            due.map(() => input.newEventId(input.now)),
-            due.map((key) => key.organizationId),
-            due.map((key) => key.id),
-            due.map((key) => key.expiresAt),
-            KIND,
-            input.now,
-          ])
+          await identityRows(
+            transaction,
+            RECORD_EVENTS_SQL,
+            [
+              due.map(() => input.newEventId(input.now)),
+              due.map((key) => key.organizationId),
+              due.map((key) => key.id),
+              due.map((key) => key.expiresAt),
+              KIND,
+              input.now,
+            ],
+            {
+              organization_id: 'pg/text@1',
+              api_key_id: 'pg/text@1',
+            },
+          )
         ).map((row) => ({
           organizationId: requiredString(row, 'organization_id'),
           apiKeyId: requiredString(row, 'api_key_id'),
@@ -284,11 +304,16 @@ export class PostgresApiKeyNearExpiryNotices
     if (recipient === undefined) return undefined;
 
     const apiKeys = (
-      await identityRows(this.client, STILL_ACTIVE_KEYS_SQL, [
-        payload.organizationId,
-        [...payload.apiKeyIds],
-        now,
-      ])
+      await identityRows(
+        this.client,
+        STILL_ACTIVE_KEYS_SQL,
+        [payload.organizationId, [...payload.apiKeyIds], now],
+        {
+          id: 'pg/text@1',
+          name: 'pg/text@1',
+          expires_at: 'pg/timestamptz-date@1',
+        },
+      )
     ).map((row) => ({
       id: requiredString(row, 'id'),
       name: requiredString(row, 'name'),
@@ -308,10 +333,12 @@ export class PostgresApiKeyNearExpiryNotices
     payload: ApiKeyNearExpiryNotificationPayload,
   ): Promise<Record<string, unknown> | undefined> {
     return (
-      await identityRows(this.client, RECIPIENT_SQL, [
-        payload.organizationId,
-        payload.userAccountId,
-      ])
+      await identityRows(
+        this.client,
+        RECIPIENT_SQL,
+        [payload.organizationId, payload.userAccountId],
+        { name: 'pg/text@1', email: 'pg/text@1' },
+      )
     )[0];
   }
 
@@ -333,12 +360,15 @@ export class PostgresApiKeyNearExpiryNotices
   ): Promise<{ readonly inactive: boolean; readonly remaining: number }> {
     return identityTransaction(this.client, async (transaction) => {
       const row = (
-        await identityRows(transaction, WITHDRAW_EVENTS_SQL, [
-          KIND,
-          payload.organizationId,
-          [...payload.apiKeyIds],
-          now,
-        ])
+        await identityRows(
+          transaction,
+          WITHDRAW_EVENTS_SQL,
+          [KIND, payload.organizationId, [...payload.apiKeyIds], now],
+          {
+            inactive: 'pg/bool@1',
+            remaining: 'pg/int4@1',
+          },
+        )
       )[0];
       const outcome = {
         inactive: isRecord(row) && row['inactive'] === true,

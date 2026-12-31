@@ -12,22 +12,27 @@ in `prisma.config.ts`. `bun run migrate` still applies them through the existing
 runner and `schema_migrations` table; each directory name maps to the existing
 `<name>.sql` history key. This keeps Production and Sandbox history intact and
 needs no baseline. Do not use `prisma migrate deploy`: it would use a separate
-`_prisma_migrations` history. The Prisma CLI remains outside the runtime image
-and migration container. `@prisma/client` lists the CLI as an optional peer;
-the CLI is a devDependency, so the production reinstall in the `Dockerfile` leaves
-it out, and the `Image boot` job fails if `node_modules/prisma` is in the image.
+`_prisma_migrations` history. The Prisma CLI remains outside the application
+runtime and SQL migration runner images. CI builds a separate one-shot signer
+image from the same commit, scans and signs its digest, and CD verifies that
+digest before passing it to the host. The signer uses the existing owner-role
+Vault bundle after each tier's SQL migrations, signs with `db sign
+--no-advance-ref`, then grants signature metadata reads to that tier's runtime
+roles. A signing or grant failure blocks application cutover. The application
+`Image boot` gate still fails if the CLI reaches its image.
 
 ## UTC application sessions (#2324)
 
 The shared PostgreSQL pool requests `TimeZone=UTC` in the effective startup
 options and verifies the session before lending each new or replacement
-connection. Conflicting URL timezone options cannot override this fixed policy;
-unrelated supported options remain in place, including driver-inherited
-`PGOPTIONS` when explicit startup options are absent or empty. The stock Prisma
-adapter is unchanged. This applies to runtime, control-plane write/read, email daily-budget,
-and updated Operator clients. Do not change a managed session's timezone in
-business code. There is no new timezone environment variable or schema migration,
-and no database-wide or role-wide default change is required.
+connection. Prisma 8 receives that existing `pg.Pool` directly, so runtime,
+control-plane write/read, email daily-budget and Operator clients keep one
+connection budget per database URL. Conflicting URL timezone options cannot
+override this fixed policy; unrelated supported options remain in place,
+including driver-inherited `PGOPTIONS` when explicit startup options are absent
+or empty. Do not change a managed session's timezone in business code. There is
+no new timezone environment variable or schema migration, and no database-wide
+or role-wide default change is required.
 
 Verification shares the connection attempt's existing deadline: a checkout
 waits at most 250 ms for a slot, the first attempt gets 3 seconds after acquiring
@@ -320,7 +325,7 @@ run it themselves, so a fresh clone and CI never compile against a missing or
 stale client. To run it by hand:
 
 ```bash
-bun run generate:prisma-client
+bun run generate:prisma-contract
 ```
 
 Only infrastructure code may import it, under the `@prisma-client/*` alias.

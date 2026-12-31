@@ -1,6 +1,12 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { BillingIdentityReader } from '@/modules/metering/public/billing-statement';
+import {
+  type PrismaClient,
+  type RawRowCodecs,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import { planRestoreApply, restoreStepLabel } from './restore-apply-plan';
 import {
   RestoreConflictError,
@@ -28,8 +34,8 @@ import {
   unavailableLines,
 } from './restore-evidence-unknowns';
 import { compareBillingAgainstBaseline } from './restore-guard';
+import { nullableRawValue, rawValue } from './restore-postgres-codecs';
 import {
-  type RestoreQueryClient,
   monthStartOf,
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
@@ -62,11 +68,7 @@ export interface RestoreSandboxBudget {
 }
 
 export interface RestoreEvidenceCliStoreInput {
-  readonly database: RestoreQueryClient & {
-    $transaction<T>(
-      work: (transaction: RestoreQueryClient) => Promise<T>,
-    ): Promise<T>;
-  };
+  readonly database: PrismaClient;
   readonly redis: RestoreRedisClient;
   readonly redisDatabase: number | undefined;
   readonly sandbox: RestoreSandboxBudget;
@@ -75,6 +77,38 @@ export interface RestoreEvidenceCliStoreInput {
   /** True when the baseline reads a scratch restore of a dump. */
   readonly dumpSourced?: boolean;
 }
+
+const DATABASE_NAME_CODECS: RawRowCodecs = {
+  database: rawValue('text'),
+};
+const SANDBOX_RESERVATION_CODECS: RawRowCodecs = {
+  request_id: rawValue('text'),
+  organization_id: rawValue('text'),
+  month_start: rawValue('text'),
+  api_key_id: nullableRawValue('text'),
+  pool: rawValue('text'),
+  status: rawValue('text'),
+};
+const ALLOWANCE_DEFAULT_CODECS: RawRowCodecs = {
+  month_start: rawValue('text'),
+  allowance: rawValue('integer'),
+};
+const ALLOWANCE_OVERRIDE_CODECS: RawRowCodecs = {
+  organization_id: rawValue('text'),
+  month_start: rawValue('text'),
+  allowance: rawValue('integer'),
+};
+const IDEMPOTENCY_CODECS: RawRowCodecs = {
+  operation: rawValue('text'),
+  organization_id: rawValue('text'),
+  actor_scope: rawValue('text'),
+  key_sha256: rawValue('text'),
+  state: rawValue('text'),
+  expires_at: rawValue('timestamp with time zone'),
+  response_status: nullableRawValue('integer'),
+};
+const REQUEST_ID_CODECS: RawRowCodecs = { request_id: rawValue('text') };
+const ATTEMPT_ID_CODECS: RawRowCodecs = { attempt_id: rawValue('uuid') };
 
 interface EvidenceTables {
   readonly sandboxReservations: ReadonlyMap<
@@ -102,8 +136,11 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
   }
 
   async databaseName(): Promise<string> {
-    const rows = await this.input.database.$queryRawUnsafe<readonly unknown[]>(
+    const rows = await queryRawRows(
+      this.input.database,
       'SELECT current_database() AS database',
+      [],
+      DATABASE_NAME_CODECS,
     );
     const row = rows[0];
     if (!isRecord(row) || typeof row['database'] !== 'string') {
@@ -148,12 +185,14 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     const windowTo = new Date(baseline.window.to);
     const monthStart = monthStartOf(windowFrom);
 
-    const sandboxRows = await client.$queryRawUnsafe<readonly unknown[]>(
+    const sandboxRows = await queryRawRows(
+      client,
       `SELECT request_id, organization_id, month_start::text AS month_start,
               api_key_id, pool, status
        FROM sandbox_dispatch_reservations
        WHERE month_start >= $1::date`,
-      monthStart,
+      [monthStart],
+      SANDBOX_RESERVATION_CODECS,
     );
     const sandboxReservations = new Map<
       string,
@@ -184,32 +223,42 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
         status: value['status'],
       });
     }
-    const defaults = await client.$queryRawUnsafe<readonly unknown[]>(
+    const defaults = await queryRawRows(
+      client,
       'SELECT month_start::text AS month_start, allowance FROM sandbox_allowance_defaults',
+      [],
+      ALLOWANCE_DEFAULT_CODECS,
     );
-    const overrides = await client.$queryRawUnsafe<readonly unknown[]>(
+    const overrides = await queryRawRows(
+      client,
       'SELECT organization_id, month_start::text AS month_start, allowance FROM sandbox_allowance_overrides',
+      [],
+      ALLOWANCE_OVERRIDE_CODECS,
     );
-    const idempotencyRows = await client.$queryRawUnsafe<readonly unknown[]>(
+    const idempotencyRows = await queryRawRows(
+      client,
       `SELECT operation, COALESCE(organization_id, '') AS organization_id,
               actor_scope,
               encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex') AS key_sha256,
               state, expires_at, response_status
        FROM idempotency_records
        WHERE created_at >= $1 OR expires_at >= $1`,
-      windowFrom,
+      [windowFrom],
+      IDEMPOTENCY_CODECS,
     );
-    const requestRows = await client.$queryRawUnsafe<readonly unknown[]>(
+    const requestRows = await queryRawRows(
+      client,
       `SELECT request_id FROM usage_records
        WHERE created_at >= $1 AND created_at <= $2`,
-      windowFrom,
-      windowTo,
+      [windowFrom, windowTo],
+      REQUEST_ID_CODECS,
     );
-    const dispatchRows = await client.$queryRawUnsafe<readonly unknown[]>(
+    const dispatchRows = await queryRawRows(
+      client,
       `SELECT attempt_id::text AS attempt_id FROM dispatch_attempts
        WHERE created_at >= $1 AND created_at <= $2`,
-      windowFrom,
-      windowTo,
+      [windowFrom, windowTo],
+      ATTEMPT_ID_CODECS,
     );
 
     const idempotency = new Map<

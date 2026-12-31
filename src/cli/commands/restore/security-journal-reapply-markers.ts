@@ -1,8 +1,10 @@
 import { internalError } from '@/common/errors/app-error';
 import {
+  type PrismaTransactionClient,
   markSecurityJournalEntry,
   organizationTransaction,
 } from '@/modules/persistence/persistence.module';
+
 import type {
   SecurityJournalPayloadRecord,
   SecurityJournalReapplyClient,
@@ -14,10 +16,8 @@ const ROLLBACK_HELD_PROBE = internalError(
 const HELD_PROBE_BATCH_SIZE = 100;
 
 export interface HeldProbeClient {
-  $transaction<T>(
-    operation: (transaction: {
-      $executeRawUnsafe(sql: string, ...values: unknown[]): Promise<unknown>;
-    }) => Promise<T>,
+  transaction<T>(
+    operation: (transaction: PrismaTransactionClient) => Promise<T>,
   ): Promise<T>;
 }
 
@@ -32,7 +32,7 @@ export async function markRecord(
       async (transaction) =>
         await markSecurityJournalEntry(transaction, record),
     );
-  return await client.$transaction(
+  return await client.transaction(
     async (transaction) => await markSecurityJournalEntry(transaction, record),
   );
 }
@@ -49,7 +49,7 @@ export async function findHeldSecurityJournalEntries(
   ) {
     const batch = records.slice(offset, offset + HELD_PROBE_BATCH_SIZE);
     try {
-      await client.$transaction(async (transaction) => {
+      await client.transaction(async (transaction) => {
         for (const record of batch) {
           if (!(await markSecurityJournalEntry(transaction, record)))
             held.add(record.id);

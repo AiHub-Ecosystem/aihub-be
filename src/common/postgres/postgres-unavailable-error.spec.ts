@@ -18,6 +18,7 @@ describe('isPostgresUnavailable', () => {
     ['an unreachable database', { kind: 'DatabaseNotReachable' }],
     ['a closed connection', { kind: 'ConnectionClosed' }],
     ['a socket timeout', { kind: 'SocketTimeout' }],
+    ['a Prisma 8 SQL connection error', { kind: 'sql_connection' }],
     ['a Prisma pool timeout', { code: 'P2024' }],
     ['a server shutdown', { code: '57P01' }],
     ['a connection-exception SQLSTATE', { code: '08006' }],

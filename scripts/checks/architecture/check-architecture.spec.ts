@@ -945,11 +945,12 @@ describe('cross-module table access', () => {
     );
     const delegates = new Map<string, string>();
     for (const [, name, body] of schema.matchAll(
-      /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm,
+      /^[ \t]*model\s+(\w+)\s*\{([\s\S]*?)^[ \t]*\}/gm,
     )) {
       const table = body?.match(/@@map\("([a-z_][a-z0-9_]*)"\)/)?.[1];
       if (name !== undefined && table !== undefined) {
         delegates.set(`${name.charAt(0).toLowerCase()}${name.slice(1)}`, table);
+        delegates.set(name, table);
       }
     }
     return delegates;
@@ -996,6 +997,14 @@ describe('cross-module table access', () => {
       for (const [, delegate] of source.matchAll(
         /\.(\w+)\.(?:find\w+|create\w*|update\w*|upsert|delete\w*|count|aggregate|groupBy)\s*[<(]/g,
       )) {
+        const table =
+          delegate === undefined ? undefined : delegates.get(delegate);
+        if (table !== undefined) {
+          record(table, module);
+        }
+      }
+
+      for (const [, delegate] of source.matchAll(/\.orm\.public\.(\w+)\b/g)) {
         const table =
           delegate === undefined ? undefined : delegates.get(delegate);
         if (table !== undefined) {
@@ -2125,8 +2134,8 @@ describe('request-serving persistence opens transactions through the Organizatio
     const result = checkRepository(
       [
         'export class FixtureRepository {',
-        '  async run(client: { $transaction: (cb: () => Promise<void>) => Promise<void> }) {',
-        '    await client.$transaction(async () => {});',
+        '  async run(client: { transaction: (cb: () => Promise<void>) => Promise<void> }) {',
+        '    await client.transaction(async () => {});',
         '  }',
         '}',
       ].join('\n'),
@@ -2137,7 +2146,7 @@ describe('request-serving persistence opens transactions through the Organizatio
 
   it('rejects a direct transaction in a module outside Identity', () => {
     const result = checkRepository(
-      'export const run = (client: { $transaction: (cb: () => void) => void }) => client.$transaction(() => {});',
+      'export const run = (client: { transaction: (cb: () => void) => void }) => client.transaction(() => {});',
       'src/modules/speaking/grading-jobs/infrastructure/postgres-fixture.repository.ts',
     );
     expect(result.status).not.toBe(0);
@@ -2146,7 +2155,7 @@ describe('request-serving persistence opens transactions through the Organizatio
 
   it('keeps a named cross-Organization repository off the seam', () => {
     const result = checkRepository(
-      'export const run = (client: { $transaction: (cb: () => void) => void }) => client.$transaction(() => {});',
+      'export const run = (client: { transaction: (cb: () => void) => void }) => client.transaction(() => {});',
       'src/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-retention.repository.ts',
     );
     expect(result.output).not.toContain('use organizationTransaction');

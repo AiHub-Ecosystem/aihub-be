@@ -87,7 +87,9 @@ async function main() {
 
   const target = args[0] ?? 'dist/main.js';
   const connectionTarget =
-    target === 'scripts/cli/migrate.mjs' || target === 'scripts/cli/cli.mjs'
+    target === 'scripts/cli/migrate.mjs' ||
+    target === 'scripts/cli/cli.mjs' ||
+    target === 'scripts/runtime/prisma-signer/sign-database-contract.mjs'
       ? 'operator'
       : 'runtime';
 

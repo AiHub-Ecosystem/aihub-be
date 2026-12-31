@@ -23,6 +23,7 @@ import {
 import {
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
+  queryRawRows,
 } from '@/modules/persistence/persistence.module';
 import { testDatabaseUrl } from '../shared/database';
 
@@ -35,8 +36,13 @@ class UtcBusinessController {
   ) {}
 
   @Get('business')
-  business(): Promise<unknown> {
-    return this.holder.prisma.$queryRaw`SELECT 741 AS business`;
+  async business(): Promise<readonly { business: number }[]> {
+    return await queryRawRows<{ business: number }>(
+      this.holder.prisma,
+      'SELECT 741 AS business',
+      [],
+      { business: 'pg/int4@1' },
+    );
   }
 }
 
@@ -205,16 +211,25 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
           expect(
             (await app.inject({ method: 'GET', url: '/ready' })).statusCode,
           ).toBe(200);
-          const recovered = await runBillingStatementCommand({
-            databaseUrl: url,
-            month: '2026-11',
-            repository: new PostgresBillingStatementRepository(
-              operator.prisma,
-              listInternalApiKeyIds,
-            ),
-            emit: () => undefined,
-          });
-          expect(recovered.month.label).toBe('2026-11');
+          const recoveryOperator = createOperatorPrismaClient(
+            'runtime',
+            url,
+            'aihub_utc_failure_recovery_operator',
+          );
+          try {
+            const recovered = await runBillingStatementCommand({
+              databaseUrl: url,
+              month: '2026-11',
+              repository: new PostgresBillingStatementRepository(
+                recoveryOperator.prisma,
+                listInternalApiKeyIds,
+              ),
+              emit: () => undefined,
+            });
+            expect(recovered.month.label).toBe('2026-11');
+          } finally {
+            await recoveryOperator.close();
+          }
         } finally {
           failing = false;
           late.forEach((complete) => complete());

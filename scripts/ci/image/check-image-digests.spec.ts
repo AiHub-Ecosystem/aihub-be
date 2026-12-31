@@ -84,6 +84,23 @@ describe('image digest pinning (#2384)', () => {
     ]);
   });
 
+  it('checks nested compose variable defaults down to the effective image', () => {
+    expect(
+      findImagePinViolations([
+        {
+          path: 'docker-compose.production.yml',
+          text: [
+            `    image: \${AIHUB_SIGNER_IMAGE:-\${AIHUB_IMAGE:-ghcr.io/example/signer:1.0@${DIGEST}}}`,
+            '    image: ${AIHUB_SIGNER_IMAGE:-${AIHUB_IMAGE:-aihub-be:local}}',
+            '    image: ${AIHUB_SIGNER_IMAGE:-${AIHUB_IMAGE:-ghcr.io/example/signer:1.0}}',
+          ].join('\n'),
+        },
+      ]),
+    ).toEqual([
+      "docker-compose.production.yml:3: image 'ghcr.io/example/signer:1.0' is tag-only; pin it as ghcr.io/example/signer:1.0@sha256:<digest>",
+    ]);
+  });
+
   it('rejects a tag-only image on a continuation line of a docker run', () => {
     const violations = findImagePinViolations([
       {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import {
   WRITING_CHART_ORG_HOURLY_LIMIT,
@@ -25,7 +26,6 @@ import {
   isWritingChartEnvironment,
   writingChartGenerationKey,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import type { PrismaClient } from '@prisma-client/client';
 import {
   advisoryKey,
   mapAsset,
@@ -60,27 +60,28 @@ export class PostgresWritingChartUploadRepository
       async (client) => {
         await lockWritingChart(client, advisoryKey(intent, 'intents'));
         const since = new Date(intent.createdAt.getTime() - rateWindowMs);
-        const count = await client.writingChartUpload.count({
-          where: {
-            organizationId: intent.organizationId,
-            createdAt: { gt: since },
-          },
-        });
+        const count = await client.orm.public.WritingChartUpload.where(
+          (f, { fns }) =>
+            fns.and(
+              f.organizationId.eq(intent.organizationId),
+              f.createdAt.gt(since),
+            ),
+        )
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count);
         if (count >= WRITING_CHART_ORG_HOURLY_LIMIT) return false;
-        await client.writingChartUpload.create({
-          data: {
-            id: intent.assetId,
-            organizationId: intent.organizationId,
-            endUserId: intent.endUserId,
-            environment: intent.environment,
-            stagingKey: intent.stagingKey,
-            publishedKey: intent.publishedKey,
-            contentType: intent.contentType,
-            byteSize: intent.byteSize,
-            status: 'open',
-            createdAt: intent.createdAt,
-            expiresAt: intent.expiresAt,
-          },
+        await client.orm.public.WritingChartUpload.create({
+          id: intent.assetId,
+          organizationId: intent.organizationId,
+          endUserId: intent.endUserId,
+          environment: intent.environment,
+          stagingKey: intent.stagingKey,
+          publishedKey: intent.publishedKey,
+          contentType: intent.contentType,
+          byteSize: intent.byteSize,
+          status: 'open',
+          createdAt: intent.createdAt,
+          expiresAt: intent.expiresAt,
         });
         return true;
       },
@@ -94,9 +95,9 @@ export class PostgresWritingChartUploadRepository
       this.client,
       owner.organizationId,
       async (client) => {
-        const row = await client.writingChartUpload.findFirst({
-          where: ownerWhere(owner),
-        });
+        const row = await client.orm.public.WritingChartUpload.where(
+          ownerWhere(owner),
+        ).first();
         if (row === null) return { kind: 'missing' } as const;
         if (await isRevoked(client, row.id))
           return { kind: 'missing' } as const;
@@ -116,14 +117,16 @@ export class PostgresWritingChartUploadRepository
       this.client,
       owner.organizationId,
       async (client) =>
-        client.writingChartUpload.updateMany({
-          where: {
-            ...ownerWhere(owner),
-            status: 'open',
-            expiresAt: { gt: now },
-          },
-          data: { status: 'rejected' },
-        }),
+        client.orm.public.WritingChartUpload.where((f, { fns }) =>
+          fns.and(
+            f.id.eq(owner.assetId),
+            f.organizationId.eq(owner.organizationId),
+            f.endUserId.eq(owner.endUserId),
+            f.environment.eq(owner.environment),
+            f.status.eq('open'),
+            f.expiresAt.gt(now),
+          ),
+        ).updateAndCount({ status: 'rejected' }),
     );
   }
 
@@ -151,9 +154,9 @@ export class PostgresWritingChartUploadRepository
           client,
           advisoryKey(input.owner, 'publications'),
         );
-        const row = await client.writingChartUpload.findFirst({
-          where: ownerWhere(input.owner),
-        });
+        const row = await client.orm.public.WritingChartUpload.where(
+          ownerWhere(input.owner),
+        ).first();
         if (row === null || (await isRevoked(client, row.id))) return 'missing';
         if (row.status === 'published') return 'published';
         if (
@@ -180,28 +183,30 @@ export class PostgresWritingChartUploadRepository
             (input.rateWindowMs ?? WRITING_CHART_RATE_WINDOW_MS),
         );
         const [published, publishing] = await Promise.all([
-          client.writingChartUpload.count({
-            where: {
-              organizationId: input.owner.organizationId,
-              status: 'published',
-              publishedAt: { gt: since },
-            },
-          }),
+          client.orm.public.WritingChartUpload.where((f, { fns }) =>
+            fns.and(
+              f.organizationId.eq(input.owner.organizationId),
+              f.status.eq('published'),
+              f.publishedAt.gt(since),
+            ),
+          )
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
           // A reservation past its lease belongs to a publisher that crashed or
           // gave up; it no longer holds a slot (#915). Rows the release before
           // 0055 reserved have no start time and still count.
-          client.writingChartUpload.count({
-            where: {
-              organizationId: input.owner.organizationId,
-              status: 'publishing',
-              OR: [
-                { publicationStartedAt: null },
-                {
-                  publicationStartedAt: { gt: publicationLeaseCutoff },
-                },
-              ],
-            },
-          }),
+          client.orm.public.WritingChartUpload.where((f, { fns }) =>
+            fns.and(
+              f.organizationId.eq(input.owner.organizationId),
+              f.status.eq('publishing'),
+              fns.or(
+                f.publicationStartedAt.eq(null),
+                f.publicationStartedAt.gt(publicationLeaseCutoff),
+              ),
+            ),
+          )
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
         ]);
         if (published + publishing >= WRITING_CHART_ORG_HOURLY_LIMIT) {
           return 'limited';
@@ -210,23 +215,26 @@ export class PostgresWritingChartUploadRepository
           input.owner.assetId,
           `${input.now.getTime().toString(36)}-${randomUUID()}`,
         );
-        const reservation = await client.writingChartUpload.updateMany({
-          where: {
-            ...ownerWhere(input.owner),
-            status: row.status,
-            ...(row.status === 'publishing'
-              ? { publicationStartedAt: { lte: publicationLeaseCutoff } }
-              : {}),
-          },
-          data: {
-            status: 'publishing',
-            publicationStartedAt: input.now,
-            // The attempt writes only this key; the public key is a copy made
-            // after the publication commits (#1206).
-            generationKey,
-          },
+        const reservation = await client.orm.public.WritingChartUpload.where(
+          (f, { fns }) =>
+            fns.and(
+              f.id.eq(input.owner.assetId),
+              f.organizationId.eq(input.owner.organizationId),
+              f.endUserId.eq(input.owner.endUserId),
+              f.environment.eq(input.owner.environment),
+              f.status.eq(row.status),
+              ...(row.status === 'publishing'
+                ? [f.publicationStartedAt.lte(publicationLeaseCutoff)]
+                : []),
+            ),
+        ).updateAndCount({
+          status: 'publishing',
+          publicationStartedAt: input.now,
+          // The attempt writes only this key; the public key is a copy made
+          // after the publication commits (#1206).
+          generationKey,
         });
-        return reservation.count === 1
+        return reservation === 1
           ? {
               kind: 'started',
               reservationId: generationKey,
@@ -260,23 +268,26 @@ export class PostgresWritingChartUploadRepository
           advisoryKey(input.owner, 'publications'),
         );
         if (await isRevoked(client, input.owner.assetId)) {
-          await client.writingChartUpload.updateMany({
-            where: {
-              ...ownerWhere(input.owner),
-              status: { in: ['publishing', 'rejected'] },
-              publicationStartedAt: input.publicationStartedAt,
-            },
-            data: {
-              status: 'rejected',
-              publicationStartedAt: null,
-            },
+          await client.orm.public.WritingChartUpload.where((f, { fns }) =>
+            fns.and(
+              f.id.eq(input.owner.assetId),
+              f.organizationId.eq(input.owner.organizationId),
+              f.endUserId.eq(input.owner.endUserId),
+              f.environment.eq(input.owner.environment),
+              f.status.in(['publishing', 'rejected']),
+              f.publicationStartedAt.eq(input.publicationStartedAt),
+            ),
+          ).updateAndCount({
+            status: 'rejected',
+            publicationStartedAt: null,
           });
           return 'revoked';
         }
-        const before = await client.writingChartUpload.findFirst({
-          where: ownerWhere(input.owner),
-          select: { publicationUnresolvedAttemptAt: true },
-        });
+        const before = await client.orm.public.WritingChartUpload.where(
+          ownerWhere(input.owner),
+        )
+          .select('publicationUnresolvedAttemptAt')
+          .first();
         // A committed publication settles this attempt's write, and only this
         // one: a marker an earlier attempt left is kept until that write is
         // fenced or confirmed (#1206).
@@ -285,32 +296,30 @@ export class PostgresWritingChartUploadRepository
           before?.publicationUnresolvedAttemptAt !== undefined &&
           before.publicationUnresolvedAttemptAt.getTime() !==
             input.publicationStartedAt.getTime();
-        const marked = await client.writingChartUpload.updateMany({
-          where: {
-            ...ownerWhere(input.owner),
-            status: 'publishing',
-            publicationStartedAt: input.publicationStartedAt,
-          },
-          data: {
-            publicationStartedAt: null,
-            ...(unresolvedIsOlder
-              ? {}
-              : {
-                  publicationUnresolvedAt: null,
-                  publicationUnresolvedAttemptAt: null,
-                }),
-            status: 'published',
-            publishedAt: input.now,
-            retentionExpiresAt: new Date(
-              input.now.getTime() + WRITING_CHART_RETENTION_MS,
-            ),
-            imageUrl: input.imageUrl,
-          },
+        const marked = await client.orm.public.WritingChartUpload.where({
+          ...ownerWhere(input.owner),
+          status: 'publishing',
+          publicationStartedAt: input.publicationStartedAt,
+        }).updateAndCount({
+          publicationStartedAt: null,
+          ...(unresolvedIsOlder
+            ? {}
+            : {
+                publicationUnresolvedAt: null,
+                publicationUnresolvedAttemptAt: null,
+              }),
+          status: 'published',
+          publishedAt: input.now,
+          retentionExpiresAt: new Date(
+            input.now.getTime() + WRITING_CHART_RETENTION_MS,
+          ),
+          imageUrl: input.imageUrl,
         });
-        if (marked.count !== 1) return undefined;
-        const published = await client.writingChartUpload.findFirst({
-          where: { ...ownerWhere(input.owner), status: 'published' },
-        });
+        if (marked !== 1) return undefined;
+        const published = await client.orm.public.WritingChartUpload.where({
+          ...ownerWhere(input.owner),
+          status: 'published',
+        }).first();
         if (published === null) return undefined;
         if (published.generationKey !== null && input.promote !== undefined) {
           // Still under the publication lock and past the revocation check,
@@ -338,42 +347,36 @@ export class PostgresWritingChartUploadRepository
         await lockWritingChart(client, advisoryKey(owner, 'publications'));
         const revoked = await isRevoked(client, owner.assetId);
         const status = revoked ? 'rejected' : 'open';
-        await client.writingChartUpload.updateMany({
-          where: {
-            ...ownerWhere(owner),
-            status: 'publishing',
-            publicationStartedAt,
-          },
-          data: {
-            status,
-            publicationStartedAt: null,
-            // A write whose outcome is unknown keeps a durable marker: the
-            // release must not let a revoke read it as settled (#1206).
-            ...(unresolved
-              ? {
-                  publicationUnresolvedAt: new Date(),
-                  // Which attempt it was, so a later success of another
-                  // attempt does not clear it.
-                  publicationUnresolvedAttemptAt: publicationStartedAt,
-                }
-              : {}),
-          },
+        await client.orm.public.WritingChartUpload.where({
+          ...ownerWhere(owner),
+          status: 'publishing',
+          publicationStartedAt,
+        }).updateAndCount({
+          status,
+          publicationStartedAt: null,
+          // A write whose outcome is unknown keeps a durable marker: the
+          // release must not let a revoke read it as settled (#1206).
+          ...(unresolved
+            ? {
+                publicationUnresolvedAt: new Date(),
+                // Which attempt it was, so a later success of another
+                // attempt does not clear it.
+                publicationUnresolvedAttemptAt: publicationStartedAt,
+              }
+            : {}),
         });
         if (unresolved && revoked) {
           // A revoke may have moved this attempt's row to `rejected` while its
           // write was still in flight; the update above then matches nothing,
           // but the unknown write still needs its marker. The row is not
           // reopened.
-          await client.writingChartUpload.updateMany({
-            where: {
-              ...ownerWhere(owner),
-              status: 'rejected',
-              publicationStartedAt,
-            },
-            data: {
-              publicationUnresolvedAt: new Date(),
-              publicationUnresolvedAttemptAt: publicationStartedAt,
-            },
+          await client.orm.public.WritingChartUpload.where({
+            ...ownerWhere(owner),
+            status: 'rejected',
+            publicationStartedAt,
+          }).updateAndCount({
+            publicationUnresolvedAt: new Date(),
+            publicationUnresolvedAttemptAt: publicationStartedAt,
           });
         }
       },
@@ -387,36 +390,32 @@ export class PostgresWritingChartUploadRepository
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly WritingChartCleanupCandidate[]> {
     const rows = await writingChartRun(async () =>
-      this.client.writingChartUpload.findMany({
-        where: {
-          AND: [
-            {
-              OR: [
-                {
-                  status: { in: ['open', 'rejected', 'publishing'] },
-                  expiresAt: { lte: input.orphanBefore },
-                },
-                { status: 'published', retentionExpiresAt: { lte: input.now } },
-              ],
-            },
-            ...(input.after === undefined
-              ? []
-              : [
-                  {
-                    OR: [
-                      { createdAt: { gt: input.after.createdAt } },
-                      {
-                        createdAt: input.after.createdAt,
-                        id: { gt: input.after.assetId },
-                      },
-                    ],
-                  },
-                ]),
-          ],
-        },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        take: input.limit,
-      }),
+      this.client.orm.public.WritingChartUpload.where((f, { fns }) => {
+        const eligible = fns.or(
+          fns.and(
+            f.status.in(['open', 'rejected', 'publishing']),
+            f.expiresAt.lte(input.orphanBefore),
+          ),
+          fns.and(
+            f.status.eq('published'),
+            f.retentionExpiresAt.lte(input.now),
+          ),
+        );
+        if (input.after === undefined) return eligible;
+        return fns.and(
+          eligible,
+          fns.or(
+            f.createdAt.gt(input.after.createdAt),
+            fns.and(
+              f.createdAt.eq(input.after.createdAt),
+              f.id.gt(input.after.assetId),
+            ),
+          ),
+        );
+      })
+        .orderBy([(f) => f.createdAt.asc(), (f) => f.id.asc()])
+        .limit(input.limit)
+        .all(),
     );
     return rows.map((row) => {
       if (!isWritingChartEnvironment(row.environment))
@@ -444,20 +443,19 @@ export class PostgresWritingChartUploadRepository
   async removeCleanupCandidate(
     candidate: WritingChartCleanupCandidate,
   ): Promise<boolean> {
-    const result = await writingChartRun(async () =>
-      this.client.writingChartUpload.deleteMany({
-        where: {
-          id: candidate.assetId,
-          organizationId: candidate.organizationId,
-          environment: candidate.environment,
-          status:
-            candidate.kind === 'asset'
-              ? 'published'
-              : { in: ['open', 'rejected', 'publishing'] },
-        },
-      }),
+    const deleted = await writingChartRun(async () =>
+      this.client.orm.public.WritingChartUpload.where((f, { fns }) =>
+        fns.and(
+          f.id.eq(candidate.assetId),
+          f.organizationId.eq(candidate.organizationId),
+          f.environment.eq(candidate.environment),
+          candidate.kind === 'asset'
+            ? f.status.eq('published')
+            : f.status.in(['open', 'rejected', 'publishing']),
+        ),
+      ).deleteAndCount(),
     );
-    return result.count === 1;
+    return deleted === 1;
   }
 
   async erasureCandidates(
@@ -468,14 +466,15 @@ export class PostgresWritingChartUploadRepository
       this.client,
       subject.organizationId,
       async (client) =>
-        client.writingChartUpload.findMany({
-          where: {
-            organizationId: subject.organizationId,
-            endUserId: subject.endUserId,
-          },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          take: limit,
-        }),
+        client.orm.public.WritingChartUpload.where((f, { fns }) =>
+          fns.and(
+            f.organizationId.eq(subject.organizationId),
+            f.endUserId.eq(subject.endUserId),
+          ),
+        )
+          .orderBy([(f) => f.createdAt.asc(), (f) => f.id.asc()])
+          .limit(limit)
+          .all(),
     );
     return rows.map(mapErasureCandidate);
   }
@@ -485,12 +484,12 @@ export class PostgresWritingChartUploadRepository
       this.client,
       subject.organizationId,
       async (client) =>
-        client.writingChartUpload.count({
-          where: {
-            organizationId: subject.organizationId,
-            endUserId: subject.endUserId,
-          },
-        }),
+        client.orm.public.WritingChartUpload.where({
+          organizationId: subject.organizationId,
+          endUserId: subject.endUserId,
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
     );
   }
 
@@ -511,7 +510,8 @@ export class PostgresWritingChartUploadRepository
           organizationId: candidate.organizationId,
           endUserId: candidate.endUserId,
         };
-        const row = await client.writingChartUpload.findFirst({ where });
+        const row =
+          await client.orm.public.WritingChartUpload.where(where).first();
         if (row === null) return 'absent';
         const current = mapErasureCandidate(row);
         if (
@@ -519,8 +519,11 @@ export class PostgresWritingChartUploadRepository
           isWritingChartErasurePending(current, now)
         )
           return 'pending';
-        await client.writingChartUpload.deleteMany({ where });
-        return 'deleted';
+        const deleted =
+          await client.orm.public.WritingChartUpload.where(
+            where,
+          ).deleteAndCount();
+        return deleted === 1 ? 'deleted' : 'absent';
       },
     );
   }

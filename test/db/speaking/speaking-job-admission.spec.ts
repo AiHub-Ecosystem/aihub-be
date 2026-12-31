@@ -1,3 +1,7 @@
+import {
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 import { ulid } from 'ulid';
 
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
@@ -91,11 +95,15 @@ function twoAdmissionsBarrier(): () => Promise<void> {
 }
 
 beforeEach(async () => {
-  await client.$executeRawUnsafe(
+  await executeRaw(
+    client,
     'TRUNCATE speaking_grading_jobs, sandbox_dispatch_reservations, sandbox_allowance_overrides, sandbox_allowance_defaults',
+    [],
   );
-  await client.$executeRawUnsafe(
+  await executeRaw(
+    client,
     "INSERT INTO sandbox_allowance_defaults (month_start, allowance) VALUES (DATE '2026-12-01', 20)",
+    [],
   );
 });
 afterAll(async () => {
@@ -149,13 +157,17 @@ it.each([
       code: 'RATE_LIMITED',
       retryAfterMs: 120_000,
     });
-    const stored = await client.$queryRawUnsafe<
-      { count: bigint; reservations: bigint }[]
-    >(
+    const stored = await queryRawRows<{
+      count: string;
+      reservations: string;
+    }>(
+      client,
       'SELECT count(*) AS count, count(*) FILTER (WHERE quota_reservation_active) AS reservations FROM speaking_grading_jobs',
+      [],
+      { count: 'pg/int8@1', reservations: 'pg/int8@1' },
     );
     expect(stored).toEqual([
-      { count: 1n, reservations: first.quotaTracked ? 1n : 0n },
+      { count: '1', reservations: first.quotaTracked ? '1' : '0' },
     ]);
   },
 );
@@ -166,9 +178,10 @@ it('accepts only one of two Organizations competing for the last Environment pla
     job({ environment: 'sandbox', quotaTracked: false }),
   ];
   for (const candidate of jobs) {
-    await client.$executeRawUnsafe(
+    await executeRaw(
+      client,
       "INSERT INTO organizations (id, name, status, entitlements) VALUES ($1, 'Speaking bounds test', 'active', ARRAY['sandbox_standing'])",
-      candidate.organizationId,
+      [candidate.organizationId],
     );
   }
   const waitForBoth = twoAdmissionsBarrier();
@@ -202,14 +215,21 @@ it('accepts only one of two Organizations competing for the last Environment pla
     code: 'RATE_LIMITED',
     retryable: true,
   });
-  const accepted = await client.$queryRawUnsafe<{ jobId: string }[]>(
+  const accepted = await queryRawRows<{ jobId: string }>(
+    client,
     'SELECT job_id AS "jobId" FROM speaking_grading_jobs',
+    [],
+    { jobId: 'pg/text@1' },
   );
   expect(accepted).toHaveLength(1);
-  const reservations = await client.$queryRawUnsafe<
-    { requestId: string; status: string }[]
-  >(
+  const reservations = await queryRawRows<{
+    requestId: string;
+    status: string;
+  }>(
+    client,
     'SELECT request_id AS "requestId", status FROM sandbox_dispatch_reservations',
+    [],
+    { requestId: 'pg/text@1', status: 'pg/text@1' },
   );
   expect(reservations).toHaveLength(2);
   expect(reservations.filter((row) => row.status === 'reserved')).toEqual([
@@ -264,10 +284,10 @@ it('excludes terminal rows with outstanding quota and isolates the Environment',
   });
   for (const candidate of [completed, failed, sandbox])
     await repository.create(candidate);
-  await client.$executeRawUnsafe(
+  await executeRaw(
+    client,
     "UPDATE speaking_grading_jobs SET status = 'succeeded', completed_at = $2 WHERE job_id = $1",
-    completed.jobId,
-    NOW,
+    [completed.jobId, NOW],
   );
   await repository.fail({
     jobId: failed.jobId,
@@ -337,9 +357,10 @@ it.each([1, 2])(
       { read: async () => 0 },
     );
     const candidate = job({ environment: 'sandbox', quotaTracked: false });
-    await client.$executeRawUnsafe(
+    await executeRaw(
+      client,
       "INSERT INTO organizations (id, name, status, entitlements) VALUES ($1, 'Speaking failure test', 'active', ARRAY['sandbox_standing'])",
-      candidate.organizationId,
+      [candidate.organizationId],
     );
     const release = jest.fn(() =>
       budget.release(candidate.organizationId, candidate.jobId),
@@ -363,9 +384,11 @@ it.each([1, 2])(
     ).resolves.toBeUndefined();
     await expect(repository.countInFlight(candidate)).resolves.toBe(0);
     await expect(
-      client.$queryRawUnsafe(
+      queryRawRows<{ request_id: string }>(
+        client,
         'SELECT request_id FROM sandbox_dispatch_reservations WHERE status = $1',
-        'reserved',
+        ['reserved'],
+        { request_id: 'pg/text@1' },
       ),
     ).resolves.toEqual([]);
   },
@@ -400,9 +423,10 @@ it('recovers an accepted keyed job without reading capacity or spending admissio
 
 it('preserves the backlog refusal when compensation fails, leaving the orphan for existing recovery', async () => {
   const candidate = job({ environment: 'sandbox', quotaTracked: false });
-  await client.$executeRawUnsafe(
+  await executeRaw(
+    client,
     "INSERT INTO organizations (id, name, status, entitlements) VALUES ($1, 'Speaking compensation test', 'active', ARRAY['sandbox_standing'])",
-    candidate.organizationId,
+    [candidate.organizationId],
   );
   const release = jest.fn(async () => {
     throw new Error('release unavailable');
@@ -429,9 +453,11 @@ it('preserves the backlog refusal when compensation fails, leaving the orphan fo
     repository.findOwned(candidate, candidate.jobId),
   ).resolves.toBeUndefined();
   await expect(
-    client.$queryRawUnsafe(
+    queryRawRows<{ requestId: string }>(
+      client,
       'SELECT request_id AS "requestId" FROM sandbox_dispatch_reservations WHERE status = $1',
-      'reserved',
+      ['reserved'],
+      { requestId: 'pg/text@1' },
     ),
   ).resolves.toEqual([{ requestId: candidate.jobId }]);
 });

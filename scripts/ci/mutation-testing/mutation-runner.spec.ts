@@ -69,7 +69,7 @@ describe('nightly mutation testing', () => {
       'utf8',
     );
     const generateTypesStep = workflow.indexOf(
-      'run: bun run generate:prisma-client',
+      'run: bun run generate:prisma-contract',
     );
     const mutationStep = workflow.indexOf('name: Run StrykerJS');
 

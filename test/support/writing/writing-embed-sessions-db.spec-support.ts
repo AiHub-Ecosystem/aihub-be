@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
 import { WritingEmbedSessions } from '@/modules/writing/grading/application/embed-session/writing-embed-sessions';
 import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
 import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
@@ -10,7 +11,6 @@ import { PostgresWritingEmbedSessionRepository } from '@/modules/writing/grading
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
-import type { PrismaClient } from '@prisma-client/client';
 import {
   createSandboxTestPool,
   createTestPool,

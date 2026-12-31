@@ -84,10 +84,16 @@ export class EmailDeliveryRequestAuditReads {
     client: AuthSqlClient,
     input: { now: Date },
   ): Promise<readonly EmailDeliveryBacklogRow[]> {
-    const rows = await authQueryRows(client, BACKLOG_SQL, [
-      input.now,
-      EMAIL_DELIVERY_KINDS,
-    ]);
+    const rows = await authQueryRows(
+      client,
+      BACKLOG_SQL,
+      [input.now, EMAIL_DELIVERY_KINDS],
+      {
+        kind: 'pg/text@1',
+        queued: 'pg/int4@1',
+        oldest_age_seconds: 'pg/float8@1',
+      },
+    );
     const backlog = rows.map(toBacklogRow);
     reportUnknownKindRows(
       backlog.find((row) => row.kind === 'unknown')?.queued ?? 0,

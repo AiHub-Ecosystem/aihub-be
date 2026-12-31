@@ -1,6 +1,12 @@
+import type {
+  PostgresJsonValue,
+  PostgresRawParameter,
+} from '@/modules/persistence/persistence.module';
 import {
   type QueryHandle,
+  type QueryResultRows,
   prismaFromQueryFake,
+  rawParamValue,
 } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresEndUserErasureRepository } from './postgres-end-user-erasure.repository';
 
@@ -8,9 +14,12 @@ class ErasureFake implements QueryHandle {
   activeOperationId: string | undefined;
   abandonOperationId: string | undefined;
   failJournal = false;
-  readonly journal: Array<readonly unknown[]> = [];
+  readonly journal: Array<readonly PostgresRawParameter[]> = [];
 
-  query(text: string, values: readonly unknown[]): Promise<readonly unknown[]> {
+  query(
+    text: string,
+    values: readonly PostgresRawParameter[],
+  ): Promise<QueryResultRows> {
     if (text.includes('INSERT INTO security_journal')) {
       if (this.failJournal) {
         return Promise.reject(new Error('journal unavailable'));
@@ -19,7 +28,10 @@ class ErasureFake implements QueryHandle {
       return Promise.resolve([]);
     }
     if (text.includes('INSERT INTO end_user_erasure_workflows')) {
-      this.activeOperationId = String(values[0]);
+      const operationId = rawParamValue(values[0] ?? null);
+      if (typeof operationId !== 'string')
+        throw new Error('expected an operation id');
+      this.activeOperationId = operationId;
       return Promise.resolve([]);
     }
     if (text.includes('SELECT operation_id FROM end_user_erasure_workflows')) {
@@ -42,6 +54,15 @@ class ErasureFake implements QueryHandle {
   transaction<T>(callback: (handle: QueryHandle) => Promise<T>): Promise<T> {
     return callback(this);
   }
+}
+
+function parseState(
+  value: PostgresRawParameter | undefined,
+): PostgresJsonValue {
+  const encoded = rawParamValue(value ?? null);
+  if (typeof encoded !== 'string')
+    throw new Error('expected a serialized journal state');
+  return JSON.parse(encoded) as PostgresJsonValue;
 }
 
 function repositoryOver(fake: ErasureFake) {
@@ -73,7 +94,7 @@ describe('PostgresEndUserErasureRepository Security journal', () => {
     expect(act).toBe('customer_end_user.erasure_started');
     expect(organizationId).toBe('org_acme');
     expect(userAccountId).toBeNull();
-    expect(JSON.parse(String(state))).toEqual({
+    expect(parseState(state)).toEqual({
       endUserId: START_INPUT.endUserId,
       operationId: result.operationId,
     });
@@ -104,7 +125,7 @@ describe('PostgresEndUserErasureRepository Security journal', () => {
     expect(act).toBe('customer_end_user.erasure_abandoned');
     expect(organizationId).toBe('org_acme');
     expect(userAccountId).toBeNull();
-    expect(JSON.parse(String(state))).toEqual({
+    expect(parseState(state)).toEqual({
       endUserId: SUBJECT.endUserId,
       operationId: 'eue_abandoned',
     });

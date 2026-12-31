@@ -4,7 +4,10 @@ import type {
   SetOrganizationStatusInput,
   SetOrganizationStatusResult,
 } from '@/modules/identity/organizations/application/organization-status.port';
-import type { Prisma } from '@prisma-client/client';
+import {
+  type PrismaTransactionClient,
+  recordSecurityJournalEntry,
+} from '@/modules/persistence/persistence.module';
 
 import { isRecord } from '@/common/is-record';
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
@@ -24,7 +27,6 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
-import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
 
 const LOCK_ORGANIZATION_SQL = `
   SELECT name, status
@@ -34,7 +36,7 @@ const LOCK_ORGANIZATION_SQL = `
 `;
 
 export async function applyOrganizationStatusInTransaction(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   input: {
     readonly organizationId: string;
     readonly name: string;
@@ -51,10 +53,9 @@ export async function applyOrganizationStatusInTransaction(
 ): Promise<'changed' | 'unchanged'> {
   // A repeat of the applied status is a delivery, not an act.
   if (input.currentStatus === input.status) return 'unchanged';
-  await transaction.organization.update({
-    where: { id: input.organizationId },
-    data: { status: input.status },
-  });
+  await transaction.orm.public.Organization.where({
+    id: input.organizationId,
+  }).updateFirst({ status: input.status });
   await recordOrganizationAuditEvent(
     transaction,
     auditStamp(
@@ -88,7 +89,7 @@ export async function applyOrganizationStatusInTransaction(
 }
 
 export async function replayOrganizationStatus(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   input: {
     readonly organizationId: string;
     readonly actorUserAccountId: string;
@@ -96,9 +97,15 @@ export async function replayOrganizationStatus(
     readonly recordedAt: string;
   },
 ): Promise<'absent' | 'unchanged' | 'changed'> {
-  const rows = await identityRows(transaction, LOCK_ORGANIZATION_SQL, [
-    input.organizationId,
-  ]);
+  const rows = await identityRows(
+    transaction,
+    LOCK_ORGANIZATION_SQL,
+    [input.organizationId],
+    {
+      name: 'pg/text@1',
+      status: 'pg/text@1',
+    },
+  );
   const organization = rows[0];
   if (!isRecord(organization)) return 'absent';
   const name = stringValue(organization, 'name');
@@ -162,6 +169,10 @@ export class PostgresOrganizationStatusRepository
           transaction,
           LOCK_ORGANIZATION_SQL,
           [input.organizationId],
+          {
+            name: 'pg/text@1',
+            status: 'pg/text@1',
+          },
         );
         const organization = organizationRows[0];
         if (!isRecord(organization)) {
@@ -194,10 +205,12 @@ export class PostgresOrganizationStatusRepository
 
   async isActive(organizationId: string): Promise<boolean> {
     return identityTransaction(this.client, organizationId, async (tx) => {
-      const found = await tx.organization.findFirst({
-        where: { id: organizationId, status: 'active' },
-        select: { id: true },
-      });
+      const found = await tx.orm.public.Organization.where({
+        id: organizationId,
+        status: 'active',
+      })
+        .select('id')
+        .first();
       return found !== null;
     });
   }

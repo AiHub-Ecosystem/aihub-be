@@ -1,15 +1,20 @@
+import type {
+  PostgresJsonValue,
+  PostgresRawParameter,
+  PrismaClient,
+} from '@/modules/persistence/persistence.module';
 import {
   ScriptedPrisma,
   interceptStatements,
+  rawParamValue,
 } from '@/modules/persistence/testing/query-fake-client';
-import type { PrismaClient } from '@prisma-client/client';
 
 export interface SecurityJournalWrite {
   readonly id: string;
   readonly act: string;
   readonly organizationId: string | null;
   readonly userAccountId: string | null;
-  readonly state: unknown;
+  readonly state: PostgresJsonValue;
 }
 
 export function securityJournalWrites(
@@ -17,15 +22,15 @@ export function securityJournalWrites(
     | ScriptedPrisma
     | {
         readonly transactionQueries: readonly {
-          readonly values: readonly unknown[];
+          readonly values: readonly PostgresRawParameter[];
         }[];
       },
 ): readonly SecurityJournalWrite[] {
-  const statements =
+  const statements: readonly (readonly PostgresRawParameter[])[] =
     'statements' in script
       ? script.statements
           .filter(({ name }) => name.includes('INSERT INTO security_journal'))
-          .map(({ args }) => args)
+          .map(({ args }) => args as readonly PostgresRawParameter[])
       : script.transactionQueries
           .filter(
             ({ values }) =>
@@ -33,19 +38,15 @@ export function securityJournalWrites(
           )
           .map(({ values }) => values);
   return statements.map((args) => {
-    const [id, act, organizationId, userAccountId, state] = args as [
-      string,
-      string,
-      string | null,
-      string | null,
-      string,
-    ];
+    const [id, act, organizationId, userAccountId, state] = args.map(
+      rawParamValue,
+    ) as [string, string, string | null, string | null, string];
     return {
       id,
       act,
       organizationId,
       userAccountId,
-      state: JSON.parse(state) as unknown,
+      state: JSON.parse(state) as PostgresJsonValue,
     };
   });
 }
@@ -68,7 +69,7 @@ export function withFailingSecurityJournal(
   return interceptStatements(client, (statement) => {
     if (
       statement.kind === 'raw' &&
-      statement.text.includes('INSERT INTO security_journal')
+      statement.text.toLowerCase().includes('security_journal')
     ) {
       throw new Error('journal unavailable');
     }

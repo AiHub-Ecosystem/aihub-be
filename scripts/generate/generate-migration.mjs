@@ -22,9 +22,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
+const { migrationSqlFromUpdateOutput, prismaCliPath } =
+  /** @type {{migrationSqlFromUpdateOutput: (output: string) => string, prismaCliPath: string}} */ (
+    require('./prisma-tools.cjs')
+  );
 
 const MIGRATIONS_DIR = 'prisma/migrations';
-const SCHEMA = 'prisma/schema.prisma';
 
 function nextMigrationNumber() {
   const highest = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
@@ -45,7 +48,8 @@ if (!slug || !/^[a-z0-9_]+$/.test(slug)) {
   process.exit(1);
 }
 
-if (process.env.DATABASE_URL === undefined || process.env.DATABASE_URL === '') {
+const databaseUrl = process.env.DATABASE_URL;
+if (databaseUrl === undefined || databaseUrl === '') {
   console.error(
     'DATABASE_URL must name a database already built from the current migrations; run `bun run migrate` first.',
   );
@@ -55,21 +59,21 @@ if (process.env.DATABASE_URL === undefined || process.env.DATABASE_URL === '') {
 const result = spawnSync(
   process.execPath,
   [
-    // Invoked through its entry point rather than `npx`: a shell would split a
-    // repository path at a space in a user profile name.
-    require.resolve('prisma/build/index.js'),
-    'migrate',
-    'diff',
-    '--from-config-datasource',
-    '--to-schema',
-    SCHEMA,
-    '--script',
+    prismaCliPath,
+    'db',
+    'update',
+    '--dry-run',
+    '--db',
+    databaseUrl,
+    '--config',
+    'prisma.config.ts',
+    '--json',
+    '--no-color',
   ],
   {
     encoding: 'utf8',
     env: {
       ...process.env,
-      AIHUB_DRIFT_CHECK_DATABASE_URL: process.env.DATABASE_URL,
     },
   },
 );
@@ -79,9 +83,18 @@ if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
 
-const sql = result.stdout.trim();
+/** @type {string} */
+let sql;
+try {
+  sql = migrationSqlFromUpdateOutput(result.stdout);
+} catch (error) {
+  console.error(
+    error instanceof Error ? error.message : 'Prisma preview is invalid.',
+  );
+  process.exit(1);
+}
 
-if (sql === '' || sql.includes('-- This is an empty migration.')) {
+if (sql === '') {
   console.error(
     'schema.prisma and the database already agree. Change the schema first, or check that DATABASE_URL points at a database built from the current migrations.',
   );

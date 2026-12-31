@@ -56,10 +56,12 @@ export class PostgresPendingRegistrationRecords
   WHERE id IN (SELECT id FROM expired)
   RETURNING id
 `;
-    const rows = await authQueryRows(this.client, sql, [
-      input.expiredAtOrBefore,
-      input.limit,
-    ]);
+    const rows = await authQueryRows(
+      this.client,
+      sql,
+      [input.expiredAtOrBefore, input.limit],
+      { id: 'pg/text@1' },
+    );
     return rows.length;
   }
 
@@ -74,9 +76,12 @@ export class PostgresPendingRegistrationRecords
   SELECT count(*)::int AS retained FROM user_accounts account
   WHERE${this.predicate(true)}
 `;
-    const rows = await authQueryRows<{ retained: number }>(this.client, sql, [
-      input.expiredAtOrBefore,
-    ]);
+    const rows = await authQueryRows<{ retained: number }>(
+      this.client,
+      sql,
+      [input.expiredAtOrBefore],
+      { retained: 'pg/int4@1' },
+    );
     return rows[0]?.retained ?? 0;
   }
 

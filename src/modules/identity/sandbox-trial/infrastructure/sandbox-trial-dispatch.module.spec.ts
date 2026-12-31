@@ -16,7 +16,9 @@ import { SandboxTrialDispatchModule } from '@/modules/identity/sandbox-trial/san
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
+  type PostgresRawParameter,
 } from '@/modules/persistence/persistence.module';
+import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 
 const now = new Date();
 const validKey = {
@@ -104,12 +106,12 @@ async function fixture(
   approvedMonth = now.toISOString().slice(0, 7),
 ) {
   const writerQuery = jest.fn(
-    async (_sql: TemplateStringsArray, ..._values: unknown[]) => [
+    async (_sql: string, _values: readonly PostgresRawParameter[]) => [
       { ...validKey },
     ],
   );
   const readerQuery = jest.fn(
-    async (_sql: TemplateStringsArray, ..._values: unknown[]) => [
+    async (_sql: string, _values: readonly PostgresRawParameter[]) => [
       { ...validKey },
     ],
   );
@@ -117,11 +119,11 @@ async function fixture(
     providers: [
       {
         provide: CONTROL_PLANE_PRISMA_CLIENT,
-        useValue: { prisma: { $queryRaw: writerQuery } },
+        useValue: { prisma: prismaFromQueryFake({ query: writerQuery }) },
       },
       {
         provide: CONTROL_PLANE_READ_PRISMA_CLIENT,
-        useValue: { prisma: { $queryRaw: readerQuery } },
+        useValue: { prisma: prismaFromQueryFake({ query: readerQuery }) },
       },
       {
         provide: appConfig.KEY,
@@ -223,14 +225,19 @@ describe('Sandbox trial dispatch source of truth', () => {
     const setup = await fixture('production');
     try {
       await setup.authorize(context());
-      expect(setup.writerQuery.mock.calls[0]?.slice(1)).toEqual([
-        'ak_trial',
-        'org_trial',
-        'user_trial',
-        'trial.restricted',
-      ]);
-      expect(setup.writerQuery.mock.calls[0]?.[0].join('')).toContain(
-        'pg_is_in_recovery()',
+      expect(setup.writerQuery).toHaveBeenCalledWith(
+        expect.stringContaining('pg_is_in_recovery()'),
+        ['ak_trial', 'org_trial', 'user_trial', 'trial.restricted'],
+        expect.objectContaining({
+          status: 'pg/text@1',
+          expiresAt: {
+            codecId: 'pg/timestamptz-date@1',
+            nullable: true,
+          },
+          organizationStatus: 'pg/text@1',
+          entitlements: 'pg/jsonb@1',
+          readFromStandby: 'pg/bool@1',
+        }),
       );
       expect(
         setup.authorize(context({ environment: 'production' as const })),

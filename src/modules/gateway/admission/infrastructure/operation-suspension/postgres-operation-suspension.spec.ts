@@ -1,7 +1,22 @@
 import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { SetOperationSuspensionInput } from '@/modules/gateway/admission/application/operation-suspension.port';
-import type { PrismaClient } from '@prisma-client/client';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresOperationSuspension } from './postgres-operation-suspension';
+
+type AuditDataValue = string | number | bigint | boolean | Date | null;
+
+interface AuditRecord {
+  readonly id: string;
+  readonly operation: string;
+  readonly environment: AihubEnvironment;
+  readonly previousState: 'enabled' | 'suspended';
+  readonly newState: 'enabled' | 'suspended';
+  readonly reason: string;
+  readonly actorUserAccountId: string;
+  readonly actorSource: 'self_declared_operator';
+  readonly requestId: string;
+  readonly occurredAt: Date;
+}
 
 function harness(
   actor: { id: string; status: string } | null = {
@@ -10,7 +25,7 @@ function harness(
   },
 ) {
   const states = new Map<string, { suspended: boolean; revision: bigint }>();
-  const audits: Record<string, unknown>[] = [];
+  const audits: AuditRecord[] = [];
   const key = (operation: string, environment: AihubEnvironment) =>
     `${operation}:${environment}`;
   const operationSuspension = {
@@ -61,20 +76,21 @@ function harness(
     userAccount: { findUnique: jest.fn(async () => actor) },
     operationSuspension,
     operationSuspensionAudit: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: jest.fn(async ({ data }: { data: AuditRecord }) => {
         audits.push(data);
       }),
     },
-    $queryRawUnsafe: jest.fn(async () => []),
+    $queryRawUnsafe: jest.fn(
+      async (_text: string, ..._values: AuditDataValue[]) => [],
+    ),
   };
   const transactionSpy = jest.fn(
-    async (callback: (tx: typeof transaction) => unknown) =>
-      callback(transaction),
+    async <T>(callback: (tx: object) => Promise<T>) => callback(transaction),
   );
-  const prisma = {
+  const prisma = prismaFromLegacyUnsafe({
     operationSuspension,
-    $transaction: transactionSpy,
-  } as unknown as PrismaClient;
+    transaction: transactionSpy,
+  });
   return {
     repository: new PostgresOperationSuspension(prisma),
     states,

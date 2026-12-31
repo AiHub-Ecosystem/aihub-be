@@ -4,6 +4,7 @@
 - Date: 2026-10-10
 - Supersedes: [ADR-0071](0071-drizzle-for-control-plane-persistence.md)
 - Amends: [ADR-0083](0083-email-delivery-transaction-handle-lifetime.md) (the lifetime guard now also covers the Auth transaction runner)
+- Amended by: [ADR-0287](0287-prisma-orm-8-keeps-the-sql-migration-runner-authoritative.md)
 - Related issues: [#395](https://github.com/AiHub-Ecosystem/aihub-be/issues/395), [#246](https://github.com/AiHub-Ecosystem/aihub-be/issues/246), [#39](https://github.com/AiHub-Ecosystem/aihub-be/issues/39), [#40](https://github.com/AiHub-Ecosystem/aihub-be/issues/40), [#81](https://github.com/AiHub-Ecosystem/aihub-be/issues/81), [#383](https://github.com/AiHub-Ecosystem/aihub-be/issues/383), [#227](https://github.com/AiHub-Ecosystem/aihub-be/issues/227), [#588](https://github.com/AiHub-Ecosystem/aihub-be/issues/588), [#560](https://github.com/AiHub-Ecosystem/aihub-be/issues/560), [#693](https://github.com/AiHub-Ecosystem/aihub-be/issues/693)
 
 ## Context

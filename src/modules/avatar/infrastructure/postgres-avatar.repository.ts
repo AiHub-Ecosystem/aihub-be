@@ -17,8 +17,15 @@ import {
   type Avatar,
   isAvatarContentType,
 } from '@/modules/avatar/domain/avatar';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  type UserAvatar,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
-import type { Prisma, PrismaClient, UserAvatar } from '@prisma-client/client';
 
 // The unique constraint on the account is what keeps one Avatar per account,
 // including under two concurrent completions. The conflict target has to stay
@@ -32,7 +39,7 @@ const INSERT_SQL = `
   RETURNING id
 `;
 const AVATAR_USER_LOCK_SQL =
-  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS lock';
 const AVATAR_IDLE_TIMEOUT_SQL =
   "SELECT set_config('idle_in_transaction_session_timeout', $1, true)";
 const AVATAR_LOCK_TRANSACTION_OPTIONS = {
@@ -60,6 +67,33 @@ const INSERT_GRANT_SQL = `
     (id, user_account_id, object_key, status, created_at, expires_at)
   VALUES ($1, $2, $3, 'open', $4, $5)
 `;
+const INSERT_PENDING_PUBLICATION_SQL = `
+  INSERT INTO avatar_pending_publications (object_key)
+  VALUES ($1)
+  ON CONFLICT (object_key) DO NOTHING
+  RETURNING object_key
+`;
+const HAS_PENDING_PUBLICATION_SQL = `
+  SELECT EXISTS (
+    SELECT 1 FROM avatar_pending_publications
+    WHERE left(object_key, length($1)) = $1
+  ) AS pending
+`;
+const ERASE_CLOSED_AVATAR_SQL = `
+  DELETE FROM user_avatars AS avatar
+  USING user_accounts AS account
+  WHERE avatar.user_account_id = account.id
+    AND avatar.user_account_id = $1
+    AND account.status = 'closed'
+    AND avatar.id = $2
+`;
+const ERASE_CLOSED_GRANTS_SQL = `
+  DELETE FROM user_avatar_upload_grants AS upload_grant
+  USING user_accounts AS account
+  WHERE upload_grant.user_account_id = account.id
+    AND upload_grant.user_account_id = $1
+    AND account.status = 'closed'
+`;
 const CONSUME_GRANT_SQL = `
   UPDATE user_avatar_upload_grants
   SET status = 'consumed'
@@ -82,7 +116,23 @@ interface CountRow {
 }
 
 interface AvatarIdRow {
-  readonly id: unknown;
+  readonly id: string;
+}
+
+interface PendingRow {
+  readonly object_key: string;
+}
+
+interface PendingFlagRow {
+  readonly pending: boolean;
+}
+
+interface AdvisoryLockRow {
+  readonly lock: string;
+}
+
+interface IdleTimeoutRow {
+  readonly set_config: string;
 }
 
 function storeError(cause: unknown): AppError {
@@ -116,25 +166,29 @@ function mapRow(row: UserAvatar | null): Avatar | undefined {
 
 export class PostgresAvatarRepository implements AvatarRepositoryPort {
   constructor(
-    private readonly client: PrismaClient | Prisma.TransactionClient,
+    private readonly client: PrismaClient | PrismaTransactionClient,
   ) {}
 
   async withUserLock<T>(
     userId: string,
     operation: (repository: AvatarRepositoryPort) => Promise<T>,
   ): Promise<T> {
-    if (!('$transaction' in this.client)) {
+    if (!('transaction' in this.client)) {
       throw storeError(internalError('Avatar transaction is unavailable'));
     }
     try {
-      return await this.client.$transaction(async (transaction) => {
-        await transaction.$queryRawUnsafe(
+      return await this.client.transaction(async (transaction) => {
+        await queryRawRows<IdleTimeoutRow>(
+          transaction,
           AVATAR_IDLE_TIMEOUT_SQL,
-          `${AVATAR_LOCK_IDLE_TRANSACTION_TIMEOUT_MS}ms`,
+          [`${AVATAR_LOCK_IDLE_TRANSACTION_TIMEOUT_MS}ms`],
+          { set_config: 'pg/text@1' },
         );
-        await transaction.$executeRawUnsafe(
+        await queryRawRows<AdvisoryLockRow>(
+          transaction,
           AVATAR_USER_LOCK_SQL,
-          `avatar:${userId}`,
+          [`avatar:${userId}`],
+          { lock: 'pg/text@1' },
         );
         return operation(new PostgresAvatarRepository(transaction));
       }, AVATAR_LOCK_TRANSACTION_OPTIONS);
@@ -147,7 +201,9 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
   async findByUser(userId: string): Promise<Avatar | undefined> {
     return mapRow(
       await this.run(async () =>
-        this.client.userAvatar.findUnique({ where: { userAccountId: userId } }),
+        this.client.orm.public.UserAvatar.where({
+          userAccountId: userId,
+        }).first(),
       ),
     );
   }
@@ -157,29 +213,35 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
   }
 
   async reservePublicWrite(objectKey: string): Promise<boolean> {
-    const result = await this.run(async () =>
-      this.client.avatarPendingPublication.createMany({
-        data: { objectKey },
-        skipDuplicates: true,
-      }),
+    const rows = await this.run(async () =>
+      queryRawRows<PendingRow>(
+        this.client,
+        INSERT_PENDING_PUBLICATION_SQL,
+        [objectKey],
+        { object_key: 'pg/text@1' },
+      ),
     );
-    return result.count === 1;
+    return rows.length === 1;
   }
 
   async settlePublicWrite(objectKey: string): Promise<void> {
     await this.run(async () =>
-      this.client.avatarPendingPublication.deleteMany({ where: { objectKey } }),
+      this.client.orm.public.AvatarPendingPublication.where({
+        objectKey,
+      }).deleteAll(),
     );
   }
 
   async hasPendingPublicWrite(prefix: string): Promise<boolean> {
-    const row = await this.run(async () =>
-      this.client.avatarPendingPublication.findFirst({
-        where: { objectKey: { startsWith: prefix } },
-        select: { objectKey: true },
-      }),
+    const [row] = await this.run(async () =>
+      queryRawRows<PendingFlagRow>(
+        this.client,
+        HAS_PENDING_PUBLICATION_SQL,
+        [prefix],
+        { pending: 'pg/bool@1' },
+      ),
     );
-    return row !== null;
+    return row?.pending ?? false;
   }
 
   async eraseClosedAvatarRecords(
@@ -187,21 +249,18 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     assetId: string | undefined,
   ): Promise<boolean> {
     return this.transaction(async (client) => {
-      const owner = {
-        userAccountId: userId,
-        userAccount: { status: 'closed' },
-      };
       if (assetId !== undefined) {
-        const deleted = await client.userAvatar.deleteMany({
-          where: { ...owner, id: assetId },
-        });
-        if (deleted.count !== 1)
+        const deleted = await executeRaw(client, ERASE_CLOSED_AVATAR_SQL, [
+          userId,
+          assetId,
+        ]);
+        if (deleted !== 1)
           throw internalError('Avatar record changed during erasure');
       }
-      const grants = await client.userAvatarUploadGrant.deleteMany({
-        where: owner,
-      });
-      return assetId !== undefined || grants.count !== 0;
+      const grants = await executeRaw(client, ERASE_CLOSED_GRANTS_SQL, [
+        userId,
+      ]);
+      return assetId !== undefined || grants !== 0;
     });
   }
 
@@ -212,10 +271,11 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
       return new Set();
     }
     const rows = await this.run(async () =>
-      this.client.userAvatar.findMany({
-        where: { objectKey: { in: [...objectKeys] } },
-        select: { objectKey: true },
-      }),
+      this.client.orm.public.UserAvatar.where((avatar) =>
+        avatar.objectKey.in([...objectKeys]),
+      )
+        .select('objectKey')
+        .all(),
     );
     return new Set(rows.map((row) => row.objectKey));
   }
@@ -225,15 +285,14 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     now: Date,
   ): Promise<readonly AvatarUploadGrantRecord[]> {
     const rows = await this.run(async () =>
-      this.client.userAvatarUploadGrant.findMany({
-        where: {
-          userAccountId: userId,
-          status: 'open',
-          expiresAt: { gt: now },
-        },
-        select: { id: true, objectKey: true, expiresAt: true },
-        orderBy: { createdAt: 'asc' },
-      }),
+      this.client.orm.public.UserAvatarUploadGrant.where({
+        userAccountId: userId,
+        status: 'open',
+      })
+        .where((grant) => grant.expiresAt.gt(now))
+        .select('id', 'objectKey', 'expiresAt')
+        .orderBy((grant) => grant.createdAt.asc())
+        .all(),
     );
     return rows.map((row) => ({
       assetId: row.id,
@@ -254,41 +313,47 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     },
   ): Promise<boolean> {
     return this.transaction(async (client) => {
-      await client.$executeRawUnsafe(
+      await queryRawRows<AdvisoryLockRow>(
+        client,
         AVATAR_USER_LOCK_SQL,
-        grantLockKey(grant.userId),
+        [grantLockKey(grant.userId)],
+        { lock: 'pg/text@1' },
       );
       if ((await lockUserAccountStatus(client, grant.userId)) !== 'active')
         return false;
-      const [open] = await client.$queryRawUnsafe<readonly CountRow[]>(
+      const [open] = await queryRawRows<CountRow>(
+        client,
         COUNT_OPEN_GRANTS_SQL,
-        grant.userId,
-        grant.createdAt,
+        [grant.userId, grant.createdAt],
+        { count: 'pg/int4@1' },
       );
       if ((open?.count ?? 0) >= limits.openLimit) return false;
 
-      const [issued] = await client.$queryRawUnsafe<readonly CountRow[]>(
+      const [issued] = await queryRawRows<CountRow>(
+        client,
         COUNT_ISSUED_IN_WINDOW_SQL,
-        grant.userId,
-        new Date(grant.createdAt.getTime() - limits.issuanceWindowMs),
+        [
+          grant.userId,
+          new Date(grant.createdAt.getTime() - limits.issuanceWindowMs),
+        ],
+        { count: 'pg/int4@1' },
       );
       if ((issued?.count ?? 0) >= limits.issuanceLimit) return false;
 
-      await client.$executeRawUnsafe(
-        INSERT_GRANT_SQL,
+      await executeRaw(client, INSERT_GRANT_SQL, [
         grant.assetId,
         grant.userId,
         grant.objectKey,
         grant.createdAt,
         grant.expiresAt,
-      );
+      ]);
       return true;
     });
   }
 
   async consumeUploadGrant(userId: string, assetId: string): Promise<void> {
     await this.run(async () =>
-      this.client.$executeRawUnsafe(CONSUME_GRANT_SQL, userId, assetId),
+      executeRaw(this.client, CONSUME_GRANT_SQL, [userId, assetId]),
     );
   }
 
@@ -297,14 +362,18 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     audit: AvatarAuditEvent,
   ): Promise<RecordAvatarResult> {
     const inserted = await this.transaction(async (client) => {
-      const rows = await client.$queryRawUnsafe<readonly AvatarIdRow[]>(
+      const rows = await queryRawRows<AvatarIdRow>(
+        client,
         INSERT_SQL,
-        avatar.assetId,
-        avatar.userId,
-        avatar.objectKey,
-        avatar.contentType,
-        avatar.byteSize,
-        avatar.acceptedAt,
+        [
+          avatar.assetId,
+          avatar.userId,
+          avatar.objectKey,
+          avatar.contentType,
+          avatar.byteSize,
+          avatar.acceptedAt,
+        ],
+        { id: 'pg/text@1' },
       );
       if (rows.length === 1) {
         await this.appendAudit(client, avatar.userId, audit);
@@ -330,17 +399,17 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     audit: AvatarAuditEvent,
   ): Promise<boolean> {
     return this.transaction(async (client) => {
-      const updated = await client.userAvatar.updateMany({
-        where: { userAccountId: avatar.userId, id: previousAssetId },
-        data: {
-          id: avatar.assetId,
-          objectKey: avatar.objectKey,
-          contentType: avatar.contentType,
-          byteSize: avatar.byteSize,
-          acceptedAt: avatar.acceptedAt,
-        },
+      const updated = await client.orm.public.UserAvatar.where({
+        userAccountId: avatar.userId,
+        id: previousAssetId,
+      }).updateAndCount({
+        id: avatar.assetId,
+        objectKey: avatar.objectKey,
+        contentType: avatar.contentType,
+        byteSize: avatar.byteSize,
+        acceptedAt: avatar.acceptedAt,
       });
-      if (updated.count !== 1) return false;
+      if (updated !== 1) return false;
       await this.appendAudit(client, avatar.userId, audit);
       return true;
     });
@@ -352,10 +421,11 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     audit: AvatarAuditEvent,
   ): Promise<boolean> {
     return this.transaction(async (client) => {
-      const deleted = await client.userAvatar.deleteMany({
-        where: { userAccountId: userId, id: assetId },
-      });
-      if (deleted.count !== 1) return false;
+      const deleted = await client.orm.public.UserAvatar.where({
+        userAccountId: userId,
+        id: assetId,
+      }).deleteAndCount();
+      if (deleted !== 1) return false;
       await this.appendAudit(client, userId, audit);
       return true;
     });
@@ -367,33 +437,32 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
    * change (ADR-0035).
    */
   private async appendAudit(
-    client: Prisma.TransactionClient,
+    client: PrismaTransactionClient,
     userId: string,
     audit: AvatarAuditEvent,
   ): Promise<void> {
-    await client.$executeRawUnsafe(
-      INSERT_AUDIT_SQL,
+    await executeRaw(client, INSERT_AUDIT_SQL, [
       nextAuditId(audit.occurredAt),
       userId,
       audit.action,
       audit.assetId,
       audit.requestId,
       audit.occurredAt,
-    );
+    ]);
   }
 
   private async transaction<T>(
-    run: (client: Prisma.TransactionClient) => Promise<T>,
+    run: (client: PrismaTransactionClient) => Promise<T>,
   ): Promise<T> {
     try {
       // Inside `withUserLock` the client is already a transaction, and a
-      // transaction client has no `$transaction` of its own to open.
-      if (!('$transaction' in this.client)) {
+      // transaction client has no `transaction` of its own to open.
+      if (!('transaction' in this.client)) {
         return await run(this.client);
       }
-      return await this.client.$transaction(
+      return await this.client.transaction(
         async (transaction) => run(transaction),
-        AVATAR_LOCK_TRANSACTION_OPTIONS,
+        { timeout: AVATAR_LOCK_TRANSACTION_OPTIONS.timeout },
       );
     } catch (error) {
       if (error instanceof AppError) throw error;

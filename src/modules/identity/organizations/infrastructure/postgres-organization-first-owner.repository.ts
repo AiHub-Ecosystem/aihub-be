@@ -80,13 +80,15 @@ export class PostgresOrganizationFirstOwnerRepository
         // account cannot sign in, so attaching it early harms nothing and saves a
         // round trip in the handoff. Only a disabled account is refused
         // (ADR-0045).
-        const owner = await transaction.userAccount.findFirst({
-          where: {
-            username: input.ownerUsername,
-            status: { in: ['active', 'pending_verification'] },
-          },
-          select: { id: true },
-        });
+        const owner = await transaction.orm.public.UserAccount.where(
+          (f, { fns }) =>
+            fns.and(
+              f.username.eq(input.ownerUsername),
+              f.status.in(['active', 'pending_verification']),
+            ),
+        )
+          .select('id')
+          .first();
         if (owner === null) {
           return { kind: 'owner_invalid' as const };
         }
@@ -101,16 +103,19 @@ export class PostgresOrganizationFirstOwnerRepository
           transaction,
           LOCK_ORGANIZATION_SQL,
           [input.organizationId],
+          { id: 'pg/text@1' },
         );
         if (!isRecord(organizationRows[0])) {
           return { kind: 'organization_not_found' as const };
         }
 
         const memberships = (
-          await transaction.organizationMembership.findMany({
-            where: { organizationId: input.organizationId, status: 'active' },
-            select: { userAccountId: true, role: true },
+          await transaction.orm.public.OrganizationMembership.where({
+            organizationId: input.organizationId,
+            status: 'active',
           })
+            .select('userAccountId', 'role')
+            .all()
         ).map((row) => {
           const role = membershipRoleValue(row, 'role');
           if (role === undefined) {
@@ -134,22 +139,15 @@ export class PostgresOrganizationFirstOwnerRepository
         // An upsert rather than an insert: a disabled membership of the named
         // account can only exist through hand edits, and reactivating it still
         // ends with exactly one active owner.
-        const existing = await transaction.organizationMembership.findUnique({
-          where: {
-            organizationId_userAccountId: {
-              organizationId: input.organizationId,
-              userAccountId: ownerId,
-            },
-          },
-          select: { status: true },
-        });
-        await transaction.organizationMembership.upsert({
-          where: {
-            organizationId_userAccountId: {
-              organizationId: input.organizationId,
-              userAccountId: ownerId,
-            },
-          },
+        const existing =
+          await transaction.orm.public.OrganizationMembership.where({
+            organizationId: input.organizationId,
+            userAccountId: ownerId,
+          })
+            .select('status')
+            .first();
+        await transaction.orm.public.OrganizationMembership.upsert({
+          conflictOn: ['organizationId', 'userAccountId'],
           create: {
             organizationId: input.organizationId,
             userAccountId: ownerId,

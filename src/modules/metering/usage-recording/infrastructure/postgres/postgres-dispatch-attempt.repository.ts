@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { internalError } from '@/common/errors/app-error';
-
-import type { OnModuleDestroy } from '@nestjs/common';
+import {
+  executeRaw,
+  organizationTransaction,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import {
   OPERATION_IDS,
@@ -17,7 +20,6 @@ import type {
 } from '@/modules/metering/usage-recording/application/ports/dispatch-attempt-record.port';
 import type { DispatchAttemptUnresolvedSample } from '@/modules/metering/usage-recording/infrastructure/dispatch-attempt-metrics';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
 
 // The deadline is stamped with the database's own clock, so the evidence does
 // not depend on this process's clock or on how long the request waited to start.
@@ -87,10 +89,7 @@ interface PotentiallySendingDispatchAttemptCountRow {
 }
 
 export class PostgresDispatchAttemptRepository
-  implements
-    DispatchAttemptRecordPort,
-    DispatchAttemptDrainPort,
-    OnModuleDestroy
+  implements DispatchAttemptRecordPort, DispatchAttemptDrainPort
 {
   constructor(private readonly client: PrismaMeteringClient) {}
 
@@ -100,15 +99,14 @@ export class PostgresDispatchAttemptRepository
       this.client,
       input.organizationId,
       async (transaction) =>
-        transaction.$executeRawUnsafe(
-          INSERT_DISPATCH_ATTEMPT_SQL,
+        executeRaw(transaction, INSERT_DISPATCH_ATTEMPT_SQL, [
           attemptId,
           input.requestId,
           input.organizationId,
           input.operation,
           input.environment,
           input.operationTimeoutMs,
-        ),
+        ]),
     );
     return attemptId;
   }
@@ -128,10 +126,11 @@ export class PostgresDispatchAttemptRepository
         // initiate another send from this attempt (#2346). Settlement is a
         // lifecycle fact, separate from the provider outcome it accompanies;
         // an `outcome_unknown` row keeps its ambiguous provider evidence.
-        await transaction.dispatchAttempt.updateMany({
-          where: { attemptId, organizationId, outcome: null },
-          data: { outcome, settledAt: new Date() },
-        });
+        await transaction.orm.public.DispatchAttempt.where({
+          attemptId,
+          organizationId,
+          outcome: null,
+        }).updateAndCount({ outcome, settledAt: new Date() });
       },
     );
   }
@@ -140,9 +139,12 @@ export class PostgresDispatchAttemptRepository
     operation: DispatchAttemptStart['operation'],
     environment: DispatchAttemptStart['environment'],
   ): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly PotentiallySendingDispatchAttemptCountRow[]
-    >(POTENTIALLY_SENDING_DISPATCH_ATTEMPTS_SQL, operation, environment);
+    const rows = await queryRawRows<PotentiallySendingDispatchAttemptCountRow>(
+      this.client,
+      POTENTIALLY_SENDING_DISPATCH_ATTEMPTS_SQL,
+      [operation, environment],
+      { count: 'pg/int8@1' },
+    );
     const count = safeNonNegativeCount(rows[0]?.count);
     if (count === undefined) {
       throw internalError('dispatch attempt drain count is invalid');
@@ -153,9 +155,12 @@ export class PostgresDispatchAttemptRepository
   async getUnresolvedByOperation(): Promise<
     readonly DispatchAttemptUnresolvedSample[]
   > {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly DispatchAttemptUnresolvedRow[]
-    >(UNRESOLVED_DISPATCH_ATTEMPTS_SQL, [...OPERATION_IDS]);
+    const rows = await queryRawRows<DispatchAttemptUnresolvedRow>(
+      this.client,
+      UNRESOLVED_DISPATCH_ATTEMPTS_SQL,
+      [[...OPERATION_IDS]],
+      { operation: 'pg/text@1', unresolved_count: 'pg/int8@1' },
+    );
     const counts = new Map(
       rows.map(countFromRow).map(({ operation, count }) => [operation, count]),
     );
@@ -172,10 +177,6 @@ export class PostgresDispatchAttemptRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.close();
+    await this.client.close();
   }
 }

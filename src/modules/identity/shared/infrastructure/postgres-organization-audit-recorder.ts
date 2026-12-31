@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma-client/client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
 
 import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
 import type {
@@ -39,7 +39,7 @@ export class PostgresOrganizationAuditRecorder
     draft: OrganizationAuditDraft,
   ): Promise<void> {
     await recordOrganizationAuditEvent(
-      transaction as Prisma.TransactionClient,
+      transaction as PrismaTransactionClient,
       stamp,
       draft,
     );

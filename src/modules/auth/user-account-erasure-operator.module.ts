@@ -45,7 +45,7 @@ export function createUserAccountErasureStatusReader(
     readStatus: async (userAccountId) =>
       readUserAccountErasureStatus(prisma, userAccountId),
     close: async () => {
-      await prisma.close?.();
+      await prisma.close();
     },
   };
 }

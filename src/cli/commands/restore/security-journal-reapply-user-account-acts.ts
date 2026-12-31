@@ -67,10 +67,11 @@ async function eraseAccount(
   if (record.entry.act !== 'user.erasure_started')
     throw internalError('User erasure replay received another act');
   const userAccountId = record.entry.userAccountId;
-  const account = await client.userAccount.findUnique({
-    where: { id: userAccountId },
-    select: { status: true },
-  });
+  const account = await client.orm.public.UserAccount.where({
+    id: userAccountId,
+  })
+    .select('status')
+    .first();
   if (account === null)
     return await marked(client, record, { outcome: 'absent' }, apply);
   if (account.status !== 'closed') {

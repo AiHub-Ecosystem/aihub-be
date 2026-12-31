@@ -47,9 +47,15 @@ function toSample(value: unknown): EmailOutboxCancellationSample {
 export async function readEmailOutboxCancellationTimestamps(
   client: AuthSqlClient,
 ): Promise<readonly EmailOutboxCancellationSample[]> {
-  const rows = await authQueryRows(client, CANCELLATION_TIMESTAMP_SQL, [
-    EMAIL_DELIVERY_KINDS,
-    EMAIL_DELIVERY_CANCEL_REASONS,
-  ]);
+  const rows = await authQueryRows(
+    client,
+    CANCELLATION_TIMESTAMP_SQL,
+    [EMAIL_DELIVERY_KINDS, EMAIL_DELIVERY_CANCEL_REASONS],
+    {
+      kind: 'pg/text@1',
+      reason: 'pg/text@1',
+      timestamp_seconds: 'pg/float8@1',
+    },
+  );
   return rows.map(toSample);
 }

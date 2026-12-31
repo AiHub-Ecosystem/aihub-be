@@ -38,11 +38,17 @@ describe('runtime entrypoint failure reporting', () => {
   // with every app slot fenced. The CLI target must run there without the
   // HTTP bootstrap ever loading, because only the bootstrap creates the
   // Nest application whose module init starts pollers and schedulers.
-  it('runs the CLI target without loading the HTTP bootstrap', () => {
+  it('runs CLI and contract signer targets without loading the HTTP bootstrap', () => {
     const directory = mkdtempSync(join(tmpdir(), 'aihub-entrypoint-cli-'));
     try {
       const entrypointDirectory = join(directory, 'scripts', 'runtime');
       const cliDirectory = join(directory, 'scripts', 'cli');
+      const signerDirectory = join(
+        directory,
+        'scripts',
+        'runtime',
+        'prisma-signer',
+      );
       const loaderDirectory = join(
         directory,
         'dist',
@@ -52,6 +58,7 @@ describe('runtime entrypoint failure reporting', () => {
       );
       mkdirSync(entrypointDirectory, { recursive: true });
       mkdirSync(cliDirectory, { recursive: true });
+      mkdirSync(signerDirectory, { recursive: true });
       mkdirSync(loaderDirectory, { recursive: true });
       writeFileSync(join(directory, 'package.json'), '{"type":"module"}');
 
@@ -83,6 +90,10 @@ describe('runtime entrypoint failure reporting', () => {
         join(cliDirectory, 'cli.mjs'),
         "console.log('cli-target-ran');",
       );
+      writeFileSync(
+        join(signerDirectory, 'sign-database-contract.mjs'),
+        "console.log('prisma-contract-signer-ran');",
+      );
 
       const result = spawnSync(
         process.execPath,
@@ -98,6 +109,23 @@ describe('runtime entrypoint failure reporting', () => {
       expect(result.stdout).toContain('cli-target-ran');
       expect(existsSync(bootstrapMarker)).toBe(false);
       expect(readFileSync(loaderLog, 'utf8')).toBe('operator');
+
+      const signer = spawnSync(
+        process.execPath,
+        [
+          entrypoint,
+          'scripts/runtime/prisma-signer/sign-database-contract.mjs',
+        ],
+        {
+          cwd: directory,
+          encoding: 'utf8',
+          env: { ...process.env, AIHUB_FAKE_LOADER_LOG: loaderLog },
+        },
+      );
+
+      expect(signer.status).toBe(0);
+      expect(signer.stdout).toContain('prisma-contract-signer-ran');
+      expect(readFileSync(loaderLog, 'utf8')).toBe('operatoroperator');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

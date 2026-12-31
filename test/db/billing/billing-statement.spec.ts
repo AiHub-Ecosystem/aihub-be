@@ -56,7 +56,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  await client.$disconnect();
+  await client.close();
   await pool.end();
 });
 
@@ -167,7 +167,7 @@ describe('billing statement', () => {
       INERT_QUOTA_COUNTER,
     );
     const occurredAt = new Date('2026-10-15T08:00:00Z');
-    await client.$connect();
+    await client.connect();
 
     await finalizer.finalize({
       requestId: 'req_billing_finalizer_count',

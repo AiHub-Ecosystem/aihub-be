@@ -25,6 +25,7 @@ import {
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
+import { EMAIL_DELIVERY_REQUEST_ROW_CODECS } from './email-delivery-request-row-codecs';
 import { emailDeliveryTransactionClient } from './email-delivery-transaction';
 
 export class EmailDeliveryRequestQueue {
@@ -48,27 +49,26 @@ export class EmailDeliveryRequestQueue {
     input: InsertEmailDeliveryRequestInput,
   ): Promise<void> {
     const client = emailDeliveryTransactionClient(transaction);
-    await client.emailDeliveryRequest.create({
-      data: {
-        id: input.id,
-        kind: input.kind,
-        status: 'queued',
-        payloadCiphertext: input.payloadCiphertext,
-        createdAt: input.createdAt,
-        credentialId: input.credentialId ?? null,
-        userAccountId: input.userAccountId ?? null,
-        ...(input.kind === 'organization_invite_email'
-          ? {
-              organizationId: input.organizationId,
-              inviterId: input.inviterId,
-            }
-          : {}),
-      },
+    await client.orm.public.EmailDeliveryRequest.create({
+      id: input.id,
+      kind: input.kind,
+      status: 'queued',
+      payloadCiphertext: input.payloadCiphertext,
+      createdAt: input.createdAt,
+      credentialId: input.credentialId ?? null,
+      userAccountId: input.userAccountId ?? null,
+      ...(input.kind === 'organization_invite_email'
+        ? {
+            organizationId: input.organizationId,
+            inviterId: input.inviterId,
+          }
+        : {}),
     });
     await authQueryRows(
       client,
       'SELECT pg_logical_emit_message($1, $2, $3)::text',
       [true, EMAIL_DELIVERY_WAL_MESSAGE_PREFIX, input.id],
+      { pg_logical_emit_message: 'pg/text@1' },
     );
   }
 
@@ -79,14 +79,13 @@ export class EmailDeliveryRequestQueue {
     readonly { readonly id: string; readonly payloadCiphertext: string }[]
   > {
     const client = emailDeliveryTransactionClient(transaction);
-    const rows = await client.emailDeliveryRequest.findMany({
-      select: { id: true, payloadCiphertext: true },
-      where: {
-        kind: input.kind,
-        status: 'queued',
-        leaseOwner: null,
-      },
-    });
+    const rows = await client.orm.public.EmailDeliveryRequest.where({
+      kind: input.kind,
+      status: 'queued',
+      leaseOwner: null,
+    })
+      .select('id', 'payloadCiphertext')
+      .all();
     return rows.flatMap((row) =>
       row.payloadCiphertext === null
         ? []
@@ -126,12 +125,21 @@ export class EmailDeliveryRequestQueue {
     client: AuthSqlClient,
     input: { limit: number; now: Date; leaseMs: number },
   ): Promise<readonly ClaimedFailureReport[]> {
-    const rows = await authQueryRows(client, CLAIM_UNREPORTED_FAILURES_SQL, [
-      input.limit,
-      input.now,
-      new Date(input.now.getTime() + input.leaseMs),
-      EMAIL_DELIVERY_KINDS,
-    ]);
+    const rows = await authQueryRows(
+      client,
+      CLAIM_UNREPORTED_FAILURES_SQL,
+      [
+        input.limit,
+        input.now,
+        new Date(input.now.getTime() + input.leaseMs),
+        EMAIL_DELIVERY_KINDS,
+      ],
+      {
+        ...EMAIL_DELIVERY_REQUEST_ROW_CODECS,
+        completedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+        claim: 'pg/timestamptz-date@1',
+      },
+    );
     return withFailureClaims(rows, toKnownRecords(rows));
   }
 }

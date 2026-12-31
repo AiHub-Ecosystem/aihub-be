@@ -19,6 +19,7 @@ SANDBOX_CONFIG="$test_root/sandbox.conf"
 STATE_DIR="$test_root/state"
 mkdir -p "$STATE_DIR"
 AIHUB_IMAGE=candidate-image
+AIHUB_SIGNER_IMAGE=candidate-signer-image
 candidate_restart_baseline=0
 sandbox_routed=false
 edge_monitor_failures=""

@@ -1,3 +1,4 @@
+import { internalError } from '@/common/errors/app-error';
 import type {
   OperatorRedisFailurePort,
   OperatorRedisFailureSeam,
@@ -8,17 +9,15 @@ import type { IdentityRepositoryClient } from './postgres-identity.client';
 export class PostgresOperatorRedisFailureRepository
   implements OperatorRedisFailurePort
 {
-  constructor(
-    private readonly client: Pick<
-      IdentityRepositoryClient,
-      'operatorRedisFailure'
-    >,
-  ) {}
+  constructor(private readonly client: Pick<IdentityRepositoryClient, 'orm'>) {}
 
   async recordFailure(seam: OperatorRedisFailureSeam): Promise<void> {
-    await this.client.operatorRedisFailure.update({
-      where: { seam },
-      data: { total: { increment: 1 } },
-    });
+    const updated = await this.client.orm.public.OperatorRedisFailure.where({
+      seam,
+    }).updateFirst((row, { fns }) => ({
+      total: fns.raw`${row.total} + 1`.returns('pg/int8@1'),
+    }));
+    if (updated === null)
+      throw internalError('Operator Redis failure counter is missing');
   }
 }

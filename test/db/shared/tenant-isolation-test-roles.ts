@@ -78,6 +78,12 @@ export async function resetTenantIsolationTestRolePrivileges(
     'GRANT USAGE ON SCHEMA public TO aihub_production_runtime, aihub_sandbox_reader',
   );
   await database.query(
+    'GRANT USAGE ON SCHEMA prisma TO aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
+    'GRANT SELECT ON TABLE prisma.signatures TO aihub_production_runtime, aihub_sandbox_reader',
+  );
+  await database.query(
     'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aihub_production_runtime',
   );
   await database.query(

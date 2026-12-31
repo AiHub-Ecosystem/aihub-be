@@ -1,4 +1,7 @@
-import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  type QueryResultValue,
+  ScriptedPrisma,
+} from '@/modules/persistence/testing/query-fake-client';
 import { PostgresRefreshSessionRepository } from './postgres-refresh-session.repository';
 
 /**
@@ -24,6 +27,12 @@ const refreshToken = {
 
 const USER_ID = 'usr_01J00000000000000000000000';
 
+type LockedRefreshTokenOverrides = {
+  readonly usedAt?: Date | null;
+  readonly usedAfter?: boolean;
+  readonly revokedAt?: Date | null;
+};
+
 function repositoryOver(
   script: ScriptedPrisma,
 ): PostgresRefreshSessionRepository {
@@ -38,11 +47,11 @@ function allArgs(script: ScriptedPrisma): string {
  * The statements a rotation issues before it holds the token: the token's
  * account, then that account's lock (ADR-0025). The token read follows.
  */
-function accountLocked(): unknown[] {
+function accountLocked(): QueryResultValue[] {
   return [[{ user_account_id: USER_ID }], [{ status: 'active' }]];
 }
 
-function lockedTokenRow(overrides: Record<string, unknown> = {}) {
+function lockedTokenRow(overrides: LockedRefreshTokenOverrides = {}) {
   return {
     id: refreshToken.id,
     familyId: refreshToken.familyId,
@@ -68,7 +77,7 @@ function successorToken() {
 
 function rotateScripted(
   script: ScriptedPrisma,
-  tokenOverrides: Record<string, unknown> = {},
+  tokenOverrides: LockedRefreshTokenOverrides = {},
 ) {
   script.inside = [...accountLocked(), [lockedTokenRow(tokenOverrides)]];
   return repositoryOver(script).rotateRefreshToken({

@@ -750,6 +750,10 @@ it('accounts for every database table in snapshots or explicit exclusions', asyn
     'organization_invitations',
   ];
   const ignored = new Map([
+    [
+      'schema_migrations',
+      'Append-only SQL migration ledger; replay acts do not change it.',
+    ],
     ['usage_records', 'Usage data is not changed by these replay acts.'],
     [
       'idempotency_records',

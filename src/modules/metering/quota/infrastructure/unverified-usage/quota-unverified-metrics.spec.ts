@@ -1,17 +1,18 @@
 import { OPERATION_IDS } from '@/catalog/operations/operation-id';
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import type { PostgresRawRow } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { sample } from '../../../../../../test/support/metrics/metric-sample';
 import { PostgresQuotaUnverifiedRepository } from './postgres-quota-unverified.repository';
 import { QuotaUnverifiedMetricsRegistrar } from './quota-unverified-metrics.registrar';
 
 const METRIC = 'aihub_quota_unverified_records';
 
-function registrarReading(query: () => Promise<readonly unknown[]>) {
+function registrarReading(query: () => Promise<readonly PostgresRawRow[]>) {
   return new QuotaUnverifiedMetricsRegistrar(
-    new PostgresQuotaUnverifiedRepository({
-      $queryRawUnsafe: query,
-    } as unknown as PrismaMeteringClient),
+    new PostgresQuotaUnverifiedRepository(
+      prismaFromLegacyUnsafe({ $queryRawUnsafe: query }),
+    ),
   );
 }
 
@@ -24,7 +25,7 @@ async function seriesCount(): Promise<number> {
 describe('quota unverified metrics (#1971)', () => {
   let registrar: QuotaUnverifiedMetricsRegistrar | undefined;
 
-  function start(query: () => Promise<readonly unknown[]>): void {
+  function start(query: () => Promise<readonly PostgresRawRow[]>): void {
     registrar = registrarReading(query);
     registrar.onModuleInit();
   }

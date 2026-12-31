@@ -218,7 +218,7 @@ describe('email delivery request repository', () => {
         owner,
         providerMessageId: 'same-provider-id',
       }),
-    ).rejects.toMatchObject({ code: 'P2002' });
+    ).rejects.toMatchObject({ code: '23505' });
 
     const rows = await pool.query(
       'SELECT id, status, provider_message_id, payload_ciphertext FROM email_delivery_requests WHERE id = ANY($1::text[])',

@@ -1,11 +1,16 @@
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClient,
+  executeRaw,
+  organizationTransaction,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type {
   SpeakingV2ResultKind,
   SpeakingV2ResultOwner,
   SpeakingV2ResultOwnershipPort,
 } from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
-import type { PrismaClient } from '@prisma-client/client';
 
 export class PostgresSpeakingV2ResultOwnershipRepository
   implements SpeakingV2ResultOwnershipPort
@@ -24,7 +29,8 @@ export class PostgresSpeakingV2ResultOwnershipRepository
         this.client,
         input.organizationId,
         async (transaction) =>
-          transaction.$executeRawUnsafe(
+          executeRaw(
+            transaction,
             `DELETE FROM speaking_v2_result_ownership
          WHERE organization_id = $1 AND end_user_id = $2
            AND ctid IN (
@@ -33,9 +39,7 @@ export class PostgresSpeakingV2ResultOwnershipRepository
              ORDER BY kind, id, environment
              LIMIT $3
            )`,
-            input.organizationId,
-            input.endUserId,
-            limit,
+            [input.organizationId, input.endUserId, limit],
           ),
       );
     } catch (error) {
@@ -55,12 +59,12 @@ export class PostgresSpeakingV2ResultOwnershipRepository
         this.client,
         input.organizationId,
         async (transaction) =>
-          transaction.speakingV2ResultOwnership.count({
-            where: {
-              organizationId: input.organizationId,
-              endUserId: input.endUserId,
-            },
-          }),
+          transaction.orm.public.SpeakingV2ResultOwnership.where({
+            organizationId: input.organizationId,
+            endUserId: input.endUserId,
+          })
+            .aggregate((aggregate) => ({ count: aggregate.count() }))
+            .then(({ count }) => count),
       );
     } catch (error) {
       throw databaseUnavailableError(
@@ -76,16 +80,13 @@ export class PostgresSpeakingV2ResultOwnershipRepository
     id: string,
   ): Promise<void> {
     try {
-      await this.client.$executeRawUnsafe(
+      await executeRaw(
+        this.client,
         `INSERT INTO speaking_v2_result_ownership
            (organization_id, environment, end_user_id, kind, id)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT DO NOTHING`,
-        owner.organizationId,
-        owner.environment,
-        owner.endUserId,
-        kind,
-        id,
+        [owner.organizationId, owner.environment, owner.endUserId, kind, id],
       );
     } catch (error) {
       throw databaseUnavailableError(
@@ -102,15 +103,19 @@ export class PostgresSpeakingV2ResultOwnershipRepository
   ): Promise<readonly string[]> {
     if (ids.length === 0) return [];
     try {
-      const rows = await this.client.$queryRawUnsafe<readonly { id: string }[]>(
+      const rows = await queryRawRows<{ id: string }>(
+        this.client,
         `SELECT id FROM speaking_v2_result_ownership
          WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3
            AND kind = $4 AND id = ANY($5::text[])`,
-        owner.organizationId,
-        owner.environment,
-        owner.endUserId,
-        kind,
-        [...ids],
+        [
+          owner.organizationId,
+          owner.environment,
+          owner.endUserId,
+          kind,
+          [...ids],
+        ],
+        { id: 'pg/text@1' },
       );
       return rows.map(({ id }) => id);
     } catch (error) {

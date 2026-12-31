@@ -170,7 +170,7 @@ Before production rollout:
 4. Sum each PgBouncer alias `max_db_connections`, direct-client pool maxima across their own process overlaps, configured PostgreSQL reserved slots, and approved headroom against the fresh `max_connections` measurement. Separately verify the sum of app client caps against `max_client_conn` and set bounded `max_db_client_connections` queues.
 5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; after the ADR-0246 cutover PostgreSQL is the `aihub-postgres` service in the same Compose project, on the `backend` network. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation is ADR-0246's owner/runtime roles.
 6. Keep the single PgBouncer endpoint's single-point-of-failure behavior, health check, restart/rollback procedure, and HA trigger documented. Fail closed with retryable `DATABASE_UNAVAILABLE`; do not fall back to direct PostgreSQL.
-7. Verify a CI integration probe with real PostgreSQL and PgBouncer, including app checkout and PgBouncer backend saturation, one-second end-to-end retry, prepared statements for Prisma 7.10.1 (`max_prepared_statements > 0`), no late query execution, and no orphan server session. Then prove approved caps, supported overlap, bounded queues, and recovery in staging before production rollout.
+7. Verify a CI integration probe with real PostgreSQL and PgBouncer, including app checkout and PgBouncer backend saturation, one-second end-to-end retry, prepared statement handling across the Prisma 8 candidate and N-1 client (`max_prepared_statements > 0`), no late query execution, and no orphan server session. Then prove approved caps, supported overlap, bounded queues, and recovery in staging before production rollout.
 8. Export PgBouncer client, backend, and waiting-queue metrics and alert on them. #412 settles the thresholds after staging evidence. Keep #474's PostgreSQL connection metric/alert, verify both monitoring layers, and update `docs/reliability-maturity.md` only from measured deployed topology.
 
 Per ADR-0246 AIHUB now has a dedicated PostgreSQL instance (`aihub-postgres`):
@@ -3031,21 +3031,27 @@ CD never recreates a Vault Agent. A rollout that changes the rendered document
 schema must follow the coordinated release sequence below before changing
 mounted files.
 
-Build or pull the release, start dependencies and Vault Agent, run migrations once,
-then start the app:
+Build or pull the release and its separate signer image, start dependencies and
+Vault Agent, then migrate and sign each enabled tier before starting the app:
 
 ```sh
 docker compose --env-file .env.production -f docker-compose.production.yml build app
 docker compose --env-file .env.production -f docker-compose.production.yml up -d vault-agent
 docker compose --env-file .env.production -f docker-compose.production.yml --profile migration run --rm migrate
+AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST docker compose --env-file .env.production -f docker-compose.production.yml --profile migration run --rm sign-contract
 docker compose --env-file .env.production -f docker-compose.production.yml --profile migration --profile sandbox run --rm migrate-sandbox
+AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST docker compose --env-file .env.production -f docker-compose.production.yml --profile migration --profile sandbox run --rm sign-contract-sandbox
 docker compose --env-file .env.production -f docker-compose.production.yml up -d app
 docker compose --env-file .env.production -f docker-compose.production.yml --profile sandbox up -d app-sandbox
 # Replace api.example.com with AIHUB_PRODUCTION_HOST from .env.production.
 curl --fail https://api.example.com/health
 ```
 
-Run the two Sandbox-profile commands only when `AIHUB_SANDBOX_ENABLED=true`.
+Set `AIHUB_SIGNER_IMAGE` to the CI-published signer digest on both signing
+commands. CI/CD passes it automatically. Run the two Sandbox-profile commands
+only when `AIHUB_SANDBOX_ENABLED=true`. Signing also grants the tier's runtime
+roles read access to `prisma.signatures`; a signing or grant failure blocks
+cutover.
 
 ### Adding the standalone MFA keyring
 
@@ -4443,9 +4449,10 @@ caller-IP proof still needs resolution. The CD workflow uses `public-host`,
 checks; do not clear an unresolved gate by editing its state file. The rehearsal
 command deliberately injects a failed post-cutover smoke and succeeds only
 when Sandbox is restored and verified; it does not cut over Production. Use the
-image digest CI published for `AIHUB_IMAGE` when running it manually. The CD Actions
-summary reports the active SHA for each enabled tier after both successful and
-failed deploy attempts.
+image digest CI published for `AIHUB_IMAGE` when running it manually. A manual
+Production deploy also requires the separately published `AIHUB_SIGNER_IMAGE`
+digest. The CD Actions summary reports the active SHA for each enabled tier
+after both successful and failed deploy attempts.
 
 After syncing the reviewed helper to the VPS and logging Docker into GHCR, run
 the Sandbox rehearsal from the deployment directory:
@@ -4453,6 +4460,7 @@ the Sandbox rehearsal from the deployment directory:
 ```bash
 cd "$APP_DIR"
 APP_DIR="$PWD" AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_64_CHAR_CI_DIGEST \
+  AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST \
   ./scripts/ops/blue-green/blue-green-host.sh rehearse sandbox
 APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status
 ```
@@ -4624,6 +4632,7 @@ deployment directory, use the immutable digest CI verified:
 ```bash
 APP_DIR="$PWD" AIHUB_RATE_FORMAT_MAINTENANCE=true \
   AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_64_CHAR_CI_DIGEST \
+  AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST \
   ./scripts/ops/blue-green/blue-green-host.sh deploy production
 
 # A cross-format rollback uses the same maintenance boundary.

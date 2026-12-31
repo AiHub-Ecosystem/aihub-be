@@ -70,7 +70,6 @@ describe('PostgresEmailCredentialRepository', () => {
       {
         expiresAt: true,
         consumedAt: true,
-        organization: { select: { status: true } },
       },
     ],
   ] as const)(
@@ -82,7 +81,22 @@ describe('PostgresEmailCredentialRepository', () => {
       expect(script.statements).toEqual([
         {
           name,
-          args: [{ where: { tokenHash: TOKEN_HASH }, select }],
+          args: [
+            {
+              where: { tokenHash: TOKEN_HASH },
+              ...(kind === 'organization_invite_email'
+                ? {
+                    select: {
+                      expiresAt: true,
+                      consumedAt: true,
+                    },
+                    include: {
+                      organization: { select: { status: true } },
+                    },
+                  }
+                : { select }),
+            },
+          ],
           transaction: 0,
         },
       ]);

@@ -1,12 +1,17 @@
+import {
+  type PrismaClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type {
   SpeakingGradingJobRepositoryPort,
   SpeakingGradingJobWithOrganizationClass,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
-import type { PrismaClient } from '@prisma-client/client';
 
 import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import { jobColumns } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-columns';
 import {
+  SPEAKING_GRADING_JOB_CLASSIFIED_ROW_CODECS,
   type SpeakingGradingJobClassifiedRow,
   requiredClassifiedJob,
 } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
@@ -15,9 +20,8 @@ export async function claimSpeakingGradingJob(
   client: PrismaClient,
   input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
 ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
-  const rows = await client.$queryRawUnsafe<
-    readonly SpeakingGradingJobClassifiedRow[]
-  >(
+  const rows = await queryRawRows<SpeakingGradingJobClassifiedRow>(
+    client,
     `WITH expired AS (
        UPDATE speaking_grading_jobs
        SET status = 'failed', result = NULL, quota_reservation_active = false,
@@ -40,13 +44,17 @@ export async function claimSpeakingGradingJob(
      FROM claimed_or_expired
      LEFT JOIN organizations
        ON organizations.id = claimed_or_expired."organizationId"`,
-    input.jobId,
-    input.now,
-    input.expireBefore,
-    SPEAKING_GRADING_JOB_EXPIRED.code,
-    SPEAKING_GRADING_JOB_EXPIRED.message,
-    SPEAKING_GRADING_JOB_EXPIRED.retryable,
-    input.leaseExpiresAt,
+    [
+      input.jobId,
+      input.now,
+      input.expireBefore,
+      SPEAKING_GRADING_JOB_EXPIRED.code,
+      SPEAKING_GRADING_JOB_EXPIRED.message,
+      SPEAKING_GRADING_JOB_EXPIRED.retryable,
+      input.leaseExpiresAt,
+    ],
+    // @ts-expect-error This row includes a computed Organization projection.
+    SPEAKING_GRADING_JOB_CLASSIFIED_ROW_CODECS,
   );
   return rows[0] === undefined ? undefined : requiredClassifiedJob(rows[0]);
 }
@@ -55,9 +63,8 @@ export async function claimNextSpeakingGradingJob(
   client: PrismaClient,
   input: Parameters<SpeakingGradingJobRepositoryPort['claimNext']>[0],
 ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
-  const rows = await client.$queryRawUnsafe<
-    readonly SpeakingGradingJobClassifiedRow[]
-  >(
+  const rows = await queryRawRows<SpeakingGradingJobClassifiedRow>(
+    client,
     `WITH running_counts AS MATERIALIZED (
        SELECT organization_id, count(*) AS running_count
        FROM speaking_grading_jobs
@@ -108,13 +115,17 @@ export async function claimNextSpeakingGradingJob(
      FROM claimed_or_expired
      LEFT JOIN organizations
        ON organizations.id = claimed_or_expired."organizationId"`,
-    input.environment,
-    input.now,
-    input.leaseExpiresAt,
-    input.expireBefore,
-    SPEAKING_GRADING_JOB_EXPIRED.code,
-    SPEAKING_GRADING_JOB_EXPIRED.message,
-    SPEAKING_GRADING_JOB_EXPIRED.retryable,
+    [
+      input.environment,
+      input.now,
+      input.leaseExpiresAt,
+      input.expireBefore,
+      SPEAKING_GRADING_JOB_EXPIRED.code,
+      SPEAKING_GRADING_JOB_EXPIRED.message,
+      SPEAKING_GRADING_JOB_EXPIRED.retryable,
+    ],
+    // @ts-expect-error This row includes a computed Organization projection.
+    SPEAKING_GRADING_JOB_CLASSIFIED_ROW_CODECS,
   );
   return rows[0] === undefined ? undefined : requiredClassifiedJob(rows[0]);
 }

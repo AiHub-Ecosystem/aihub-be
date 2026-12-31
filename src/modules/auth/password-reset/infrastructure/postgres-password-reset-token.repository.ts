@@ -116,18 +116,16 @@ export class PostgresPasswordResetTokenRepository
         return undefined;
       }
 
-      await transaction.passwordResetToken.updateMany({
-        where: { userAccountId: row.id, consumedAt: null },
-        data: { consumedAt: input.now },
-      });
-      await transaction.passwordResetToken.create({
-        data: {
-          id: input.tokenId,
-          userAccountId: row.id,
-          tokenHash: input.tokenHash,
-          expiresAt: input.tokenExpiresAt,
-          createdAt: input.now,
-        },
+      await transaction.orm.public.PasswordResetToken.where({
+        userAccountId: row.id,
+        consumedAt: null,
+      }).updateAndCount({ consumedAt: input.now });
+      await transaction.orm.public.PasswordResetToken.create({
+        id: input.tokenId,
+        userAccountId: row.id,
+        tokenHash: input.tokenHash,
+        expiresAt: input.tokenExpiresAt,
+        createdAt: input.now,
       });
       await insertEmailDelivery(
         transaction,
@@ -143,18 +141,14 @@ export class PostgresPasswordResetTokenRepository
     readonly tokenHash: string;
     readonly now: Date;
   }): Promise<PasswordResetTokenCheckResult> {
-    const token = await this.client.passwordResetToken.findUnique({
-      where: { tokenHash: input.tokenHash },
-      select: {
-        id: true,
-        userAccountId: true,
-        expiresAt: true,
-        consumedAt: true,
-        userAccount: { select: { status: true } },
-      },
-    });
+    const token = await this.client.orm.public.PasswordResetToken.where({
+      tokenHash: input.tokenHash,
+    })
+      .select('id', 'userAccountId', 'expiresAt', 'consumedAt')
+      .include('userAccount', (account) => account.select('status'))
+      .first();
     const inspection = inspectPasswordResetToken(
-      token === null
+      token?.userAccount === null || token === null
         ? undefined
         : {
             id: token.id,
@@ -188,6 +182,13 @@ export class PostgresPasswordResetTokenRepository
         transaction,
         LOCK_PASSWORD_RESET_SQL,
         [input.tokenHash],
+        {
+          id: 'pg/text@1',
+          userAccountId: 'pg/text@1',
+          expiresAt: 'pg/timestamptz-date@1',
+          consumedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+          status: 'pg/text@1',
+        },
       );
       const admittedAt = await authDatabaseNow(transaction);
       const inspection = inspectPasswordResetToken(rows[0], admittedAt);
@@ -197,38 +198,44 @@ export class PostgresPasswordResetTokenRepository
 
       // The token is spent before the password changes, so a token that was
       // spent after it was read answers as consumed with nothing written.
-      const consumed = await transaction.passwordResetToken.updateMany({
-        where: { id: inspection.id, consumedAt: null },
-        data: { consumedAt: admittedAt },
-      });
-      if (consumed.count === 0) {
+      const consumed = await transaction.orm.public.PasswordResetToken.where({
+        id: inspection.id,
+        consumedAt: null,
+      }).updateAndCount({ consumedAt: admittedAt });
+      if (consumed === 0) {
         return { kind: 'invalid', reason: 'consumed' };
       }
 
-      const identity = await transaction.authIdentity.updateMany({
-        where: { userAccountId: inspection.userId, provider: 'password' },
-        data: { passwordHash: input.passwordHash, updatedAt: admittedAt },
+      const identity = await transaction.orm.public.AuthIdentity.where({
+        userAccountId: inspection.userId,
+        provider: 'password',
+      }).updateAndCount({
+        passwordHash: input.passwordHash,
+        updatedAt: admittedAt,
       });
-      if (identity.count === 0) {
+      if (identity === 0) {
         throw internalError('local password identity is missing');
       }
-      await transaction.passwordResetToken.updateMany({
-        where: { userAccountId: inspection.userId, consumedAt: null },
-        data: { consumedAt: admittedAt },
-      });
-      await transaction.refreshToken.updateMany({
-        where: { userAccountId: inspection.userId, revokedAt: null },
-        data: { revokedAt: admittedAt },
-      });
+      await transaction.orm.public.PasswordResetToken.where({
+        userAccountId: inspection.userId,
+        consumedAt: null,
+      }).updateAndCount({ consumedAt: admittedAt });
+      await transaction.orm.public.RefreshToken.where({
+        userAccountId: inspection.userId,
+        revokedAt: null,
+      }).updateAndCount({ revokedAt: admittedAt });
       await revokeUserWebSessions(transaction, inspection.userId, admittedAt);
       // A reset closes every way into the account it was meant to close. An
       // open verification token is superseded, and a verified token that has
       // not signed in yet loses its one claim by recording signedInAt
       // (#437 TM-05). Only a bound token can ever sign in, so a token without
       // a binding is left as verification alone.
-      await transaction.emailVerificationToken.updateMany({
-        where: { userAccountId: inspection.userId, consumedAt: null },
-        data: { consumedAt: admittedAt, consumedReason: 'superseded' },
+      await transaction.orm.public.EmailVerificationToken.where({
+        userAccountId: inspection.userId,
+        consumedAt: null,
+      }).updateAndCount({
+        consumedAt: admittedAt,
+        consumedReason: 'superseded',
       });
       await cancelVerificationSignIn(
         transaction,

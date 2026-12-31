@@ -1,6 +1,5 @@
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { internalError } from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
 import {
   type BillingActorSource,
@@ -17,14 +16,22 @@ import {
   type BillingUsageRow,
   type NewBillingAdjustment,
   type ScopedBillingIdentities,
-  parseBillingMonth,
 } from '@/modules/metering/billing/application/billing-statement';
 import type { ListInternalApiKeyIds } from '@/modules/metering/billing/application/internal-api-keys.port';
 import { PostgresBillingIdentityReader } from '@/modules/metering/billing/infrastructure/postgres-billing-identities';
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import {
+  type PrismaTransactionClient,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
-import type { Prisma } from '@prisma-client/client';
+import {
+  existingAdjustment,
+  target,
+} from './postgres-billing-adjustment-mapping';
 
 // Both month bounds, and every reason a request is not billed counted beside
 // what is. Internal is resolved at statement time from the ids bound as $4:
@@ -121,7 +128,9 @@ function signedCount(value: unknown, field: string): number {
       ? Number(value)
       : typeof value === 'number'
         ? value
-        : Number.NaN;
+        : typeof value === 'string' && /^-?\d+$/u.test(value)
+          ? Number(value)
+          : Number.NaN;
   if (!Number.isSafeInteger(parsed)) {
     throw internalError(`billing field ${field} is invalid`);
   }
@@ -154,28 +163,9 @@ function date(value: unknown, field: string): Date {
   return parsed;
 }
 
-function target(value: unknown): BillingAdjustmentTarget {
-  if (isRecord(value)) {
-    const requestIds = value['request_ids'];
-    if (
-      Array.isArray(requestIds) &&
-      requestIds.every((id) => typeof id === 'string')
-    ) {
-      return { requestIds };
-    }
-    const period = value['period'];
-    if (
-      isRecord(period) &&
-      typeof period['from'] === 'string' &&
-      typeof period['to'] === 'string'
-    ) {
-      return { period: { from: period['from'], to: period['to'] } };
-    }
-  }
-  throw internalError('billing field corrects is invalid');
-}
-
-function storedTarget(value: BillingAdjustmentTarget): object {
+function storedTarget(
+  value: BillingAdjustmentTarget,
+): { request_ids: string[] } | { period: { from: string; to: string } } {
   return 'requestIds' in value
     ? { request_ids: [...value.requestIds] }
     : { period: { from: value.period.from, to: value.period.to } };
@@ -185,7 +175,7 @@ function monthDate(month: BillingMonth): string {
   return month.from.toISOString().slice(0, 10);
 }
 
-type Reader = Pick<Prisma.TransactionClient, '$queryRawUnsafe'>;
+type Reader = Pick<PrismaTransactionClient, 'raw' | 'query'>;
 
 // Close and adjustment serialize on this lock per Organization and month
 // (#999). Both run READ COMMITTED: each statement after the lock sees what the
@@ -204,14 +194,13 @@ function billingMonthLockKey(
 }
 
 async function lockBillingMonth(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   organizationId: string,
   month: BillingMonth,
 ): Promise<void> {
-  await transaction.$executeRawUnsafe(
-    BILLING_MONTH_LOCK_SQL,
+  await executeRaw(transaction, BILLING_MONTH_LOCK_SQL, [
     billingMonthLockKey(organizationId, month),
-  );
+  ]);
 }
 
 const ADJUSTMENT_TRANSACTION_OPTIONS = {
@@ -222,7 +211,6 @@ const ADJUSTMENT_TRANSACTION_OPTIONS = {
 // A close and a statement scan a month of usage, which a control-plane write
 // does not, so they get a longer timeout.
 const CLOSE_TRANSACTION_OPTIONS = {
-  maxWait: CONTROL_PLANE_TRANSACTION_OPTIONS.maxWait,
   timeout: 120_000,
   isolationLevel: 'ReadCommitted',
 } as const;
@@ -240,12 +228,22 @@ async function readUsage(
   organizationId: string | undefined,
   internalApiKeyIds: readonly string[],
 ): Promise<readonly BillingUsageRow[]> {
-  const rows = await reader.$queryRawUnsafe<readonly Record<string, unknown>[]>(
+  const rows = await queryRawRows(
+    reader,
     BILLING_USAGE_SQL,
-    month.from,
-    month.to,
-    organizationId ?? null,
-    [...internalApiKeyIds],
+    [month.from, month.to, organizationId ?? null, [...internalApiKeyIds]],
+    {
+      organization_id: 'pg/text@1',
+      operation: 'pg/text@1',
+      billable_responses: 'pg/int8@1',
+      billable_background: 'pg/int8@1',
+      quota_unverified: 'pg/int8@1',
+      billed_undelivered_requests: 'pg/int8@1',
+      excluded_replays: 'pg/int8@1',
+      excluded_failures: 'pg/int8@1',
+      excluded_internal: 'pg/int8@1',
+      excluded_non_production: 'pg/int8@1',
+    },
   );
   return rows.map((row) => ({
     organizationId: text(row['organization_id'], 'organization_id'),
@@ -275,10 +273,21 @@ async function readAdjustments(
   month: BillingMonth,
   organizationId: string | undefined,
 ): Promise<readonly BillingAdjustmentRecord[]> {
-  const rows = await reader.$queryRawUnsafe<readonly Record<string, unknown>[]>(
+  const rows = await queryRawRows(
+    reader,
     ADJUSTMENTS_SQL,
-    monthDate(month),
-    organizationId ?? null,
+    [monthDate(month), organizationId ?? null],
+    {
+      id: 'pg/text@1',
+      organization_id: 'pg/text@1',
+      operation: 'pg/text@1',
+      requests: 'pg/int4@1',
+      reason: 'pg/text@1',
+      corrects: 'pg/jsonb@1',
+      actor: 'pg/text@1',
+      actor_source: 'pg/text@1',
+      created_at: 'pg/timestamptz-date@1',
+    },
   );
   return rows.map((row) => ({
     id: text(row['id'], 'id'),
@@ -298,10 +307,20 @@ async function readClosures(
   month: BillingMonth,
   organizationId: string | undefined,
 ): Promise<readonly BillingClosureRecord[]> {
-  const rows = await reader.$queryRawUnsafe<readonly Record<string, unknown>[]>(
+  const rows = await queryRawRows(
+    reader,
     CLOSURES_SQL,
-    monthDate(month),
-    organizationId ?? null,
+    [monthDate(month), organizationId ?? null],
+    {
+      organization_id: 'pg/text@1',
+      operation: 'pg/text@1',
+      billable_requests: 'pg/int4@1',
+      adjustment_requests: 'pg/int4@1',
+      total_requests: 'pg/int4@1',
+      closed_by: 'pg/text@1',
+      actor_source: 'pg/text@1',
+      closed_at: 'pg/timestamptz-date@1',
+    },
   );
   return rows.map((row) => ({
     organizationId: text(row['organization_id'], 'organization_id'),
@@ -322,9 +341,15 @@ async function readOrganizationTerms(
   reader: Reader,
   organizationId: string | undefined,
 ): Promise<readonly BillingOrganizationTerms[]> {
-  const rows = await reader.$queryRawUnsafe<readonly Record<string, unknown>[]>(
+  const rows = await queryRawRows(
+    reader,
     ORGANIZATION_TERMS_SQL,
-    organizationId ?? null,
+    [organizationId ?? null],
+    {
+      id: 'pg/text@1',
+      monthly_request_quota: { codecId: 'pg/int4@1', nullable: true },
+      hard_stop_on_quota: 'pg/bool@1',
+    },
   );
   return rows.map((row) => {
     const quota = row['monthly_request_quota'];
@@ -365,14 +390,14 @@ export class PostgresBillingStatementRepository
 {
   constructor(
     private readonly client: PrismaMeteringClient,
-    private readonly listInternalApiKeyIds: ListInternalApiKeyIds<Prisma.TransactionClient>,
+    private readonly listInternalApiKeyIds: ListInternalApiKeyIds<PrismaTransactionClient>,
   ) {}
 
   async snapshot(
     month: BillingMonth,
     organizationId: string | undefined,
   ): Promise<BillingSnapshot> {
-    return this.client.$transaction(async (transaction) => {
+    return this.client.transaction(async (transaction) => {
       const internalApiKeyIds = await this.listInternalApiKeyIds(transaction);
       return readSnapshot(
         transaction,
@@ -397,7 +422,7 @@ export class PostgresBillingStatementRepository
     // closure is written beside. Usage writers take no lock and READ COMMITTED
     // gives each read its own snapshot, so a usage row committed after the
     // usage read is a later difference (ADR-0151, #759).
-    await this.client.$transaction(async (transaction) => {
+    await this.client.transaction(async (transaction) => {
       await lockBillingMonth(transaction, organizationId, month);
       if (guard !== undefined) {
         await guard({
@@ -420,10 +445,10 @@ export class PostgresBillingStatementRepository
       if (lines.length === 0) {
         return;
       }
-      await transaction.billingMonthClosure.createMany({
-        data: lines.map((line) => ({
+      await transaction.orm.public.BillingMonthClosure.createAll(
+        lines.map((line) => ({
           organizationId: line.organizationId,
-          billingMonth: month.from,
+          billingMonth: monthDate(month),
           operation: line.operation,
           billableRequests: line.billableRequests,
           adjustmentRequests: line.adjustmentRequests,
@@ -431,7 +456,7 @@ export class PostgresBillingStatementRepository
           closedBy: actor,
           actorSource: 'self_declared_operator',
         })),
-      });
+      );
     }, CLOSE_TRANSACTION_OPTIONS);
   }
 
@@ -442,7 +467,7 @@ export class PostgresBillingStatementRepository
     // The closed-month check and the insert hold the lock a close takes before
     // it reads totals, so an adjustment is either in the closed totals or
     // refused because the month is closed (#999).
-    return this.client.$transaction(async (transaction) => {
+    return this.client.transaction(async (transaction) => {
       await lockBillingMonth(transaction, input.organizationId, input.month);
       if (guard !== undefined) {
         await guard({
@@ -456,46 +481,46 @@ export class PostgresBillingStatementRepository
           },
         });
       }
-      const existing = await transaction.billingAdjustment.findUnique({
-        where: { id: input.id },
-      });
+      const existing = await transaction.orm.public.BillingAdjustment.where({
+        id: input.id,
+      }).first();
       if (existing !== null) {
         return {
           status: 'existing' as const,
           adjustment: existingAdjustment(existing),
         };
       }
-      const closed = await transaction.billingMonthClosure.count({
-        where: {
+      const { count: closed } =
+        await transaction.orm.public.BillingMonthClosure.where({
           organizationId: input.organizationId,
-          billingMonth: input.month.from,
-        },
-      });
+          billingMonth: monthDate(input.month),
+        }).aggregate((aggregate) => ({ count: aggregate.count() }));
       if (closed > 0) {
         return { status: 'month_closed' as const };
       }
-      const created = await transaction.billingAdjustment.createMany({
-        data: [
-          {
-            id: input.id,
-            organizationId: input.organizationId,
-            billingMonth: input.month.from,
-            operation: input.operation,
-            requests: input.requests,
-            reason: input.reason,
-            corrects: storedTarget(input.corrects),
-            actor: input.actor,
-            actorSource: 'self_declared_operator',
-          },
-        ],
-        skipDuplicates: true,
-      });
-      if (created.count > 0) {
+      const created =
+        await transaction.orm.public.BillingAdjustment.createAndCount(
+          [
+            {
+              id: input.id,
+              organizationId: input.organizationId,
+              billingMonth: monthDate(input.month),
+              operation: input.operation,
+              requests: input.requests,
+              reason: input.reason,
+              corrects: storedTarget(input.corrects),
+              actor: input.actor,
+              actorSource: 'self_declared_operator',
+            },
+          ],
+          { onConflict: 'skip' },
+        );
+      if (created > 0) {
         return { status: 'created' as const, adjustment: input };
       }
-      const duplicate = await transaction.billingAdjustment.findUnique({
-        where: { id: input.id },
-      });
+      const duplicate = await transaction.orm.public.BillingAdjustment.where({
+        id: input.id,
+      }).first();
       if (duplicate === null) {
         throw internalError(
           'billing adjustment identity conflict could not be read',
@@ -513,28 +538,6 @@ export class PostgresBillingStatementRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
-}
-
-function existingAdjustment(record: {
-  readonly id: string;
-  readonly organizationId: string;
-  readonly billingMonth: Date;
-  readonly operation: string;
-  readonly requests: number;
-  readonly reason: string;
-  readonly corrects: unknown;
-  readonly actor: string;
-}): NewBillingAdjustment {
-  return {
-    id: record.id,
-    organizationId: record.organizationId,
-    month: parseBillingMonth(record.billingMonth.toISOString().slice(0, 7)),
-    operation: record.operation,
-    requests: record.requests,
-    reason: record.reason,
-    corrects: target(record.corrects),
-    actor: record.actor,
-  };
 }

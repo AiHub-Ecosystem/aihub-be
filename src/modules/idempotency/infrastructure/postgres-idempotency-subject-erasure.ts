@@ -1,7 +1,12 @@
 import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/public/subject-erasure';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClient,
+  executeRaw,
+  organizationTransaction,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-import type { PrismaClient } from '@prisma-client/client';
 
 const COUNT_PENDING_SQL = `
   SELECT count(*)::int AS pending
@@ -45,9 +50,12 @@ export class PostgresIdempotencySubjectErasure
       this.client,
       subject.organizationId,
       async (transaction) => {
-        const rows = await transaction.$queryRawUnsafe<
-          readonly { pending: number }[]
-        >(COUNT_PENDING_SQL, subject.organizationId, subject.endUserId);
+        const rows = await queryRawRows<{ pending: number }>(
+          transaction,
+          COUNT_PENDING_SQL,
+          [subject.organizationId, subject.endUserId],
+          { pending: 'pg/int4@1' },
+        );
         return rows[0]?.pending ?? 0;
       },
     );
@@ -58,12 +66,11 @@ export class PostgresIdempotencySubjectErasure
       this.client,
       subject.organizationId,
       async (transaction) =>
-        transaction.$executeRawUnsafe(
-          ERASE_BATCH_SQL,
+        executeRaw(transaction, ERASE_BATCH_SQL, [
           subject.organizationId,
           subject.endUserId,
           limit,
-        ),
+        ]),
     );
   }
 
@@ -72,9 +79,12 @@ export class PostgresIdempotencySubjectErasure
       this.client,
       subject.organizationId,
       async (transaction) => {
-        const rows = await transaction.$queryRawUnsafe<
-          readonly { erasable: number }[]
-        >(COUNT_ERASABLE_SQL, subject.organizationId, subject.endUserId);
+        const rows = await queryRawRows<{ erasable: number }>(
+          transaction,
+          COUNT_ERASABLE_SQL,
+          [subject.organizationId, subject.endUserId],
+          { erasable: 'pg/int4@1' },
+        );
         return rows[0]?.erasable ?? 0;
       },
     );

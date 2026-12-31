@@ -455,14 +455,16 @@ it.each([
       ),
     ).toHaveLength(keepsSessions ? 1 : 0);
     const targetAdmission = recoveryAct
-      ? await authorizeMfaSession(
-          runtime,
-          target.id,
-          {
-            kind: 'recovery',
-            codeHash: hashMfaRecoveryCode('single-use-recovery-code'),
-          },
-          NOW,
+      ? await runtime.transaction((transaction) =>
+          authorizeMfaSession(
+            transaction,
+            target.id,
+            {
+              kind: 'recovery',
+              codeHash: hashMfaRecoveryCode('single-use-recovery-code'),
+            },
+            NOW,
+          ),
         )
       : undefined;
     expect(targetAdmission).toBeUndefined();
@@ -471,14 +473,16 @@ it.each([
         ({ user_account_id }) => user_account_id === target.id,
       ),
     ).toHaveLength(act === 'user.disabled' ? 1 : 0);
-    const otherAdmission = await authorizeMfaSession(
-      runtime,
-      other.id,
-      {
-        kind: 'recovery',
-        codeHash: hashMfaRecoveryCode('untouched-account-recovery-code'),
-      },
-      NOW,
+    const otherAdmission = await runtime.transaction((transaction) =>
+      authorizeMfaSession(
+        transaction,
+        other.id,
+        {
+          kind: 'recovery',
+          codeHash: hashMfaRecoveryCode('untouched-account-recovery-code'),
+        },
+        NOW,
+      ),
     );
     expect(otherAdmission).toMatchObject({ userId: other.id });
     const appliedSnapshot = await snapshot([target.id, other.id]);
@@ -598,11 +602,11 @@ it('rolls a failed credential replay back and continues with the next account', 
   let transactions = 0;
   const faulting = new Proxy(runtime, {
     get(target, property, receiver) {
-      if (property !== '$transaction')
+      if (property !== 'transaction')
         return Reflect.get(target, property, receiver) as unknown;
-      return (...args: Parameters<typeof runtime.$transaction>) => {
+      return (...args: Parameters<typeof runtime.transaction>) => {
         transactions += 1;
-        return target.$transaction(async (transaction) => {
+        return target.transaction(async (transaction) => {
           const result = await args[0](transaction);
           if (transactions === 2 && !failed) {
             failed = true;

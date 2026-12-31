@@ -520,6 +520,45 @@ services:
         condition: service_healthy
     restart: "no"
 
+  sign-contract:
+    <<: *app-common
+    image: ${AIHUB_SIGNER_IMAGE:-${AIHUB_IMAGE:-aihub-be:local}}
+    profiles:
+      - migration
+    entrypoint: ["node", "scripts/runtime/runtime-entrypoint.mjs"]
+    command: ["scripts/runtime/prisma-signer/sign-database-contract.mjs"]
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: production
+      AIHUB_MIGRATION_SECRETS_FILE: /run/secrets/aihub-migration/database-migration.json
+    networks: *app-database-networks
+    volumes:
+      - ${AIHUB_MIGRATION_SECRETS_HOST_DIR:?AIHUB_MIGRATION_SECRETS_HOST_DIR is required}:/run/secrets/aihub-migration:ro
+    depends_on:
+      vault-agent:
+        condition: service_healthy
+    restart: "no"
+
+  sign-contract-sandbox:
+    <<: *app-common
+    image: ${AIHUB_SIGNER_IMAGE:-${AIHUB_IMAGE:-aihub-be:local}}
+    profiles:
+      - migration
+      - sandbox
+    entrypoint: ["node", "scripts/runtime/runtime-entrypoint.mjs"]
+    command: ["scripts/runtime/prisma-signer/sign-database-contract.mjs"]
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: sandbox
+      AIHUB_MIGRATION_SECRETS_FILE: /run/secrets/aihub-migration/database-migration.json
+    networks: *app-database-networks
+    volumes:
+      - ${AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR:?AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR is required}:/run/secrets/aihub-migration:ro
+    depends_on:
+      vault-agent-sandbox:
+        condition: service_healthy
+    restart: "no"
+
   app:
     <<: *app-service
     environment:
