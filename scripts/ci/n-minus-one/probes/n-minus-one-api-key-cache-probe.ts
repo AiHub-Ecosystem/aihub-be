@@ -135,6 +135,38 @@ export async function verifyApiKeyCacheCompatibility(input: {
     },
   );
   expect2xx(oldReplay, 'N-1 JWKS read and retry replay');
+  // Since #2404 the candidate scopes its retry budget by environment, so the
+  // N-1-written Organization window (pre-#2404 keys without the environment
+  // segment) no longer feeds the candidate's pool: the same key is a fresh
+  // first attempt there, one repeat stays inside the one-repeat floor, and
+  // the next repeat is refused from the candidate's own window.
+  const candidateFirst = await request(
+    CANDIDATE_PORT,
+    'POST',
+    '/v1/ielts/writing/task1/grade',
+    {
+      apiKey,
+      assertion: signAssertion(),
+      idempotencyKey: gradeKey,
+      body: gradeBody,
+    },
+  );
+  expect2xx(
+    candidateFirst,
+    'candidate first attempt on its environment-scoped pool',
+  );
+  const candidateRepeat = await request(
+    CANDIDATE_PORT,
+    'POST',
+    '/v1/ielts/writing/task1/grade',
+    {
+      apiKey,
+      assertion: signAssertion(),
+      idempotencyKey: gradeKey,
+      body: gradeBody,
+    },
+  );
+  expect2xx(candidateRepeat, 'candidate repeat inside the one-repeat floor');
   const retryRefusal = await request(
     CANDIDATE_PORT,
     'POST',
@@ -146,9 +178,9 @@ export async function verifyApiKeyCacheCompatibility(input: {
       body: gradeBody,
     },
   );
-  expectStatus(retryRefusal, 429, 'shared keyed retry-budget refusal');
+  expectStatus(retryRefusal, 429, 'environment-scoped retry-budget refusal');
   report.push(
-    'PASS: N-1 replayed a request using shared JWKS state; mixed-version retry admission shared one Redis window.',
+    'PASS: N-1 replayed a request using shared JWKS state; the candidate admitted the replayed key as a first attempt on its environment-scoped retry window and refused the second same-key repeat with 429 (#2404).',
   );
   return keyCacheKey;
 }

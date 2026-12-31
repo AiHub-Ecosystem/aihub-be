@@ -114,6 +114,7 @@ function gradedRequest(organization: string) {
     organizationId: organization,
     requestId: `req_${randomUUID()}`,
     operation: 'writing.task2.grade' as const,
+    environment: 'production' as const,
     monthlyRequestQuota: 1_000,
     hardStopOnQuota: false,
     retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,
