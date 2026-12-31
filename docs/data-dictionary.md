@@ -43,7 +43,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | SandboxDispatchReservation          | gateway     | 8       |
 | SchemaMigrations                    | persistence | 2       |
 | SecurityJournal                     | persistence | 7       |
-| SpeakingAudioAsset                  | speaking    | 10      |
+| SpeakingAudioAsset                  | speaking    | 12      |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
 | SpeakingAudioUploadIntent           | speaking    | 12      |
@@ -707,6 +707,8 @@ Owner: `speaking`
 | acceptedAt            | DateTime(precision: | 6) @map("accepted_at")                                                  |
 | retentionExpiresAt    | DateTime(precision: | 6) @map("retention_expires_at")                                         |
 | stagingCleanupPending | Boolean             | @default(false) @map("staging_cleanup_pending")                         |
+| cleanupClaimId        | String?             | @map("cleanup_claim_id")                                                |
+| cleanupClaimExpiresAt | DateTime(precision: | 6)? @map("cleanup_claim_expires_at")                                    |
 
 ## SpeakingAudioPublicationProtocol
 

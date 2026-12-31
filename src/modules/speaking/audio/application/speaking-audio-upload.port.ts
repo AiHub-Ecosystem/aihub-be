@@ -55,7 +55,7 @@ export interface SpeakingAudioPublicationResult {
 }
 
 export interface SpeakingAudioCleanupCandidate {
-  readonly kind: 'intent' | 'reservation';
+  readonly kind: 'intent' | 'asset' | 'reservation';
   readonly candidateId: string;
   readonly assetId: string;
   readonly organizationId: string;
@@ -66,7 +66,8 @@ export interface SpeakingAudioCleanupCandidate {
   readonly byteSize?: number;
   readonly createdAt: Date;
   readonly expiresAt: Date;
-  readonly status: 'open' | 'rejected' | 'active' | 'abandoned';
+  readonly status: 'open' | 'rejected' | 'active' | 'abandoned' | 'accepted';
+  readonly stagingCleanupPending?: boolean;
   readonly reservationId?: string;
   readonly lastCleanedAt?: Date;
 }
@@ -123,6 +124,7 @@ export interface SpeakingAudioUploadRepositoryPort {
   ): Promise<boolean>;
   listDurableCleanupCandidates(input: {
     readonly expiredBefore: Date;
+    readonly retentionExpiredBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly SpeakingAudioCleanupCandidate[]>;

@@ -371,6 +371,7 @@ export class PostgresSpeakingAudioUploadRepository
 
   async listDurableCleanupCandidates(input: {
     readonly expiredBefore: Date;
+    readonly retentionExpiredBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly SpeakingAudioCleanupCandidate[]> {

@@ -795,6 +795,8 @@ namespace public {
     acceptedAt            DateTime(precision: 6) @map("accepted_at")
     retentionExpiresAt    DateTime(precision: 6) @map("retention_expires_at")
     stagingCleanupPending Boolean                @default(false) @map("staging_cleanup_pending")
+    cleanupClaimId        String?                @map("cleanup_claim_id")
+    cleanupClaimExpiresAt DateTime(precision: 6)? @map("cleanup_claim_expires_at")
 
     @@index([organizationId], map: "speaking_audio_assets_org_idx")
     @@index([retentionExpiresAt, id], map: "speaking_audio_assets_retention_idx")
