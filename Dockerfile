@@ -40,51 +40,14 @@ COPY scripts/runtime/prisma-signer/package.json ./package.json
 COPY scripts/runtime/prisma-signer/bun.lock ./bun.lock
 RUN HUSKY=0 bun install --frozen-lockfile --production
 
-FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS contract-signer
+# This signer only targets PostgreSQL; the unused MySQL driver chain brings in vulnerable tar 7.x.
+RUN rm -rf node_modules/mysql2 node_modules/tar
 
-ARG VCS_REF
-LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-be" \
-      org.opencontainers.image.revision="${VCS_REF}"
-
-WORKDIR /app
-ENV DO_NOT_TRACK=1
-RUN groupadd --system --gid 10001 aihub \
-  && useradd --system --uid 10001 --gid 10001 --no-create-home aihub
-COPY --from=contract-signer-deps --chown=10001:10001 /signer/node_modules ./node_modules
-COPY --from=build --chown=10001:10001 /app/dist/modules/secrets/infrastructure/runtime-connection.environment.js ./dist/modules/secrets/infrastructure/runtime-connection.environment.js
-COPY --from=build --chown=10001:10001 /app/dist/modules/secrets/infrastructure/runtime-tier.verification.js ./dist/modules/secrets/infrastructure/runtime-tier.verification.js
-COPY --from=build --chown=10001:10001 /app/dist/common/security/secret-document.js ./dist/common/security/secret-document.js
-COPY --from=build --chown=10001:10001 /app/dist/common/is-record.js ./dist/common/is-record.js
-COPY --from=build --chown=10001:10001 /app/dist/generated/prisma ./dist/generated/prisma
-COPY --from=build --chown=10001:10001 /app/prisma/schema.prisma ./prisma/schema.prisma
-COPY --from=build --chown=10001:10001 /app/prisma.config.ts ./prisma.config.ts
-COPY --from=build --chown=10001:10001 /app/scripts/runtime/runtime-entrypoint.mjs ./scripts/runtime/runtime-entrypoint.mjs
-COPY --from=build --chown=10001:10001 /app/scripts/runtime/prisma-signer/sign-database-contract.mjs ./scripts/runtime/prisma-signer/sign-database-contract.mjs
-
-USER 10001:10001
-ENTRYPOINT ["node", "scripts/runtime/runtime-entrypoint.mjs"]
-
-FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
-
-# `revision` is the commit the running image came from. The deployed checkout
-# has no `.git`, so without this label `docker inspect` cannot tell an operator
-# which commit is live, and an incident starts with guessing.
-ARG VCS_REF
-LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-be" \
-      org.opencontainers.image.revision="${VCS_REF}" \
-      io.aihub.rate-counter-format="3"
-
-ENV NODE_ENV=production \
-    OTEL_NODE_EXPERIMENTAL_SDK_METRICS=true \
-    AIHUB_DEPLOYED_REVISION=${VCS_REF} \
-    PORT=3000 \
-    UV_THREADPOOL_SIZE=4
-
-WORKDIR /app
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS hardened-node-runtime
 
 # #2123: the base image still ships the bookworm zlib and PAM builds that
 # Debian LTS fixed (DLA-4951-1, DLA-4941-1); exact versions keep two builds of
-# one commit identical. The runtime runs only `node`, so it drops npm and npx,
+# one commit identical. Both runtime images run only `node`, so they drop npm and npx,
 # whose bundled dependencies carry the image's other fixable advisories.
 # #2387: the glibc build fixed in 2.36-9+deb12u15 clears CVE-2026-136270
 # (High), CVE-2026-121758 and CVE-2026-115819 (Medium) in libc6/libc-bin.
@@ -115,6 +78,48 @@ RUN apt-get update \
     libzstd1=1.5.4+dfsg2-5+deb12u1 \
   && rm -rf /var/lib/apt/lists/* \
     /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
+FROM hardened-node-runtime AS contract-signer
+
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-be" \
+      org.opencontainers.image.revision="${VCS_REF}"
+
+WORKDIR /app
+ENV DO_NOT_TRACK=1
+RUN groupadd --system --gid 10001 aihub \
+  && useradd --system --uid 10001 --gid 10001 --no-create-home aihub
+COPY --from=contract-signer-deps --chown=10001:10001 /signer/node_modules ./node_modules
+COPY --from=build --chown=10001:10001 /app/dist/modules/secrets/infrastructure/runtime-connection.environment.js ./dist/modules/secrets/infrastructure/runtime-connection.environment.js
+COPY --from=build --chown=10001:10001 /app/dist/modules/secrets/infrastructure/runtime-tier.verification.js ./dist/modules/secrets/infrastructure/runtime-tier.verification.js
+COPY --from=build --chown=10001:10001 /app/dist/common/security/secret-document.js ./dist/common/security/secret-document.js
+COPY --from=build --chown=10001:10001 /app/dist/common/is-record.js ./dist/common/is-record.js
+COPY --from=build --chown=10001:10001 /app/dist/generated/prisma ./dist/generated/prisma
+COPY --from=build --chown=10001:10001 /app/prisma/schema.prisma ./prisma/schema.prisma
+COPY --from=build --chown=10001:10001 /app/prisma.config.ts ./prisma.config.ts
+COPY --from=build --chown=10001:10001 /app/scripts/runtime/runtime-entrypoint.mjs ./scripts/runtime/runtime-entrypoint.mjs
+COPY --from=build --chown=10001:10001 /app/scripts/runtime/prisma-signer/sign-database-contract.mjs ./scripts/runtime/prisma-signer/sign-database-contract.mjs
+
+USER 10001:10001
+ENTRYPOINT ["node", "scripts/runtime/runtime-entrypoint.mjs"]
+
+FROM hardened-node-runtime AS runtime
+
+# `revision` is the commit the running image came from. The deployed checkout
+# has no `.git`, so without this label `docker inspect` cannot tell an operator
+# which commit is live, and an incident starts with guessing.
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-be" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      io.aihub.rate-counter-format="3"
+
+ENV NODE_ENV=production \
+    OTEL_NODE_EXPERIMENTAL_SDK_METRICS=true \
+    AIHUB_DEPLOYED_REVISION=${VCS_REF} \
+    PORT=3000 \
+    UV_THREADPOOL_SIZE=4
+
+WORKDIR /app
 
 RUN groupadd --system --gid 10001 aihub \
   && useradd --system --uid 10001 --gid 10001 --no-create-home aihub
