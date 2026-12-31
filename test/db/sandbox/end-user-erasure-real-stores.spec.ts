@@ -19,7 +19,10 @@ import type {
 } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
-import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import {
+  METERING_WRITE_TIMEOUT_MS,
+  MeteringService,
+} from '@/modules/metering/usage-recording/application/metering.service';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
@@ -488,6 +491,7 @@ describe('end-user erasure sweep with real stores', () => {
         return result;
       },
     };
+    const usageWrites: Promise<void>[] = [];
     const worker = dispatchSpeakingGradingJob(
       {
         repository: speakingJobs,
@@ -503,7 +507,19 @@ describe('end-user erasure sweep with real stores', () => {
         },
         orchestrator,
         finalizer: new MeteringService(
-          usageRepository,
+          {
+            insert: (record) => {
+              const write = (async () => {
+                // real-timer-ok: prove the erasure spec waits for a write past the metering deadline
+                await new Promise((resolve) =>
+                  setTimeout(resolve, METERING_WRITE_TIMEOUT_MS + 100),
+                );
+                await usageRepository.insert(record);
+              })();
+              usageWrites.push(write);
+              return write;
+            },
+          },
           undefined,
           INERT_QUOTA_COUNTER,
         ),
@@ -542,7 +558,11 @@ describe('end-user erasure sweep with real stores', () => {
       expect(await stepStatus('usage_records')).toBe('held');
     } finally {
       releaseWorker.resolve();
-      await worker;
+      try {
+        await worker;
+      } finally {
+        await Promise.all(usageWrites);
+      }
     }
 
     // The late worker finishes after the sweep held both steps, writing the

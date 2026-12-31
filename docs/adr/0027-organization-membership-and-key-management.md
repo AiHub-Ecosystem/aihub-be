@@ -1,6 +1,14 @@
 # Organization membership, invitation, and API-key self-service boundary
 
-- Status: accepted; Organization creation and first-owner assignment were superseded by [ADR-0041](0041-self-serve-organization-creation-boundary.md); the pending invitation's authority lifetime and the management serialization boundary are recorded in [ADR-0188](0188-pending-invitation-authority-and-management-serialization.md)
+- Status: accepted; Organization creation and first-owner assignment were superseded by [ADR-0041](0041-self-serve-organization-creation-boundary.md); the pending invitation's authority lifetime and the management serialization boundary are recorded in [ADR-0188](0188-pending-invitation-authority-and-management-serialization.md); consumed-invitation replay was amended by #479
+
+Amendment (#479): a consumed invitation is not always a refusal. When the same
+active User Account can prove the original acceptance through the
+`invitation.accepted` audit event and still holds an active membership, a retry
+after a lost response returns the same organization and role without another
+membership write or acceptance audit. A revoked invitation, another account, a
+disabled membership, or missing acceptance evidence keeps the generic
+`ORGANIZATION_INVITE_TOKEN_INVALID` refusal.
 
 AIHUB will model access as an explicit relationship between an AIHUB User Account and an existing Organization. A user may belong to multiple organizations; management requests carry an explicit `organizationId`, while User Access JWTs remain free of organization and role claims. Membership roles are `owner`, `admin`, and `member`: owners and admins may invite, only the normalized invited email may accept, and pending invitations are separate from memberships. Invitations reuse the existing opaque hash-only, single-use token pattern with a 24-hour lifetime and one open invite per organization/email; resending invalidates the previous token. An active member invite is a conflict, an open invite is replaced on resend, and a disabled membership receives a new invite that may reactivate it. An unknown email follows the existing registration → verification → login → accept flow and never creates an account implicitly. Acceptance rejects disabled accounts, suspended organizations, and revoked/replayed tokens without consuming a still-valid token; token consumption and membership creation/reactivation are one transaction. Memberships use `active`/`disabled` state without physical deletion, and every organization must retain at least one owner; owner transfer, demotion, and removal are atomic. Owners have full membership and API-key authority; admins may manage ordinary members and API keys but not owners or admins; members have no mutation authority.
 

@@ -36,14 +36,14 @@ import {
  * The one lookup that may run unlocked: it finds the invitation by its token
  * hash and reads only the immutable key columns, so the transaction can take
  * the Organization lock first (ADR-0107's pattern for an unlocked read of an
- * immutable key). The locked re-read below decides everything else.
+ * immutable key). It deliberately includes consumed and expired rows; the
+ * locked re-read below decides whether this is a new acceptance or a lost
+ * acceptance response being retried.
  */
 export const FIND_INVITATION_SQL = `
   SELECT id, organization_id
   FROM organization_invitations
   WHERE token_hash = $1
-    AND consumed_at IS NULL
-    AND expires_at > $2
 `;
 
 /**
@@ -66,9 +66,8 @@ export const LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL = `
 /**
  * Locks the invitation row the redemption contends on: two requests redeeming
  * one token serialize here, and the loser re-reads a consumed token. The
- * re-check repeats the pre-read's conditions against the locked row, so a
- * token consumed or expired while this transaction waited for the
- * Organization lock is still refused.
+ * locked row decides whether that consumption is a same-account lost-response
+ * replay or a refusal; an expired unconsumed token is refused here too.
  */
 export const LOCK_INVITATION_SQL = `
   SELECT id, organization_id, email, role, invited_by, token_hash,
@@ -129,6 +128,26 @@ export const LOCK_EXISTING_MEMBERSHIP_SQL = `
   FOR UPDATE
 `;
 
+/** Proves that a consumed invitation was accepted by this same account. */
+export const FIND_INVITATION_ACCEPTANCE_AUDIT_SQL = `
+  SELECT 1 AS accepted
+  FROM organization_audit_events
+  WHERE organization_id = $3
+    AND target_type = 'invitation'
+    AND target_id = $1
+    AND action = 'invitation.accepted'
+    AND actor_user_account_id = $2
+  LIMIT 1
+`;
+
+/** Reads the membership a consumed acceptance created or reactivated. */
+export const FIND_ACCEPTED_MEMBERSHIP_SQL = `
+  SELECT role, status
+  FROM organization_members
+  WHERE organization_id = $1
+    AND user_account_id = $2
+`;
+
 /** Redeems an invitation token into a membership. */
 export class PostgresOrganizationInvitationAcceptRepository
   implements OrganizationInvitationAcceptanceRecordPort
@@ -151,7 +170,7 @@ export class PostgresOrganizationInvitationAcceptRepository
         const foundRows = await identityRows(
           transaction,
           FIND_INVITATION_SQL,
-          [input.tokenHash, input.now],
+          [input.tokenHash],
           { id: 'pg/text@1', organization_id: 'pg/text@1' },
         );
         const found = foundRows[0];
@@ -223,9 +242,9 @@ export class PostgresOrganizationInvitationAcceptRepository
           throw invalidIdentityData();
         }
 
-        // The token state is re-decided on the locked row: a token consumed
-        // or expired while this transaction waited for the Organization lock
-        // is refused here, exactly as the pre-read would have.
+        // The token state is re-decided on the locked row. A consumed row may
+        // be the retry of a response lost after this transaction committed;
+        // expiry is enforced below only for a new acceptance.
         const consumedAt =
           invitation['consumed_at'] === null
             ? null
@@ -233,10 +252,9 @@ export class PostgresOrganizationInvitationAcceptRepository
         const expiresAt = dateValue(invitation, 'expires_at');
         if (
           stringValue(invitation, 'token_hash') !== input.tokenHash ||
-          consumedAt !== null ||
           expiresAt === undefined ||
           expiresAt === null ||
-          expiresAt.getTime() <= input.now.getTime()
+          (invitation['consumed_at'] !== null && !(consumedAt instanceof Date))
         ) {
           return { kind: 'token_invalid' };
         }
@@ -244,10 +262,57 @@ export class PostgresOrganizationInvitationAcceptRepository
         // A wrong-account attempt leaves the invitation untouched, so nobody
         // can burn someone else's invitation by trying it. A missing row is a
         // disabled or unknown account: the same generic rejection.
-        if (
-          !isRecord(account) ||
-          stringValue(account, 'canonical_email') !== invitedEmail
-        ) {
+        const accountMatches =
+          isRecord(account) &&
+          stringValue(account, 'canonical_email') === invitedEmail;
+
+        if (consumedAt instanceof Date) {
+          if (!isRecord(account)) {
+            return { kind: 'token_invalid' };
+          }
+
+          // `consumed_at` also closes a revoked invitation, so the acceptance
+          // audit is what distinguishes a lost success from a revoked token.
+          const acceptedRows = await identityRows(
+            transaction,
+            FIND_INVITATION_ACCEPTANCE_AUDIT_SQL,
+            [invitationId, input.userId, organizationId],
+            { accepted: 'pg/int4@1' },
+          );
+          if (!isRecord(acceptedRows[0])) {
+            return { kind: 'token_invalid' };
+          }
+
+          const membershipRows = await identityRows(
+            transaction,
+            FIND_ACCEPTED_MEMBERSHIP_SQL,
+            [organizationId, input.userId],
+            { role: 'pg/text@1', status: 'pg/text@1' },
+          );
+          const replayMembership = membershipRows[0];
+          if (
+            !isRecord(replayMembership) ||
+            replayMembership['status'] !== 'active'
+          ) {
+            return { kind: 'token_invalid' };
+          }
+          const replayRole = membershipRoleValue(replayMembership, 'role');
+          if (replayRole === undefined) {
+            throw invalidIdentityData();
+          }
+
+          return {
+            kind: 'accepted',
+            organizationId,
+            role: replayRole,
+          };
+        }
+
+        if (!accountMatches) {
+          return { kind: 'token_invalid' };
+        }
+
+        if (expiresAt.getTime() <= input.now.getTime()) {
           return { kind: 'token_invalid' };
         }
 

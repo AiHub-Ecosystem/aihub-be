@@ -5,6 +5,7 @@ import type {
   RefreshTokenRotationResult,
   RotateRefreshTokenInput,
 } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
+import { REFRESH_TOKEN_REPLAY_GRACE_MS } from '@/modules/auth/web-sessions/application/refresh/refresh-token-rotation-policy';
 import type { InMemoryAuthState } from './in-memory-auth.state';
 import { admitsInMemorySession } from './in-memory-session-admission';
 
@@ -62,8 +63,26 @@ export class InMemoryRefreshSessionAdapter
       return { kind: 'invalid', reason: 'revoked' };
     }
     if (current.usedAt !== undefined) {
-      this.revokeFamily(current.familyId, input.now);
-      return { kind: 'invalid', reason: 'used' };
+      if (!this.graceEligible(current, input.now)) {
+        this.revokeFamily(current.familyId, input.now);
+        return { kind: 'invalid', reason: 'used' };
+      }
+      // The successor from the lost response may still be in flight; revoke
+      // it before storing the retry's successor so the family keeps one head.
+      for (const [hash, session] of this.state.refreshTokens) {
+        if (
+          session.familyId === current.familyId &&
+          session.usedAt === undefined &&
+          session.revokedAt === undefined
+        ) {
+          this.state.refreshTokens.set(hash, {
+            ...session,
+            revokedAt: input.now,
+          });
+        }
+      }
+      this.storeSuccessor(input, current.userId);
+      return { kind: 'grace_rotated', userId: current.userId };
     }
     if (current.expiresAt.getTime() <= input.now.getTime()) {
       return { kind: 'invalid', reason: 'expired' };
@@ -73,15 +92,45 @@ export class InMemoryRefreshSessionAdapter
       ...current,
       usedAt: input.now,
     });
+    this.storeSuccessor(input, current.userId);
+    return { kind: 'rotated', userId: current.userId };
+  }
+
+  private storeSuccessor(input: RotateRefreshTokenInput, userId: string): void {
     this.state.refreshTokens.set(input.successor.hash, {
       tokenId: input.successor.id,
       familyId: input.successor.familyId,
-      userId: current.userId,
+      userId,
       expiresAt: input.successor.expiresAt,
       usedAt: undefined,
       revokedAt: undefined,
     });
-    return { kind: 'rotated', userId: current.userId };
+  }
+
+  /** Whether this used token is the family's most recent one, inside the
+   * replay grace window and not expired. */
+  private graceEligible(current: RefreshTokenRecord, now: Date): boolean {
+    const usedAt = current.usedAt?.getTime();
+    if (usedAt === undefined) {
+      return false;
+    }
+    if (current.expiresAt.getTime() <= now.getTime()) {
+      return false;
+    }
+    const elapsed = now.getTime() - usedAt;
+    if (elapsed < 0 || elapsed > REFRESH_TOKEN_REPLAY_GRACE_MS) {
+      return false;
+    }
+    for (const session of this.state.refreshTokens.values()) {
+      if (
+        session.familyId === current.familyId &&
+        session.usedAt !== undefined &&
+        session.usedAt.getTime() > usedAt
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 
   async revokeRefreshFamilyByTokenHash(input: {

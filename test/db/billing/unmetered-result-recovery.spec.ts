@@ -13,8 +13,14 @@ import { PostgresQuotaReconciliationRepository } from '@/modules/metering/quota/
 import { billBackgroundCompletion } from '@/modules/metering/usage-recording/application/background-completion-billing';
 import { completeRequestMetering } from '@/modules/metering/usage-recording/application/metering-completion';
 import type { MeteringEvidence } from '@/modules/metering/usage-recording/application/metering-evidence';
-import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
-import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import {
+  METERING_WRITE_TIMEOUT_MS,
+  MeteringService,
+} from '@/modules/metering/usage-recording/application/metering.service';
+import type {
+  UsageRecord,
+  UsageRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { storeMeteringEvidenceForRequest } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { UnmeteredResultRecoveryService } from '@/modules/metering/usage-recording/application/recovery/unmetered-result-recovery';
 import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
@@ -95,6 +101,13 @@ afterAll(async () => {
   await client.close();
 });
 
+// A case that times out never reaches the `finally` in
+// `withRefusedUsageInserts`; without this the trigger would refuse usage
+// inserts for every later suite in the run-in-band lane (#2669).
+afterEach(async () => {
+  await dropRefusedUsageInsertTrigger();
+});
+
 beforeEach(async () => {
   await resetIdentityTables(pool);
   await pool.query(
@@ -139,7 +152,11 @@ function evidenceProvider(requestId: string, receivedAt: Date) {
 async function executeWriting(input: {
   readonly requestId: string;
   readonly idempotencyKey?: string;
-  readonly workDelayMs?: number;
+  /**
+   * The work waits for this before it returns, so it can finish after the
+   * response deadline.
+   */
+  readonly workGate?: Promise<undefined>;
   readonly responseDeadlineMs?: number;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
   readonly calls: { count: number };
@@ -173,16 +190,64 @@ async function executeWriting(input: {
     },
     async () => {
       input.calls.count += 1;
-      if (input.workDelayMs !== undefined) {
-        await new Promise(
-          (resolve) => setTimeout(resolve, input.workDelayMs), // real-timer-ok: the background completion only happens in wall-clock time past the response deadline
-        );
-      }
+      await input.workGate;
       return workResult;
     },
     (value) => value as WritingResult,
   );
   return execution.result;
+}
+
+/**
+ * The response deadline a background case waits out. It leaves the key claim
+ * that runs before the work room on a slow runner: a claim past the deadline
+ * answers the timeout without starting the work, and nothing completes in the
+ * background (#2669).
+ */
+const BACKGROUND_RESPONSE_DEADLINE_MS = 1_000;
+
+/**
+ * Holds the work until the response deadline has moved it to the background,
+ * so the case never depends on how long the work takes against the deadline.
+ */
+function heldUntilBackground(
+  lifecycle: Partial<IdempotencyBackgroundLifecycle> = {},
+): {
+  readonly workGate: Promise<undefined>;
+  readonly backgroundLifecycle: IdempotencyBackgroundLifecycle;
+} {
+  const background = Promise.withResolvers<undefined>();
+  return {
+    workGate: background.promise,
+    backgroundLifecycle: {
+      settled: () => undefined,
+      completed: async () => undefined,
+      ...lifecycle,
+      started: () => {
+        background.resolve(undefined);
+        lifecycle.started?.();
+      },
+    },
+  };
+}
+
+/** Bounds a wait inside a helper whose cleanup must run if the wait never ends. */
+async function within<T>(
+  promise: Promise<T>,
+  ms: number,
+  what: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    const fail = () => reject(new Error(`${what} within ${ms} ms`));
+    timer = setTimeout(fail, ms); // real-timer-ok: bounds a wall-clock background completion so the caller's cleanup still runs
+  });
+  try {
+    // real-timer-ok: the race ends at the bound above if the promise never settles
+    return await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function backdateIdempotency(
@@ -211,6 +276,31 @@ async function usageRows(): Promise<readonly UsageRow[]> {
      FROM usage_records ORDER BY request_id`,
   );
   return result.rows;
+}
+
+const DELAYED_USAGE_INSERT_MS = METERING_WRITE_TIMEOUT_MS + 100;
+
+function delayedUsageRepository() {
+  const writes: Promise<void>[] = [];
+  const repository: UsageRepositoryPort = {
+    insert: (record) => {
+      const write = (async () => {
+        // real-timer-ok: prove the spec does not assume the 100 ms metering deadline
+        await new Promise((resolve) =>
+          setTimeout(resolve, DELAYED_USAGE_INSERT_MS),
+        );
+        await usageRepository.insert(record);
+      })();
+      writes.push(write);
+      return write;
+    },
+  };
+  return {
+    repository,
+    async waitForWrites(): Promise<void> {
+      await Promise.all(writes);
+    },
+  };
 }
 
 describe('Unmetered result recovery (#510)', () => {
@@ -279,8 +369,9 @@ describe('Unmetered result recovery (#510)', () => {
     });
     expect(replay.data).toEqual({ score: 7 });
     expect(calls.count).toBe(1);
+    const delayed = delayedUsageRepository();
     await new MeteringService(
-      usageRepository,
+      delayed.repository,
       undefined,
       INERT_QUOTA_COUNTER,
     ).finalize({
@@ -297,6 +388,9 @@ describe('Unmetered result recovery (#510)', () => {
       idempotentReplay: true,
       usage: USAGE,
     });
+    // finalize stops waiting at METERING_WRITE_TIMEOUT_MS while the insert
+    // carries on, so the row read below must wait for the write itself.
+    await delayed.waitForWrites();
 
     await backdateIdempotency(requestId, '10 minutes');
     await recovery.recover(new Date());
@@ -319,8 +413,8 @@ describe('Unmetered result recovery (#510)', () => {
       executeWriting({
         requestId,
         calls,
-        workDelayMs: 90,
-        responseDeadlineMs: 40,
+        ...heldUntilBackground(),
+        responseDeadlineMs: BACKGROUND_RESPONSE_DEADLINE_MS,
       }),
     ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
 
@@ -550,11 +644,15 @@ async function withRefusedUsageInserts(run: () => Promise<void>) {
   try {
     await run();
   } finally {
-    await pool.query(`
-      DROP TRIGGER refuse_usage_insert ON usage_records;
-      DROP FUNCTION refuse_usage_insert();
-    `);
+    await dropRefusedUsageInsertTrigger();
   }
+}
+
+async function dropRefusedUsageInsertTrigger(): Promise<void> {
+  await pool.query(`
+    DROP TRIGGER IF EXISTS refuse_usage_insert ON usage_records;
+    DROP FUNCTION IF EXISTS refuse_usage_insert();
+  `);
 }
 
 describe('evidence is settled only by a durable usage row (#945)', () => {
@@ -604,6 +702,20 @@ describe('evidence is settled only by a durable usage row (#945)', () => {
 
     await executeWriting({ requestId: replayId, idempotencyKey, calls });
     const replay = requestEvidence({ idempotentReplay: true });
+    const delayed = delayedUsageRepository();
+    const delayedMetering = new MeteringService(
+      delayed.repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
+    await completeRequestMetering(replay, delayedMetering, {
+      ...success,
+      requestId: replayId,
+    });
+    await delayed.waitForWrites();
+    // The delayed finalize returned timeout, so evidence is still unsettled.
+    // Now that the row is durable, a retry confirms it through the normal
+    // finalizer and preserves the settled assertion without a timing race.
     await completeRequestMetering(replay, metering, {
       ...success,
       requestId: replayId,
@@ -651,11 +763,7 @@ describe('evidence is settled only by a durable usage row (#945)', () => {
         executeWriting({
           requestId,
           calls,
-          workDelayMs: 90,
-          responseDeadlineMs: 40,
-          backgroundLifecycle: {
-            started: () => undefined,
-            settled: () => undefined,
+          ...heldUntilBackground({
             completed: async () => {
               try {
                 billed.resolve(await lifecycle?.completed?.());
@@ -663,10 +771,13 @@ describe('evidence is settled only by a durable usage row (#945)', () => {
                 billed.resolve(error);
               }
             },
-          },
+          }),
+          responseDeadlineMs: BACKGROUND_RESPONSE_DEADLINE_MS,
         }),
       ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
-      await expect(billed.promise).resolves.toMatchObject({
+      await expect(
+        within(billed.promise, 10_000, 'the background charge did not finish'),
+      ).resolves.toMatchObject({
         code: 'INTERNAL_ERROR',
       });
     });
@@ -746,8 +857,9 @@ describe('usage erasure while a worker finishes its job (#2259)', () => {
     const anonymization = new PostgresUsageActorAnonymizationRepository(client);
     const job = makeSpeakingJob();
     await speakingRepository.create(job);
+    const delayed = delayedUsageRepository();
     const metering = new MeteringService(
-      usageRepository,
+      delayed.repository,
       undefined,
       INERT_QUOTA_COUNTER,
     );
@@ -770,6 +882,7 @@ describe('usage erasure while a worker finishes its job (#2259)', () => {
         recordUndeliveredResponse: async () => undefined,
       },
     }).execute({ environment: 'production' });
+    await delayed.waitForWrites();
 
     // The usage step runs only at zero live jobs, so it waits here.
     expect(beforeUsageWrite).toEqual([{ status: 'succeeded', live: 1 }]);
