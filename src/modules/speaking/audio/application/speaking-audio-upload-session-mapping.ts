@@ -124,7 +124,6 @@ export function speakingCleanupCandidate(
   candidate: CoreCandidate,
 ): SpeakingAudioCleanupCandidate | undefined {
   if (
-    (candidate.kind !== 'intent' && candidate.kind !== 'reservation') ||
     candidate.organizationId === undefined ||
     candidate.endUserId === undefined ||
     candidate.status === undefined ||

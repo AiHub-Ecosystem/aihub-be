@@ -674,12 +674,11 @@ nginx's `/embed/` `limit_conn 400` (ADR-0283 decision 19).
 ### Sweeping Speaking Audio upload orphans
 
 `speaking:audio-upload-sweep` removes rejected uploads and incomplete intents
-whose one-hour expiry passed at least 24 hours ago. It deletes the exact
-final object key in each intent and its derived staging key, then removes the
-intent. The 2,000-object-key ceiling counts both keys for every eligible
-intent, so more than 1,000 intents makes the sweep delete nothing. A missing
-object is an idempotent success; failed deletion keeps the intent for the next
-retry.
+whose one-hour expiry passed at least 24 hours ago. It also deletes an accepted
+audio asset after its 30-day retention deadline. Cleanup deletes the exact
+published key, any still-pending staging key, and then the durable record. A
+live publication lease keeps an asset out of the sweep. A missing object is an
+idempotent success; failed deletion keeps the record for the next retry.
 
 The managed `speaking-upload-sweep` job runs it daily at 04:20 UTC for each
 enabled deployment, with a 30-minute limit per deployment, and logs one summary
@@ -756,8 +755,8 @@ that share means the bucket or the record set is not the one this deployment
 expects. A dry run reports the same field together with `"runtime_scope"` and
 aggregate counts, and exits zero, so an operator can review a legitimate
 backlog. The Speaking Audio upload sweep also caps planned object-key deletion
-attempts at 2,000; each eligible intent contributes its final and staging key,
-and an over-limit run exits non-zero.
+attempts at 2,000, budgeting two keys for each intent or accepted asset and one
+for each reservation. An over-limit run exits non-zero.
 
 ### Bounding Avatar uploads at the S3 ingress
 
