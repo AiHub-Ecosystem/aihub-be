@@ -59,6 +59,7 @@ evil_image="ghcr.io/aihub-ecosystem/aihub-be@$evil_digest"
 # The host accepts an image only as an immutable digest reference (#366): a tag
 # can be overwritten after CI booted the image it names.
 DEPLOY_ENV="$test_root/accepted.env"
+AIHUB_SIGNER_IMAGE=
 write_image_env "$old_image" || fail "a digest image reference should be accepted"
 assert_equals "$(cat "$DEPLOY_ENV")" "AIHUB_IMAGE=$old_image" "the digest reference written for Compose"
 for rejected in \
@@ -71,6 +72,22 @@ for rejected in \
     fail "write_image_env accepted '$rejected'"
   fi
 done
+
+signer_image="ghcr.io/aihub-ecosystem/aihub-be@sha256:$(printf 'f%.0s' {1..64})"
+AIHUB_SIGNER_IMAGE="$signer_image"
+write_image_env "$old_image" || fail "valid app and signer digest references should be accepted"
+assert_equals "$(cat "$DEPLOY_ENV")" "$(printf 'AIHUB_IMAGE=%s\nAIHUB_SIGNER_IMAGE=%s' "$old_image" "$signer_image")" "the app and signer digest references written for Compose"
+for rejected_signer in \
+  "ghcr.io/aihub-ecosystem/aihub-be:$old_sha" \
+  "ghcr.io/aihub-ecosystem/aihub-be@sha256:abc" \
+  "ghcr.io/other/aihub-be@$old_digest" \
+  "ghcr.io/aihub-ecosystem/aihub-be:latest"; do
+  AIHUB_SIGNER_IMAGE="$rejected_signer"
+  if write_image_env "$old_image" 2>/dev/null; then
+    fail "write_image_env accepted signer image '$rejected_signer'"
+  fi
+done
+AIHUB_SIGNER_IMAGE=
 
 # record_release keeps the image of a release so a later rollback can pull it by
 # digest; a tab-separated row stays one record per release.
