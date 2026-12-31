@@ -2,6 +2,7 @@
 
 - Status: Accepted (retroactive record)
 - Date: decided 2026-09-07 in the implementation specification suite; file written 2026-11-07
+- Amended by: [ADR-0289](0289-ai-writing-authenticates-aihub-by-trusted-ingress-alone.md) for AI Writing grading and exercise authentication.
 
 ## Context
 

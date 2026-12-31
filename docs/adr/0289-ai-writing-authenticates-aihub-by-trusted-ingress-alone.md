@@ -1,9 +1,11 @@
 # ADR-0289: AI Writing authenticates AIHUB by trusted ingress alone
 
-- Status: Proposed; awaiting the AIHUB owner's approval in [#313](https://github.com/AiHub-Ecosystem/aihub-be/issues/313)
+- Status: Accepted
 - Date: 2026-12-29
+- Approval: Approved by AIHUB owner @lengocanh2005it on 2026-12-31.
+- Amends: [ADR-0005](0005-internal-eddsa-jwt.md) for AI Writing grading and exercise dispatches; the separate privacy-erasure credential and Writing Dev Sandbox practice token remain unchanged.
 - Related issues: [#313](https://github.com/AiHub-Ecosystem/aihub-be/issues/313), [#301](https://github.com/AiHub-Ecosystem/aihub-be/issues/301), [#2504](https://github.com/AiHub-Ecosystem/aihub-be/issues/2504), [#2706](https://github.com/AiHub-Ecosystem/aihub-be/issues/2706), [#2259](https://github.com/AiHub-Ecosystem/aihub-be/issues/2259), [#365](https://github.com/AiHub-Ecosystem/aihub-be/issues/365), [#73](https://github.com/AiHub-Ecosystem/aihub-be/issues/73)
-- Related ADRs: [ADR-0005](0005-internal-eddsa-jwt.md), [ADR-0011](0011-docker-compose-single-vps.md), [ADR-0013](0013-vault-runtime-secret-management.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md)
+- Related ADRs: [ADR-0011](0011-docker-compose-single-vps.md), [ADR-0013](0013-vault-runtime-secret-management.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md)
 
 ## Context
 
