@@ -83,9 +83,8 @@ export class PostgresEndUserErasureRepository
   async startForOrganization(
     input: StartOrganizationEndUserErasureInput,
   ): Promise<StartOrganizationEndUserErasureResult> {
-    if (this.organizationAccess === undefined) {
+    if (this.organizationAccess === undefined)
       throw internalError('Organization erasure access is not configured');
-    }
     return startOrganizationEndUserErasure(
       this.client,
       this.organizationAccess,
@@ -143,9 +142,8 @@ export class PostgresEndUserErasureRepository
       [],
       { now: 'pg/timestamptz-date@1' },
     );
-    if (row === undefined) {
+    if (row === undefined)
       throw internalError('Postgres now() returned no row');
-    }
     return row.now;
   }
 

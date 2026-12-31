@@ -1,7 +1,8 @@
-import type { PrismaClient } from '@prisma-client/client';
-
 import { internalError } from '@/common/errors/app-error';
 import {
+  type JavaScriptValue,
+  type PrismaClient,
+  type RawRowCodecs,
   organizationTransaction,
   postgresError,
   recordSecurityJournalEntry,
@@ -22,6 +23,26 @@ import { queryRows } from './end-user-erasure-sql';
 import { startEndUserErasureInTransaction } from './end-user-erasure-start';
 
 export type { OrganizationErasureAccess };
+
+const STARTED_WORKFLOW_CODECS = {
+  status: 'pg/text@1',
+  created_at: 'pg/timestamptz-date@1',
+} satisfies RawRowCodecs;
+
+const ORGANIZATION_WORKFLOW_CODECS = {
+  operation_id: 'pg/text@1',
+  status: 'pg/text@1',
+  created_at: 'pg/timestamptz-date@1',
+  updated_at: 'pg/timestamptz-date@1',
+  completed_at: { codecId: 'pg/timestamptz-date@1', nullable: true },
+} satisfies RawRowCodecs;
+
+const ORGANIZATION_STEP_CODECS = {
+  environment: 'pg/text@1',
+  step_name: 'pg/text@1',
+  status: 'pg/text@1',
+  updated_at: 'pg/timestamptz-date@1',
+} satisfies RawRowCodecs;
 
 export async function startOrganizationEndUserErasure(
   client: PrismaClient,
@@ -74,6 +95,7 @@ export async function startOrganizationEndUserErasure(
         `SELECT status, created_at FROM end_user_erasure_workflows
          WHERE organization_id = $1 AND operation_id = $2`,
         [input.organizationId, result.operationId],
+        STARTED_WORKFLOW_CODECS,
       );
       if (workflow === undefined) {
         throw internalError('End-user erasure workflow is unavailable');
@@ -86,9 +108,9 @@ export async function startOrganizationEndUserErasure(
         createdAt: workflow.created_at,
       };
     },
-  ).catch((error: unknown) => {
-    throw postgresError(error);
-  });
+  ).catch(async (error: JavaScriptValue) =>
+    Promise.reject(postgresError(error)),
+  );
 }
 
 export async function findOrganizationEndUserErasure(
@@ -108,6 +130,7 @@ export async function findOrganizationEndUserErasure(
      FROM end_user_erasure_workflows
      WHERE organization_id = $1 AND operation_id = $2`,
     [organizationId, operationId],
+    ORGANIZATION_WORKFLOW_CODECS,
   );
   if (workflow === undefined) return undefined;
 
@@ -123,6 +146,7 @@ export async function findOrganizationEndUserErasure(
      WHERE operation_id = $1
      ORDER BY environment, step_name`,
     [workflow.operation_id],
+    ORGANIZATION_STEP_CODECS,
   );
   return {
     operationId: workflow.operation_id,

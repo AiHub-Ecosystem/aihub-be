@@ -1,8 +1,7 @@
-import type { Prisma } from '@prisma-client/client';
-
 import type { OrganizationManagerWriteAuthorityPort } from '@/modules/identity/membership/application/organization-manager-write-authority.port';
 import type { OrganizationAuditRecorderPort } from '@/modules/identity/shared/application/organization-audit-recorder.port';
 import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
 import type { OrganizationErasureAccess } from '@/modules/privacy/application/end-user-erasure-requests.port';
 
 export class PostgresOrganizationErasureAccess
@@ -19,9 +18,10 @@ export class PostgresOrganizationErasureAccess
     actorUserId: string,
   ): Promise<boolean> {
     const rows = await identityRows(
-      transaction as Prisma.TransactionClient,
+      transaction as PrismaTransactionClient,
       'SELECT id, status FROM organizations WHERE id = $1 FOR UPDATE',
       [organizationId],
+      { id: 'pg/text@1', status: 'pg/text@1' },
     );
     const organization = rows[0];
     if (organization?.['status'] !== 'active') return false;
