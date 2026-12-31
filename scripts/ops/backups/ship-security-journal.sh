@@ -19,6 +19,7 @@ readonly PAYLOAD_SQL="$SCRIPT_DIR/security-journal-payload.sql"
 readonly MARK_SQL="$SCRIPT_DIR/security-journal-mark.sql"
 readonly PRUNE_SQL="$SCRIPT_DIR/security-journal-prune.sql"
 readonly OLDEST_SQL="$SCRIPT_DIR/security-journal-oldest.sql"
+readonly JOURNAL_DATABASES=(aihub aihub_sandbox)
 
 MODE=${1:-run}
 [[ "$MODE" == run || "$MODE" == flush ]] || { printf 'usage: %s [flush]\n' "$0" >&2; exit 2; }
@@ -41,7 +42,7 @@ source "$SCRIPT_DIR/backup-shared.sh" || fail shared_config_unavailable
 
 record_result() {
   local outcome=$1 job_file="$METRICS_DIR/security-journal-$1.prom" db oldest
-  for db in "${DATABASES[@]}"; do
+  for db in "${JOURNAL_DATABASES[@]}"; do
     [[ -n "$db_container" ]] || continue
     oldest=$(query_oldest "$db" 2>/dev/null) || {
       [[ "$outcome" != success ]] || return 1
@@ -144,7 +145,7 @@ setup_rclone
 setup_age
 [[ -x "$age_bin" ]] || fail age_unavailable
 
-for database in "${DATABASES[@]}"; do
+for database in "${JOURNAL_DATABASES[@]}"; do
   ship_database "$database" || {
     log_line "security-journal database=$database failed error=database_job_failed"
     overall=1

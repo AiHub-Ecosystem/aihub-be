@@ -6,7 +6,7 @@
 # For each database, sequentially:
 #   1. a read-only repeatable-read psql session exports a snapshot and, from
 #      it, counts every application table and reads the newest applied
-#      `schema_migrations` row (backup-snapshot.sql);
+#      migration state (backup-snapshot.sql);
 #   2. `pg_dump -Fc` inside the database container imports that snapshot, so
 #      the manifest describes exactly what the dump holds;
 #   3. dump and manifest are encrypted on the host with `age`, the dump
@@ -42,6 +42,7 @@
 # Configuration lives in a mode-0600 file on the host, never in the repository:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, AGE_RECIPIENT
 #   AIHUB_POSTGRES_CONTAINER (optional; default aihub-db)
+#   AIHUB_SPEAKING_POSTGRES_CONTAINER (optional; default aihub-db)
 #   AIHUB_BACKUP_SHRINK_OVERRIDE (optional; "<db>:<reason>", one run, consumed)
 # One log line per database; the exit status is non-zero when any database fails.
 set -uo pipefail
@@ -186,7 +187,7 @@ load_backup_config() {
   load_config
   # A malformed override is not consumed: it would hide a real shrink.
   if [[ -n "${AIHUB_BACKUP_SHRINK_OVERRIDE:-}" ]] &&
-    [[ ! "$AIHUB_BACKUP_SHRINK_OVERRIDE" =~ ^(aihub|aihub_sandbox):[^[:space:]].*$ ]]; then
+    [[ ! "$AIHUB_BACKUP_SHRINK_OVERRIDE" =~ ^(aihub|aihub_sandbox|ielts_speaking_db):[^[:space:]].*$ ]]; then
     log_line 'backup shrink_override invalid; ignoring it'
     AIHUB_BACKUP_SHRINK_OVERRIDE=
   fi
@@ -427,12 +428,19 @@ publish_prefix() { # prefix db dump_name manifest_name
 # Takes one database's snapshot, dump, manifest and publication. Sets
 # STAMP_EPOCH for the caller's gap detection.
 capture_one_database() { # db
-  local db=$1 scope=production application_name name manifest manifest_plain
+  local db=$1 db_container scope=production application_name name manifest manifest_plain
   local file manifest_file restore_point started=$SECONDS snapshot_id migration_line= dump_deadline
   local stamp stamp_epoch
   local -a table_lines=() codes=()
   local prefix db_ok=true
-  [[ "$db" == aihub_sandbox ]] && scope=sandbox
+  db_container=$(database_container "$db") || {
+    log_line "backup $db failed step=config reason=container_unavailable"
+    return 1
+  }
+  case "$db" in
+    aihub_sandbox) scope=sandbox ;;
+    ielts_speaking_db) scope=speaking ;;
+  esac
   application_name="aihub-be:$scope:backup"
   # Each database carries its own Restore point, taken just before its snapshot
   # opens: the Sandbox pair is not stamped with the time the Production dump began.

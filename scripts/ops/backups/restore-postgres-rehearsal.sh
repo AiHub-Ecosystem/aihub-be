@@ -2,7 +2,7 @@
 # Off-host restore rehearsal for Postgres backups (#281, #2454, ADR-0286).
 # Intended to run on an ephemeral CI runner, never on the Production host.
 #
-#   restore-postgres-rehearsal.sh <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>
+#   restore-postgres-rehearsal.sh <aihub|aihub_sandbox|ielts_speaking_db> <hourly|daily|monthly|random-daily>
 #     < AIHUB-REHEARSAL-AGE-KEY.txt
 #
 # The age identity arrives on stdin, is passed through a process-substitution
@@ -49,7 +49,7 @@ source "$SCRIPT_DIR/backup-shared.sh" || exit 1
 source "$SCRIPT_DIR/restore-point.sh" || exit 1
 
 usage() {
-  printf 'usage: %s <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>  (age identity on stdin)\n' "$0" >&2
+  printf 'usage: %s <aihub|aihub_sandbox|ielts_speaking_db> <hourly|daily|monthly|random-daily>  (age identity on stdin)\n' "$0" >&2
   exit 2
 }
 
@@ -57,7 +57,7 @@ usage() {
 readonly DB=$1
 readonly TIER=$2
 case "$DB" in
-  aihub | aihub_sandbox) ;;
+  aihub | aihub_sandbox | ielts_speaking_db) ;;
   *) usage ;;
 esac
 case "$TIER" in
@@ -97,7 +97,8 @@ fail() {
 cleanup() {
   unset identity
   if [[ -n "$container" && "$container_started" == true ]]; then
-    timeout --signal=TERM --kill-after=5s 30s sudo -n docker rm -f "$container" >/dev/null 2>&1 || true
+    # The Postgres image stores the restored rows in an anonymous volume.
+    timeout --signal=TERM --kill-after=5s 30s sudo -n docker rm -f --volumes "$container" >/dev/null 2>&1 || true
     container_started=false
   fi
   [[ -n "$tmp_path" ]] && rm -rf -- "$tmp_path"
@@ -184,13 +185,19 @@ for (const row of manifest.tables) {
   if (seenTables.has(key)) fail('manifest_invalid');
   seenTables.add(key);
 }
-if (
-  !isObject(manifest.newest_migration) ||
-  typeof manifest.newest_migration.filename !== 'string' ||
-  manifest.newest_migration.filename.length === 0 ||
-  typeof manifest.newest_migration.applied_at !== 'string' ||
-  !isoPattern.test(manifest.newest_migration.applied_at)
-) {
+const migration = manifest.newest_migration;
+const validMigration =
+  isObject(migration) &&
+  typeof migration.filename === 'string' &&
+  migration.filename.length > 0 &&
+  (migration.source === 'alembic_version'
+    ? migration.applied_at === null &&
+      typeof migration.observed_at === 'string' &&
+      isoPattern.test(migration.observed_at)
+    : (migration.source === undefined || migration.source === 'schema_migrations') &&
+      typeof migration.applied_at === 'string' &&
+      isoPattern.test(migration.applied_at));
+if (!validMigration) {
   fail('manifest_invalid');
 }
 
@@ -294,13 +301,18 @@ try {
   process.stdout.write('snapshot_output_invalid');
   process.exit(1);
 }
-if (
-  !isObject(actualMigration) ||
-  typeof actualMigration.filename !== 'string' ||
-  actualMigration.filename.length === 0 ||
-  typeof actualMigration.applied_at !== 'string' ||
-  !isoPattern.test(actualMigration.applied_at)
-) {
+const validActualMigration =
+  isObject(actualMigration) &&
+  typeof actualMigration.filename === 'string' &&
+  actualMigration.filename.length > 0 &&
+  (actualMigration.source === 'alembic_version'
+    ? actualMigration.applied_at === null &&
+      typeof actualMigration.observed_at === 'string' &&
+      isoPattern.test(actualMigration.observed_at)
+    : (actualMigration.source === undefined || actualMigration.source === 'schema_migrations') &&
+      typeof actualMigration.applied_at === 'string' &&
+      isoPattern.test(actualMigration.applied_at));
+if (!validActualMigration) {
   process.stdout.write('snapshot_output_invalid');
   process.exit(1);
 }
@@ -336,7 +348,10 @@ countMismatches.sort();
 
 const migrationMismatch =
   manifest.newest_migration.filename !== actualMigration.filename ||
-  manifest.newest_migration.applied_at !== actualMigration.applied_at;
+  (manifest.newest_migration.source ?? 'schema_migrations') !==
+    (actualMigration.source ?? 'schema_migrations') ||
+  (typeof manifest.newest_migration.applied_at === 'string' &&
+    manifest.newest_migration.applied_at !== actualMigration.applied_at);
 
 const reasons = [];
 if (missing.length > 0) reasons.push('missing_tables');
