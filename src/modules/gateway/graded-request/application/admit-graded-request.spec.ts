@@ -62,6 +62,7 @@ describe('admitGradedRequest', () => {
         requestId: 'req_1',
         operation: 'writing.task1.grade',
         idempotencyKey: 'key-1',
+        environment: 'production',
         monthlyRequestQuota: 100,
         hardStopOnQuota: true,
         retryBudgetPolicy: {
@@ -85,6 +86,7 @@ describe('admitGradedRequest', () => {
     });
 
     expect(calls[0]?.monthlyRequestQuota).toBeNull();
+    expect(calls[0]?.environment).toBe('sandbox');
   });
 
   it('hands a zero quota to the port as a zero, not as no quota', async () => {

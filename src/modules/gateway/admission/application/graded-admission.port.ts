@@ -11,6 +11,14 @@ export interface GradedAdmissionRequest {
   readonly requestId: string;
   readonly operation: OperationId;
   readonly idempotencyKey?: string;
+  /**
+   * The request environment, which scopes the retry budget: Sandbox and
+   * Production keep separate counters and seen-ledgers per Organization, so
+   * Sandbox traffic neither grows nor consumes the Production allowance
+   * (#2404). The Organization-wide sharing across environments was never
+   * decided (unlike ADR-0113's Organization-wide counter) and stops here.
+   */
+  readonly environment: 'production' | 'sandbox';
   readonly monthlyRequestQuota: number | null;
   readonly hardStopOnQuota: boolean;
   readonly retryBudgetPolicy: OrganizationRetryBudgetPolicy;

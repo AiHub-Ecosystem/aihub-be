@@ -49,6 +49,7 @@ function request(
     requestId: `req_${randomUUID()}`,
     operation: 'writing.task1.grade',
     idempotencyKey: `key_${randomUUID()}`,
+    environment: 'production',
     monthlyRequestQuota: null,
     hardStopOnQuota: false,
     retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,
@@ -60,8 +61,11 @@ function quotaKey(organizationId: string): string {
   return quotaKeyForMonth(organizationId, quotaPeriod(new Date()).key);
 }
 
-function retryPrefix(organizationId: string): string {
-  return `aihub:v1:org-retry:{${digest(organizationId)}}`;
+function retryPrefix(
+  organizationId: string,
+  environment: 'production' | 'sandbox' = 'production',
+): string {
+  return `aihub:v1:org-retry:{${digest(organizationId)}}:${environment}`;
 }
 
 beforeAll(async () => {
@@ -189,6 +193,84 @@ describe('graded admission script on a real Redis', () => {
     await expect(
       redis.zcard(`${retryPrefix(organizationId)}:first`),
     ).resolves.toBe(2);
+    await expect(
+      redis.zcard(`${retryPrefix(organizationId)}:repeats`),
+    ).resolves.toBe(1);
+  });
+
+  it('keeps Sandbox first attempts out of the Production allowance (#2404)', async () => {
+    const organizationId = `org_${randomUUID()}`;
+
+    // A noisy Sandbox key floods first attempts; they belong to the Sandbox
+    // pool alone.
+    for (let index = 0; index < 12; index += 1) {
+      await admission.consume({
+        ...request({ organizationId }),
+        environment: 'sandbox',
+        requestId: `sandbox-first-${index}`,
+      });
+    }
+    await expect(
+      redis.zcard(`${retryPrefix(organizationId, 'sandbox')}:first`),
+    ).resolves.toBe(12);
+    await expect(
+      redis.zcard(`${retryPrefix(organizationId, 'production')}:first`),
+    ).resolves.toBe(0);
+
+    // The Production pool starts empty, so its one-repeat floor admits the
+    // Organization's legitimate same-key retry despite the Sandbox flood.
+    const production = request({ organizationId });
+    await admission.consume({ ...production, requestId: 'p1' });
+    const retry = await admission.consume({ ...production, requestId: 'p2' });
+
+    expect(retry.stage).toBe('admitted');
+    await expect(
+      redis.zcard(`${retryPrefix(organizationId, 'production')}:seen`),
+    ).resolves.toBe(1);
+  });
+
+  it('keeps Sandbox retries admitted while Production repeats exhaust only their own pool (#2404)', async () => {
+    const organizationId = `org_${randomUUID()}`;
+    const production = request({ organizationId });
+    const sandbox = request({ organizationId, environment: 'sandbox' });
+
+    // Production burns its own allowance: one first attempt, one admitted
+    // repeat, then the budget refuses.
+    await admission.consume({ ...production, requestId: 'p1' });
+    await admission.consume({ ...production, requestId: 'p2' });
+    expect(
+      (await admission.consume({ ...production, requestId: 'p3' })).stage,
+    ).toBe('retry_budget');
+
+    // Sandbox firsts and repeats are judged on their own pool and stay
+    // admitted; the Production refusal does not cross environments.
+    await admission.consume({ ...sandbox, requestId: 's1' });
+    const sandboxRepeat = await admission.consume({
+      ...sandbox,
+      requestId: 's2',
+    });
+
+    expect(sandboxRepeat.stage).toBe('admitted');
+  });
+
+  it('switching the API key inside one environment does not reset the counts', async () => {
+    const organizationId = `org_${randomUUID()}`;
+    const input = request({ organizationId });
+
+    await admission.consume({ ...input, apiKeyId: 'ak_a', requestId: 'r1' });
+    const repeatOnAnotherKey = await admission.consume({
+      ...input,
+      apiKeyId: 'ak_b',
+      requestId: 'r2',
+    });
+    const afterAnotherSwitch = await admission.consume({
+      ...input,
+      apiKeyId: 'ak_c',
+      requestId: 'r3',
+    });
+
+    expect(repeatOnAnotherKey.stage).toBe('admitted');
+    expect(afterAnotherSwitch.stage).toBe('retry_budget');
     await expect(
       redis.zcard(`${retryPrefix(organizationId)}:repeats`),
     ).resolves.toBe(1);
