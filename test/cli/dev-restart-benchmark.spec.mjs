@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -45,6 +45,10 @@ await test('keeps probe files in an isolated workspace and links installed depen
     assert.equal(
       realpathSync(path.join(workspaceRoot, 'node_modules')),
       realpathSync(path.join(repositoryRoot, 'node_modules')),
+    );
+    assert.equal(
+      existsSync(path.join(workspaceRoot, 'scripts/generate/prisma-tools.cjs')),
+      true,
     );
   } finally {
     await withBenchmarkCleanup({ workspaceRoot, tempParent }, async () => {});
@@ -153,14 +157,16 @@ await test('fails a phase only when it exceeds its committed budget', () => {
   );
 });
 
-try {
-  rmdirSync(tempRoot);
-} catch (error) {
-  if (
-    error.code !== 'ENOENT' &&
-    error.code !== 'ENOTEMPTY' &&
-    error.code !== 'EEXIST'
-  ) {
-    throw error;
+after(() => {
+  try {
+    rmdirSync(tempRoot);
+  } catch (error) {
+    if (
+      error.code !== 'ENOENT' &&
+      error.code !== 'ENOTEMPTY' &&
+      error.code !== 'EEXIST'
+    ) {
+      throw error;
+    }
   }
-}
+});

@@ -3,9 +3,15 @@ import type { ListOrganizationAuditEventsInput } from '@/modules/identity/audit/
 import {
   type QueryHandle,
   prismaFromQueryFake,
+  rawParamValue,
 } from '@/modules/persistence/testing/query-fake-client';
 
 import type { PostgresIdentityQueryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+  PostgresRawValue,
+} from '@/modules/persistence/persistence.module';
 import { PostgresOrganizationAuditReadRepository } from './postgres-organization-audit-read.repository';
 
 const ORGANIZATION_ID = 'org_acme';
@@ -13,11 +19,17 @@ const USER_ID = 'usr_01J00000000000000000000000';
 const TARGET_USER_ID = 'usr_01J0000000000000000000000T';
 
 class FakePostgres implements PostgresIdentityQueryClient {
-  readonly queries: Array<{ text: string; values: readonly unknown[] }> = [];
-  result: readonly unknown[] = [];
+  readonly queries: Array<{
+    text: string;
+    values: readonly PostgresRawParameter[];
+  }> = [];
+  result: readonly PostgresRawRow[] = [];
   failure: Error | undefined;
 
-  query(text: string, values: readonly unknown[]): Promise<readonly unknown[]> {
+  query(
+    text: string,
+    values: readonly PostgresRawParameter[],
+  ): Promise<readonly PostgresRawRow[]> {
     this.queries.push({ text, values });
     if (this.failure !== undefined) {
       return Promise.reject(this.failure);
@@ -36,7 +48,7 @@ class FakePostgres implements PostgresIdentityQueryClient {
   }
 }
 
-function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function row(overrides: Record<string, PostgresRawValue> = {}): PostgresRawRow {
   return {
     id: 'oae_01J00000000000000000000001',
     action: 'membership.disabled',
@@ -231,8 +243,9 @@ describe('PostgresOrganizationAuditReadRepository', () => {
     );
 
     expect(events.map((event) => event.id)).toEqual([row()['id']]);
-    expect(client.queries[0]?.values[1]).toBe(occurredAt);
-    expect(client.queries[0]?.values[2]).toBe('oae_01J00000000000000000000001');
+    const values = client.queries[0]?.values.map(rawParamValue);
+    expect(values).toContain(occurredAt);
+    expect(values).toContain('oae_01J00000000000000000000001');
   });
 
   it('leaves every filter unbound when none was asked for', async () => {

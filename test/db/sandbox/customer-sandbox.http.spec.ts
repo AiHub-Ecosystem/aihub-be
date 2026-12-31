@@ -196,6 +196,12 @@ beforeAll(async () => {
     `GRANT USAGE ON SCHEMA public TO ${controlPlaneReaderRole}`,
   );
   await controlPlane.query(
+    `GRANT USAGE ON SCHEMA prisma TO ${controlPlaneReaderRole}`,
+  );
+  await controlPlane.query(
+    `GRANT SELECT ON TABLE prisma.signatures TO ${controlPlaneReaderRole}`,
+  );
+  await controlPlane.query(
     `GRANT SELECT (id, status, entitlements, rate_limit_rpm, max_concurrent,
        monthly_request_quota, hard_stop_on_quota, created_by_user_account_id)
      ON organizations TO ${controlPlaneReaderRole}`,

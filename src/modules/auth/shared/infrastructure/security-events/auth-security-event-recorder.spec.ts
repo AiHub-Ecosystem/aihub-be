@@ -45,6 +45,7 @@ function eventFor(event: AuthSecurityEventName): AuthSecurityEvent {
         failureKind: 'unknown_key',
       };
     case 'refresh_reuse':
+    case 'refresh_grace_reuse':
     case 'password_reset_completed':
     case 'login_succeeded':
     case 'verification_sign_in':
@@ -92,6 +93,7 @@ describe('Auth security event recorder', () => {
   it('keeps the issue-approved event names as the complete fixed set', () => {
     expect(AUTH_SECURITY_EVENT_NAMES).toEqual([
       'refresh_reuse',
+      'refresh_grace_reuse',
       'password_reset_completed',
       'login_succeeded',
       'login_failed',

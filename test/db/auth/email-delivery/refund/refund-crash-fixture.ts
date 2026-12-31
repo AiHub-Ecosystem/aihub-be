@@ -331,11 +331,11 @@ export async function waitForBarrier(
   });
   await new Promise<void>((resolve, reject) => {
     const lines = createInterface({ input: stdout });
-    // real-timer-ok: bounds child startup and explicit stdout synchronization, not a fault schedule.
+    // real-timer-ok: bounds child Jest startup and stdout synchronization; the worker test itself is capped at 60 s.
     const timer = setTimeout(
       () =>
         finish(new Error(`worker did not reach ${boundary}: ${diagnostics}`)),
-      45_000,
+      75_000,
     );
     const exited = () =>
       finish(new Error(`worker exited before ${boundary}: ${diagnostics}`));

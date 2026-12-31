@@ -1,5 +1,6 @@
 export const AUTH_SECURITY_EVENT_NAMES = [
   'refresh_reuse',
+  'refresh_grace_reuse',
   'password_reset_completed',
   'login_succeeded',
   'login_failed',
@@ -20,6 +21,7 @@ type AuthSecurityEventDetails =
   | {
       readonly event:
         | 'refresh_reuse'
+        | 'refresh_grace_reuse'
         | 'password_reset_completed'
         | 'login_succeeded'
         | 'verification_sign_in'

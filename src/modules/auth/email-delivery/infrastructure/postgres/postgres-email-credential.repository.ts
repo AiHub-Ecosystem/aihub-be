@@ -13,10 +13,8 @@ interface CredentialState {
   readonly expiresAt: Date;
   readonly consumedAt: Date | null;
   /** Set for an invitation: whose Organization it admits a member to. */
-  readonly organization?: { readonly status: string };
+  readonly organization?: { readonly status: string } | null;
 }
-
-const CREDENTIAL = { expiresAt: true, consumedAt: true } as const;
 
 export class PostgresEmailCredentialRepository
   implements EmailCredentialActionabilityPort
@@ -59,7 +57,7 @@ export class PostgresEmailCredentialRepository
     // suspension (#441). Only a known-active Organization keeps them open.
     if (
       row.organization !== undefined &&
-      row.organization.status !== 'active'
+      row.organization?.status !== 'active'
     ) {
       return 'closed';
     }
@@ -83,15 +81,13 @@ export class PostgresEmailCredentialRepository
     // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- kinds without a credential table answer null
     switch (kind) {
       case 'verification_email':
-        return this.client.emailVerificationToken.findUnique({
-          where,
-          select: CREDENTIAL,
-        });
+        return this.client.orm.public.EmailVerificationToken.where(where)
+          .select('expiresAt', 'consumedAt')
+          .first();
       case 'password_reset_email':
-        return this.client.passwordResetToken.findUnique({
-          where,
-          select: CREDENTIAL,
-        });
+        return this.client.orm.public.PasswordResetToken.where(where)
+          .select('expiresAt', 'consumedAt')
+          .first();
       case 'organization_invite_email':
         return this.findInvitation(this.client, tokenHash);
       default:

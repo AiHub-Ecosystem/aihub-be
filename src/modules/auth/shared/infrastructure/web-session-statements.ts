@@ -2,9 +2,9 @@ import {
   type SessionAdmission,
   assertAdmitted,
 } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
-import type { Prisma } from '@prisma-client/client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
 
-type WebSessions = Pick<Prisma.TransactionClient, 'webSession'>;
+type WebSessions = PrismaTransactionClient;
 
 /**
  * Stores only the token hash. `lastRenewedAt` starts equal to `createdAt`:
@@ -27,15 +27,13 @@ export async function insertWebSession(
   admission: SessionAdmission,
 ): Promise<void> {
   assertAdmitted(admission, input.userId);
-  await client.webSession.create({
-    data: {
-      id: input.id,
-      userAccountId: input.userId,
-      tokenHash: input.tokenHash,
-      createdAt: input.createdAt,
-      expiresAt: input.expiresAt,
-      lastRenewedAt: input.createdAt,
-    },
+  await client.orm.public.WebSession.create({
+    id: input.id,
+    userAccountId: input.userId,
+    tokenHash: input.tokenHash,
+    createdAt: input.createdAt,
+    expiresAt: input.expiresAt,
+    lastRenewedAt: input.createdAt,
   });
 }
 
@@ -50,14 +48,14 @@ export async function revokeUserWebSessions(
   revokedAt: Date,
   preservedSessionId?: string,
 ): Promise<void> {
-  await client.webSession.updateMany({
-    where: {
-      userAccountId: userId,
-      revokedAt: null,
-      ...(preservedSessionId === undefined
-        ? {}
-        : { id: { not: preservedSessionId } }),
-    },
-    data: { revokedAt },
-  });
+  await client.orm.public.WebSession.where({
+    userAccountId: userId,
+    revokedAt: null,
+  })
+    .with((sessions) =>
+      preservedSessionId === undefined
+        ? undefined
+        : sessions.where((session) => session.id.neq(preservedSessionId)),
+    )
+    .updateAll({ revokedAt });
 }

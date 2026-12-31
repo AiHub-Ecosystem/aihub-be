@@ -86,6 +86,14 @@ export class PersistenceModule {}
 // factory, and the raw-SQL helpers are re-exported here rather than imported
 // from `infrastructure/` by path.
 export {
+  createPrismaRuntime,
+  PRISMA_SQL,
+  type PrismaClient,
+  type PrismaTransactionClient,
+  type UserAvatar,
+  type WritingChartUpload,
+} from './infrastructure/prisma-runtime';
+export {
   CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   EMAIL_DAILY_BUDGET_PRISMA_CLIENT,
@@ -93,13 +101,24 @@ export {
   type PrismaPool,
   RUNTIME_PRISMA_CLIENT,
 } from './infrastructure/persistence-client';
-export { createPrismaClient } from './infrastructure/prisma-client';
+export {
+  createPrismaClient,
+  prismaClientWithClose,
+} from './infrastructure/prisma-client';
 export {
   isLifecycleProperty,
   isRowlessWrite,
-  normalizeRawRows,
+  executeRaw,
+  param,
   postgresError,
+  queryRawRows,
   runGuardedTransaction,
+  type PostgresJsonValue,
+  type PostgresRawParameter,
+  type PostgresRawRow,
+  type PostgresRawValue,
+  type JavaScriptValue,
+  type RawRowCodecs,
 } from './infrastructure/prisma-raw';
 export {
   type OrganizationTransactionClient,

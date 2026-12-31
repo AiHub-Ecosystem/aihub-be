@@ -1,5 +1,8 @@
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
-import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  type QueryResultValue,
+  ScriptedPrisma,
+} from '@/modules/persistence/testing/query-fake-client';
 import { PostgresVerificationTokenRepository } from './postgres-verification-token.repository';
 
 /**
@@ -44,7 +47,17 @@ function allArgs(script: ScriptedPrisma): string {
 }
 
 /** What the verification token's locking read returns. */
-function openToken(overrides: Record<string, unknown> = {}) {
+function openToken(
+  overrides: Partial<{
+    id: string;
+    expires_at: Date;
+    consumed_at: Date | null;
+    consumed_reason: string | null;
+    browser_binding_hash: string | null;
+    signed_in_at: Date | null;
+    requires_password: boolean;
+  }> = {},
+) {
   return {
     id: 'evt_01J00000000000000000000000',
     expires_at: input.tokenExpiresAt,
@@ -61,7 +74,9 @@ function openToken(overrides: Record<string, unknown> = {}) {
  * What the session admission reads after the token is locked: the account's
  * status, then its enabled second factor, if any.
  */
-function admitted(options: { readonly factorId?: string } = {}): unknown[] {
+function admitted(
+  options: { readonly factorId?: string } = {},
+): QueryResultValue[] {
   return [
     [{ status: 'active' }],
     options.factorId === undefined ? [] : [{ factor_id: options.factorId }],

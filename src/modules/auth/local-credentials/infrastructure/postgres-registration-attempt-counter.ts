@@ -9,6 +9,7 @@ import {
   authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import type { PostgresRawParameter } from '@/modules/persistence/persistence.module';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 /**
@@ -58,10 +59,11 @@ export async function countRegistrationAttempt(
         [
           `auth-registration-attempt:${fingerprint.keyVersion}:${fingerprint.addressHmac}`,
         ],
+        { locked: 'pg/int4@1' },
       );
     }
 
-    const values: unknown[] = [input.now];
+    const values: PostgresRawParameter[] = [input.now];
     const keyClauses = fingerprints.map(({ keyVersion, addressHmac }) => {
       values.push(keyVersion, addressHmac);
       const keyVersionParameter = values.length - 1;
@@ -80,6 +82,11 @@ export async function countRegistrationAttempt(
        ORDER BY expires_at, key_version, address_hmac
        FOR UPDATE`,
       values,
+      {
+        key_version: 'pg/text@1',
+        address_hmac: 'pg/text@1',
+        expires_at: 'pg/timestamptz-date@1',
+      },
     );
 
     if (active.length > 0) {

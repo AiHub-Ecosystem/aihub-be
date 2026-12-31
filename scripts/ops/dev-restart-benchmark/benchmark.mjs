@@ -38,8 +38,8 @@ const runtimeFiles = [
   '.swcrc',
   'prisma.config.ts',
   'prisma/schema.prisma',
-  'scripts/generate/generate-prisma-client.mjs',
-  'scripts/generate/prisma-client-stamp.cjs',
+  'scripts/generate/generate-prisma-contract.mjs',
+  'scripts/generate/prisma-tools.cjs',
   'scripts/runtime/dev-runner.mjs',
 ];
 const probeName = 'dev-restart-budget-probe';

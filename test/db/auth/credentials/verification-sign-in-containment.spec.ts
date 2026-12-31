@@ -337,9 +337,14 @@ describe.each([
           control === 'unbound' ? null : BINDING,
         );
         if (control === 'expired') {
-          await client.emailVerificationToken.updateMany({
-            data: { expiresAt: NOW },
-          });
+          const account = await client.orm.public.UserAccount.where({
+            username,
+          })
+            .select('id')
+            .firstOrThrow();
+          await client.orm.public.EmailVerificationToken.where({
+            userAccountId: account.id,
+          }).updateAll({ expiresAt: NOW });
         } else if (control === 'MFA') {
           await pool.query(
             `INSERT INTO user_mfa_factors (factor_id, user_account_id, secret_key_id, secret_ciphertext, status, created_at, updated_at)
@@ -352,9 +357,9 @@ describe.each([
         );
         expect(await sessionRows()).toEqual([]);
         expect(
-          await client.emailVerificationToken.findFirst({
-            select: { signedInAt: true },
-          }),
+          await client.orm.public.EmailVerificationToken.where({})
+            .select('signedInAt')
+            .first(),
         ).toEqual({ signedInAt: null });
       },
     );
@@ -447,9 +452,9 @@ describe.each([
         revokedSessions: { verificationSignIns: 1 },
       });
       expect(
-        await client.emailVerificationToken.findFirst({
-          select: { signedInAt: true },
-        }),
+        await client.orm.public.EmailVerificationToken.where({})
+          .select('signedInAt')
+          .first(),
       ).toEqual({ signedInAt: null });
       await expect(
         closure.closeUserAccount({ ...input, dryRun: false }),
@@ -458,9 +463,9 @@ describe.each([
         revokedSessions: { verificationSignIns: 1 },
       });
       expect(
-        await client.emailVerificationToken.findFirst({
-          select: { signedInAt: true },
-        }),
+        await client.orm.public.EmailVerificationToken.where({})
+          .select('signedInAt')
+          .first(),
       ).toEqual({ signedInAt: NOW });
       expect((await verifyRequest(url)).statusCode).toBe(400);
       expect(await sessionRows()).toEqual([]);

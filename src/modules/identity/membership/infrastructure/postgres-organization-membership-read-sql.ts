@@ -34,7 +34,7 @@ export const LIST_ROSTER_SQL = `
       caller.organization_id,
       organization.name AS organization_name,
       organization.status AS organization_status,
-      organization.entitlements AS organization_entitlements,
+      to_jsonb(organization.entitlements) AS organization_entitlements,
       identity_readiness.status AS identity_config_status,
       caller.role AS caller_role
     FROM organization_identity_readiness_for_account($1) AS identity_readiness

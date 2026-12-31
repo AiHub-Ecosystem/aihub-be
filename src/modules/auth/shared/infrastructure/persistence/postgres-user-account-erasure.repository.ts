@@ -1,6 +1,9 @@
 import { internalError } from '@/common/errors/app-error';
 import { erasureStatusFor } from '@/modules/auth/shared/application/user-account-erasure';
-import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
+import {
+  param,
+  recordSecurityJournalEntry,
+} from '@/modules/persistence/persistence.module';
 import { ulid } from 'ulid';
 
 import type {
@@ -44,6 +47,17 @@ const RESTARTABLE_ERASURE_STATUSES = [
   'abandoned',
   'action_required',
 ] as const;
+const WORKFLOW_CODECS = { operation_id: 'pg/text@1' } as const;
+const STATUS_CODECS = { status: 'pg/text@1' } as const;
+const STEP_CODECS = {
+  status: 'pg/text@1',
+  completion_evidence: { codecId: 'pg/jsonb@1', nullable: true },
+} as const;
+const CURSOR_CODECS = {
+  cursor: { codecId: 'pg/text@1', nullable: true },
+} as const;
+const CLAIM_CODECS = { claim_token: 'pg/text@1' } as const;
+const STEP_NAME_CODECS = { step_name: 'pg/text@1' } as const;
 export class PostgresUserAccountErasureRepository
   implements UserAccountErasureStore
 {
@@ -54,10 +68,11 @@ export class PostgresUserAccountErasureRepository
   ) {}
 
   async accountStatus(userAccountId: string): Promise<string | undefined> {
-    const account = await this.client.userAccount.findUnique({
-      where: { id: userAccountId },
-      select: { status: true },
-    });
+    const account = await this.client.orm.public.UserAccount.where({
+      id: userAccountId,
+    })
+      .select('status')
+      .first();
     return account?.status;
   }
 
@@ -68,6 +83,7 @@ export class PostgresUserAccountErasureRepository
         transaction,
         'SELECT status FROM user_account_erasure_workflows WHERE user_account_id = $1 FOR UPDATE',
         [userAccountId],
+        STATUS_CODECS,
       );
       await authQueryRows(
         transaction,
@@ -87,6 +103,7 @@ export class PostgresUserAccountErasureRepository
         transaction,
         'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1 FOR UPDATE',
         [userAccountId],
+        WORKFLOW_CODECS,
       );
       if (workflow === undefined)
         throw internalError('Account erasure workflow is unavailable');
@@ -125,6 +142,7 @@ export class PostgresUserAccountErasureRepository
           transaction,
           'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1',
           [userAccountId],
+          WORKFLOW_CODECS,
         );
         if (workflow === undefined)
           throw internalError('Account erasure workflow is unavailable');
@@ -136,6 +154,7 @@ export class PostgresUserAccountErasureRepository
           `SELECT status, completion_evidence FROM user_account_erasure_steps
            WHERE operation_id = $1 AND step_name = $2 FOR UPDATE`,
           [workflow.operation_id, stepName],
+          STEP_CODECS,
         );
         if (step?.status === 'completed')
           return erasureEvidenceStatus(step.completion_evidence);
@@ -151,22 +170,28 @@ export class PostgresUserAccountErasureRepository
         const where = { userAccountId };
         const erasers = {
           user_mfa_factors: async () =>
-            transaction.userMfaFactor.deleteMany({ where }),
+            transaction.orm.public.UserMfaFactor.where(where).deleteAndCount(),
           user_mfa_recovery_codes: async () =>
-            transaction.userMfaRecoveryCode.deleteMany({ where }),
+            transaction.orm.public.UserMfaRecoveryCode.where(
+              where,
+            ).deleteAndCount(),
           refresh_tokens: async () =>
-            transaction.refreshToken.deleteMany({ where }),
+            transaction.orm.public.RefreshToken.where(where).deleteAndCount(),
           web_sessions: async () =>
-            transaction.webSession.deleteMany({ where }),
+            transaction.orm.public.WebSession.where(where).deleteAndCount(),
           email_verification_tokens: async () =>
-            transaction.emailVerificationToken.deleteMany({ where }),
+            transaction.orm.public.EmailVerificationToken.where(
+              where,
+            ).deleteAndCount(),
           password_reset_tokens: async () =>
-            transaction.passwordResetToken.deleteMany({ where }),
+            transaction.orm.public.PasswordResetToken.where(
+              where,
+            ).deleteAndCount(),
         } satisfies Record<
           keyof CredentialErasureStores,
-          () => Promise<{ count: number }>
+          () => Promise<number>
         >;
-        const { count } = await erasers[stepName]();
+        const count = await erasers[stepName]();
         const status = erasureStatusFor(count);
         await authQueryRows(
           transaction,
@@ -196,6 +221,7 @@ export class PostgresUserAccountErasureRepository
            AND step_name = $2
          RETURNING status, completion_evidence`,
         [userAccountId, stepName],
+        STEP_CODECS,
       );
       return step?.status === 'completed'
         ? erasureEvidenceStatus(step.completion_evidence)
@@ -215,6 +241,7 @@ export class PostgresUserAccountErasureRepository
          WHERE user_account_id = $1
        ) AND step.step_name = 'email_delivery_requests'`,
       [userAccountId],
+      CURSOR_CODECS,
     );
     return eraseAccountIdentity(
       this.client,
@@ -245,6 +272,7 @@ export class PostgresUserAccountErasureRepository
            AND (lease_expires_at IS NULL OR lease_expires_at <= now())
          RETURNING claim_token::text`,
         [userAccountId, stepName, worker, lease],
+        CLAIM_CODECS,
       );
       if (claimed !== undefined)
         return { kind: 'claimed' as const, claimToken: claimed.claim_token };
@@ -257,6 +285,7 @@ export class PostgresUserAccountErasureRepository
          WHERE operation_id = (SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1)
            AND step_name = $2`,
         [userAccountId, stepName],
+        STEP_CODECS,
       );
       const status = step?.status;
       return {
@@ -298,9 +327,13 @@ export class PostgresUserAccountErasureRepository
           userAccountId,
           stepName,
           status,
-          errorCode ?? (status === 'in progress' ? 'outcome_unknown' : null),
+          param(
+            errorCode ?? (status === 'in progress' ? 'outcome_unknown' : null),
+            { codecId: 'pg/text@1' },
+          ),
           claimToken,
         ],
+        STEP_NAME_CODECS,
       );
     });
     return rows.length > 0;
@@ -331,6 +364,6 @@ export class PostgresUserAccountErasureRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

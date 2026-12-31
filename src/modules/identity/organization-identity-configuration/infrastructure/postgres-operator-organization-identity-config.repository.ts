@@ -15,6 +15,8 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import type { PrismaTransactionClient } from '@/modules/persistence/persistence.module';
+import { STORED_IDENTITY_CONFIG_ROW_CODECS } from './postgres-organization-identity-config-mapping';
 import {
   PostgresOrganizationIdentityConfigRepository,
   STORED_CONFIG_COLUMNS_SQL,
@@ -61,6 +63,7 @@ export class PostgresOperatorOrganizationIdentityConfigRepository
            FROM organization_identity_configs
            WHERE organization_id = $1 FOR UPDATE`,
           [input.organizationId],
+          STORED_IDENTITY_CONFIG_ROW_CODECS,
         )
       )[0];
       if (current === undefined) {
@@ -103,7 +106,7 @@ export class PostgresOperatorOrganizationIdentityConfigRepository
   private async write<Result>(
     input: DisableOrganizationIdentityConfigForOperatorInput,
     save: (
-      transaction: Parameters<typeof identityRows>[0],
+      transaction: PrismaTransactionClient,
       stamp: ReturnType<typeof auditStamp>,
     ) => Promise<Result>,
   ): Promise<
@@ -124,6 +127,7 @@ export class PostgresOperatorOrganizationIdentityConfigRepository
               transaction,
               'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
               [input.organizationId],
+              { id: 'pg/text@1' },
             )
           )[0];
           if (!isRecord(organization))

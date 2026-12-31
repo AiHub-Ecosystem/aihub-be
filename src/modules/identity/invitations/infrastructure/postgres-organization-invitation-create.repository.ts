@@ -45,6 +45,15 @@ const LOCK_ORGANIZATION_SQL = `
   WHERE id = $1
   FOR UPDATE
 `;
+const ORGANIZATION_CODECS = {
+  id: 'pg/text@1',
+  name: 'pg/text@1',
+  status: 'pg/text@1',
+} as const;
+const MEMBERSHIP_AUTHORITY_CODECS = {
+  role: 'pg/text@1',
+  membership_status: 'pg/text@1',
+} as const;
 
 function organizationName(value: unknown): string | undefined {
   return isRecord(value) ? stringValue(value, 'name') : undefined;
@@ -86,6 +95,7 @@ export class PostgresOrganizationInvitationCreateRepository
             transaction,
             LOCK_ORGANIZATION_SQL,
             [input.organizationId],
+            ORGANIZATION_CODECS,
           );
           const organizationRow = organizationRows[0];
           if (!isRecord(organizationRow)) throw invalidIdentityData();
@@ -109,10 +119,11 @@ export class PostgresOrganizationInvitationCreateRepository
           // The inviter is read here, inside the transaction that commits the
           // invitation and its Email Delivery Request, so the message can name
           // who sent it (ADR-0121).
-          const inviter = await transaction.userAccount.findUnique({
-            where: { id: input.invitedBy },
-            select: { username: true },
-          });
+          const inviter = await transaction.orm.public.UserAccount.where({
+            id: input.invitedBy,
+          })
+            .select('username')
+            .first();
           const inviterUsername = inviter?.username;
           if (inviterUsername === undefined) {
             throw invalidIdentityData();
@@ -126,6 +137,7 @@ export class PostgresOrganizationInvitationCreateRepository
             transaction,
             LOCK_MEMBERSHIP_AUTHORITY_SQL,
             [input.organizationId, input.invitedBy],
+            MEMBERSHIP_AUTHORITY_CODECS,
           );
           const inviterAuthority = membershipAuthority(
             inviterMembershipRows[0],
@@ -141,19 +153,22 @@ export class PostgresOrganizationInvitationCreateRepository
           }
 
           // An active member whose password identity carries this email.
-          const activeMembership =
-            await transaction.organizationMembership.count({
-              where: {
-                organizationId: input.organizationId,
-                status: 'active',
-                userAccount: {
-                  authIdentities: {
-                    some: { provider: 'password', canonicalEmail: input.email },
-                  },
-                },
-              },
-            });
-          if (activeMembership > 0) {
+          const activeMembership = await identityRows(
+            transaction,
+            `SELECT EXISTS (
+               SELECT 1
+               FROM organization_members AS membership
+               JOIN auth_identities AS identity
+                 ON identity.user_account_id = membership.user_account_id
+               WHERE membership.organization_id = $1
+                 AND membership.status = 'active'
+                 AND identity.provider = 'password'
+                 AND identity.canonical_email = $2
+             ) AS active`,
+            [input.organizationId, input.email],
+            { active: 'pg/bool@1' },
+          );
+          if (activeMembership[0]?.['active'] === true) {
             return { kind: 'member_exists' };
           }
 
@@ -161,25 +176,20 @@ export class PostgresOrganizationInvitationCreateRepository
           // the one-open-invitation index satisfiable. Closing a token here is
           // also what separates a resend from a first invitation in the trail.
           const superseded =
-            await transaction.organizationInvitation.updateMany({
-              where: {
-                organizationId: input.organizationId,
-                email: input.email,
-                consumedAt: null,
-              },
-              data: { consumedAt: input.now },
-            });
-          await transaction.organizationInvitation.create({
-            data: {
-              id: input.invitationId,
+            await transaction.orm.public.OrganizationInvitation.where({
               organizationId: input.organizationId,
               email: input.email,
-              role: input.role,
-              invitedBy: input.invitedBy,
-              tokenHash: input.tokenHash,
-              expiresAt: input.expiresAt,
-              createdAt: input.now,
-            },
+              consumedAt: null,
+            }).updateAndCount({ consumedAt: input.now });
+          await transaction.orm.public.OrganizationInvitation.create({
+            id: input.invitationId,
+            organizationId: input.organizationId,
+            email: input.email,
+            role: input.role,
+            invitedBy: input.invitedBy,
+            tokenHash: input.tokenHash,
+            expiresAt: input.expiresAt,
+            createdAt: input.now,
           });
 
           // Sealed here because the Organization name is only readable in this
@@ -210,8 +220,7 @@ export class PostgresOrganizationInvitationCreateRepository
             transaction,
             auditStamp(input, input.invitedBy, input.now),
             {
-              action:
-                superseded.count > 0 ? 'invitation.resent' : 'invitation.sent',
+              action: superseded > 0 ? 'invitation.resent' : 'invitation.sent',
               invitationId: input.invitationId,
               email: input.email,
               role: input.role,

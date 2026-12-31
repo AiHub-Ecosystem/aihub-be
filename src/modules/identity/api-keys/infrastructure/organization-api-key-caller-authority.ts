@@ -48,10 +48,12 @@ export async function organizationApiKeyCallerRefusalFor(
   surface: OrganizationApiKeySurface,
   organizationStatus: OrganizationStatus,
 ): Promise<OrganizationApiKeyCallerRefusal | undefined> {
-  const rows = await identityRows(transaction, LOCK_CALLER_MEMBERSHIP_SQL, [
-    organizationId,
-    actorUserId,
-  ]);
+  const rows = await identityRows(
+    transaction,
+    LOCK_CALLER_MEMBERSHIP_SQL,
+    [organizationId, actorUserId],
+    { role: 'pg/text@1', membership_status: 'pg/text@1' },
+  );
   const authority: LockedCallerAuthority | undefined = lockedCallerAuthority(
     rows[0],
   );
@@ -85,6 +87,11 @@ export async function lockOrganizationAndAuthorize(
     transaction,
     LOCK_ORGANIZATION_SQL,
     [input.organizationId],
+    {
+      id: 'pg/text@1',
+      status: 'pg/text@1',
+      entitlements: 'pg/jsonb@1',
+    },
   );
   const organization = organizationRows[0];
   if (!isRecord(organization)) {

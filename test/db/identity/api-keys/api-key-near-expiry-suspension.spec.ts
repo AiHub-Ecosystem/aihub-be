@@ -15,6 +15,7 @@ import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
 
 import {
@@ -32,26 +33,6 @@ const nextUlid = monotonicFactory();
 const OWNER = `usr_${nextUlid()}`;
 const ADMIN = `usr_${nextUlid()}`;
 const KEY = 'key_expiring';
-
-type TransactionOptions = NonNullable<
-  Parameters<IdentityFixtureClient['$transaction']>[1]
->;
-
-function boundValue(target: object, value: unknown): unknown {
-  if (typeof value !== 'function') return value;
-  return (...args: unknown[]): unknown => {
-    const result: unknown = Reflect.apply(value, target, args);
-    return result;
-  };
-}
-
-function callValue(target: object, value: unknown, args: unknown[]): unknown {
-  if (typeof value !== 'function') {
-    throw new Error('expected a callable Prisma method');
-  }
-  const result: unknown = Reflect.apply(value, target, args);
-  return result;
-}
 
 function decodeNoticePayload(
   serialized: string,
@@ -92,42 +73,16 @@ function pausedAfterRead(): {
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const wrapTransaction = (transaction: object) =>
-    new Proxy(transaction, {
-      get(target, property) {
-        const value: unknown = Reflect.get(target, property, target);
-        if (property !== '$queryRawUnsafe' || typeof value !== 'function') {
-          return boundValue(target, value);
-        }
-        return async (text: string, ...values: unknown[]) => {
-          const rows: unknown = await callValue(target, value, [
-            text,
-            ...values,
-          ]);
-          if (text.includes('FROM api_keys AS api_key')) {
-            signalRead();
-            await released;
-          }
-          return rows;
-        };
-      },
-    });
-  const paused = new Proxy(client, {
-    get(target, property) {
-      if (property !== '$transaction') {
-        const value: unknown = Reflect.get(target, property, target);
-        return boundValue(target, value);
+  const paused = interceptStatements(
+    client,
+    () => undefined,
+    async (statement) => {
+      if (statement.text.includes('FROM api_keys AS api_key')) {
+        signalRead();
+        await released;
       }
-      return (
-        callback: (transaction: object) => Promise<unknown>,
-        options?: TransactionOptions,
-      ) =>
-        target.$transaction(
-          (transaction) => callback(wrapTransaction(transaction)),
-          options,
-        );
     },
-  });
+  );
   return { client: paused, read, release };
 }
 
@@ -144,38 +99,13 @@ function pausedWhile(match: (text: string) => boolean): {
   readonly resume: (occurrence: number) => void;
 } {
   const gates: { go: () => void }[] = [];
-  const interceptStatements = <T extends object>(holder: T): T =>
-    new Proxy(holder, {
-      get(target, property) {
-        const value: unknown = Reflect.get(target, property, target);
-        if (
-          (property === '$queryRawUnsafe' ||
-            property === '$executeRawUnsafe') &&
-          typeof value === 'function'
-        ) {
-          return async (text: string, ...values: unknown[]) => {
-            if (match(text)) {
-              await new Promise<void>((resolveGo) => {
-                gates.push({ go: resolveGo });
-              });
-            }
-            return callValue(target, value, [text, ...values]);
-          };
-        }
-        if (property === '$transaction' && typeof value === 'function') {
-          return (
-            callback: (transaction: object) => Promise<unknown>,
-            options?: TransactionOptions,
-          ) =>
-            callValue(target, value, [
-              (transaction: object) =>
-                callback(interceptStatements(transaction)),
-              options,
-            ]);
-        }
-        return boundValue(target, value);
-      },
-    });
+  const intercepted = interceptStatements(client, async (statement) => {
+    if (statement.kind === 'raw' && match(statement.text)) {
+      await new Promise<void>((resolveGo) => {
+        gates.push({ go: resolveGo });
+      });
+    }
+  });
   const pause = async (occurrence: number): Promise<void> => {
     for (let attempt = 0; gates.length < occurrence; attempt += 1) {
       if (attempt > 500) {
@@ -189,7 +119,7 @@ function pausedWhile(match: (text: string) => boolean): {
     gates[occurrence - 1]?.go();
   };
   return {
-    client: interceptStatements(client),
+    client: intercepted,
     pause,
     resume,
   };

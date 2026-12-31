@@ -30,20 +30,22 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
-import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaTransactionClient,
+  recordSecurityJournalEntry,
+} from '@/modules/persistence/persistence.module';
 
 import {
+  STORED_IDENTITY_CONFIG_ROW_CODECS,
   bigintDigitsValue,
   identityConfigFromRow,
   storedIdentityConfigFromRow,
 } from './postgres-organization-identity-config-mapping';
 import {
-  ACTIVE_CONFIG_SELECT,
   ADVANCE_UNCHANGED_JWKS_CACHE_VERSION_SQL,
   INSERT_CONFIG_IF_ABSENT_SQL,
   INSERT_OR_UPDATE_CONFIG_SQL,
   SELECT_CONFIG_REVISION_FOR_UPDATE_SQL,
-  STORED_CONFIG_SELECT,
 } from './postgres-organization-identity-config-sql';
 
 export { STORED_CONFIG_COLUMNS_SQL } from './postgres-organization-identity-config-sql';
@@ -106,6 +108,7 @@ export class PostgresOrganizationIdentityConfigRepository
               transaction,
               `SELECT status FROM organizations WHERE id = $1 FOR UPDATE`,
               [input.organizationId],
+              { status: 'pg/text@1' },
             )) as readonly IdentityConfigRow[]
           )[0];
           if (!isRecord(organization)) {
@@ -130,6 +133,7 @@ export class PostgresOrganizationIdentityConfigRepository
              WHERE organization_id = $1 AND user_account_id = $2
              FOR UPDATE`,
               [input.organizationId, input.userId],
+              { role: 'pg/text@1', status: 'pg/text@1' },
             )) as readonly IdentityConfigRow[]
           )[0];
           if (!isRecord(membership)) {
@@ -165,12 +169,41 @@ export class PostgresOrganizationIdentityConfigRepository
         this.readClient,
         organizationId,
         async (transaction) => {
-          const first = await transaction.organizationIdentityConfig.findFirst({
-            where:
-              status === null ? { organizationId } : { organizationId, status },
-            select:
-              status === null ? STORED_CONFIG_SELECT : ACTIVE_CONFIG_SELECT,
-          });
+          const query = transaction.orm.public.OrganizationIdentityConfig.where(
+            {
+              organizationId,
+            },
+          ).with((builder) =>
+            status === null ? undefined : builder.where({ status }),
+          );
+          const first =
+            status === null
+              ? await query
+                  .select(
+                    'organizationId',
+                    'issuer',
+                    'jwksUrl',
+                    'publicKeysJwks',
+                    'allowedAlgorithms',
+                    'maxAssertionTtlSeconds',
+                    'status',
+                    'jwksCacheVersion',
+                    'updatedAt',
+                    'revision',
+                  )
+                  .first()
+              : await query
+                  .select(
+                    'organizationId',
+                    'issuer',
+                    'jwksUrl',
+                    'publicKeysJwks',
+                    'allowedAlgorithms',
+                    'maxAssertionTtlSeconds',
+                    'status',
+                    'jwksCacheVersion',
+                  )
+                  .first();
           return first ?? undefined;
         },
       );
@@ -181,7 +214,7 @@ export class PostgresOrganizationIdentityConfigRepository
 }
 
 export async function saveIdentityConfigChange(
-  transaction: Parameters<typeof identityRows>[0],
+  transaction: PrismaTransactionClient,
   input: Omit<SaveOrganizationIdentityConfigInput, 'context' | 'userId'> & {
     readonly status?: IdentityConfigStatus;
   },
@@ -192,9 +225,12 @@ export async function saveIdentityConfigChange(
 > {
   if (input.precondition !== undefined) {
     const current = (
-      (await identityRows(transaction, SELECT_CONFIG_REVISION_FOR_UPDATE_SQL, [
-        input.organizationId,
-      ])) as readonly IdentityConfigRow[]
+      (await identityRows(
+        transaction,
+        SELECT_CONFIG_REVISION_FOR_UPDATE_SQL,
+        [input.organizationId],
+        { revision: 'pg/int8@1' },
+      )) as readonly IdentityConfigRow[]
     )[0];
     const revision = isRecord(current)
       ? bigintDigitsValue(current['revision'])
@@ -220,6 +256,7 @@ export async function saveIdentityConfigChange(
       input.status ?? null,
       claimIssuer,
     ],
+    STORED_IDENTITY_CONFIG_ROW_CODECS,
   )) as readonly IdentityConfigRow[];
   if (createOnly && written.length === 0) {
     return { kind: 'precondition_failed' };
@@ -233,6 +270,7 @@ export async function saveIdentityConfigChange(
         transaction,
         ADVANCE_UNCHANGED_JWKS_CACHE_VERSION_SQL,
         [input.organizationId],
+        STORED_IDENTITY_CONFIG_ROW_CODECS,
       )) as readonly IdentityConfigRow[]
     )[0];
   const config = storedIdentityConfigFromRow(row);

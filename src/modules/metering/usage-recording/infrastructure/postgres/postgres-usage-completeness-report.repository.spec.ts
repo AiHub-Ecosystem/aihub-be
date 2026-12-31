@@ -1,10 +1,11 @@
-import type { PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresUsageCompletenessReportRepository } from './postgres-usage-completeness-report.repository';
 
 function fakePrisma(rows: readonly unknown[] = []) {
   const query = jest.fn().mockResolvedValue(rows);
   return {
-    client: { $queryRawUnsafe: query } as unknown as PrismaClient,
+    client: prismaFromLegacyUnsafe({ $queryRawUnsafe: query }) as PrismaClient,
     query,
   };
 }
@@ -35,10 +36,12 @@ describe('PostgresUsageCompletenessReportRepository', () => {
       },
     ]);
 
-    expect(query).toHaveBeenCalledWith(expect.any(String), from, to, [
-      'writing.task1.grade',
-      'speaking.grading',
-    ]);
+    expect(query).toHaveBeenCalledWith(
+      expect.any(String),
+      from,
+      to,
+      '{"writing.task1.grade","speaking.grading"}',
+    );
   });
 
   it('rejects malformed database counts as an invalid snapshot', async () => {

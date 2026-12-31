@@ -9,6 +9,7 @@ import type {
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 export const QUOTA_RECONCILIATION_SQL = `
   SELECT
     o.id AS organization_id,
@@ -84,13 +85,20 @@ export class PostgresQuotaReconciliationRepository
   async list(
     target: QuotaReconciliationTarget,
   ): Promise<readonly QuotaOrganizationSnapshot[]> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly QuotaReconciliationRow[]
-    >(QUOTA_RECONCILIATION_SQL, target.from, target.to);
+    const rows = await queryRawRows<QuotaReconciliationRow>(
+      this.client,
+      QUOTA_RECONCILIATION_SQL,
+      [target.from, target.to],
+      {
+        organization_id: 'pg/text@1',
+        quota: 'pg/int4@1',
+        billable_count: 'pg/int8@1',
+      },
+    );
     return orderSnapshots(rows.map(snapshotFromRow));
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

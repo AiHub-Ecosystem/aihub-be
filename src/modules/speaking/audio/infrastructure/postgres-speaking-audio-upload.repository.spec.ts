@@ -1,9 +1,19 @@
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
 import { AppError } from '@/common/errors/app-error';
 
 import type { SpeakingAudioAsset } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import { PostgresSpeakingAudioUploadRepository } from './postgres-speaking-audio-upload.repository';
+
+type RawTestValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | Date
+  | Uint8Array
+  | null
+  | object;
 
 describe('PostgresSpeakingAudioUploadRepository completion timeout', () => {
   it('sets the transaction-local idle timeout before preparing the object', async () => {
@@ -33,7 +43,7 @@ describe('PostgresSpeakingAudioUploadRepository completion timeout', () => {
       acceptedAt: row.createdAt,
       retentionExpiresAt: new Date('2026-11-13T12:00:00.000Z'),
     };
-    const query = jest.fn(async (sql: string, ..._values: unknown[]) => {
+    const query = jest.fn(async (sql: string, ..._values: RawTestValue[]) => {
       if (sql.includes('set_config')) {
         // The seam declares the Organization first; only the idle timeout counts.
         if (_values[0] === '35000') setConfigCalled = true;
@@ -47,13 +57,12 @@ describe('PostgresSpeakingAudioUploadRepository completion timeout', () => {
       speakingAudioUploadIntent: {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-    } as unknown as Prisma.TransactionClient;
-    const client = {
-      $transaction: jest.fn(
-        async (callback: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
-          callback(transaction),
+    };
+    const client = prismaFromLegacyUnsafe({
+      transaction: jest.fn(async <T>(callback: (tx: object) => Promise<T>) =>
+        callback(transaction),
       ),
-    } as unknown as PrismaClient;
+    });
     const repository = new PostgresSpeakingAudioUploadRepository(client);
 
     await repository.completeIntent({
@@ -105,7 +114,7 @@ describe('PostgresSpeakingAudioUploadRepository Organization ceilings (#374)', (
     readonly storedBytes: bigint;
   }) {
     const create = jest.fn().mockResolvedValue(undefined);
-    const query = jest.fn(async (sql: string, ..._values: unknown[]) => {
+    const query = jest.fn(async (sql: string, ..._values: RawTestValue[]) => {
       if (sql.includes('pg_advisory_xact_lock') || sql.includes('set_config')) {
         return [];
       }
@@ -114,13 +123,12 @@ describe('PostgresSpeakingAudioUploadRepository Organization ceilings (#374)', (
     const transaction = {
       $queryRawUnsafe: query,
       speakingAudioUploadIntent: { create },
-    } as unknown as Prisma.TransactionClient;
-    const client = {
-      $transaction: jest.fn(
-        async (callback: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
-          callback(transaction),
+    };
+    const client = prismaFromLegacyUnsafe({
+      transaction: jest.fn(async <T>(callback: (tx: object) => Promise<T>) =>
+        callback(transaction),
       ),
-    } as unknown as PrismaClient;
+    });
     return {
       repository: new PostgresSpeakingAudioUploadRepository(client),
       create,

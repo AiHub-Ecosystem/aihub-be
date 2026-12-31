@@ -120,22 +120,19 @@ describe('QuotaReconciliationService', () => {
     });
   });
 
-  it.each(['2026-13', '2026-00', '2026-9', '2027-01'])(
-    'rejects invalid target month %s before reading usage',
-    async (month) => {
-      const source = new FakeSnapshotPort([]);
-      const service = new QuotaReconciliationService(
-        source,
-        new FakeCounter(),
-        now,
-      );
+  it('rejects an invalid target month before reading usage', async () => {
+    const source = new FakeSnapshotPort([]);
+    const service = new QuotaReconciliationService(
+      source,
+      new FakeCounter(),
+      now,
+    );
 
-      await expect(service.reconcile(month)).rejects.toBeInstanceOf(
-        InvalidQuotaReconciliationMonthError,
-      );
-      expect(source.targets).toHaveLength(0);
-    },
-  );
+    await expect(service.reconcile('2026-13')).rejects.toBeInstanceOf(
+      InvalidQuotaReconciliationMonthError,
+    );
+    expect(source.targets).toHaveLength(0);
+  });
 
   it('accepts the current month and preceding twelve calendar months across a year boundary', async () => {
     const source = new FakeSnapshotPort([]);

@@ -53,9 +53,16 @@ export class PostgresUserAccountRepository
         // Lock order: account and password identity, then verification tokens (ADR-0107).
         let userId: string;
         const existing = (
-          await authQueryRows(transaction, LOCK_PASSWORD_IDENTITY_SQL, [
-            input.email,
-          ])
+          await authQueryRows(
+            transaction,
+            LOCK_PASSWORD_IDENTITY_SQL,
+            [input.email],
+            {
+              id: 'pg/text@1',
+              canonical_email: 'pg/text@1',
+              status: 'pg/text@1',
+            },
+          )
         )[0];
         const pendingId =
           existing?.['status'] === 'pending_verification' &&
@@ -82,54 +89,53 @@ export class PostgresUserAccountRepository
         }
         if (pendingId === undefined) {
           userId = `usr_${ulid()}`;
-          await transaction.userAccount.create({
-            data: {
-              id: userId,
-              username: input.username,
-              status: 'pending_verification',
-              createdAt: input.now,
-              updatedAt: input.now,
-            },
+          await transaction.orm.public.UserAccount.create({
+            id: userId,
+            username: input.username,
+            status: 'pending_verification',
+            createdAt: input.now,
+            updatedAt: input.now,
           });
-          await transaction.authIdentity.create({
-            data: {
-              id: `auth_${ulid()}`,
-              userAccountId: userId,
-              provider: 'password',
-              canonicalEmail: input.email,
-              passwordHash: input.passwordHash,
-              createdAt: input.now,
-              updatedAt: input.now,
-            },
+          await transaction.orm.public.AuthIdentity.create({
+            id: `auth_${ulid()}`,
+            userAccountId: userId,
+            provider: 'password',
+            canonicalEmail: input.email,
+            passwordHash: input.passwordHash,
+            createdAt: input.now,
+            updatedAt: input.now,
           });
         } else {
           // The mailbox's owner registering again takes the pending slot back
           // (ADR-0054): the registrant before them no longer holds the
           // credential.
           userId = pendingId;
-          await transaction.userAccount.update({
-            where: { id: userId },
-            data: { username: input.username, updatedAt: input.now },
+          await transaction.orm.public.UserAccount.where({
+            id: userId,
+          }).updateFirst({ username: input.username, updatedAt: input.now });
+          await transaction.orm.public.AuthIdentity.where({
+            userAccountId: userId,
+            provider: 'password',
+          }).updateAll({
+            passwordHash: input.passwordHash,
+            updatedAt: input.now,
           });
-          await transaction.authIdentity.updateMany({
-            where: { userAccountId: userId, provider: 'password' },
-            data: { passwordHash: input.passwordHash, updatedAt: input.now },
-          });
-          await transaction.emailVerificationToken.updateMany({
-            where: { userAccountId: userId, consumedAt: null },
-            data: { consumedAt: input.now, consumedReason: 'superseded' },
+          await transaction.orm.public.EmailVerificationToken.where({
+            userAccountId: userId,
+            consumedAt: null,
+          }).updateAll({
+            consumedAt: input.now,
+            consumedReason: 'superseded',
           });
         }
-        await transaction.emailVerificationToken.create({
-          data: {
-            id: input.tokenId,
-            userAccountId: userId,
-            tokenHash: input.tokenHash,
-            expiresAt: input.tokenExpiresAt,
-            createdAt: input.now,
-            browserBindingHash: input.browserBindingHash ?? null,
-            requiresPassword: input.requiresPassword,
-          },
+        await transaction.orm.public.EmailVerificationToken.create({
+          id: input.tokenId,
+          userAccountId: userId,
+          tokenHash: input.tokenHash,
+          expiresAt: input.tokenExpiresAt,
+          createdAt: input.now,
+          browserBindingHash: input.browserBindingHash ?? null,
+          requiresPassword: input.requiresPassword,
         });
         if (input.legalAcceptance !== undefined) {
           for (const [documentKind, documentVersion] of [
@@ -173,18 +179,22 @@ export class PostgresUserAccountRepository
   async findLoginIdentityByEmail(
     email: string,
   ): Promise<LoginIdentity | undefined> {
-    const identity = await this.client.authIdentity.findFirst({
-      where: { provider: 'password', canonicalEmail: email },
-      select: {
-        canonicalEmail: true,
-        passwordHash: true,
-        userAccount: { select: { id: true, status: true } },
-      },
-    });
+    const identity = await this.client.orm.public.AuthIdentity.where({
+      provider: 'password',
+      canonicalEmail: email,
+    })
+      .select('canonicalEmail', 'passwordHash')
+      .include('userAccount', (userAccount) =>
+        userAccount.select('id', 'status'),
+      )
+      .first();
     if (identity === null) {
       return undefined;
     }
-    if (!isAccountStatus(identity.userAccount.status)) {
+    if (
+      identity.userAccount === null ||
+      !isAccountStatus(identity.userAccount.status)
+    ) {
       throw internalError('local auth identity projection is invalid');
     }
     return {
@@ -198,16 +208,18 @@ export class PostgresUserAccountRepository
   async findLoginIdentityByUserId(
     userId: string,
   ): Promise<LoginIdentity | undefined> {
-    const identity = await this.client.authIdentity.findFirst({
-      where: { userAccountId: userId, provider: 'password' },
-      select: {
-        canonicalEmail: true,
-        passwordHash: true,
-        userAccount: { select: { status: true } },
-      },
-    });
+    const identity = await this.client.orm.public.AuthIdentity.where({
+      userAccountId: userId,
+      provider: 'password',
+    })
+      .select('canonicalEmail', 'passwordHash')
+      .include('userAccount', (userAccount) => userAccount.select('status'))
+      .first();
     if (identity === null) return undefined;
-    if (!isAccountStatus(identity.userAccount.status)) {
+    if (
+      identity.userAccount === null ||
+      !isAccountStatus(identity.userAccount.status)
+    ) {
       throw internalError('local auth identity projection is invalid');
     }
     return {
@@ -221,23 +233,24 @@ export class PostgresUserAccountRepository
   async updatePasswordHash(
     input: Parameters<UserAccountRepositoryPort['updatePasswordHash']>[0],
   ): Promise<boolean> {
-    const result = await this.client.authIdentity.updateMany({
-      where: {
-        userAccountId: input.userId,
-        provider: 'password',
-        passwordHash: input.expectedPasswordHash,
-      },
-      data: { passwordHash: input.passwordHash, updatedAt: input.now },
+    const updated = await this.client.orm.public.AuthIdentity.where({
+      userAccountId: input.userId,
+      provider: 'password',
+      passwordHash: input.expectedPasswordHash,
+    }).updateAndCount({
+      passwordHash: input.passwordHash,
+      updatedAt: input.now,
     });
-    return result.count === 1;
+    return updated === 1;
   }
 
   async findUserAccountStatus(
     userId: string,
   ): Promise<LocalAccountStatus | undefined> {
-    const account = await this.client.userAccount.findUnique({
-      where: { id: userId },
-      select: { status: true },
+    const account = await this.client.orm.public.UserAccount.select(
+      'status',
+    ).first({
+      id: userId,
     });
     if (account === null) {
       return undefined;
@@ -249,10 +262,12 @@ export class PostgresUserAccountRepository
   }
 
   async findActiveUsername(userId: string): Promise<string | undefined> {
-    const account = await this.client.userAccount.findFirst({
-      where: { id: userId, status: 'active' },
-      select: { username: true },
-    });
+    const account = await this.client.orm.public.UserAccount.where({
+      id: userId,
+      status: 'active',
+    })
+      .select('username')
+      .first();
     return account === null ? undefined : account.username;
   }
 
@@ -296,6 +311,12 @@ export class PostgresUserAccountRepository
         EXISTS (SELECT 1 FROM legal_acceptances WHERE user_account_id = $1 AND scope = 'account' AND document_kind = 'terms_of_service' AND document_version = $2) AS current_terms,
         EXISTS (SELECT 1 FROM legal_acceptances WHERE user_account_id = $1 AND scope = 'account' AND document_kind = 'privacy_policy' AND document_version = $3) AS current_privacy`,
       [userId, current.termsOfService, current.privacyPolicy],
+      {
+        terms_version: { codecId: 'pg/text@1', nullable: true },
+        privacy_version: { codecId: 'pg/text@1', nullable: true },
+        current_terms: 'pg/bool@1',
+        current_privacy: 'pg/bool@1',
+      },
     );
     const row = rows[0];
     return {
@@ -346,20 +367,20 @@ export class PostgresUserAccountRepository
             transaction,
             `SELECT status FROM user_accounts WHERE id = $1 FOR UPDATE`,
             [userId],
+            { status: 'pg/text@1' },
           )
         )[0];
         if (account?.['status'] !== 'active')
           return { kind: 'account_inactive' };
         for (const item of kinds) {
-          const existing = await transaction.legalAcceptance.findFirst({
-            where: {
-              userAccountId: userId,
-              scope: 'account',
-              documentKind: item.documentKind,
-              documentVersion: item.documentVersion,
-            },
-            select: { id: true },
-          });
+          const existing = await transaction.orm.public.LegalAcceptance.where({
+            userAccountId: userId,
+            scope: 'account',
+            documentKind: item.documentKind,
+            documentVersion: item.documentVersion,
+          })
+            .select('id')
+            .first();
           if (existing === null)
             await insertLegalAcceptance(transaction, {
               id: `lac_${ulid()}`,

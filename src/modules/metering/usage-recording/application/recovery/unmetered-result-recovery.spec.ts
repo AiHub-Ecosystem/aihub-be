@@ -16,7 +16,7 @@ function harness(
   options: {
     candidates?: readonly UnmeteredResultCandidate[];
     closed?: boolean;
-    insertFails?: boolean;
+    failRequestId?: string;
     lockHeld?: boolean;
     fence?: EndUserErasureFencePort;
   } = {},
@@ -37,7 +37,10 @@ function harness(
     repository,
     {
       insert: async (record) => {
-        if (options.insertFails === true) {
+        if (
+          options.failRequestId !== undefined &&
+          record.requestId === options.failRequestId
+        ) {
           throw new Error('database unavailable');
         }
         inserted.push(record);
@@ -139,12 +142,20 @@ describe('UnmeteredResultRecoveryService', () => {
 
   it('continues past a failing write so later candidates still recover', async () => {
     const { service, inserted } = harness({
-      candidates: [{ evidence: evidence(), committedAt: COMMITTED_LONG_AGO }],
-      insertFails: true,
+      candidates: [
+        { evidence: evidence(), committedAt: COMMITTED_LONG_AGO },
+        {
+          evidence: evidence({ requestId: 'req_after_failure' }),
+          committedAt: COMMITTED_LONG_AGO,
+        },
+      ],
+      failRequestId: 'req_510',
     });
 
-    await expect(service.recover(NOW)).resolves.toBe(0);
-    expect(inserted).toHaveLength(0);
+    await expect(service.recover(NOW)).resolves.toBe(1);
+    expect(inserted.map((record) => record.requestId)).toEqual([
+      'req_after_failure',
+    ]);
   });
 
   it('recovers a fenced subject without its actor and keeps every other actor', async () => {

@@ -66,49 +66,42 @@ async function seed(
   assetId: string,
 ) {
   const now = new Date();
-  await client.userAccount.create({
-    data: {
-      id: accountId,
-      username: 'erasure_cli',
-      status: 'active',
-      createdAt: now,
-      updatedAt: now,
-      authIdentities: {
-        create: {
-          id: `auth_${ulid()}`,
-          provider: 'password',
-          canonicalEmail: EMAIL,
-          passwordHash: ARGON2ID_DUMMY_HASH,
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-    },
+  await client.orm.public.UserAccount.create({
+    id: accountId,
+    username: 'erasure_cli',
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+    authIdentities: (nested) =>
+      nested.create({
+        id: `auth_${ulid()}`,
+        provider: 'password',
+        canonicalEmail: EMAIL,
+        passwordHash: ARGON2ID_DUMMY_HASH,
+        createdAt: now,
+        updatedAt: now,
+      }),
   });
-  await client.userAvatar.create({
-    data: {
-      id: assetId,
-      userAccountId: accountId,
-      objectKey: avatarObjectKey(accountId, assetId),
-      contentType: 'image/png',
-      byteSize: 100,
-      acceptedAt: now,
-    },
+  await client.orm.public.UserAvatar.create({
+    id: assetId,
+    userAccountId: accountId,
+    objectKey: avatarObjectKey(accountId, assetId),
+    contentType: 'image/png',
+    byteSize: 100,
+    acceptedAt: now,
   });
   const deliveryId = `edr_${ulid()}`;
-  await client.emailDeliveryRequest.create({
-    data: {
+  await client.orm.public.EmailDeliveryRequest.create({
+    id: deliveryId,
+    kind: 'password_changed_notification',
+    payloadCiphertext: createEmailPayloadCipher({
+      currentKeyId: 'old',
+      keys: { old: OLD_KEY },
+    }).encrypt(JSON.stringify({ email: EMAIL }), {
       id: deliveryId,
       kind: 'password_changed_notification',
-      payloadCiphertext: createEmailPayloadCipher({
-        currentKeyId: 'old',
-        keys: { old: OLD_KEY },
-      }).encrypt(JSON.stringify({ email: EMAIL }), {
-        id: deliveryId,
-        kind: 'password_changed_notification',
-      }),
-      createdAt: now,
-    },
+    }),
+    createdAt: now,
   });
   return deliveryId;
 }
@@ -190,25 +183,23 @@ it.each(['sandbox', 'production'] as const)(
     const assetId = `ava_${ulid()}`;
     const deliveryId = await seed(client, accountId, assetId);
     const otherDeliveryId = await seed(other, accountId, assetId);
-    const otherAccount = await other.userAccount.findUniqueOrThrow({
-      where: { id: accountId },
-    });
-    const otherDelivery = await other.emailDeliveryRequest.findUniqueOrThrow({
-      where: { id: otherDeliveryId },
-    });
+    const otherAccount = await other.orm.public.UserAccount.where((f) =>
+      f.id.eq(accountId),
+    ).firstOrThrow();
+    const otherDelivery = await other.orm.public.EmailDeliveryRequest.where(
+      (f) => f.id.eq(otherDeliveryId),
+    ).firstOrThrow();
     const now = new Date();
     const sessionId = `wbs_${ulid()}`;
     const proofKeyJkt = 'a'.repeat(43);
-    await client.webSession.create({
-      data: {
-        id: sessionId,
-        userAccountId: accountId,
-        proofKeyJkt,
-        tokenHash: randomBytes(32).toString('hex'),
-        createdAt: now,
-        expiresAt: new Date(now.getTime() + 60_000),
-        lastRenewedAt: now,
-      },
+    await client.orm.public.WebSession.create({
+      id: sessionId,
+      userAccountId: accountId,
+      proofKeyJkt,
+      tokenHash: randomBytes(32).toString('hex'),
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
+      lastRenewedAt: now,
     });
     const requestId = `req_${ulid()}`;
     const closure = new PostgresUserAccountClosureRepository(
@@ -228,9 +219,10 @@ it.each(['sandbox', 'production'] as const)(
         createOperatorEmailOutbox(client, secrets),
       ),
     ).resolves.toEqual({ kind: 'closed' });
-    const audit = await client.userAccountStatusAudit.findFirstOrThrow({
-      where: { requestId, action: 'user_account.closed' },
-    });
+    const audit = await client.orm.public.UserAccountStatusAudit.where(
+      (f, { fns }) =>
+        fns.and(f.requestId.eq(requestId), f.action.eq('user_account.closed')),
+    ).firstOrThrow();
     expect(audit.userAccountId).toBe(accountId);
 
     const preview = await runCli(scope, accountId, false, true);
@@ -242,13 +234,19 @@ it.each(['sandbox', 'production'] as const)(
     expect(incomplete.stdout).toContain('email_delivery_requests: failed');
     expect(incomplete.stdout).toContain('avatar: erased');
     await expect(
-      client.userAccount.findUniqueOrThrow({ where: { id: accountId } }),
+      client.orm.public.UserAccount.where((f) =>
+        f.id.eq(accountId),
+      ).firstOrThrow(),
     ).resolves.toMatchObject({ status: 'closed', username: 'erasure_cli' });
     await expect(
-      client.authIdentity.count({ where: { userAccountId: accountId } }),
+      client.orm.public.AuthIdentity.where({ userAccountId: accountId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(1);
     await expect(
-      client.userAvatar.count({ where: { userAccountId: accountId } }),
+      client.orm.public.UserAvatar.where({ userAccountId: accountId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(0);
 
     const complete = await runCli(scope, accountId, true);
@@ -256,13 +254,13 @@ it.each(['sandbox', 'production'] as const)(
     expect(complete.stdout).toContain('avatar: erased');
     expect(complete.stdout).toContain('email_delivery_requests: erased');
     await expect(
-      client.emailDeliveryRequest.findUniqueOrThrow({
-        where: { id: deliveryId },
-      }),
+      client.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(deliveryId),
+      ).firstOrThrow(),
     ).resolves.toMatchObject({ status: 'cancelled', payloadCiphertext: null });
-    const erasedAccount = await client.userAccount.findUniqueOrThrow({
-      where: { id: accountId },
-    });
+    const erasedAccount = await client.orm.public.UserAccount.where((f) =>
+      f.id.eq(accountId),
+    ).firstOrThrow();
     expect(erasedAccount.status).toBe('closed');
     expect(erasedAccount.username).toMatch(/^closed~/);
     const repeated = await runCli(scope, accountId, true);
@@ -270,15 +268,19 @@ it.each(['sandbox', 'production'] as const)(
     expect(repeated.stdout).toContain('user_accounts: erased');
     expect(repeated.stdout).not.toContain('DeleteObjectCommand');
     await expect(
-      other.userAccount.findUniqueOrThrow({ where: { id: accountId } }),
+      other.orm.public.UserAccount.where((f) =>
+        f.id.eq(accountId),
+      ).firstOrThrow(),
     ).resolves.toEqual(otherAccount);
     await expect(
-      other.emailDeliveryRequest.findUniqueOrThrow({
-        where: { id: otherDeliveryId },
-      }),
+      other.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.eq(otherDeliveryId),
+      ).firstOrThrow(),
     ).resolves.toEqual(otherDelivery);
     await expect(
-      other.userAvatar.count({ where: { userAccountId: accountId } }),
+      other.orm.public.UserAvatar.where({ userAccountId: accountId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     ).resolves.toBe(1);
   },
 );
@@ -288,14 +290,12 @@ it('closes and erases through the CLI against a named test database', async () =
   const assetId = `ava_${ulid()}`;
   await seed(production, accountId, assetId);
   const now = new Date();
-  await production.userAccount.create({
-    data: {
-      id: `usr_${ulid()}`,
-      username: 'erasure_operator',
-      status: 'active',
-      createdAt: now,
-      updatedAt: now,
-    },
+  await production.orm.public.UserAccount.create({
+    id: `usr_${ulid()}`,
+    username: 'erasure_operator',
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
   });
   const result = await new Promise<{
     status: number;
@@ -354,15 +354,19 @@ it('closes and erases through the CLI against a named test database', async () =
   expect(result.status).toBe(0);
   expect(result.stdout).toContain('email_delivery_requests: erased');
   expect(result.stdout).toContain('avatar: erased');
-  const erasedAccount = await production.userAccount.findUniqueOrThrow({
-    where: { id: accountId },
-  });
+  const erasedAccount = await production.orm.public.UserAccount.where((f) =>
+    f.id.eq(accountId),
+  ).firstOrThrow();
   expect(erasedAccount.status).toBe('closed');
   expect(erasedAccount.username).toMatch(/^closed~/);
   await expect(
-    production.authIdentity.count({ where: { userAccountId: accountId } }),
+    production.orm.public.AuthIdentity.where({ userAccountId: accountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(0);
   await expect(
-    production.userAvatar.count({ where: { userAccountId: accountId } }),
+    production.orm.public.UserAvatar.where({ userAccountId: accountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(0);
 });

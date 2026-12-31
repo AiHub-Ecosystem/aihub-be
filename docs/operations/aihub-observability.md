@@ -543,6 +543,8 @@ The adjustment `--id` is the retry identity: reuse the same ID with the same val
 
 Compare `connections_total` with `max_connections`; investigate the shared cluster using its approved operator workflow. The exporter function exposes counts and durations only, not SQL text or per-role activity.
 
+`AIHUBPostgresPoolWaiting` fires while a process has PostgreSQL pool waiters for five minutes. `AIHUBPostgresPoolErrors` fires after any pool error in five minutes. Check `pool`, the pool error counter, and the application logs; a collector read failure is reported separately by `AIHUBMetricsCollectorFailed` and does not emit a zero pool gauge.
+
 The L.4 PostgreSQL disk alert is still blocked: the current exporter reports each AIHUB database's size, but not the shared cluster's storage capacity or free space. The host disk rule covers the AIHUB VPS filesystems, not the managed PostgreSQL volume. Do not infer an 80% storage threshold from database size alone; add a capacity signal after the database owner provides an authoritative denominator.
 
 ### PgBouncer
@@ -576,6 +578,8 @@ Use [`postgres-statements-report.sql`](../../ops/monitoring/postgres-statements-
 
 Check `redis_memory_used_bytes` against `redis_memory_max_bytes` and command latency, using the `redis` label for the instance. Use the Redis operator's ACL-safe checks; do not enable key collection or `CONFIG` access to investigate an alert.
 
+`AIHUBRedisCommandLatencyAboveBound` evaluates mean command latency only when the five-minute command rate is positive. An idle Redis instance therefore has no latency sample and cannot create an infinite ratio from a zero denominator. The 100 ms threshold remains a candidate pending Redis owner and #412 review.
+
 `AIHUBRedisProtectionUnavailable` fires on an increase in any Production or Sandbox request-path protection/cache seam. It excludes `email_send_rate`, which has a separate 10-minute alert. Use the `seam` label to identify the failing decision, then check `redis_up` and the application's safe logs. The counters expose every bounded seam at zero from process start so Prometheus can see its first failure after a restart.
 
 `aihub_gateway_concurrency_cleanup_pending` is the number of concurrency
@@ -600,6 +604,8 @@ A lost subscription cannot let a revoked token through: `isRevoked` always asks 
 ### Downstream circuit breakers
 
 `aihub_breaker_state` is labeled by operation: `0` is closed, `1` is open, and `2` is half-open. `AIHUBDownstreamCircuitBreakerOpen` fires when any Production or Sandbox instance keeps one operation open for two minutes. Check the alert's `job`, `environment`, and `operation` labels, then compare the operation's request errors and latency with the downstream service's health and recent changes. The breaker opens after at least 20 calls in its rolling 10-second window fail at or above the 50% threshold; it uses a 30-second reset timeout and closes after a successful half-open call. The Wispace Sandbox pilot reports its independent breaker as `writing.v2.practice-sessions.micro-exercises.create:preview`. Do not edit the gauge or restart an instance just to clear the alert. This uses the existing non-page warning route; #412 owns final severity and tier-routing policy.
+
+`aihub_downstream_pool_queued`, `aihub_downstream_pool_active`, and `aihub_downstream_pool_connections` show queue depth, active requests, and open connections for each configured origin; `aihub_downstream_pool_connection_limit` gives that pool's configured limit. #894 owns downstream saturation alert thresholds. A failed stats read clears those gauges and increments the collector failure signal instead of reporting an empty pool.
 
 ### AI Service recovery ramp
 
@@ -636,6 +642,8 @@ outage alone never sheds;
 
 `aihub_jwks_resolver_full_total` counts JWKS resolutions that hit the process-wide resolver ceiling of 8 concurrent Organizations (ADR-0255 section 8; #2421). It has no labels: an Organization ID, `kid`, URL, or credential never appears there. `aihub_jwks_refresh_failures_total` stays the broader counter of failed refreshes, and a resolver-full refusal increments it too, because the refresh it was waiting for did not happen.
 
+`AIHUBJwksRefreshFailures` fires after at least three refresh failures for a process in five minutes and two further minutes at that rate. The count threshold is provisional pending #412. Check the `jwks_source_unavailable` diagnostics and safe logs; never add a customer URL, key ID, or Organization label to these metrics.
+
 A resolver-full refusal answers the caller the same retryable `503 IDENTITY_JWKS_SOURCE_UNAVAILABLE` as an unreachable customer source, so the two are told apart in the log, not the envelope: the refusal line carries `diagnostic: identity:jwks_resolver_full`, while a customer endpoint failure carries none. Read the counter first, then the `jwks_source_unavailable` log lines by that diagnostic, then the downstream concurrency gauges. A rising counter with healthy sources means this process's 8 resolver slots are saturated: check for slow customer JWKS endpoints holding slots, and do not raise the ceiling without the measurement in `docs/operations/capacity-benchmark.md`.
 
 ### Web Session client-secret rejections
@@ -647,6 +655,25 @@ Check the BFF's deployed `client_secret` against the `web-session.json` bundle t
 ### Target health
 
 Inspect `/api/v1/targets` through the loopback Prometheus tunnel and check the affected exporter and SSH forward. A target-down alert can indicate either source unavailability or the monitoring path. On `aihub-production-app` and `aihub-sandbox-app`, a stopped slot is not down: it reports `aihub_scrape_slot_process_unavailable 1` with `up=1`, so a down slot target points at the Nginx listener or the forward (see [Per-slot application scrape](#per-slot-application-scrape)).
+
+### Metrics collectors
+
+Application scrapes have a 10-second Prometheus timeout. The unresolved dispatch-attempt collector has a 9-second deadline so it can return its `timeout` outcome before the scrape ends. `AIHUBMetricsCollectorFailed` reports a Postgres pool, downstream pool, or dispatch-attempt collection that answered with `failure` or `timeout`; it is separate from `up == 0`, which points to a missing listener, tunnel, or scrape transport. The collector counter and duration histogram use only fixed collector and outcome labels.
+
+The dispatch collector keeps one timed-out read singleflight until the runtime Postgres source's 3-second connection-acquisition and 5-second query bounds settle (8 seconds sequentially). It discards late samples and then a fresh scrape can recover without stacking abandoned reads.
+
+The route can return HTTP 200 with partial metrics when a collector fails. The affected gauges are omitted after a failed snapshot, and `aihub_metrics_collector_runs_total` retains the failure evidence. Check the alert's `collector` and `outcome`, the application logs, and database/network health. A later successful read repopulates the gauges; do not interpret missing samples as zero.
+
+### Object storage
+
+`aihub_object_storage_request_duration_seconds` measures AIHUB's S3 request through completion of a streamed `GetObject` body. `operation` is one of `get_object`, `put_object`, `head_object`, `delete_object`, or `other`; `outcome` is `success`, `failure`, or `cancelled`. It contains no bucket, object key, URL, customer identity, or error text. Compare successful and failed request latency separately:
+
+```promql
+histogram_quantile(0.95, sum by (le, operation, outcome) (rate(aihub_object_storage_request_duration_seconds_bucket{job="aihub-production-app"}[5m])))
+histogram_quantile(0.99, sum by (le, operation, outcome) (rate(aihub_object_storage_request_duration_seconds_bucket{job="aihub-production-app"}[5m])))
+```
+
+`AIHUBObjectStorageFailures` reports the existing bounded failure reason counter. `AIHUBObjectStorageSaturated` fires when all in-flight slots in the S3 client bulkhead remain occupied for two minutes; compare `aihub_object_storage_in_flight_requests` with `aihub_object_storage_request_limit`, then inspect the safe storage logs and latency histogram.
 
 ### Certificates
 
@@ -726,6 +753,10 @@ missing while the target is up, check the app's database connectivity.
    and the worker's bounded error codes to distinguish AI Service failures
    from job settlement or expiry.
 
+### Speaking grading job sweep
+
+The scheduler exports `aihub_speaking_grading_job_sweep_passes_total{outcome}` (`success`, `partial_failure`, or `rejected`), `aihub_speaking_grading_job_sweep_failed_steps_total{step}`, and the last-success, never-succeeded, and max-age gauges. Step labels come from a fixed vocabulary. `AIHUBSpeakingGradingSweepFailed` warns after two partial or rejected passes in ten minutes; that count is provisional pending #412. `AIHUBSpeakingGradingSweepNeverSucceeded` fires when a process has no successful pass within five minutes of startup. `AIHUBSpeakingGradingSweepStale` fires when the last success stays older than three configured sweep intervals for five minutes, or when a previously successful series disappears. Check failed step counts and safe scheduler logs, then confirm the next full pass updates the last-success timestamp.
+
 ### SLO alerts
 
 The [SLO declaration](slo.md) defines the 30-day objectives, exact queries,
@@ -760,6 +791,11 @@ Every scheduled run of `scripts/ops/host-jobs/host-scheduled-job.sh` and `script
 - `aihub_host_job_last_attention_timestamp_seconds{task}`, written when
   `usage:report` finds missing usage above 1% or quota reconciliation repairs
   any nonzero Redis-to-Postgres count difference.
+- `aihub_host_job_expected_since_timestamp_seconds{task}` and
+  `aihub_host_job_expected_max_age_seconds{task}`, written by the schedule
+  installer independently of task success files. Existing expectation start
+  times survive reinstall, so a previously missed task does not get a fresh
+  grace window during deployment.
 
 `AIHUBScheduledJobAttention` fires for the newest attention outcome and clears
 when a newer healthy success or failure is recorded. The failure rule similarly
@@ -771,7 +807,7 @@ clears when attention is newer; infrastructure failures remain
 | `quota`, `prune`, `ttl-audit`, `avatar-sweep`, `speaking-upload-sweep`, `notification-sweep`, `registration-sweep`, `idempotency-cleanup` | 25 hours                                |
 | `report`, `postgres-backup`                                                                                                               | 2 hours 20 minutes                      |
 | `security-journal`                                                                                                                        | 5 minutes                               |
-| `chart-upload-sweep`                                                                                                                      | 50 minutes                              |
+| `chart-upload-sweep`, `end-user-erase-sweep`                                                                                              | 50 minutes                              |
 | `sandbox-mint-probe` (monitoring host, below)                                                                                             | 5 minutes                               |
 | `alert-rule-drift` (monitoring host, below)                                                                                               | 2 hours 20 minutes                      |
 | `restore-rehearsal` (off-host workflow via `record-restore-rehearsal.sh`)                                                                 | 8 days                                  |
@@ -784,10 +820,10 @@ alert for that `task` with a link to it.
 
 `AIHUBScheduledJobFailed` fires as soon as a run's failure is newer than its last success, and clears on the next success. `AIHUBScheduledJobMissed` fires when no success arrived inside the window, which covers a stopped cron, a schedule CD left suspended, a deferred run (`deferred reason=host_job_active` is not a failure), and a host that is down. Faster jobs get two cadences so one run skipped during a deploy does not page. CD also records an unresolved host-job suspension as `aihub_host_jobs_suspended{reason}`; `AIHUBHostJobsSuspended` alerts immediately and names the reason, before the next scheduled job can be missed. Follow [the deployment runbook](deploy-vps.md#scheduled-operator-jobs) to resolve and clear it.
 
-The Postgres backup also exports per-cadence evidence (`aihub_backup_cadence_*`, bounded to two databases and three cadences) from `~/.aihub-backup-state/`. `AIHUBPostgresBackupCadenceMissed` compares each cadence's oldest covered Restore point across both databases against its window (hourly 8400 s, daily 26 h, monthly 32 days), falling back to activation time for a task that never succeeded; an hourly success cannot clear a stale daily or monthly one. `AIHUBPostgresBackupMissingPeriod` follows the count of unresolved periods per database and cadence, so it clears only when each gap is repaired or acknowledged with a reason. The per-period detail stays in the state directory for the operator (`backup-postgres.sh repair|acknowledge`); the deploy runbook's [Postgres backups](deploy-vps.md#postgres-backups) section explains both.
+The Postgres backup also exports per-cadence evidence (`aihub_backup_cadence_*`, bounded to three databases and three cadences) from `~/.aihub-backup-state/`. `AIHUBPostgresBackupCadenceMissed` compares each cadence's oldest covered Restore point across all three databases against its window (hourly 8400 s, daily 26 h, monthly 32 days), falling back to activation time for a database that never succeeded; an hourly success cannot clear a stale daily or monthly one. `AIHUBPostgresBackupMissingPeriod` follows the count of unresolved periods per database and cadence, so it clears only when each gap is repaired or acknowledged with a reason. The per-period detail stays in the state directory for the operator (`backup-postgres.sh repair|acknowledge`); the deploy runbook's [Postgres backups](deploy-vps.md#postgres-backups) section explains both.
 
 The Security journal shipper keeps the last successfully queried oldest
-unshipped row timestamp per database. A successful empty query clears that
+unshipped row timestamp for `aihub` and `aihub_sandbox`. A successful empty query clears that
 database's series; a failed query, missing config, or restore fence preserves
 the previous value. Host jobs are suspended during deploys, so a deploy longer
 than five minutes can fire `AIHUBScheduledJobMissed` for `security-journal`;
@@ -795,7 +831,7 @@ the alert clears on the next run. `AIHUBSecurityJournalUnshippedOldest` fires
 when the timestamp is more than five minutes old; no series means there are no
 unshipped rows after a successful query.
 
-Manual reruns with `--from`/`--to`, `--month`, or `--dry-run` write nothing. For either alert, read the newest lines of the job's log ([deploy-vps.md](deploy-vps.md#scheduled-operator-jobs)); the failure detail is there, never in the metric. A task that has never succeeded has no series and cannot alert as missed; after adding a job, check that its success series appears.
+Manual reruns with `--from`/`--to`, `--month`, or `--dry-run` write nothing. For either alert, read the newest lines of the job's log ([deploy-vps.md](deploy-vps.md#scheduled-operator-jobs)); the failure detail is there, never in the metric. For tasks installed by Production's `install-host-jobs.sh`, the installer writes the expected task set before any job succeeds, so `AIHUBScheduledJobMissed` also fires when an expected task has never produced a success sample or that sample disappears. `AIHUBScheduledJobExpectationsMissing` means the Production node is reachable but its independent expectation file is absent; `AIHUBScheduledJobExpectationMissing` identifies a missing per-task start or maximum-age series while the expectation set remains present. Repair the textfile install before evaluating individual jobs. Monitoring-host and off-host workflows retain their existing success-based missed-job checks.
 
 ### Authenticated Sandbox probe
 

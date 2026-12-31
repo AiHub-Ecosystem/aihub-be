@@ -1,5 +1,11 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import { SPEAKING_AUDIO_COMPLETION_IDLE_TRANSACTION_TIMEOUT_MS } from '@/modules/speaking/audio/application/speaking-audio-completion-timeouts';
 import {
   SPEAKING_AUDIO_ORG_ISSUANCE_WINDOW_MS,
@@ -18,14 +24,11 @@ import type {
   SpeakingAudioEnvironment,
   SpeakingAudioUploadIntent,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import type {
-  SpeakingAudioUploadIntent as IntentModel,
-  PrismaClient,
-} from '@prisma-client/client';
 import { PostgresSpeakingAudioCleanupRepository } from './postgres-speaking-audio-cleanup.repository';
 
 import { PostgresSpeakingAudioPublicationRepository } from './postgres-speaking-audio-publication.repository';
 import {
+  type SpeakingAudioUploadIntentRow as IntentModel,
   LOCK_INTENT_SQL,
   SpeakingAudioUploadRepositorySupport,
   mapIntent,
@@ -47,6 +50,25 @@ function intentData(intent: SpeakingAudioUploadIntent) {
   };
 }
 
+function openIntentQuery(
+  client: PrismaTransactionClient,
+  owner: SpeakingAudioUploadOwner,
+  expiresAfter?: Date,
+) {
+  return client.orm.public.SpeakingAudioUploadIntent.where((f, { fns }) => {
+    const ownedOpen = fns.and(
+      f.id.eq(owner.assetId),
+      f.organizationId.eq(owner.organizationId),
+      f.endUserId.eq(owner.endUserId),
+      f.environment.eq(owner.environment),
+      f.status.eq('open'),
+    );
+    return expiresAfter === undefined
+      ? ownedOpen
+      : fns.and(ownedOpen, f.expiresAt.gt(expiresAfter));
+  });
+}
+
 const SET_COMPLETION_IDLE_TIMEOUT_SQL = `
   SELECT set_config('idle_in_transaction_session_timeout', $1, true)
 `;
@@ -55,7 +77,7 @@ const ORG_CEILING_LOCK_SQL = `
   WITH locked AS MATERIALIZED (
     SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
   )
-  SELECT 1 FROM locked
+  SELECT 1 AS "lockAcquired" FROM locked
 `;
 
 /**
@@ -103,9 +125,7 @@ export class PostgresSpeakingAudioUploadRepository
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {
     await this.transaction(intent.organizationId, async (client) =>
-      client.speakingAudioUploadIntent.create({
-        data: intentData(intent),
-      }),
+      client.orm.public.SpeakingAudioUploadIntent.create(intentData(intent)),
     );
   }
 
@@ -117,17 +137,27 @@ export class PostgresSpeakingAudioUploadRepository
   }): Promise<SpeakingAudioCeilingDecision> {
     const { intent } = input;
     return this.transaction(intent.organizationId, async (client) => {
-      await client.$queryRawUnsafe(
+      await queryRawRows<{ lockAcquired: number }>(
+        client,
         ORG_CEILING_LOCK_SQL,
-        organizationCeilingLockKey(intent.organizationId),
+        [organizationCeilingLockKey(intent.organizationId)],
+        { lockAcquired: 'pg/int4@1' },
       );
-      const [row] = await client.$queryRawUnsafe<readonly HoldingRow[]>(
+      const [row] = await queryRawRows<HoldingRow>(
+        client,
         HOLDING_SQL,
-        intent.organizationId,
-        intent.createdAt,
-        new Date(
-          intent.createdAt.getTime() - SPEAKING_AUDIO_ORG_ISSUANCE_WINDOW_MS,
-        ),
+        [
+          intent.organizationId,
+          intent.createdAt,
+          new Date(
+            intent.createdAt.getTime() - SPEAKING_AUDIO_ORG_ISSUANCE_WINDOW_MS,
+          ),
+        ],
+        {
+          openIntents: 'pg/int4@1',
+          issuedInWindow: 'pg/int4@1',
+          storedBytes: 'pg/int8@1',
+        },
       );
       const decision = input.decide({
         openIntents: Number(row?.openIntents ?? 0),
@@ -136,9 +166,9 @@ export class PostgresSpeakingAudioUploadRepository
       });
       if (decision.kind === 'refused') return decision;
 
-      await client.speakingAudioUploadIntent.create({
-        data: intentData(intent),
-      });
+      await client.orm.public.SpeakingAudioUploadIntent.create(
+        intentData(intent),
+      );
       return decision;
     });
   }
@@ -148,9 +178,9 @@ export class PostgresSpeakingAudioUploadRepository
   ): Promise<SpeakingAudioUploadLookup> {
     return this.transaction(owner.organizationId, async (client) => {
       const intent = mapIntent(
-        (await client.speakingAudioUploadIntent.findFirst({
-          where: ownerWhere(owner),
-        })) ?? undefined,
+        (await client.orm.public.SpeakingAudioUploadIntent.where(
+          ownerWhere(owner),
+        ).first()) ?? undefined,
       );
       if (intent !== undefined) {
         return { kind: 'intent', intent } as const;
@@ -170,22 +200,24 @@ export class PostgresSpeakingAudioUploadRepository
     const matching = await this.transaction(
       input.owner.organizationId,
       async (client) =>
-        client.speakingAudioUploadIntent.count({
-          where: {
-            ...ownerWhere(input.owner),
-            status: 'open',
-            expiresAt: { gt: input.now },
-          },
-        }),
+        openIntentQuery(client, input.owner, input.now)
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
     );
     return matching === 1;
   }
 
   async removeRejectedIntent(owner: SpeakingAudioUploadOwner): Promise<void> {
     await this.transaction(owner.organizationId, async (client) =>
-      client.speakingAudioUploadIntent.deleteMany({
-        where: { ...ownerWhere(owner), status: 'rejected' },
-      }),
+      client.orm.public.SpeakingAudioUploadIntent.where((f, { fns }) =>
+        fns.and(
+          f.id.eq(owner.assetId),
+          f.organizationId.eq(owner.organizationId),
+          f.endUserId.eq(owner.endUserId),
+          f.environment.eq(owner.environment),
+          f.status.eq('rejected'),
+        ),
+      ).deleteAndCount(),
     );
   }
 
@@ -195,19 +227,34 @@ export class PostgresSpeakingAudioUploadRepository
     return this.completionTransaction(
       input.owner.organizationId,
       async (client) => {
-        await client.$queryRawUnsafe<readonly { set_config: string }[]>(
+        await queryRawRows<{ set_config: string }>(
+          client,
           SET_COMPLETION_IDLE_TIMEOUT_SQL,
-          String(SPEAKING_AUDIO_COMPLETION_IDLE_TRANSACTION_TIMEOUT_MS),
+          [String(SPEAKING_AUDIO_COMPLETION_IDLE_TRANSACTION_TIMEOUT_MS)],
+          { set_config: 'pg/text@1' },
         );
         // arch-check: fixed parameterized intent-lock SQL is owned by support
-        const [intentRow] = await client.$queryRawUnsafe<
-          readonly IntentModel[]
-        >(
+        const [intentRow] = await queryRawRows<IntentModel>(
+          client,
           LOCK_INTENT_SQL,
-          input.owner.assetId,
-          input.owner.organizationId,
-          input.owner.endUserId,
-          input.owner.environment,
+          [
+            input.owner.assetId,
+            input.owner.organizationId,
+            input.owner.endUserId,
+            input.owner.environment,
+          ],
+          {
+            id: 'pg/text@1',
+            organizationId: 'pg/text@1',
+            endUserId: 'pg/text@1',
+            environment: 'pg/text@1',
+            objectKey: 'pg/text@1',
+            contentType: 'pg/text@1',
+            byteSize: 'pg/int4@1',
+            status: 'pg/text@1',
+            createdAt: 'pg/timestamptz-date@1',
+            expiresAt: 'pg/timestamptz-date@1',
+          },
         );
 
         if (intentRow === undefined) {
@@ -229,15 +276,12 @@ export class PostgresSpeakingAudioUploadRepository
           return { kind: 'released' };
         }
         if (prepared.kind === 'refused') {
-          const rejected = await client.speakingAudioUploadIntent.updateMany({
-            where: {
-              ...ownerWhere(input.owner),
-              status: 'open',
-              expiresAt: { gt: input.now() },
-            },
-            data: { status: 'rejected' },
-          });
-          return rejected.count === 1
+          const rejected = await openIntentQuery(
+            client,
+            input.owner,
+            input.now(),
+          ).updateAndCount({ status: 'rejected' });
+          return rejected === 1
             ? { kind: 'refused', refusal: prepared.refusal }
             : { kind: 'missing' };
         }
@@ -262,23 +306,22 @@ export class PostgresSpeakingAudioUploadRepository
           );
         }
 
-        await client.speakingAudioAsset.create({
-          data: {
-            id: asset.assetId,
-            organizationId: asset.organizationId,
-            endUserId: asset.endUserId,
-            environment: asset.environment,
-            objectKey: asset.objectKey,
-            contentType: asset.contentType,
-            byteSize: asset.byteSize,
-            acceptedAt: asset.acceptedAt,
-            retentionExpiresAt: asset.retentionExpiresAt,
-          },
+        await client.orm.public.SpeakingAudioAsset.create({
+          id: asset.assetId,
+          organizationId: asset.organizationId,
+          endUserId: asset.endUserId,
+          environment: asset.environment,
+          objectKey: asset.objectKey,
+          contentType: asset.contentType,
+          byteSize: asset.byteSize,
+          acceptedAt: asset.acceptedAt,
+          retentionExpiresAt: asset.retentionExpiresAt,
         });
-        const removed = await client.speakingAudioUploadIntent.deleteMany({
-          where: { ...ownerWhere(input.owner), status: 'open' },
-        });
-        if (removed.count !== 1) {
+        const removed = await openIntentQuery(
+          client,
+          input.owner,
+        ).deleteAndCount();
+        if (removed !== 1) {
           throw storeUnavailable(
             'INTERNAL_ERROR',
             'Speaking Audio store is unavailable',
@@ -328,6 +371,7 @@ export class PostgresSpeakingAudioUploadRepository
 
   async listDurableCleanupCandidates(input: {
     readonly expiredBefore: Date;
+    readonly retentionExpiredBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly SpeakingAudioCleanupCandidate[]> {

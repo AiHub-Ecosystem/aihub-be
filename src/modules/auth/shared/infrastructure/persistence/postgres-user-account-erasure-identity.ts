@@ -11,12 +11,21 @@ import type {
   ErasureStoreStatus,
   IdentityErasureStores,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
+import { param } from '@/modules/persistence/persistence.module';
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
   authQueryRows,
   authTransaction,
 } from './auth-prisma';
+
+const WORKFLOW_CODECS = { operation_id: 'pg/text@1' } as const;
+const STEP_CODECS = {
+  step_name: 'pg/text@1',
+  status: 'pg/text@1',
+  completion_evidence: { codecId: 'pg/jsonb@1', nullable: true },
+} as const;
+const USERNAME_CODECS = { username: 'pg/text@1' } as const;
 
 export type EraseAccountEmail = (
   transaction: AuthTransactionClient,
@@ -29,7 +38,7 @@ export type EraseAccountEmail = (
 
 // Each attempt examines a bounded number of outbox pages; its cursor resumes
 // the rest, so this budget bounds one transaction rather than the backlog.
-const ERASURE_TRANSACTION_OPTIONS = { maxWait: 1_000, timeout: 60_000 };
+const ERASURE_TRANSACTION_OPTIONS = { timeout: 60_000 };
 
 class UnconfirmedOutbox extends Error {
   constructor(
@@ -71,6 +80,7 @@ export async function eraseAccountIdentity(
           transaction,
           'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1',
           [userAccountId],
+          WORKFLOW_CODECS,
         );
         if (workflow === undefined)
           throw internalError('Account erasure workflow is unavailable');
@@ -85,6 +95,7 @@ export async function eraseAccountIdentity(
            WHERE operation_id = $1 AND step_name = ANY($2::text[])
            FOR UPDATE`,
           [workflow.operation_id, Object.keys(pending)],
+          STEP_CODECS,
         );
         if (
           existingSteps.length === Object.keys(pending).length &&
@@ -116,14 +127,16 @@ export async function eraseAccountIdentity(
           transaction,
           "SELECT username FROM user_accounts WHERE id = $1 AND status = 'closed' FOR UPDATE",
           [userAccountId],
+          USERNAME_CODECS,
         );
         if (account === undefined)
           throw internalError('Closed User Account is unavailable');
         stage = 'auth_identities';
-        const identities = await transaction.authIdentity.findMany({
-          where: { userAccountId },
-          select: { canonicalEmail: true },
-        });
+        const identities = await transaction.orm.public.AuthIdentity.where({
+          userAccountId,
+        })
+          .select('canonicalEmail')
+          .all();
         const canonicalEmails = [
           ...new Set(identities.map(({ canonicalEmail }) => canonicalEmail)),
         ].sort();
@@ -181,7 +194,7 @@ export async function eraseAccountIdentity(
             [
               workflow.operation_id,
               'email_delivery_requests',
-              email.cursor ?? null,
+              param(email.cursor ?? null, { codecId: 'pg/text@1' }),
             ],
           );
           return {
@@ -210,14 +223,13 @@ export async function eraseAccountIdentity(
           canonicalEmails,
         );
         stage = 'auth_identities';
-        const { count } = await transaction.authIdentity.deleteMany({
-          where: { userAccountId },
-        });
+        const count = await transaction.orm.public.AuthIdentity.where({
+          userAccountId,
+        }).deleteAndCount();
         stage = 'user_accounts';
-        await transaction.userAccount.update({
-          where: { id: userAccountId },
-          data: { username: placeholder, updatedAt: new Date() },
-        });
+        await transaction.orm.public.UserAccount.where({
+          id: userAccountId,
+        }).updateFirst({ username: placeholder, updatedAt: new Date() });
         const stores = {
           email_delivery_requests: email.status,
           organization_audit_labels: erasureStatusFor(auditRows),
@@ -264,7 +276,10 @@ export async function eraseAccountIdentity(
         status === 'in progress' ? 'unresolved' : 'failed',
         code,
         status,
-        error instanceof UnconfirmedOutbox ? (error.cursor ?? null) : null,
+        param(
+          error instanceof UnconfirmedOutbox ? (error.cursor ?? null) : null,
+          { codecId: 'pg/text@1' },
+        ),
       ],
     );
     return stores;

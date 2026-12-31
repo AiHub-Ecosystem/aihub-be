@@ -1,7 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 
 import { ulid } from 'ulid';
 
@@ -55,28 +54,56 @@ function startCrashWorker(userAccountId: string): ChildProcess {
   );
 }
 
-async function waitForClaim(worker: ChildProcess): Promise<void> {
+async function waitForClaim(
+  worker: ChildProcess,
+  client: ReturnType<typeof createPostgresAuthClient>,
+  userAccountId: string,
+): Promise<void> {
   const stdout = worker.stdout;
-  if (stdout === null) throw new Error('crash worker has no stdout');
-  return new Promise((resolve, reject) => {
-    const lines = createInterface({ input: stdout });
-    let output = '';
-    lines.on('line', (line: string) => {
-      output += `${line}\n`;
-      if (/^ERASURE_AVATAR_CLAIMED:\d+$/.test(line)) {
-        lines.close();
-        resolve();
-      }
+  const stderr = worker.stderr;
+  if (stdout === null || stderr === null)
+    throw new Error('crash worker output is unavailable');
+  let output = '';
+  for (const stream of [stdout, stderr]) {
+    stream.setEncoding('utf8');
+    stream.on('data', (chunk: string) => {
+      output += chunk;
     });
-    worker.once('exit', (code, signal) => {
-      lines.close();
-      reject(
-        new Error(
-          `crash worker exited before claiming Avatar (${code ?? signal}): ${output}`,
-        ),
+  }
+  // real-timer-ok: bound child startup and durable claim polling.
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (worker.exitCode !== null || worker.signalCode !== null) {
+      throw new Error(
+        `crash worker exited before claiming Avatar (${worker.exitCode ?? worker.signalCode}): ${output}`,
       );
-    });
-  });
+    }
+    const workflow = await client.orm.public.UserAccountErasureWorkflow.where({
+      userAccountId,
+    })
+      .select('operationId')
+      .first();
+    if (workflow !== null) {
+      const step = await client.orm.public.UserAccountErasureWorkflowStep.where(
+        {
+          operationId: workflow.operationId,
+          stepName: 'avatar',
+        },
+      )
+        .select('status', 'attempts', 'leaseExpiresAt')
+        .first();
+      if (
+        step?.status === 'running' &&
+        step.attempts > 0 &&
+        step.leaseExpiresAt !== null
+      ) {
+        return;
+      }
+    }
+    // real-timer-ok: the worker must observe a lease committed by a separate process.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`crash worker did not claim Avatar: ${output}`);
 }
 
 async function stopWorker(worker: ChildProcess): Promise<void> {
@@ -106,42 +133,39 @@ describe('User Account erasure process termination', () => {
 
   it('recovers a claimed step after a real process kill without accepting the old claim', async () => {
     const userAccountId = `usr_${ulid()}`;
-    await client.userAccount.create({
-      data: {
-        id: userAccountId,
-        username: `closed_${ulid().slice(0, 24)}`,
-        status: 'closed',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        authIdentities: {
-          create: {
-            id: `auth_${ulid()}`,
-            provider: 'password',
-            canonicalEmail: `${ulid()}@example.test`,
-            passwordHash: ARGON2ID_DUMMY_HASH,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        },
-      },
+    await client.orm.public.UserAccount.create({
+      id: userAccountId,
+      username: `closed_${ulid().slice(0, 24)}`,
+      status: 'closed',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      authIdentities: (nested) =>
+        nested.create({
+          id: `auth_${ulid()}`,
+          provider: 'password',
+          canonicalEmail: `${ulid()}@example.test`,
+          passwordHash: ARGON2ID_DUMMY_HASH,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
     });
 
     const worker = startCrashWorker(userAccountId);
     try {
-      await waitForClaim(worker);
+      await waitForClaim(worker, client, userAccountId);
       await stopWorker(worker);
     } finally {
       await stopWorker(worker);
     }
     expect(worker.signalCode).toBe('SIGKILL');
 
-    const workflow = await client.userAccountErasureWorkflow.findUniqueOrThrow({
-      where: { userAccountId },
-    });
-    await client.userAccountErasureWorkflowStep.updateMany({
-      where: { operationId: workflow.operationId, stepName: 'avatar' },
-      data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
-    });
+    const workflow = await client.orm.public.UserAccountErasureWorkflow.where({
+      userAccountId,
+    }).firstOrThrow();
+    await client.orm.public.UserAccountErasureWorkflowStep.where({
+      operationId: workflow.operationId,
+      stepName: 'avatar',
+    }).updateAndCount({ leaseExpiresAt: new Date(Date.now() - 1_000) });
 
     const repository = new PostgresUserAccountErasureRepository(
       client,
@@ -167,20 +191,17 @@ describe('User Account erasure process termination', () => {
     await repository.finalizeWorkflow(userAccountId);
 
     await expect(
-      client.userAccountErasureWorkflow.findUniqueOrThrow({
-        where: { userAccountId },
-        select: { status: true },
-      }),
+      client.orm.public.UserAccountErasureWorkflow.where((f) =>
+        f.userAccountId.eq(userAccountId),
+      )
+        .select('status')
+        .firstOrThrow(),
     ).resolves.toEqual({ status: 'in_progress' });
     await expect(
-      client.userAccountErasureWorkflowStep.findUniqueOrThrow({
-        where: {
-          operationId_stepName: {
-            operationId: workflow.operationId,
-            stepName: 'avatar',
-          },
-        },
-      }),
+      client.orm.public.UserAccountErasureWorkflowStep.where({
+        operationId: workflow.operationId,
+        stepName: 'avatar',
+      }).firstOrThrow(),
     ).resolves.toMatchObject({
       status: 'completed',
       attempts: 2,

@@ -1,5 +1,7 @@
-import { internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
+import { param } from '@prisma/orm-postgres/runtime';
+import { executeRaw } from './prisma-raw';
+import type { PrismaClient } from './prisma-runtime';
 
 /**
  * The Security journal vocabulary (ADR-0263, ADR-0278).
@@ -197,10 +199,7 @@ export type SecurityJournalEntry =
       readonly state: SecurityJournalEndUserErasureState;
     });
 
-/** The smallest transaction surface the journal insert needs. */
-interface SecurityJournalTransaction {
-  $executeRawUnsafe(sql: string, ...values: unknown[]): Promise<unknown>;
-}
+type SecurityJournalTransaction = Pick<PrismaClient, 'raw' | 'execute'>;
 
 const INSERT_SECURITY_JOURNAL_SQL = `
   INSERT INTO security_journal (
@@ -221,14 +220,13 @@ export async function recordSecurityJournalEntry(
   transaction: SecurityJournalTransaction,
   entry: SecurityJournalEntry,
 ): Promise<void> {
-  await transaction.$executeRawUnsafe(
-    INSERT_SECURITY_JOURNAL_SQL,
+  await executeRaw(transaction, INSERT_SECURITY_JOURNAL_SQL, [
     nextSecurityJournalId(new Date()),
     entry.act,
-    entry.organizationId ?? null,
-    entry.userAccountId ?? null,
+    entry.organizationId ?? param(null, { codecId: 'pg/text@1' }),
+    entry.userAccountId ?? param(null, { codecId: 'pg/text@1' }),
     JSON.stringify(entry.state),
-  );
+  ]);
 }
 
 export interface SecurityJournalReplayMarker {
@@ -250,19 +248,17 @@ export async function markSecurityJournalEntry(
   transaction: SecurityJournalTransaction,
   marker: SecurityJournalReplayMarker,
 ): Promise<boolean> {
-  const changed: unknown = await transaction.$executeRawUnsafe(
+  const changed = await executeRaw(
+    transaction,
     MARK_SECURITY_JOURNAL_ENTRY_SQL,
-    marker.id,
-    marker.entry.act,
-    marker.entry.organizationId ?? null,
-    marker.entry.userAccountId ?? null,
-    marker.recordedAt,
-    JSON.stringify(marker.entry.state),
+    [
+      marker.id,
+      marker.entry.act,
+      marker.entry.organizationId ?? param(null, { codecId: 'pg/text@1' }),
+      marker.entry.userAccountId ?? param(null, { codecId: 'pg/text@1' }),
+      marker.recordedAt,
+      JSON.stringify(marker.entry.state),
+    ],
   );
-  if (typeof changed !== 'number') {
-    throw internalError(
-      'security journal marker insert returned an invalid count',
-    );
-  }
   return changed === 1;
 }

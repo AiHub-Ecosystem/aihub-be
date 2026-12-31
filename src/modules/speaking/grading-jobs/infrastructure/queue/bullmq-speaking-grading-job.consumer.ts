@@ -1,4 +1,4 @@
-import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { type BeforeApplicationShutdown, Logger } from '@nestjs/common';
 import { Worker } from 'bullmq';
 
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
@@ -13,7 +13,9 @@ export type SpeakingGradingJobHandler = (
   input: SpeakingGradingJobHandlerInput,
 ) => Promise<void>;
 
-export class BullmqSpeakingGradingJobConsumer implements OnApplicationShutdown {
+export class BullmqSpeakingGradingJobConsumer
+  implements BeforeApplicationShutdown
+{
   private readonly logger = new Logger(BullmqSpeakingGradingJobConsumer.name);
   private readonly workers: readonly Worker<{ jobId: string }>[];
 
@@ -54,7 +56,7 @@ export class BullmqSpeakingGradingJobConsumer implements OnApplicationShutdown {
     await Promise.all(this.workers.map(async (worker) => worker.close()));
   }
 
-  async onApplicationShutdown(): Promise<void> {
-    return this.close();
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.close();
   }
 }

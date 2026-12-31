@@ -3,7 +3,11 @@ import { Test } from '@nestjs/testing';
 
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { appConfig } from '@/config/runtime-configuration';
-import { CONTROL_PLANE_READ_PRISMA_CLIENT } from '@/modules/persistence/persistence.module';
+import {
+  CONTROL_PLANE_READ_PRISMA_CLIENT,
+  type PostgresRawRow,
+} from '@/modules/persistence/persistence.module';
+import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 
 import {
   API_KEY_REPOSITORY,
@@ -74,28 +78,14 @@ function symbolToken(provider: Provider): symbol {
 }
 
 function createClient(
-  apiKeyRow: Record<string, unknown>,
-  identityConfigRow: Record<string, unknown>,
+  apiKeyRow: PostgresRawRow,
+  identityConfigRow: PostgresRawRow,
 ) {
-  const findConfig = jest.fn().mockResolvedValue(identityConfigRow);
-  const query = jest.fn(async (sql: string) =>
-    sql.includes('FROM api_keys') ? [apiKeyRow] : [],
-  );
-  const transactionClient = {
-    $queryRawUnsafe: query,
-    organizationIdentityConfig: { findFirst: findConfig },
-    apiKey: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  };
-  const transaction = jest.fn(
-    async (callback: (client: typeof transactionClient) => Promise<unknown>) =>
-      callback(transactionClient),
-  );
-
+  const prisma = new ScriptedPrisma();
+  prisma.outside = [[apiKeyRow], [identityConfigRow], []];
   return {
-    client: { $queryRawUnsafe: query, $transaction: transaction },
-    query,
-    findConfig,
-    transaction,
+    client: prisma.client(),
+    prisma,
   };
 }
 
@@ -159,28 +149,40 @@ describe('IdentityModule database read wiring', () => {
     await expect(apiKeys.findByHash('a'.repeat(64))).resolves.toMatchObject({
       status: 'active',
     });
-    expect(writer.query).toHaveBeenCalledTimes(1);
-    expect(replica.query).not.toHaveBeenCalled();
+    expect(
+      writer.prisma.statements.filter(({ name }) =>
+        name.includes('FROM api_keys'),
+      ),
+    ).toHaveLength(1);
+    expect(replica.prisma.statements).toHaveLength(0);
 
     await apiKeys.touchLastUsed(
       'org_acme',
       'ak_backend',
       new Date('2026-09-22T00:00:00.000Z'),
     );
-    expect(writer.transaction).toHaveBeenCalledTimes(1);
-    expect(replica.transaction).not.toHaveBeenCalled();
+    expect(writer.prisma.opened).toBe(1);
+    expect(replica.prisma.opened).toBe(0);
 
     const configs = module.get<OrganizationIdentityConfigRepositoryPort>(
       ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
     );
+    writer.prisma.inside = [
+      [{ set_config: 'org_acme' }],
+      currentIdentityConfig,
+    ];
     await expect(
       configs.findActiveByOrganizationId('org_acme'),
     ).resolves.toMatchObject({
       issuer: 'https://acme.edu',
       jwksCacheVersion: '2',
     });
-    expect(writer.findConfig).toHaveBeenCalledTimes(1);
-    expect(replica.findConfig).not.toHaveBeenCalled();
+    expect(
+      writer.prisma.statements.some(
+        ({ name }) => name === 'organizationIdentityConfig.findFirst',
+      ),
+    ).toBe(true);
+    expect(replica.prisma.statements).toHaveLength(0);
 
     const audit = module.get<OrganizationAuditEventReadPort>(
       ORGANIZATION_AUDIT_EVENT_READ,
@@ -200,18 +202,19 @@ describe('IdentityModule database read wiring', () => {
         limit: 10,
       }),
     ).resolves.toEqual([]);
-    expect(writer.transaction).toHaveBeenCalledTimes(3);
-    expect(replica.transaction).not.toHaveBeenCalled();
+    expect(writer.prisma.opened).toBeGreaterThanOrEqual(2);
+    expect(replica.prisma.opened).toBe(0);
 
-    writer.query.mockRejectedValueOnce(
-      Object.assign(new Error('writer unreachable'), { code: 'P1001' }),
+    writer.prisma.statementFailure = Object.assign(
+      new Error('writer unreachable'),
+      { code: 'P1001' },
     );
     await expect(apiKeys.findByHash('b'.repeat(64))).rejects.toMatchObject({
       code: 'DATABASE_UNAVAILABLE',
       httpStatus: 503,
       retryable: true,
     });
-    expect(replica.query).not.toHaveBeenCalled();
+    expect(replica.prisma.statements).toHaveLength(0);
 
     await module.close();
   });

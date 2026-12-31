@@ -51,7 +51,19 @@ describe('Backup manifest evidence comes from the exported snapshot', () => {
     tables: Row[];
     migration: { filename: string; applied_at: string };
   }> {
-    const sql = await readFile(snapshotSql, 'utf8');
+    const source = await readFile(snapshotSql, 'utf8');
+    const { rows: migrationSourceRows } = await client.query<{
+      use_alembic: boolean;
+    }>(
+      "SELECT to_regclass('public.alembic_version') IS NOT NULL AS use_alembic",
+    );
+    const migrationBranches =
+      /SELECT to_regclass\('public\.alembic_version'\) IS NOT NULL AS use_alembic \\gset\s+\\if :use_alembic\s+([\s\S]*?)\\else\s+([\s\S]*?)\\endif/;
+    const sql = source.replace(
+      migrationBranches,
+      migrationSourceRows[0]?.use_alembic === true ? '$1' : '$2',
+    );
+    if (sql === source) throw new Error('no migration evidence branch');
     const result = await client.query(sql);
     // A multi-statement simple query yields one result per statement. With
     // -A -t style text output each row is a one-element array.

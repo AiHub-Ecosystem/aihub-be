@@ -1,4 +1,13 @@
-import { Prisma, type PrismaClient } from '@prisma-client/client';
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+  PrismaClient,
+} from '@/modules/persistence/persistence.module';
+import {
+  type QueryFake,
+  type QueryHandle,
+  prismaFromQueryFake,
+} from '@/modules/persistence/testing/query-fake-client';
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -10,28 +19,34 @@ export function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/**
- * A fake Prisma client whose `$transaction` runs the callback over the raw
- * query mocks and records whether it committed or rolled back (register
- * N17). Callers wrap `client` with their own transaction runner as needed.
- */
+type QueryHandler = (
+  sql: string,
+  ...values: PostgresRawParameter[]
+) => Promise<readonly PostgresRawRow[]>;
+type ExecuteHandler = (
+  sql: string,
+  ...values: PostgresRawParameter[]
+) => Promise<number>;
+
+/** A fake Prisma client whose transaction records commit or rollback. */
 export function fakePrismaClient(
-  query: (...args: unknown[]) => Promise<readonly Record<string, unknown>[]>,
-  execute: (...args: unknown[]) => Promise<number> = async () => 0,
+  query: QueryHandler,
+  execute: ExecuteHandler = async () => 0,
 ) {
   const queryRaw = jest.fn(query);
   const executeRaw = jest.fn(execute);
   let outcome: 'committed' | 'rolled back' | undefined;
+  const handle: QueryHandle = {
+    query: async (sql, values) => queryRaw(sql, ...values),
+    execute: async (sql, values) => executeRaw(sql, ...values),
+  };
   const transaction = jest.fn(
-    async (
-      callback: (client: Prisma.TransactionClient) => Promise<unknown>,
-      _options?: { readonly maxWait?: number; readonly timeout?: number },
-    ) => {
+    async <T>(
+      callback: (client: QueryHandle) => Promise<T>,
+      _options?: Parameters<PrismaClient['transaction']>[1],
+    ): Promise<T> => {
       try {
-        const result = await callback({
-          $queryRawUnsafe: queryRaw,
-          $executeRawUnsafe: executeRaw,
-        } as unknown as Prisma.TransactionClient);
+        const result = await callback(handle);
         outcome = 'committed';
         return result;
       } catch (error) {
@@ -39,15 +54,15 @@ export function fakePrismaClient(
         throw error;
       }
     },
-  );
-  const client = {
-    $queryRawUnsafe: queryRaw,
-    $executeRawUnsafe: executeRaw,
-    $transaction: transaction,
-  } as unknown as PrismaClient;
+  ) as jest.MockedFunction<NonNullable<QueryFake['transaction']>>;
+  const fake: QueryFake = {
+    query: async (sql, values) => queryRaw(sql, ...values),
+    execute: async (sql, values) => executeRaw(sql, ...values),
+    transaction,
+  };
 
   return {
-    client,
+    client: prismaFromQueryFake(fake),
     queryRaw,
     executeRaw,
     transaction,

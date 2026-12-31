@@ -23,6 +23,7 @@ export function errorsByStatus(): ReadonlyMap<
     if (
       code === 'API_VERSION_RETIRED' ||
       code === 'AUTH_RECOVERY_CODES_STALE' ||
+      code === 'AUTH_RECOVERY_CODES_ALREADY_REGENERATED' ||
       code === 'AUTH_MFA_UNAVAILABLE' ||
       code === 'AUTH_ACCOUNT_CLOSURE_SOLE_OWNER'
     )

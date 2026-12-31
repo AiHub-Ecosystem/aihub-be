@@ -5,7 +5,7 @@ import { operatorPostgresApplicationName } from './operator-postgres-application
 export async function createOperatorMeteringClient(
   databaseUrl: string,
 ): Promise<PrismaClientHolder['prisma'] & { close(): Promise<void> }> {
-  const { createOperatorPrismaClient } = await import(
+  const { createOperatorPrismaClient, prismaClientWithClose } = await import(
     '@/modules/persistence/infrastructure/prisma-client'
   );
   const holder = createOperatorPrismaClient(
@@ -13,5 +13,5 @@ export async function createOperatorMeteringClient(
     databaseUrl,
     operatorPostgresApplicationName('runtime'),
   );
-  return Object.assign(holder.prisma, { close: async () => holder.close() });
+  return prismaClientWithClose(holder);
 }

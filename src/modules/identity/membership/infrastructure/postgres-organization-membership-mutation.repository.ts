@@ -23,6 +23,7 @@ import {
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
   type OrganizationTransactionClient,
+  type RawRowCodecs,
   recordSecurityJournalEntry,
 } from '@/modules/persistence/persistence.module';
 import {
@@ -88,6 +89,17 @@ const REPLAY_ATTACH_OWNER_SQL = `
   WHERE organization_members.role <> 'owner' OR organization_members.status <> 'active'
   RETURNING role, status AS membership_status
 `;
+const OWNER_COUNT_CODECS: RawRowCodecs = { owner_count: 'pg/int4@1' };
+const UPDATED_MEMBERSHIP_CODECS: RawRowCodecs = {
+  role: 'pg/text@1',
+  membership_status: 'pg/text@1',
+};
+const HANDLED_API_KEY_CODECS: RawRowCodecs = {
+  id: 'pg/text@1',
+  name: 'pg/text@1',
+  key_prefix: 'pg/text@1',
+};
+const DEMOTED_OWNER_CODECS: RawRowCodecs = { role: 'pg/text@1' };
 
 function replayMemberRow(
   organizationId: string,
@@ -110,13 +122,17 @@ export async function replayOrganizationMembershipInTransaction(
     transaction,
     LOCK_ORGANIZATION_FOR_MUTATION_SQL,
     [input.organizationId],
+    { id: 'pg/text@1', status: 'pg/text@1' },
   );
   if (!isRecord(organizations[0])) return 'absent';
   const beforeOwners = ownerCount(
     (
-      await identityRows(transaction, COUNT_ACTIVE_OWNERS_SQL, [
-        input.organizationId,
-      ])
+      await identityRows(
+        transaction,
+        COUNT_ACTIVE_OWNERS_SQL,
+        [input.organizationId],
+        OWNER_COUNT_CODECS,
+      )
     )[0],
   );
   if (beforeOwners === undefined) throw invalidIdentityData();
@@ -132,18 +148,21 @@ export async function replayOrganizationMembershipInTransaction(
   let foundAccount = false;
   let transferTarget: MutationMembershipRow | undefined;
   if (transfer !== undefined && newOwnerChange !== undefined) {
-    const account = await transaction.userAccount.findUnique({
-      where: { id: transfer.newOwnerId },
-      select: { id: true, username: true, status: true },
-    });
+    const account = await transaction.orm.public.UserAccount.where({
+      id: transfer.newOwnerId,
+    })
+      .select('id', 'username', 'status')
+      .first();
     if (account?.status !== 'active') return 'new_owner_unavailable';
     foundAccount = true;
     const username = account.username;
     const current = (
-      await identityRows(transaction, REPLAY_MEMBERSHIP_SQL, [
-        input.organizationId,
-        transfer.newOwnerId,
-      ])
+      await identityRows(
+        transaction,
+        REPLAY_MEMBERSHIP_SQL,
+        [input.organizationId, transfer.newOwnerId],
+        { role: 'pg/text@1', status: 'pg/text@1' },
+      )
     )[0];
     const old = replayMemberRow(
       input.organizationId,
@@ -158,10 +177,12 @@ export async function replayOrganizationMembershipInTransaction(
       role: 'member',
       status: 'disabled',
     };
-    const attached = await identityRows(transaction, REPLAY_ATTACH_OWNER_SQL, [
-      input.organizationId,
-      transfer.newOwnerId,
-    ]);
+    const attached = await identityRows(
+      transaction,
+      REPLAY_ATTACH_OWNER_SQL,
+      [input.organizationId, transfer.newOwnerId],
+      { role: 'pg/text@1', membership_status: 'pg/text@1' },
+    );
     if (attached.length > 0) {
       changed.push({
         organizationId: input.organizationId,
@@ -176,18 +197,21 @@ export async function replayOrganizationMembershipInTransaction(
   for (const change of input.changes) {
     if (transfer !== undefined && change.userAccountId === transfer.newOwnerId)
       continue;
-    const account = await transaction.userAccount.findUnique({
-      where: { id: change.userAccountId },
-      select: { id: true, username: true, status: true },
-    });
+    const account = await transaction.orm.public.UserAccount.where({
+      id: change.userAccountId,
+    })
+      .select('id', 'username', 'status')
+      .first();
     if (account === null) continue;
     foundAccount = true;
     const username = account.username;
     const row = (
-      await identityRows(transaction, REPLAY_MEMBERSHIP_SQL, [
-        input.organizationId,
-        change.userAccountId,
-      ])
+      await identityRows(
+        transaction,
+        REPLAY_MEMBERSHIP_SQL,
+        [input.organizationId, change.userAccountId],
+        { role: 'pg/text@1', status: 'pg/text@1' },
+      )
     )[0];
     const current = replayMemberRow(
       input.organizationId,
@@ -205,10 +229,12 @@ export async function replayOrganizationMembershipInTransaction(
     if (change.role === null) {
       const updated = mapUpdatedMembership(
         (
-          await identityRows(transaction, DISABLE_MEMBERSHIP_SQL, [
-            input.organizationId,
-            change.userAccountId,
-          ])
+          await identityRows(
+            transaction,
+            DISABLE_MEMBERSHIP_SQL,
+            [input.organizationId, change.userAccountId],
+            UPDATED_MEMBERSHIP_CODECS,
+          )
         )[0],
       );
       if (updated.status !== 'disabled' || updated.role !== current.role)
@@ -217,11 +243,12 @@ export async function replayOrganizationMembershipInTransaction(
     } else if (demotesOrganizationMembershipRole(current.role, change.role)) {
       const updated = mapUpdatedMembership(
         (
-          await identityRows(transaction, CHANGE_ROLE_SQL, [
-            input.organizationId,
-            change.userAccountId,
-            change.role,
-          ])
+          await identityRows(
+            transaction,
+            CHANGE_ROLE_SQL,
+            [input.organizationId, change.userAccountId, change.role],
+            UPDATED_MEMBERSHIP_CODECS,
+          )
         )[0],
       );
       if (updated.status !== 'active' || updated.role !== change.role)
@@ -233,9 +260,12 @@ export async function replayOrganizationMembershipInTransaction(
   if (changed.length === 0) return foundAccount ? 'unchanged' : 'absent';
   const afterOwners = ownerCount(
     (
-      await identityRows(transaction, COUNT_ACTIVE_OWNERS_SQL, [
-        input.organizationId,
-      ])
+      await identityRows(
+        transaction,
+        COUNT_ACTIVE_OWNERS_SQL,
+        [input.organizationId],
+        OWNER_COUNT_CODECS,
+      )
     )[0],
   );
   if (afterOwners === undefined) throw invalidIdentityData();
@@ -329,11 +359,12 @@ export class PostgresOrganizationMembershipMutationRepository
           throw ownerRequired();
         }
 
-        const rows = await identityRows(transaction, CHANGE_ROLE_SQL, [
-          input.organizationId,
-          target.userId,
-          input.role,
-        ]);
+        const rows = await identityRows(
+          transaction,
+          CHANGE_ROLE_SQL,
+          [input.organizationId, target.userId, input.role],
+          UPDATED_MEMBERSHIP_CODECS,
+        );
         const updated = mapUpdatedMembership(rows[0]);
         await recordOrganizationAuditEvent(
           transaction,
@@ -355,10 +386,12 @@ export class PostgresOrganizationMembershipMutationRepository
           updated.role,
         )
           ? mapHandledApiKeys(
-              await identityRows(transaction, MEMBER_HANDLED_API_KEYS_SQL, [
-                input.organizationId,
-                target.userId,
-              ]),
+              await identityRows(
+                transaction,
+                MEMBER_HANDLED_API_KEYS_SQL,
+                [input.organizationId, target.userId],
+                HANDLED_API_KEY_CODECS,
+              ),
             )
           : undefined;
         return mutationResult(
@@ -392,10 +425,12 @@ export class PostgresOrganizationMembershipMutationRepository
           throw ownerRequired();
         }
 
-        const rows = await identityRows(transaction, DISABLE_MEMBERSHIP_SQL, [
-          input.organizationId,
-          target.userId,
-        ]);
+        const rows = await identityRows(
+          transaction,
+          DISABLE_MEMBERSHIP_SQL,
+          [input.organizationId, target.userId],
+          UPDATED_MEMBERSHIP_CODECS,
+        );
         const updated = mapUpdatedMembership(rows[0]);
         if (updated.status !== 'disabled') {
           throw invalidIdentityData();
@@ -419,10 +454,12 @@ export class PostgresOrganizationMembershipMutationRepository
           updated.role,
           updated.status,
           mapHandledApiKeys(
-            await identityRows(transaction, MEMBER_HANDLED_API_KEYS_SQL, [
-              input.organizationId,
-              target.userId,
-            ]),
+            await identityRows(
+              transaction,
+              MEMBER_HANDLED_API_KEYS_SQL,
+              [input.organizationId, target.userId],
+              HANDLED_API_KEY_CODECS,
+            ),
           ),
         );
       },
@@ -442,6 +479,7 @@ export class PostgresOrganizationMembershipMutationRepository
           transaction,
           PROMOTE_TRANSFER_TARGET_SQL,
           [input.organizationId, target.userId],
+          UPDATED_MEMBERSHIP_CODECS,
         );
         const promoted = mapUpdatedMembership(promotedRows[0]);
         if (promoted.role !== 'owner' || promoted.status !== 'active') {
@@ -452,6 +490,7 @@ export class PostgresOrganizationMembershipMutationRepository
           transaction,
           DEMOTE_TRANSFER_CALLER_SQL,
           [input.organizationId, caller.userId],
+          DEMOTED_OWNER_CODECS,
         );
         const demoted = demotedRows[0];
         const demotedRole = isRecord(demoted)

@@ -71,6 +71,7 @@ export class PostgresUserAccessTokenRevocationRepository
         this.client,
         IS_REVOKED_SQL,
         [input.issuer, input.jti, input.now],
+        { revoked: 'pg/bool@1' },
       );
       return rows[0]?.revoked === true;
     } catch (error) {
@@ -85,7 +86,10 @@ export class PostgresUserAccessTokenRevocationRepository
       return await authQueryRows<{
         readonly issuer: string;
         readonly jti: string;
-      }>(this.client, LIST_ACTIVE_REVOCATIONS_SQL, [now]);
+      }>(this.client, LIST_ACTIVE_REVOCATIONS_SQL, [now], {
+        issuer: 'pg/text@1',
+        jti: 'pg/text@1',
+      });
     } catch (error) {
       rethrowDatabaseFailure(error);
     }

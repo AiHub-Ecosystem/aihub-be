@@ -1,7 +1,11 @@
 import { internalError } from '@/common/errors/app-error';
 import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import { canonicalJson } from '@/common/serialization/canonical-json';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import type {
   StoredPracticeGrade,
@@ -60,6 +64,22 @@ interface GradeRow {
   readonly created_at: Date;
 }
 
+const GRADE_ROW_CODECS = {
+  grade_id: 'pg/text@1',
+  exercise_id: 'pg/text@1',
+  environment: 'pg/text@1',
+  organization_id: 'pg/text@1',
+  end_user_id: 'pg/text@1',
+  question_no: 'pg/int4@1',
+  answer_sha256: 'pg/text@1',
+  outcome: 'pg/text@1',
+  score: { codecId: 'pg/int4@1', nullable: true },
+  feedback: { codecId: 'pg/text@1', nullable: true },
+  error_code: { codecId: 'pg/text@1', nullable: true },
+  error_retryable: { codecId: 'pg/bool@1', nullable: true },
+  created_at: 'pg/timestamptz-date@1',
+} as const;
+
 function parseOutcome(outcome: string): StoredPracticeGrade['outcome'] {
   if (outcome === 'succeeded' || outcome === 'failed') return outcome;
   throw internalError('stored practice grade outcome is invalid');
@@ -107,27 +127,33 @@ export class PostgresWritingPracticeGradeRepository
     transaction: unknown,
     grade: StoredPracticeGrade,
   ): Promise<StoredPracticeGradeRow> {
-    const client = transaction as Prisma.TransactionClient;
-    const inserted = await client.$queryRawUnsafe<GradeRow[]>(
+    const client = transaction as PrismaTransactionClient;
+    const inserted = await queryRawRows<GradeRow>(
+      client,
       INSERT_GRADE_SQL,
-      grade.gradeId,
-      grade.exerciseId,
-      grade.environment,
-      grade.organizationId,
-      grade.endUserId,
-      grade.questionNo,
-      grade.answerSha256,
-      grade.outcome,
-      grade.score,
-      grade.feedback,
-      grade.errorCode,
-      grade.errorRetryable,
+      [
+        grade.gradeId,
+        grade.exerciseId,
+        grade.environment,
+        grade.organizationId,
+        grade.endUserId,
+        grade.questionNo,
+        grade.answerSha256,
+        grade.outcome,
+        grade.score,
+        grade.feedback,
+        grade.errorCode,
+        grade.errorRetryable,
+      ],
+      GRADE_ROW_CODECS,
     );
     const row = inserted[0];
     if (row !== undefined) return storedGrade(row);
-    const existingRows = await client.$queryRawUnsafe<GradeRow[]>(
+    const existingRows = await queryRawRows<GradeRow>(
+      client,
       SELECT_GRADE_SQL,
-      grade.gradeId,
+      [grade.gradeId],
+      GRADE_ROW_CODECS,
     );
     const existing = existingRows[0];
     if (existing === undefined) {
@@ -145,7 +171,7 @@ export class PostgresWritingPracticeGradeRepository
     exerciseId: string,
     transaction: unknown,
   ): Promise<readonly CandidateGrade[]> {
-    const client = transaction as Prisma.TransactionClient;
+    const client = transaction as PrismaTransactionClient;
     // Only rows visible to this transaction are committed, and the attempt
     // reads its submission boundary after this select, so a grade that
     // commits later is never selected (ADR-0254 decision 16).
@@ -154,22 +180,21 @@ export class PostgresWritingPracticeGradeRepository
     // commits. The boundary check above still excludes the later commit.
     // No ORDER BY on purpose: the domain owns which grade wins
     // (selectNewestGrade), so the store returns candidates in any order.
-    const rows = await client.writingPracticeGrade.findMany({
-      where: {
-        environment: owner.environment,
-        organizationId: owner.organizationId,
-        endUserId: owner.endUserId,
-        exerciseId,
-      },
-      select: {
-        gradeId: true,
-        questionNo: true,
-        answerSha256: true,
-        outcome: true,
-        score: true,
-        createdAt: true,
-      },
-    });
+    const rows = await client.orm.public.WritingPracticeGrade.where({
+      environment: owner.environment,
+      organizationId: owner.organizationId,
+      endUserId: owner.endUserId,
+      exerciseId,
+    })
+      .select(
+        'gradeId',
+        'questionNo',
+        'answerSha256',
+        'outcome',
+        'score',
+        'createdAt',
+      )
+      .all();
     return rows.map((row) => ({
       gradeId: row.gradeId,
       questionNo: row.questionNo,
@@ -191,30 +216,31 @@ export class PostgresWritingPracticeGradeRepository
     },
     limit: number,
   ): Promise<number> {
-    const rows = await this.client.writingPracticeGrade.findMany({
-      where: {
-        organizationId: subject.organizationId,
-        endUserId: subject.endUserId,
-      },
-      select: { gradeId: true },
-      take: limit,
-    });
+    const rows = await this.client.orm.public.WritingPracticeGrade.where(
+      (f, { fns }) =>
+        fns.and(
+          f.organizationId.eq(subject.organizationId),
+          f.endUserId.eq(subject.endUserId),
+        ),
+    )
+      .select('gradeId')
+      .limit(limit)
+      .all();
     if (rows.length === 0) return 0;
-    const result = await this.client.writingPracticeGrade.deleteMany({
-      where: { gradeId: { in: rows.map((row) => row.gradeId) } },
-    });
-    return result.count;
+    return this.client.orm.public.WritingPracticeGrade.where((f) =>
+      f.gradeId.in(rows.map((row) => row.gradeId)),
+    ).deleteAndCount();
   }
 
   async countByEndUser(subject: {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number> {
-    return await this.client.writingPracticeGrade.count({
-      where: {
-        organizationId: subject.organizationId,
-        endUserId: subject.endUserId,
-      },
-    });
+    return await this.client.orm.public.WritingPracticeGrade.where({
+      organizationId: subject.organizationId,
+      endUserId: subject.endUserId,
+    })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count);
   }
 }

@@ -1,8 +1,9 @@
 import {
+  type PrismaTransactionClient,
   createPrismaClient,
   organizationTransaction,
+  queryRawRows,
 } from '@/modules/persistence/persistence.module';
-import type { Prisma } from '@prisma-client/client';
 
 import { testDatabaseUrl } from '../shared/database';
 
@@ -11,7 +12,7 @@ type TenantObservation = {
   readonly organization: string | null;
 };
 
-type ObservationClient = Pick<Prisma.TransactionClient, '$queryRawUnsafe'>;
+type ObservationClient = Pick<PrismaTransactionClient, 'raw' | 'query'>;
 
 const OBSERVE_TENANT_SQL = `
   SELECT pg_backend_pid() AS pid,
@@ -19,8 +20,15 @@ const OBSERVE_TENANT_SQL = `
 `;
 
 async function observe(client: ObservationClient): Promise<TenantObservation> {
-  const [row] =
-    await client.$queryRawUnsafe<TenantObservation[]>(OBSERVE_TENANT_SQL);
+  const [row] = await queryRawRows<TenantObservation>(
+    client,
+    OBSERVE_TENANT_SQL,
+    [],
+    {
+      pid: 'pg/int4@1',
+      organization: { codecId: 'pg/text@1', nullable: true },
+    },
+  );
   if (row === undefined) throw new Error('no observation row');
   return row;
 }

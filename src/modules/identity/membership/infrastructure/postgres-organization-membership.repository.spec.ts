@@ -129,6 +129,8 @@ describe('PostgresOrganizationMembershipRepository', () => {
 
     expect(client.queries[0]?.values).toEqual([
       membershipRow.user_account_id,
+      membershipRow.user_account_id,
+      null,
       null,
       101,
       100,
@@ -202,6 +204,8 @@ describe('PostgresOrganizationMembershipRepository', () => {
     expect(page.next).toBe('org_acme');
     expect(client.queries[0]?.values).toEqual([
       membershipRow.user_account_id,
+      membershipRow.user_account_id,
+      'org_a',
       'org_a',
       2,
       100,
@@ -245,7 +249,7 @@ describe('PostgresOrganizationMembershipRepository', () => {
 
   it('fails the page when rows of one Organization disagree on its member count', async () => {
     const client = new FakePostgres();
-    client.result = [rosterRows[0], { ...rosterRows[1], member_count: 3 }];
+    client.result = [rosterRows[0]!, { ...rosterRows[1]!, member_count: 3 }];
 
     await expect(
       new PostgresOrganizationMembershipRepository(

@@ -1,7 +1,7 @@
 name: Restore rehearsal and backup bucket rules
 
 # Weekly off-host restore rehearsal (rotating hourly, daily, monthly, and
-# random-daily across both databases) and daily R2 bucket-rule drift check
+# random-daily across all three databases) and daily R2 bucket-rule drift check
 # (#2450, #2454, ADR-0286). Every job that reads a secret uses the dedicated
 # `restore-rehearsal` Environment (no approval gate) and runs only on main.
 on:
@@ -73,7 +73,7 @@ jobs:
           printf 'Rehearsal tier: %s\n' "$tier"
           printf 'tier=%s\n' "$tier" >>"$GITHUB_OUTPUT"
 
-      - name: Rehearse aihub and aihub_sandbox
+      - name: Rehearse all Postgres databases
         shell: bash
         env:
           TIER: ${{ steps.tier.outputs.tier }}
@@ -111,10 +111,10 @@ jobs:
             chmod 600 "$config_file"
           )
 
-          # Run both databases even when the first fails; fail if either fails.
+          # Run every database even when an earlier one fails; fail if any fails.
           # printf is a bash builtin, so the age identity never enters argv or disk.
           status=0
-          for db in aihub aihub_sandbox; do
+          for db in aihub aihub_sandbox ielts_speaking_db; do
             if ! printf '%s\n' "$RESTORE_REHEARSAL_AGE_IDENTITY" |
               AIHUB_BACKUP_CONFIG="$config_file" \
               AIHUB_REHEARSAL_LOG="$log_file" \

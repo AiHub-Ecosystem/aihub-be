@@ -86,6 +86,13 @@ export class PostgresEmailRestoreRecoveryStore
         transaction,
         LOCK_QUEUED_ROWS_SQL,
         [],
+        {
+          id: 'pg/text@1',
+          kind: 'pg/text@1',
+          createdAt: 'pg/timestamptz-date@1',
+          providerMessageId: { codecId: 'pg/text@1', nullable: true },
+          payloadCiphertext: { codecId: 'pg/text@1', nullable: true },
+        },
       );
       const rows = rawRows.map(toRestoredRow);
       const plan = classifyRestoredEmailOutbox({
@@ -115,18 +122,17 @@ export class PostgresEmailRestoreRecoveryStore
       }
       if (input.apply && !blocked && cancellations.length > 0) {
         for (const [reason, ids] of byReason) {
-          await transaction.emailDeliveryRequest.updateMany({
-            where: { id: { in: ids }, status: 'queued' },
-            data: {
-              status: 'cancelled',
-              cancelReason: reason,
-              payloadCiphertext: null,
-              organizationId: null,
-              inviterId: null,
-              completedAt: input.now,
-              leaseOwner: null,
-              leaseExpiresAt: null,
-            },
+          await transaction.orm.public.EmailDeliveryRequest.where(
+            (f, { fns }) => fns.and(f.id.in(ids), f.status.eq('queued')),
+          ).updateAndCount({
+            status: 'cancelled',
+            cancelReason: reason,
+            payloadCiphertext: null,
+            organizationId: null,
+            inviterId: null,
+            completedAt: input.now,
+            leaseOwner: null,
+            leaseExpiresAt: null,
           });
         }
       }
@@ -145,8 +151,6 @@ export class PostgresEmailRestoreRecoveryStore
   }
 
   async close(): Promise<void> {
-    if (this.client.close !== undefined) {
-      await this.client.close();
-    }
+    await this.client.close();
   }
 }

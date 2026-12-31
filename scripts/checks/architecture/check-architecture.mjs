@@ -1739,7 +1739,7 @@ export function collectSourceTextFailures(options) {
   // #785 / ADR-0109: request-serving persistence opens its transactions through
   // `organizationTransaction` (Identity: `identityTransaction`), which declares
   // the Organization to PostgreSQL from an explicit argument before any
-  // repository statement runs. A direct `$transaction` in infrastructure
+  // repository statement runs. A direct `transaction` in infrastructure
   // bypasses that seam and would silently see no rows under fail-closed RLS.
   // The files in architecture-allowlists.mjs are the only ones that may open
   // one, each for the reason given; a new repository is checked by default.
@@ -1751,7 +1751,7 @@ export function collectSourceTextFailures(options) {
         continue;
       }
       if (DIRECT_TRANSACTION_ALLOWED.has(relativePath)) continue;
-      if (/\$transaction\s*\(/.test(sourceText(file))) {
+      if (/(?<!this)\.transaction\s*\(/.test(sourceText(file))) {
         fail(
           `${relativePath} opens a transaction directly; use organizationTransaction (Identity: identityTransaction) from the shared seam so the Organization is declared inside the transaction (#785)`,
         );

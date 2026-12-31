@@ -5,8 +5,6 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 
-import { PrismaClient } from '@prisma-client/client';
-import { PrismaPg } from '@prisma/adapter-pg';
 import fastify, {
   type FastifyInstance,
   type FastifyReply,
@@ -20,6 +18,11 @@ import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
 import { PostgresUserAccessTokenRevocationRepository } from '@/modules/auth/user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';
 import type { VerifiedUserAccessToken } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import {
+  type PrismaClient,
+  createPrismaRuntime,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import { summarizeLatency } from './summary';
 
@@ -76,7 +79,7 @@ function assertLocalBenchmarkUrl(
 
 function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString, max: 12 });
-  const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+  const prisma = createPrismaRuntime(pool);
   return { pool, prisma };
 }
 
@@ -111,7 +114,7 @@ async function connectMarkedDatabase(connectionString: string) {
     ['aihub.test_lane_marker'],
   );
   if (result.rows[0]?.marker !== MARKER) {
-    await connection.prisma.$disconnect();
+    await connection.prisma.close();
     await connection.pool.end();
     throw new Error('benchmark database marker could not be verified');
   }
@@ -287,14 +290,11 @@ async function startProbeServer(prisma: PrismaClient) {
         : undefined;
     if (token === undefined) return reply.code(401).send({ ok: false });
     const verified = await verifier.verify(token);
-    const rows = await prisma.$queryRawUnsafe<
-      Array<{ status: string; revoked: boolean }>
-    >(
+    const rows = await queryRawRows<{ status: string; revoked: boolean }>(
+      prisma,
       COMBINED_STATUS_SQL,
-      verified.userId,
-      verified.issuer,
-      verified.jti,
-      new Date(),
+      [verified.userId, verified.issuer, verified.jti, new Date()],
+      { status: 'pg/text@1', revoked: 'pg/bool@1' },
     );
     const account = rows[0];
     if (account?.status !== 'active' || account.revoked) {
@@ -472,7 +472,7 @@ async function main(): Promise<void> {
     );
   } finally {
     if (app !== undefined) await app.close();
-    await prisma.$disconnect();
+    await prisma.close();
     await pool.end();
   }
 }

@@ -16,6 +16,7 @@ import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/in
  * (original, `<id>:background`, or job ID), so a non-billable replay row
  * under a different request never masks the missing original.
  */
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 const STORED_RESULTS_SQL = `
     SELECT metering_evidence AS evidence,
            completed_at AS committed_at,
@@ -150,9 +151,11 @@ export class PostgresUnmeteredResultRecoveryRepository
     readonly limit: number;
   }): Promise<readonly UnmeteredResultCandidate[]> {
     // arch-check: candidates SQL is assembled from the shared stored-results fragment above; every value stays a bound parameter
-    const rows = await this.client.$queryRawUnsafe<readonly CandidateRow[]>(
+    const rows = await queryRawRows<CandidateRow>(
+      this.client,
       CANDIDATES_SQL,
-      input.limit,
+      [input.limit],
+      { evidence: 'pg/jsonb@1', committedAt: 'pg/timestamptz-date@1' },
     );
     return rows.map((row) => ({
       evidence: row.evidence,
@@ -164,17 +167,26 @@ export class PostgresUnmeteredResultRecoveryRepository
     readonly organizationId: string;
     readonly occurredAt: Date;
   }): Promise<boolean> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly { readonly closed: boolean }[]
-    >(CLOSED_MONTH_SQL, input.organizationId, input.occurredAt);
+    const rows = await queryRawRows<{ readonly closed: boolean }>(
+      this.client,
+      CLOSED_MONTH_SQL,
+      [input.organizationId, input.occurredAt],
+      { closed: 'pg/bool@1' },
+    );
     return rows[0]?.closed ?? false;
   }
 
   async countUnmeteredByReason(now: Date): Promise<UnmeteredResultCounts> {
     // arch-check: counts SQL is assembled from the shared stored-results fragment above; every value stays a bound parameter
-    const rows = await this.client.$queryRawUnsafe<readonly CountsRow[]>(
+    const rows = await queryRawRows<CountsRow>(
+      this.client,
       UNMETERED_COUNTS_SQL,
-      now,
+      [now],
+      {
+        closed_month_count: 'pg/int8@1',
+        expiring_count: 'pg/int8@1',
+        write_failed_count: 'pg/int8@1',
+      },
     );
     const row = rows[0];
     return {
@@ -185,10 +197,13 @@ export class PostgresUnmeteredResultRecoveryRepository
   }
 
   async withRecoveryLock<T>(run: () => Promise<T>): Promise<T | undefined> {
-    return this.client.$transaction(async (transaction) => {
-      const rows = await transaction.$queryRawUnsafe<
-        readonly { readonly locked: boolean }[]
-      >(RECOVERY_LOCK_SQL, 'aihub-unmetered-result-recovery');
+    return this.client.transaction(async (transaction) => {
+      const rows = await queryRawRows<{ readonly locked: boolean }>(
+        transaction,
+        RECOVERY_LOCK_SQL,
+        ['aihub-unmetered-result-recovery'],
+        { locked: 'pg/bool@1' },
+      );
       if (rows[0]?.locked !== true) return undefined;
       return run();
     }, RECOVERY_LOCK_OPTIONS);

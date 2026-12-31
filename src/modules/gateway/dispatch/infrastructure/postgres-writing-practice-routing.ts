@@ -7,16 +7,23 @@ import type {
   WritingPracticeRoutingPort,
   WritingPracticeSubjectUpstreams,
 } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  organizationTransaction,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 async function isDevPaused(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
 ): Promise<boolean> {
   // The operator UPDATE conflicts with this lock until the admission is durable.
-  const [control] = await transaction.$queryRaw<{ paused: boolean }[]>`
-    SELECT paused FROM writing_practice_dev_control WHERE id = 1 FOR SHARE
-  `;
+  const [control] = await queryRawRows<{ paused: boolean }>(
+    transaction,
+    'SELECT paused FROM writing_practice_dev_control WHERE id = 1 FOR SHARE',
+    [],
+    { paused: 'pg/bool@1' },
+  );
   if (control === undefined)
     throw internalError('Writing Dev control is missing');
   return control.paused;
@@ -36,16 +43,19 @@ export class PostgresWritingPracticeRouting
         this.prisma,
         key.organizationId,
         async (transaction) => {
-          const assignments = transaction.writingPracticeSessionAssignment;
-          const saved = await assignments.findUnique({ where: key });
-          if (saved !== null) return saved.useDev;
+          const assignments =
+            transaction.orm.public.WritingPracticeSessionAssignment;
+          const existing = await assignments.where(key).first();
+          if (existing !== null) return existing.useDev;
 
           const useDev = selectDev(await isDevPaused(transaction));
-          await assignments.createMany({
-            data: { ...key, useDev },
-            skipDuplicates: true,
+          await assignments.createAndCount([{ ...key, useDev }], {
+            onConflict: 'skip',
           });
-          return (await assignments.findUniqueOrThrow({ where: key })).useDev;
+          const persisted = await assignments.where(key).first();
+          if (persisted === null)
+            throw internalError('Writing practice route was not persisted');
+          return persisted.useDev;
         },
       );
     } catch (error) {
@@ -59,16 +69,12 @@ export class PostgresWritingPracticeRouting
   async admitDevAttempt(): Promise<string | null> {
     try {
       // The row lock and attempt insert commit together, before any HTTP work.
-      const [attempt] = await this.prisma.$queryRaw<{ id: string | null }[]>`
-        WITH control AS (
-          SELECT paused FROM writing_practice_dev_control WHERE id = 1 FOR SHARE
-        ), admitted AS (
-          INSERT INTO writing_practice_dev_attempts (id)
-          SELECT ${randomUUID()}::uuid FROM control WHERE NOT paused
-          RETURNING id
-        )
-        SELECT admitted.id FROM control LEFT JOIN admitted ON TRUE
-      `;
+      const [attempt] = await queryRawRows<{ id: string | null }>(
+        this.prisma,
+        '\n        WITH control AS (\n          SELECT paused FROM writing_practice_dev_control WHERE id = 1 FOR SHARE\n        ), admitted AS (\n          INSERT INTO writing_practice_dev_attempts (id)\n          SELECT $1::uuid FROM control WHERE NOT paused\n          RETURNING id\n        )\n        SELECT admitted.id FROM control LEFT JOIN admitted ON TRUE\n      ',
+        [randomUUID()],
+        { id: 'pg/text@1' },
+      );
       if (attempt === undefined)
         throw internalError('Writing Dev control is missing');
       return attempt.id;
@@ -81,9 +87,9 @@ export class PostgresWritingPracticeRouting
   }
 
   async finishDevAttempt(attemptId: string): Promise<void> {
-    await this.prisma.writingPracticeDevAttempt.deleteMany({
-      where: { id: attemptId },
-    });
+    await this.prisma.orm.public.WritingPracticeDevAttempt.where({
+      id: attemptId,
+    }).deleteAndCount();
   }
 
   async listSubjectUpstreams(key: {
@@ -96,15 +102,17 @@ export class PostgresWritingPracticeRouting
       key.organizationId,
       async (transaction) => {
         const rows =
-          await transaction.writingPracticeSessionAssignment.findMany({
-            where: {
-              organizationId: key.organizationId,
-              endUserId: key.endUserId,
-            },
-            select: { useDev: true },
-            orderBy: { sessionKey: 'asc' },
-            take: key.limit + 1,
-          });
+          await transaction.orm.public.WritingPracticeSessionAssignment.where(
+            (f, { fns }) =>
+              fns.and(
+                f.organizationId.eq(key.organizationId),
+                f.endUserId.eq(key.endUserId),
+              ),
+          )
+            .select('useDev')
+            .orderBy((f) => f.sessionKey.asc())
+            .limit(key.limit + 1)
+            .all();
         return {
           upstreams: rows.slice(0, key.limit).map(({ useDev }) => useDev),
           truncated: rows.length > key.limit,
@@ -121,9 +129,8 @@ export class PostgresWritingPracticeRouting
       this.prisma,
       key.organizationId,
       async (transaction) => {
-        const rows = await transaction.$queryRawUnsafe<
-          readonly { session_key: string }[]
-        >(
+        const rows = await queryRawRows<{ session_key: string }>(
+          transaction,
           `WITH candidates AS (
              SELECT session_key FROM writing_practice_session_assignments
              WHERE organization_id = $1 AND end_user_id = $2
@@ -135,9 +142,8 @@ export class PostgresWritingPracticeRouting
            WHERE assignment.session_key = candidates.session_key
              AND assignment.organization_id = $1 AND assignment.end_user_id = $2
            RETURNING assignment.session_key`,
-          key.organizationId,
-          key.endUserId,
-          limit,
+          [key.organizationId, key.endUserId, limit],
+          { session_key: 'pg/text@1' },
         );
         return rows.length;
       },
@@ -152,12 +158,12 @@ export class PostgresWritingPracticeRouting
       this.prisma,
       key.organizationId,
       async (transaction) =>
-        transaction.writingPracticeSessionAssignment.count({
-          where: {
-            organizationId: key.organizationId,
-            endUserId: key.endUserId,
-          },
-        }),
+        transaction.orm.public.WritingPracticeSessionAssignment.where({
+          organizationId: key.organizationId,
+          endUserId: key.endUserId,
+        })
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
+          .then(({ count }) => count),
     );
   }
 }

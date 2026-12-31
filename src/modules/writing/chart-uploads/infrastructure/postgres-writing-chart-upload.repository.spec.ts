@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
 import type { WritingChartUploadIntent } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 import { PostgresWritingChartUploadRepository } from './postgres-writing-chart-upload.repository';
@@ -16,12 +16,11 @@ function fakePrisma(count: jest.Mock) {
     writingChartRevocationAudit: {
       findFirst: jest.fn().mockResolvedValue(null),
     },
-  } as unknown as Prisma.TransactionClient;
+  };
   const runTransaction = jest.fn(
-    async (callback: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
-      callback(transaction),
+    async <T>(callback: (tx: object) => Promise<T>) => callback(transaction),
   );
-  const client = { $transaction: runTransaction } as unknown as PrismaClient;
+  const client = prismaFromLegacyUnsafe({ transaction: runTransaction });
   return { client, lock, declare, create, count, findFirst, updateMany };
 }
 

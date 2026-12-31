@@ -346,7 +346,7 @@ async function recoveryCodeWorks(
   code: string,
 ): Promise<boolean> {
   try {
-    await restored.runtime.$transaction(async (transaction) => {
+    await restored.runtime.transaction(async (transaction) => {
       const admission = await authorizeMfaSession(
         transaction,
         value.id,

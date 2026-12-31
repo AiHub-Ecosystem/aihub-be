@@ -27,11 +27,19 @@ jobs:
       IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
     outputs:
       image: ${{ steps.image.outputs.image }}
+      signer_image: ${{ steps.signer_image.outputs.image }}
     steps:
       - name: Download the digest CI published
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image-digest
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the contract signer digest CI published
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: contract-signer-image-digest
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -88,6 +96,24 @@ jobs:
           # it, and a tag overwritten after this check must not decide what runs.
           echo "image=${image_name}@${actual}" >> "$GITHUB_OUTPUT"
 
+      - name: Check the registry still holds the contract signer
+        id: signer_image
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image_name="ghcr.io/${REPOSITORY,,}"
+          image="${image_name}:${IMAGE_TAG}-contract-signer"
+          expected="$(tr -d '[:space:]' < contract-signer-image-digest.txt)"
+          actual="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image")"
+          test -n "$actual"
+          if [ "$expected" != "$actual" ]; then
+            printf 'contract signer digest mismatch: refusing to deploy %s\n' "$image" >&2
+            exit 1
+          fi
+          echo "image=${image_name}@${actual}" >> "$GITHUB_OUTPUT"
+
       # #1839: enforce cryptographic verification of image signature and SPDX SBOM attestation
       # before any deployment steps or host contact.
       - name: Verify image signature and SBOM attestation (Cosign)
@@ -97,8 +123,10 @@ jobs:
         run: |
           set -euo pipefail
           expected="$(tr -d '[:space:]' < image-digest.txt)"
+          signer_expected="$(tr -d '[:space:]' < contract-signer-image-digest.txt)"
           image_name="ghcr.io/${REPOSITORY,,}"
           image_ref="${image_name}@${expected}"
+          signer_image_ref="${image_name}@${signer_expected}"
           identity_regex="https://github\.com/${REPOSITORY}/\.github/workflows/ci\.yml@refs/heads/main"
 
           echo "Verifying Cosign keyless image signature for $image_ref..."
@@ -111,7 +139,16 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp "$identity_regex" > "$RUNNER_TEMP/attestation.json"
 
-          printf '### Cosign cryptographic verification\n\nVerified keyless signature and SPDX SBOM attestation for `%s` against workflow `ci.yml@refs/heads/main`.\n' "$image_ref" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verifying contract signer signature and SBOM attestation for $signer_image_ref..."
+          cosign verify "$signer_image_ref" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "$identity_regex"
+          cosign verify-attestation --type spdxjson "$signer_image_ref" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "$identity_regex" > "$RUNNER_TEMP/signer-attestation.json"
+
+          printf '### Cosign cryptographic verification\n\nVerified keyless signatures and SPDX SBOM attestations for `%s` and `%s` against workflow `ci.yml@refs/heads/main`.\n' \
+            "$image_ref" "$signer_image_ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record the digest used by this CD run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -163,6 +200,7 @@ jobs:
       cancel-in-progress: false
     env:
       AIHUB_IMAGE: ${{ needs.resolve.outputs.image }}
+      AIHUB_SIGNER_IMAGE: ${{ needs.resolve.outputs.signer_image }}
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
@@ -754,6 +792,7 @@ jobs:
           ssh_opts=(-F "$AIHUB_SSH_CONFIG")
           app_dir_arg="$(printf '%q' "$VPS_APP_DIR")"
           image_arg="$(printf '%q' "$AIHUB_IMAGE")"
+          signer_image_arg="$(printf '%q' "$AIHUB_SIGNER_IMAGE")"
           # The image is a digest and names no commit; the host gets the CI revision.
           target_sha="$DEPLOY_SHA"
           revision_arg="$(printf '%q' "$DEPLOY_SHA")"
@@ -820,7 +859,7 @@ jobs:
             fi
           else
             if ! ssh "${ssh_opts[@]}" "$target" \
-              "APP_DIR=$app_dir_arg AIHUB_IMAGE=$image_arg bash -se" <<'REMOTE'
+              "APP_DIR=$app_dir_arg AIHUB_IMAGE=$image_arg AIHUB_SIGNER_IMAGE=$signer_image_arg bash -se" <<'REMOTE'
           set -euo pipefail
           cd "$APP_DIR"
           ./scripts/ops/blue-green/blue-green-host.sh deploy production

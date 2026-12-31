@@ -1,4 +1,9 @@
-import type { PrismaClient } from '@prisma-client/client';
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+  PrismaClient,
+} from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
 import type { OperationId } from '@/catalog/operations/operation-id';
 import type {
@@ -22,6 +27,20 @@ import type {
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
+type MeteringModelArguments = Readonly<Record<string, PostgresRawParameter>>;
+type MeteringLegacyModel = {
+  readonly create: (args: MeteringModelArguments) => Promise<PostgresRawRow>;
+  readonly createMany: (
+    args: MeteringModelArguments,
+  ) => Promise<{ count: number }>;
+};
+type MeteringLegacyTransaction = {
+  readonly $queryRawUnsafe: (
+    text: string,
+    ...values: PostgresRawParameter[]
+  ) => Promise<readonly PostgresRawRow[]>;
+} & Partial<Record<'usageRecord' | 'undeliveredResponse', MeteringLegacyModel>>;
+
 /**
  * A Prisma client fake for the metering repositories: transactions run the
  * callback against a stub transaction whose `set_config` probe is a no-op,
@@ -31,29 +50,35 @@ export function createFakePrismaMeteringClient(
   delegate: 'usageRecord' | 'undeliveredResponse',
   options: { createFails?: Error } = {},
 ) {
-  const create = jest.fn(async (_args: unknown) => {
-    if (options.createFails !== undefined) {
-      throw options.createFails;
-    }
-    return {};
-  });
-  const createMany = jest.fn(async (_args: unknown) => {
+  const create = jest.fn(
+    async (_args: MeteringModelArguments): Promise<PostgresRawRow> => {
+      if (options.createFails !== undefined) {
+        throw options.createFails;
+      }
+      return {};
+    },
+  );
+  const createMany = jest.fn(async (_args: MeteringModelArguments) => {
     if (options.createFails !== undefined) {
       throw options.createFails;
     }
     return { count: 1 };
   });
-  const client = {
-    $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
+  const client = prismaFromLegacyUnsafe({
+    transaction: async <T>(
+      callback: (tx: MeteringLegacyTransaction) => Promise<T>,
+    ) =>
       callback({
-        $queryRawUnsafe: async (text: string) => {
+        $queryRawUnsafe: async (
+          text: string,
+        ): Promise<readonly PostgresRawRow[]> => {
           if (text.includes('set_config')) return [];
           return [];
         },
         [delegate]: { create, createMany },
       }),
     [delegate]: { create, createMany },
-  } as unknown as PrismaClient;
+  }) as PrismaClient;
   return { client: client as PrismaMeteringClient, create, createMany };
 }
 

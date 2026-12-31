@@ -118,8 +118,11 @@ export function localAuthPathItems(): Record<string, Record<string, unknown>> {
         },
         ...routeErrorResponsesOf('auth.mfa.recovery_codes.regenerate'),
         '409': errorResponse(
-          'The recovery code set changed. Read the MFA status before trying again.',
-          ['AUTH_RECOVERY_CODES_STALE'],
+          'The recovery code set changed, or a retry presents the TOTP step its own committed replacement consumed. Read the MFA status, then start a new regeneration with a fresh TOTP code before showing the codes to the user.',
+          [
+            'AUTH_RECOVERY_CODES_STALE',
+            'AUTH_RECOVERY_CODES_ALREADY_REGENERATED',
+          ],
         ),
       },
     ),

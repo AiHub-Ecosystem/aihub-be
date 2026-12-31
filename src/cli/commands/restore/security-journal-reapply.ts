@@ -268,10 +268,11 @@ export async function runSecurityJournalReapplyCommand(
   let erasureServices: SecurityJournalErasureServices | undefined;
   try {
     // The restore fence has stopped every app slot, so no Redis cache can refill during replay.
-    const actor = await client.userAccount.findUnique({
-      where: { username: input.actor },
-      select: { id: true, status: true },
-    });
+    const actor = await client.orm.public.UserAccount.where({
+      username: input.actor,
+    })
+      .select('id', 'status')
+      .first();
     if (actor?.status !== 'active')
       throw internalError(
         '--actor must name an active User Account in the target database',

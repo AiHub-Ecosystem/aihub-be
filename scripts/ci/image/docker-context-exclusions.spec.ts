@@ -107,7 +107,11 @@ describe('Docker context exclusions (#1154)', () => {
       'prisma/migrations/migration_lock.toml',
       'scripts/cli/cli.mjs',
       'scripts/cli/migrate.mjs',
-      'scripts/generate/generate-prisma-client.mjs',
+      'scripts/runtime/prisma-signer/sign-database-contract.mjs',
+      'scripts/runtime/prisma-signer/package.json',
+      'scripts/runtime/prisma-signer/bun.lock',
+      'scripts/generate/generate-prisma-contract.mjs',
+      'scripts/generate/prisma-tools.cjs',
       'scripts/runtime/runtime-entrypoint.mjs',
     ];
 

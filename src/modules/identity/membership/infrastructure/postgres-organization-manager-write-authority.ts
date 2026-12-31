@@ -15,6 +15,7 @@ export class PostgresOrganizationManagerWriteAuthority
       transaction as IdentityTransaction,
       `SELECT role, status FROM organization_members WHERE organization_id = $1 AND user_account_id = $2`,
       [organizationId, userId],
+      { role: 'pg/text@1', status: 'pg/text@1' },
     );
     const membership = rows.at(0);
     if (membership === undefined) return false;

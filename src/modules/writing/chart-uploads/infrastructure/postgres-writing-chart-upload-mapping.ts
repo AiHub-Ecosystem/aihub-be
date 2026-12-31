@@ -1,6 +1,7 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
 import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
+import type { WritingChartUpload as WritingChartUploadModel } from '@/modules/persistence/persistence.module';
 import type {
   WritingChartErasureCandidate,
   WritingChartUploadOwner,
@@ -12,7 +13,6 @@ import {
   isWritingChartEnvironment,
   isWritingChartUploadStatus,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import type { WritingChartUpload as WritingChartUploadModel } from '@prisma-client/client';
 
 export function mapIntent(
   row: WritingChartUploadModel,

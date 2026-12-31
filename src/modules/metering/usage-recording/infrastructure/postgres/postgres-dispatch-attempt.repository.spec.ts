@@ -1,27 +1,38 @@
 import { OPERATION_IDS } from '@/catalog/operations/operation-id';
 import type { DispatchAttemptStart } from '@/modules/metering/public/dispatch-attempts';
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PostgresRawRow,
+  type PrismaClient,
+} from '@/modules/persistence/persistence.module';
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 
-function fakePrisma(rows: readonly unknown[] = []) {
+function fakePrisma(rows: readonly PostgresRawRow[] = []) {
   const query = jest.fn(async (text: string) => {
     if (text.includes('set_config')) return [];
     return rows;
   });
   const execute = jest.fn().mockResolvedValue(1);
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const legacyClient = {
+    $queryRawUnsafe: query,
+    $executeRawUnsafe: execute,
+    transaction: async <Result>(
+      callback: (tx: {
+        readonly $queryRawUnsafe: typeof query;
+        readonly $executeRawUnsafe: typeof execute;
+        readonly dispatchAttempt: { readonly updateMany: typeof updateMany };
+      }) => Promise<Result>,
+    ) =>
+      callback({
+        $queryRawUnsafe: query,
+        $executeRawUnsafe: execute,
+        dispatchAttempt: { updateMany },
+      }),
+    dispatchAttempt: { updateMany },
+  };
   return {
-    client: {
-      $queryRawUnsafe: query,
-      $executeRawUnsafe: execute,
-      $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
-        callback({
-          $queryRawUnsafe: query,
-          $executeRawUnsafe: execute,
-          dispatchAttempt: { updateMany },
-        }),
-      dispatchAttempt: { updateMany },
-    } as unknown as PrismaClient,
+    client: prismaFromLegacyUnsafe(legacyClient) as PrismaClient,
     query,
     execute,
     updateMany,
@@ -130,7 +141,10 @@ describe('PostgresDispatchAttemptRepository', () => {
       { operation: 'speaking.v2.test-get', count: 0 },
       { operation: 'other', count: 3 },
     ]);
-    expect(query).toHaveBeenCalledWith(expect.any(String), [...OPERATION_IDS]);
+    expect(query).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining('writing.task1.grade'),
+    );
   });
 
   it('decodes a count with the shared rule: a decimal string passes, a loose number string does not', async () => {

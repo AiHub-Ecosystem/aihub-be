@@ -142,96 +142,94 @@ async function seedAccount(username: string): Promise<Account> {
   const assetId = `ava_${ulid()}`;
   const grantId = `ava_${ulid()}`;
   const objectKey = avatarObjectKey(id, assetId);
-  await client.userAccount.create({
-    data: {
-      id,
-      username,
-      status: 'active',
-      createdAt: now,
-      updatedAt: now,
-      authIdentities: {
-        create: {
-          id: `auth_${ulid()}`,
-          provider: 'password',
-          canonicalEmail: email,
-          passwordHash: ARGON2ID_DUMMY_HASH,
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-      mfaFactor: {
-        create: {
-          factorId: `mfa_${ulid()}`,
-          status: 'enabled',
-          secretKeyId: 'test',
-          secretCiphertext: 'test-ciphertext',
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-      mfaRecoveryCodes: {
-        create: [
-          { codeHash: hash(), createdAt: now },
-          { codeHash: hash(), createdAt: now },
-        ],
-      },
-      webSessions: {
-        create: [1, 2].map(() => ({
-          id: `wbs_${ulid()}`,
-          tokenHash: hash(),
-          createdAt: now,
-          lastRenewedAt: now,
-          expiresAt,
-        })),
-      },
-      refreshTokens: {
-        create: [1, 2].map(() => ({
-          id: `rft_${ulid()}`,
-          familyId: `rfs_${ulid()}`,
-          tokenHash: hash(),
-          issuedAt: now,
-          expiresAt,
-        })),
-      },
-      emailVerificationTokens: {
-        create: {
-          id: verificationId,
-          tokenHash: hash(),
-          createdAt: now,
-          expiresAt,
-        },
-      },
-      passwordResetTokens: {
-        create: { id: resetId, tokenHash: hash(), createdAt: now, expiresAt },
-      },
-      avatar: {
-        create: {
-          id: assetId,
-          objectKey,
-          contentType: 'image/png',
-          byteSize: 8,
-          acceptedAt: now,
-        },
-      },
-      avatarUploadGrants: {
-        create: {
-          id: grantId,
-          objectKey: avatarObjectKey(id, grantId),
-          createdAt: now,
-          expiresAt,
-        },
-      },
-      avatarAudits: {
-        create: {
-          id: `uaa_${ulid()}`,
-          actorSource: 'authenticated_user',
-          action: 'avatar.set',
-          assetId,
-          requestId: generateRequestId(),
-          occurredAt: now,
-        },
-      },
-    },
+  const createdAt = now;
+  const expiry = expiresAt;
+  await client.orm.public.UserAccount.create({
+    id,
+    username,
+    status: 'active',
+    createdAt,
+    updatedAt: createdAt,
+  });
+  await client.orm.public.AuthIdentity.create({
+    id: `auth_${ulid()}`,
+    userAccountId: id,
+    provider: 'password',
+    canonicalEmail: email,
+    passwordHash: ARGON2ID_DUMMY_HASH,
+    createdAt,
+    updatedAt: createdAt,
+  });
+  await client.orm.public.UserMfaFactor.create({
+    factorId: `mfa_${ulid()}`,
+    userAccountId: id,
+    status: 'enabled',
+    secretKeyId: 'test',
+    secretCiphertext: 'test-ciphertext',
+    createdAt,
+    updatedAt: createdAt,
+  });
+  await client.orm.public.UserMfaRecoveryCode.createAll([
+    { userAccountId: id, codeHash: hash(), createdAt },
+    { userAccountId: id, codeHash: hash(), createdAt },
+  ]);
+  await client.orm.public.WebSession.createAll(
+    [1, 2].map(() => ({
+      id: `wbs_${ulid()}`,
+      userAccountId: id,
+      tokenHash: hash(),
+      createdAt,
+      lastRenewedAt: createdAt,
+      expiresAt: expiry,
+    })),
+  );
+  await client.orm.public.RefreshToken.createAll(
+    [1, 2].map(() => ({
+      id: `rft_${ulid()}`,
+      userAccountId: id,
+      familyId: `rfs_${ulid()}`,
+      tokenHash: hash(),
+      issuedAt: createdAt,
+      expiresAt: expiry,
+    })),
+  );
+  await client.orm.public.EmailVerificationToken.create({
+    id: verificationId,
+    userAccountId: id,
+    tokenHash: hash(),
+    createdAt,
+    expiresAt: expiry,
+  });
+  await client.orm.public.PasswordResetToken.create({
+    id: resetId,
+    userAccountId: id,
+    tokenHash: hash(),
+    createdAt,
+    expiresAt: expiry,
+  });
+  await client.orm.public.UserAvatar.create({
+    id: assetId,
+    userAccountId: id,
+    objectKey,
+    contentType: 'image/png',
+    byteSize: 8,
+    acceptedAt: createdAt,
+  });
+  await client.orm.public.UserAvatarUploadGrant.create({
+    id: grantId,
+    userAccountId: id,
+    objectKey: avatarObjectKey(id, grantId),
+    createdAt,
+    expiresAt: expiry,
+  });
+  await client.orm.public.UserAvatarAudit.create({
+    id: `uaa_${ulid()}`,
+    userAccountId: id,
+    actorSource: 'authenticated_user',
+    action: 'avatar.set',
+    assetId,
+    requestId: generateRequestId(),
+    occurredAt: createdAt,
   });
   objects.set(objectKey, {
     contentType: 'image/png',
@@ -239,38 +237,38 @@ async function seedAccount(username: string): Promise<Account> {
     lastModified: now,
   });
   const organizationId = `org_${ulid()}`;
-  await client.organization.create({
-    data: {
-      id: organizationId,
-      name: 'Closure proof organization',
-      createdByUserAccountId: id,
-      memberships: { create: { userAccountId: id, role: 'owner' } },
-      apiKeys: {
-        create: {
-          id: `ak_${ulid()}`,
-          name: 'Proof key',
-          keyHash: randomBytes(32),
-          keyPrefix: 'aihub_prod_test',
-          createdBy: id,
-          lastRotatedBy: id,
-        },
-      },
-      auditEvents: {
-        create: {
-          id: `oae_${ulid()}`,
-          actorUserAccountId: id,
-          actorSource: 'authenticated_user',
-          action: 'membership.owner_transferred',
-          outcome: 'applied',
-          targetType: 'membership',
-          targetId: id,
-          targetLabel: username,
-          detail: { fromRole: 'member', previousOwnerUsername: username },
-          requestId: generateRequestId(),
-          occurredAt: now,
-        },
-      },
-    },
+  await client.orm.public.Organization.create({
+    id: organizationId,
+    name: 'Closure proof organization',
+    createdByUserAccountId: id,
+  });
+  await client.orm.public.OrganizationMembership.create({
+    organizationId,
+    userAccountId: id,
+    role: 'owner',
+  });
+  await client.orm.public.ApiKey.create({
+    id: `ak_${ulid()}`,
+    organizationId,
+    name: 'Proof key',
+    keyHash: randomBytes(32),
+    keyPrefix: 'aihub_prod_test',
+    createdBy: id,
+    lastRotatedBy: id,
+  });
+  await client.orm.public.OrganizationAuditEvent.create({
+    id: `oae_${ulid()}`,
+    organizationId,
+    actorUserAccountId: id,
+    actorSource: 'authenticated_user',
+    action: 'membership.owner_transferred',
+    outcome: 'applied',
+    targetType: 'membership',
+    targetId: id,
+    targetLabel: username,
+    detail: { fromRole: 'member', previousOwnerUsername: username },
+    requestId: generateRequestId(),
+    occurredAt: createdAt,
   });
   const deliveryIds: string[] = [];
   for (const [kind, credentialId] of [
@@ -278,21 +276,19 @@ async function seedAccount(username: string): Promise<Account> {
     ['password_reset_email', resetId],
   ] as const) {
     const deliveryId = `edr_${ulid()}`;
-    await client.emailDeliveryRequest.create({
-      data: {
-        id: deliveryId,
-        kind,
-        credentialId,
-        createdAt: now,
-        payloadCiphertext: cipher.encrypt(
-          JSON.stringify({
-            email,
-            token: 'test-token',
-            expiresAt: expiresAt.toISOString(),
-          }),
-          { id: deliveryId, kind },
-        ),
-      },
+    await client.orm.public.EmailDeliveryRequest.create({
+      id: deliveryId,
+      kind,
+      credentialId,
+      createdAt: now,
+      payloadCiphertext: cipher.encrypt(
+        JSON.stringify({
+          email,
+          token: 'test-token',
+          expiresAt: expiresAt.toISOString(),
+        }),
+        { id: deliveryId, kind },
+      ),
     });
     deliveryIds.push(deliveryId);
   }
@@ -348,20 +344,16 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
   const subject = await seedAccount('closure_subject');
   const control = await seedAccount('closure_control');
   const inviter = await seedAccount('closure_inviter');
-  await client.organizationMembership.create({
-    data: {
-      organizationId: subject.organizationId,
-      userAccountId: inviter.id,
-      role: 'owner',
-    },
+  await client.orm.public.OrganizationMembership.create({
+    organizationId: subject.organizationId,
+    userAccountId: inviter.id,
+    role: 'owner',
   });
-  await client.organizationMembership.create({
-    data: {
-      organizationId: inviter.organizationId,
-      userAccountId: subject.id,
-      role: 'member',
-      status: 'disabled',
-    },
+  await client.orm.public.OrganizationMembership.create({
+    organizationId: inviter.organizationId,
+    userAccountId: subject.id,
+    role: 'member',
+    status: 'disabled',
   });
   await invite(
     subject.id,
@@ -375,8 +367,8 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
   );
   // Another member's scope: no FK connects this durable replay to its recipient (#2217).
   await invite(inviter.id, inviter.organizationId, subject.email);
-  await client.organizationInvitation.createMany({
-    data: [true, false].map((consumed) => ({
+  await client.orm.public.OrganizationInvitation.createAll(
+    [true, false].map((consumed) => ({
       id: `oiv_${ulid()}`,
       organizationId: consumed
         ? inviter.organizationId
@@ -389,7 +381,7 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
       expiresAt: new Date(Date.now() - 1000),
       consumedAt: consumed ? new Date() : null,
     })),
-  });
+  );
   // Only one open invitation per Organization/address, including expired ones.
   const before = await userAccountReferences(pool, subject);
   expect(
@@ -411,10 +403,11 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
     ]),
   );
   const controlBefore = await userAccountReferences(pool, control);
-  const controlMailBefore = await client.emailDeliveryRequest.findMany({
-    where: { id: { in: control.deliveryIds } },
-    orderBy: { id: 'asc' },
-  });
+  const controlMailBefore = await client.orm.public.EmailDeliveryRequest.where(
+    (f) => f.id.in(control.deliveryIds),
+  )
+    .orderBy((f) => f.id.asc())
+    .all();
   const controlObjectsBefore = [...objects].filter(([key]) =>
     key.startsWith(`users/${control.id}/`),
   );
@@ -450,25 +443,24 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
     ).erase(subject.id),
   ).resolves.toMatchObject({ kind: 'erased' });
   await expect(unexpectedReferences(pool, subject)).resolves.toEqual([]);
-  const erasedAccount = await client.userAccount.findUniqueOrThrow({
-    where: { id: subject.id },
-  });
+  const erasedAccount = await client.orm.public.UserAccount.where((f) =>
+    f.id.eq(subject.id),
+  ).firstOrThrow();
   expect(erasedAccount.status).toBe('closed');
   expect(erasedAccount.username).toMatch(/^closed~[a-z2-7]{24}$/);
   await expect(
-    client.organizationMembership.count({
-      where: { userAccountId: subject.id, status: 'active' },
-    }),
+    client.orm.public.OrganizationMembership.where({
+      userAccountId: subject.id,
+      status: 'active',
+    })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(0);
   await expect(
-    client.organizationMembership.findUniqueOrThrow({
-      where: {
-        organizationId_userAccountId: {
-          organizationId: subject.organizationId,
-          userAccountId: inviter.id,
-        },
-      },
-    }),
+    client.orm.public.OrganizationMembership.where({
+      organizationId: subject.organizationId,
+      userAccountId: inviter.id,
+    }).firstOrThrow(),
   ).resolves.toMatchObject({ role: 'owner', status: 'active' });
   expect(
     [...objects.keys()].some((key) => key.startsWith(`users/${subject.id}/`)),
@@ -478,7 +470,7 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
   );
   expect(replay.rows).toHaveLength(3);
   expect(JSON.stringify(replay.rows)).not.toContain(subject.email);
-  for (const delivery of await client.emailDeliveryRequest.findMany()) {
+  for (const delivery of await client.orm.public.EmailDeliveryRequest.all()) {
     if (delivery.payloadCiphertext === null) continue;
     const kind = EMAIL_DELIVERY_KINDS.find((kind) => kind === delivery.kind);
     if (kind === undefined) throw new Error('unknown email delivery kind');
@@ -493,10 +485,11 @@ it('proves User Account closure and erasure across the live schema (#288, #656, 
     controlBefore,
   );
   await expect(
-    client.emailDeliveryRequest.findMany({
-      where: { id: { in: control.deliveryIds } },
-      orderBy: { id: 'asc' },
-    }),
+    client.orm.public.EmailDeliveryRequest.where((f) =>
+      f.id.in(control.deliveryIds),
+    )
+      .orderBy((f) => f.id.asc())
+      .all(),
   ).resolves.toEqual(controlMailBefore);
   expect(
     [...objects].filter(([key]) => key.startsWith(`users/${control.id}/`)),

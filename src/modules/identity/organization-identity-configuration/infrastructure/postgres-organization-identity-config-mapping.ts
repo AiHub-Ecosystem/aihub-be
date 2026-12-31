@@ -16,6 +16,20 @@ import {
   oneOf,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import type { RawRowCodecs } from '@/modules/persistence/persistence.module';
+
+export const STORED_IDENTITY_CONFIG_ROW_CODECS = {
+  organizationId: 'pg/text@1',
+  issuer: 'pg/text@1',
+  jwksUrl: { codecId: 'pg/text@1', nullable: true },
+  publicKeysJwks: { codecId: 'pg/jsonb@1', nullable: true },
+  allowedAlgorithms: 'pg/jsonb@1',
+  maxAssertionTtlSeconds: 'pg/int4@1',
+  status: 'pg/text@1',
+  jwksCacheVersion: 'pg/int8@1',
+  updatedAt: 'pg/timestamptz-date@1',
+  revision: 'pg/int8@1',
+} satisfies RawRowCodecs;
 
 /**
  * The database holds a `bigint` (`jwks_cache_version`, `revision`); the

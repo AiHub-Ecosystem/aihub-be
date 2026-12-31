@@ -41,8 +41,14 @@ export class InMemoryAuthMfaAdapter implements AuthMfaRepositoryPort {
       return 'invalid';
     }
     const revision = factor.recoveryCodesRevision ?? 0n;
-    if (recoveryCodesVersion(factor.factorId, revision) !== input.version)
-      return 'stale';
+    if (recoveryCodesVersion(factor.factorId, revision) !== input.version) {
+      // The same TOTP step is the one already consumed and the version has
+      // advanced since: the caller's own committed regeneration, whose
+      // response was lost.
+      return factor.lastTotpStep === input.totpStep
+        ? 'already_regenerated'
+        : 'stale';
+    }
     if (input.totpStep <= (factor.lastTotpStep ?? -1)) return 'invalid';
     factor.lastTotpStep = input.totpStep;
     factor.recoveryCodesRevision = revision + 1n;

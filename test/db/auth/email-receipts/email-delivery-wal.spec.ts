@@ -135,7 +135,7 @@ describe('email delivery logical messages', () => {
       await first.start();
 
       await expect(
-        prisma.$transaction(async (transaction) => {
+        prisma.transaction(async (transaction) => {
           await repository.insert(createEmailDeliveryTransaction(transaction), {
             id: rolledBackId,
             kind: 'verification_email',
@@ -147,7 +147,7 @@ describe('email delivery logical messages', () => {
       ).rejects.toThrow('rollback request');
       expect(await first.waitFor(rolledBackId, 300)).toBeUndefined();
 
-      await prisma.$transaction((transaction) =>
+      await prisma.transaction((transaction) =>
         repository.insert(createEmailDeliveryTransaction(transaction), {
           id: committedId,
           kind: 'verification_email',
@@ -176,15 +176,15 @@ describe('email delivery logical messages', () => {
       await afterAck?.close();
       await replay?.close();
       await first?.close();
-      await prisma.emailDeliveryRequest.deleteMany({
-        where: { id: { in: [rolledBackId, committedId] } },
-      });
+      await prisma.orm.public.EmailDeliveryRequest.where((f) =>
+        f.id.in([rolledBackId, committedId]),
+      ).deleteAndCount();
       if (slotCreated) {
         await pool.query('SELECT pg_drop_replication_slot($1)', [slot]);
       }
       if (publicationCreated)
         await pool.query(`DROP PUBLICATION ${publication}`);
-      await prisma.$disconnect();
+      await prisma.close();
       await pool.end();
     }
   }, 30_000);

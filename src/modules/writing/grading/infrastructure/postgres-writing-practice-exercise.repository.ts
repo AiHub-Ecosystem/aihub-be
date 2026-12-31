@@ -1,7 +1,11 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import { practiceExerciseContentEqual } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import type {
@@ -79,18 +83,22 @@ export class PostgresWritingPracticeExerciseRepository
     transaction: unknown,
     snapshot: WritingPracticeExerciseSnapshot,
   ): Promise<string> {
-    const client = transaction as Prisma.TransactionClient;
-    const inserted = await client.$queryRawUnsafe<{ exercise_id: string }[]>(
+    const client = transaction as PrismaTransactionClient;
+    const inserted = await queryRawRows<{ exercise_id: string }>(
+      client,
       INSERT_SNAPSHOT_SQL,
-      snapshot.exerciseId,
-      snapshot.environment,
-      snapshot.organizationId,
-      snapshot.endUserId,
-      snapshot.sessionId ?? null,
-      snapshot.exerciseIndex ?? null,
-      JSON.stringify(snapshot.meta),
-      JSON.stringify(snapshot.exercise),
-      JSON.stringify(snapshot.plannedTypes),
+      [
+        snapshot.exerciseId,
+        snapshot.environment,
+        snapshot.organizationId,
+        snapshot.endUserId,
+        snapshot.sessionId ?? null,
+        snapshot.exerciseIndex ?? null,
+        JSON.stringify(snapshot.meta),
+        JSON.stringify(snapshot.exercise),
+        JSON.stringify(snapshot.plannedTypes),
+      ],
+      { exercise_id: 'pg/text@1' },
     );
     const insertedRow = inserted[0];
     if (insertedRow !== undefined) return insertedRow.exercise_id;
@@ -99,15 +107,13 @@ export class PostgresWritingPracticeExerciseRepository
     }
     // A concurrent request stored this owner/session/index first: the unique
     // owner-session constraint decided, and both callers answer with its id.
-    const existing = await client.writingPracticeExercise.findFirst({
-      where: {
-        environment: snapshot.environment,
-        organizationId: snapshot.organizationId,
-        endUserId: snapshot.endUserId,
-        sessionId: snapshot.sessionId,
-        exerciseIndex: snapshot.exerciseIndex,
-      },
-    });
+    const existing = await client.orm.public.WritingPracticeExercise.where({
+      environment: snapshot.environment,
+      organizationId: snapshot.organizationId,
+      endUserId: snapshot.endUserId,
+      sessionId: snapshot.sessionId,
+      exerciseIndex: snapshot.exerciseIndex,
+    }).first();
     if (
       existing === null ||
       !practiceExerciseContentEqual(
@@ -133,15 +139,13 @@ export class PostgresWritingPracticeExerciseRepository
     sessionId: string,
     exerciseIndex: number,
   ): Promise<WritingPracticeExerciseSnapshot | undefined> {
-    const row = await this.client.writingPracticeExercise.findFirst({
-      where: {
-        environment: owner.environment,
-        organizationId: owner.organizationId,
-        endUserId: owner.endUserId,
-        sessionId: sessionId.toLowerCase(),
-        exerciseIndex,
-      },
-    });
+    const row = await this.client.orm.public.WritingPracticeExercise.where({
+      environment: owner.environment,
+      organizationId: owner.organizationId,
+      endUserId: owner.endUserId,
+      sessionId: sessionId.toLowerCase(),
+      exerciseIndex,
+    }).first();
     return row === null ? undefined : toSnapshot(row);
   }
 
@@ -149,14 +153,12 @@ export class PostgresWritingPracticeExerciseRepository
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
   ): Promise<WritingPracticeExerciseSnapshot | undefined> {
-    const row = await this.client.writingPracticeExercise.findFirst({
-      where: {
-        exerciseId,
-        environment: owner.environment,
-        organizationId: owner.organizationId,
-        endUserId: owner.endUserId,
-      },
-    });
+    const row = await this.client.orm.public.WritingPracticeExercise.where({
+      exerciseId,
+      environment: owner.environment,
+      organizationId: owner.organizationId,
+      endUserId: owner.endUserId,
+    }).first();
     return row === null ? undefined : toSnapshot(row);
   }
 
@@ -167,31 +169,32 @@ export class PostgresWritingPracticeExerciseRepository
     },
     limit: number,
   ): Promise<number> {
-    const rows = await this.client.writingPracticeExercise.findMany({
-      where: {
-        organizationId: subject.organizationId,
-        endUserId: subject.endUserId,
-      },
-      select: { exerciseId: true },
-      orderBy: { exerciseId: 'asc' },
-      take: limit,
-    });
+    const rows = await this.client.orm.public.WritingPracticeExercise.where(
+      (f, { fns }) =>
+        fns.and(
+          f.organizationId.eq(subject.organizationId),
+          f.endUserId.eq(subject.endUserId),
+        ),
+    )
+      .select('exerciseId')
+      .orderBy((f) => f.exerciseId.asc())
+      .limit(limit)
+      .all();
     if (rows.length === 0) return 0;
-    const result = await this.client.writingPracticeExercise.deleteMany({
-      where: { exerciseId: { in: rows.map((row) => row.exerciseId) } },
-    });
-    return result.count;
+    return this.client.orm.public.WritingPracticeExercise.where((f) =>
+      f.exerciseId.in(rows.map((row) => row.exerciseId)),
+    ).deleteAndCount();
   }
 
   async countByEndUser(subject: {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number> {
-    return await this.client.writingPracticeExercise.count({
-      where: {
-        organizationId: subject.organizationId,
-        endUserId: subject.endUserId,
-      },
-    });
+    return await this.client.orm.public.WritingPracticeExercise.where({
+      organizationId: subject.organizationId,
+      endUserId: subject.endUserId,
+    })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count);
   }
 }

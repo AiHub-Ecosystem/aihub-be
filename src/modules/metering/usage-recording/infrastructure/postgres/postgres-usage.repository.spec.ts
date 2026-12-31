@@ -1,5 +1,3 @@
-import { Prisma } from '@prisma-client/client';
-
 import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { createFakePrismaMeteringClient } from '../../../../../../test/support/metering/metering.service.spec-support';
 import { PostgresUsageRepository } from './postgres-usage.repository';
@@ -67,7 +65,7 @@ describe('PostgresUsageRepository', () => {
     await new PostgresUsageRepository(client).insert(withoutModels);
 
     expect(createMany.mock.calls[0]?.[0]).toMatchObject({
-      data: [{ models: Prisma.DbNull }],
+      data: [{ models: null }],
     });
   });
 

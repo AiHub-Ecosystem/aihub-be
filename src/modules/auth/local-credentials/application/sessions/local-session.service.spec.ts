@@ -327,8 +327,49 @@ describe('LocalSessionService', () => {
     );
   });
 
-  it('revokes the whole family when a rotated token is replayed', async () => {
-    const { sessions, state } = localAuth();
+  it('converges a lost refresh response retried from the same session', async () => {
+    const { sessions, state, clock, securityEvents } = localAuth();
+    seedActiveAccount(state);
+    const login = sessionOf(
+      await sessions.login(
+        { email: EMAIL, password: 'correct horse battery' },
+        '203.0.113.7',
+      ),
+    );
+    const lost = await sessions.refresh(login.refreshToken, '203.0.113.7');
+    const retriedAt = new Date(NOW.getTime() + 5_000);
+    clock.value = retriedAt;
+
+    const retried = await sessions.refresh(login.refreshToken, '203.0.113.7');
+
+    expect(retried).toEqual({
+      accessToken: `jwt-for-${USER_ID}`,
+      expiresIn: 900,
+      refreshToken: 'refresh-3',
+    });
+    // The unacknowledged successor is revoked; only the retry's successor is live.
+    expect(state.refreshTokens.get('hash:refresh-2')).toMatchObject({
+      usedAt: undefined,
+      revokedAt: retriedAt,
+    });
+    expect(state.refreshTokens.get('hash:refresh-3')).toMatchObject({
+      revokedAt: undefined,
+    });
+    expect(
+      securityEvents.filter((event) => event.event === 'refresh_grace_reuse'),
+    ).toEqual([
+      expect.objectContaining({
+        event: 'refresh_grace_reuse',
+        userAccountId: USER_ID,
+      }),
+    ]);
+    await expect(
+      sessions.refresh(lost.refreshToken, '203.0.113.7'),
+    ).rejects.toMatchObject({ code: 'AUTH_REFRESH_TOKEN_INVALID' });
+  });
+
+  it('revokes the whole family when a rotated token is replayed after the grace window', async () => {
+    const { sessions, state, clock } = localAuth();
     seedActiveAccount(state);
     const login = sessionOf(
       await sessions.login(
@@ -337,14 +378,45 @@ describe('LocalSessionService', () => {
       ),
     );
     const rotated = await sessions.refresh(login.refreshToken, '203.0.113.7');
+    const afterGrace = new Date(NOW.getTime() + 31_000);
+    clock.value = afterGrace;
 
     await expect(
       sessions.refresh(login.refreshToken, '203.0.113.7'),
     ).rejects.toMatchObject({ code: 'AUTH_REFRESH_TOKEN_INVALID' });
-    expect(state.refreshTokens.get('hash:refresh-2')?.revokedAt).toEqual(NOW);
+    expect(state.refreshTokens.get('hash:refresh-2')?.revokedAt).toEqual(
+      afterGrace,
+    );
     await expect(
       sessions.refresh(rotated.refreshToken, '203.0.113.7'),
     ).rejects.toMatchObject({ code: 'AUTH_REFRESH_TOKEN_INVALID' });
+  });
+
+  it('still revokes the family when a superseded token is replayed inside the window', async () => {
+    const { sessions, state, clock, securityEvents } = localAuth();
+    seedActiveAccount(state);
+    const login = sessionOf(
+      await sessions.login(
+        { email: EMAIL, password: 'correct horse battery' },
+        '203.0.113.7',
+      ),
+    );
+    const first = await sessions.refresh(login.refreshToken, '203.0.113.7');
+    clock.value = new Date(NOW.getTime() + 1_000);
+    await sessions.refresh(first.refreshToken, '203.0.113.7');
+
+    await expect(
+      sessions.refresh(login.refreshToken, '203.0.113.7'),
+    ).rejects.toMatchObject({ code: 'AUTH_REFRESH_TOKEN_INVALID' });
+    expect(state.refreshTokens.get('hash:refresh-3')?.revokedAt).toBeInstanceOf(
+      Date,
+    );
+    expect(securityEvents).toContainEqual(
+      expect.objectContaining({ event: 'refresh_reuse' }),
+    );
+    expect(
+      securityEvents.some((event) => event.event === 'refresh_grace_reuse'),
+    ).toBe(false);
   });
 
   it('logs out idempotently and leaves another login usable', async () => {

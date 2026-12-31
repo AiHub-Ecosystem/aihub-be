@@ -5,7 +5,11 @@ import { createPostgresPool } from '@/common/postgres/postgres-pool';
 import { listInternalApiKeyIds } from '@/modules/identity/api-keys/infrastructure/postgres-internal-api-keys';
 import { parseBillingMonth } from '@/modules/metering/billing/application/billing-statement';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
-import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import {
   createOperatorPrismaClient,
@@ -94,37 +98,39 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
             const id = `org_utc_${pooled}_${zone.replaceAll('/', '_')}_${index}`;
             const keyId = `ak_${id}`;
             const prisma = holder.prisma;
-            const [settings] = await prisma.$queryRaw<
-              { timezone: string; datestyle: string }[]
-            >`
-          SELECT current_setting('TimeZone') AS timezone, current_setting('DateStyle') AS datestyle
-        `;
+            const [settings] = await queryRawRows<{
+              timezone: string;
+              datestyle: string;
+            }>(
+              prisma,
+              "\n          SELECT current_setting('TimeZone') AS timezone, current_setting('DateStyle') AS datestyle\n        ",
+              [],
+              { timezone: 'pg/text@1', datestyle: 'pg/text@1' },
+            );
             expect(settings).toEqual({
               timezone: 'UTC',
               datestyle: 'ISO, YMD',
             });
-            await prisma.organization.create({
-              data: { id, name: id, createdAt: INSTANT },
+            await prisma.orm.public.Organization.create({
+              id,
+              name: id,
+              createdAt: INSTANT,
             });
-            await prisma.organization.createMany({
-              data: [
-                { id: `${id}_end`, name: id, createdAt: NOW },
-                {
-                  id: `${id}_before`,
-                  name: id,
-                  createdAt: new Date('2026-11-15T12:14:59.999Z'),
-                },
-              ],
-            });
-            await prisma.apiKey.create({
-              data: {
-                id: keyId,
-                organizationId: id,
-                name: keyId,
-                keyHash: createHash('sha256').update(keyId).digest(),
-                keyPrefix: 'aihub_prod_utc',
-                expiresAt: INSTANT,
+            await prisma.orm.public.Organization.createAll([
+              { id: `${id}_end`, name: id, createdAt: NOW },
+              {
+                id: `${id}_before`,
+                name: id,
+                createdAt: new Date('2026-11-15T12:14:59.999Z'),
               },
+            ]);
+            await prisma.orm.public.ApiKey.create({
+              id: keyId,
+              organizationId: id,
+              name: keyId,
+              keyHash: createHash('sha256').update(keyId).digest(),
+              keyPrefix: 'aihub_prod_utc',
+              expiresAt: INSTANT,
             });
             const stored = await admin.query<{ epoch: number }>(
               'SELECT (EXTRACT(EPOCH FROM expires_at) * 1000)::float8 AS epoch FROM api_keys WHERE id = $1',
@@ -133,37 +139,52 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
             expect(stored.rows[0]?.epoch).toBe(1_794_744_900_000);
             expect(
               (
-                await prisma.apiKey.findUniqueOrThrow({ where: { id: keyId } })
+                await prisma.orm.public.ApiKey.where((f) =>
+                  f.id.eq(keyId),
+                ).firstOrThrow()
               ).expiresAt?.toISOString(),
             ).toBe('2026-11-15T12:15:00.000Z');
             expect(
-              await prisma.apiKey.count({
-                where: { id: keyId, expiresAt: { lt: NOW } },
-              }),
+              await prisma.orm.public.ApiKey.where((f, { fns }) =>
+                fns.and(f.id.eq(keyId), f.expiresAt.lt(NOW)),
+              )
+                .aggregate((aggregate) => ({ count: aggregate.count() }))
+                .then(({ count }) => count),
             ).toBe(1);
             expect(
-              await prisma.organization.findMany({
-                where: { name: id, createdAt: { gte: INSTANT, lt: NOW } },
-                orderBy: { createdAt: 'asc' },
-                select: { id: true },
-              }),
+              await prisma.orm.public.Organization.where((f, { fns }) =>
+                fns.and(
+                  f.name.eq(id),
+                  f.createdAt.gte(INSTANT),
+                  f.createdAt.lt(NOW),
+                ),
+              )
+                .select('id')
+                .all(),
             ).toEqual([{ id }]);
             expect(
-              await prisma.organization.findMany({
-                where: { name: id },
-                orderBy: { createdAt: 'asc' },
-                select: { id: true },
-              }),
+              await prisma.orm.public.Organization.where((f) => f.name.eq(id))
+                .select('id')
+                .orderBy((f) => f.createdAt.asc())
+                .all(),
             ).toEqual([{ id: `${id}_before` }, { id }, { id: `${id}_end` }]);
-            await prisma.$transaction(async (transaction) => {
-              const [raw] = await transaction.$queryRaw<
-                { epoch: number; elapsed: boolean }[]
-              >`
-            SELECT (EXTRACT(EPOCH FROM ${INSTANT}::timestamptz) * 1000)::float8 AS epoch,
-                   ${INSTANT}::timestamptz < '2026-11-15T13:00:00Z'::timestamptz AS elapsed
-          `;
+            await prisma.transaction(async (transaction) => {
+              const [raw] = await queryRawRows<{
+                epoch: number;
+                elapsed: boolean;
+              }>(
+                transaction,
+                `SELECT (EXTRACT(EPOCH FROM $1::timestamptz) * 1000)::float8 AS epoch,
+                        $1::timestamptz < '2026-11-15T13:00:00Z'::timestamptz AS elapsed`,
+                [INSTANT],
+                { epoch: 'pg/float8@1', elapsed: 'pg/bool@1' },
+              );
               expect(raw).toEqual({ epoch: 1_794_744_900_000, elapsed: true });
-              await transaction.$executeRaw`UPDATE api_keys SET expires_at = ${INSTANT} WHERE id = ${keyId}`;
+              await executeRaw(
+                transaction,
+                'UPDATE api_keys SET expires_at = $1 WHERE id = $2',
+                [INSTANT, keyId],
+              );
             });
             expect(
               (
@@ -174,8 +195,10 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
               ).rows[0]?.expires_at.toISOString(),
             ).toBe('2026-11-15T12:15:00.000Z');
             if (index === 0) await expectBilling(prisma, admin, id, keyId);
-            await prisma.apiKey.delete({ where: { id: keyId } });
-            await prisma.organization.deleteMany({ where: { name: id } });
+            await prisma.orm.public.ApiKey.where({ id: keyId }).deleteFirst();
+            await prisma.orm.public.Organization.where({
+              name: id,
+            }).deleteAndCount();
           }
         } finally {
           await shared.close();
@@ -261,8 +284,12 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
         clients.forEach((client) => client.release(true));
         expect(pool.totalCount).toBe(0);
         expect(
-          await holder.prisma
-            .$queryRaw`SELECT current_setting('TimeZone') AS timezone`,
+          await queryRawRows<{ timezone: string }>(
+            holder.prisma,
+            "SELECT current_setting('TimeZone') AS timezone",
+            [],
+            { timezone: 'pg/text@1' },
+          ),
         ).toEqual([{ timezone: 'UTC' }]);
         expect(pool.totalCount).toBe(1);
       } finally {
@@ -327,9 +354,12 @@ async function expectBilling(
       const membership: string[] = [];
       for (const [requestId, instant, included] of fixture) {
         const id = `${organizationId}_${requestId}`;
-        const [read] = await prisma.$queryRaw<
-          { instant: Date }[]
-        >`SELECT created_at AS instant FROM usage_records WHERE request_id = ${id}`;
+        const [read] = await queryRawRows<{ instant: Date }>(
+          prisma,
+          'SELECT created_at AS instant FROM usage_records WHERE request_id = $1',
+          [id],
+          { instant: 'pg/timestamptz-date@1' },
+        );
         expect(read?.instant.toISOString()).toBe(
           new Date(instant).toISOString(),
         );

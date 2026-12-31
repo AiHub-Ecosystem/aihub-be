@@ -163,7 +163,7 @@ export async function runAccountAct(
   return await runMarkedAct(
     record,
     apply,
-    async (work) => await client.$transaction(work),
+    async (work) => await client.transaction(work),
     body,
     beforeMarker,
   );
@@ -187,10 +187,12 @@ async function replayApiKey(
     tx: OrganizationTransactionClient,
   ): Promise<SecurityJournalActResult> => {
     if (replacementId === undefined) return result;
-    const replacement = await tx.apiKey.findFirst({
-      where: { id: replacementId, organizationId },
-      select: { id: true },
-    });
+    const replacement = await tx.orm.public.ApiKey.where({
+      id: replacementId,
+      organizationId,
+    })
+      .select('id')
+      .first();
     return replacement === null
       ? { ...result, contactOrganizationIds: [organizationId] }
       : result;

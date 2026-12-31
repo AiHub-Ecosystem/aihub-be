@@ -201,14 +201,12 @@ beforeEach(async () => {
   await pool.query('DELETE FROM security_journal');
   actorId = `usr_${ulid()}`;
   actorUsername = `journal_${ulid().slice(0, 10).toLowerCase()}`;
-  await runtime.userAccount.create({
-    data: {
-      id: actorId,
-      username: actorUsername,
-      status: 'active',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
+  await runtime.orm.public.UserAccount.create({
+    id: actorId,
+    username: actorUsername,
+    status: 'active',
+    createdAt: new Date(),
+    updatedAt: new Date(),
   });
 });
 

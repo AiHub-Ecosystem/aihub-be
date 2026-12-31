@@ -1,8 +1,38 @@
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresEmailDispatchStore } from './postgres-email-dispatch-store';
 
 const ROW_ID = 'edr_01J00000000000000000000000';
 const PREVIOUS_ATTEMPT_AT = new Date('2026-10-05T12:00:00.000Z');
 const RETRY_AT = new Date('2026-10-05T12:01:00.000Z');
+const fakeClient = (value: object) => prismaFromLegacyUnsafe(value) as never;
+
+interface RefundIntent {
+  readonly owner: string;
+  readonly reservationGeneration: number;
+  readonly previousAttempts: number;
+  readonly previousAttemptAt: string | null;
+  readonly retryAt: string;
+  readonly reason: string;
+}
+
+interface RefundUpdate {
+  readonly where: {
+    readonly id: string;
+    readonly status: 'queued';
+    readonly leaseOwner: string;
+    readonly attempts: number;
+    readonly reservationGeneration: number;
+    readonly refundIntent?: RefundIntent;
+  };
+  readonly data: {
+    readonly refundIntent?: RefundIntent;
+    readonly attempts?: number;
+    readonly lastAttemptAt?: Date | null;
+    readonly leaseOwner?: string | null;
+    readonly leaseExpiresAt?: Date;
+    readonly refundCommittedAt?: Date;
+  };
+}
 
 describe('PostgresEmailDispatchStore', () => {
   it('reads the confirmed WAL checkpoint for its configured slot', async () => {
@@ -10,7 +40,7 @@ describe('PostgresEmailDispatchStore', () => {
       .fn()
       .mockResolvedValue([{ confirmed_flush_lsn: '0/42' }]);
     const store = new PostgresEmailDispatchStore(
-      { $queryRawUnsafe: query } as never,
+      fakeClient({ $queryRawUnsafe: query }),
       undefined,
       'aihub_sandbox_email_delivery',
     );
@@ -24,9 +54,11 @@ describe('PostgresEmailDispatchStore', () => {
 
   it('stages the provider ID with first-handoff evidence', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const store = new PostgresEmailDispatchStore({
-      emailDeliveryRequest: { updateMany },
-    } as never);
+    const store = new PostgresEmailDispatchStore(
+      fakeClient({
+        emailDeliveryRequest: { updateMany },
+      }),
+    );
 
     await expect(
       store.recordFirstProviderHandoff({
@@ -55,9 +87,11 @@ describe('PostgresEmailDispatchStore', () => {
       .fn()
       .mockResolvedValueOnce({ count: 0 })
       .mockResolvedValueOnce({ count: 1 });
-    const store = new PostgresEmailDispatchStore({
-      emailDeliveryRequest: { updateMany },
-    } as never);
+    const store = new PostgresEmailDispatchStore(
+      fakeClient({
+        emailDeliveryRequest: { updateMany },
+      }),
+    );
 
     await expect(
       store.recordFirstProviderHandoff({
@@ -80,16 +114,17 @@ describe('PostgresEmailDispatchStore', () => {
   });
 
   it('persists refund intent before committing the attempt refund', async () => {
-    const updateMany = jest
-      .fn()
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValueOnce({ count: 1 });
+    const calls: Array<[RefundUpdate]> = [];
+    const updateMany = jest.fn(async (input: RefundUpdate) => {
+      calls.push([input]);
+      return { count: 1 };
+    });
     const findUnique = jest.fn();
-    const store = new PostgresEmailDispatchStore({
-      emailDeliveryRequest: { updateMany, findUnique },
-    } as unknown as ConstructorParameters<
-      typeof PostgresEmailDispatchStore
-    >[0]);
+    const store = new PostgresEmailDispatchStore(
+      fakeClient({
+        emailDeliveryRequest: { updateMany, findUnique },
+      }),
+    );
 
     await store
       .releaseUnspentAttempt({
@@ -103,15 +138,9 @@ describe('PostgresEmailDispatchStore', () => {
       })
       .then((outcome) => expect(outcome).toBe('committed'));
 
-    const calls = updateMany.mock.calls as unknown as readonly [
-      { readonly where: object; readonly data: object },
-    ][];
-    const firstUpdate = calls[0]?.[0] as {
-      readonly where: { readonly reservationGeneration: number };
-      readonly data: {
-        readonly refundIntent: Record<string, unknown>;
-      };
-    };
+    const firstUpdate = calls[0]?.[0];
+    if (firstUpdate === undefined)
+      throw new Error('missing refund intent update');
     expect(firstUpdate.where.reservationGeneration).toBe(2);
     expect(firstUpdate.data.refundIntent).toEqual({
       owner: 'instance-a',
@@ -121,14 +150,10 @@ describe('PostgresEmailDispatchStore', () => {
       retryAt: RETRY_AT.toISOString(),
       reason: 'provider_transport',
     });
-    const refundUpdate = calls[1]?.[0] as {
-      readonly where: { readonly refundIntent: { readonly equals: unknown } };
-      readonly data: {
-        readonly attempts: number;
-        readonly refundCommittedAt: Date;
-      };
-    };
-    expect(refundUpdate.where.refundIntent.equals).toEqual(
+    const refundUpdate = calls[1]?.[0];
+    if (refundUpdate === undefined)
+      throw new Error('missing refund commit update');
+    expect(refundUpdate.where.refundIntent).toEqual(
       firstUpdate.data.refundIntent,
     );
     expect(refundUpdate.data.attempts).toBe(1);
@@ -166,11 +191,11 @@ describe('PostgresEmailDispatchStore', () => {
       if (reads === 1) throw new Error('database read failed');
       return releasedRow;
     });
-    const store = new PostgresEmailDispatchStore({
-      emailDeliveryRequest: { updateMany, findUnique },
-    } as unknown as ConstructorParameters<
-      typeof PostgresEmailDispatchStore
-    >[0]);
+    const store = new PostgresEmailDispatchStore(
+      fakeClient({
+        emailDeliveryRequest: { updateMany, findUnique },
+      }),
+    );
     const input = {
       id: ROW_ID,
       owner: 'instance-a',
@@ -201,11 +226,11 @@ describe('PostgresEmailDispatchStore', () => {
       updateMany: jest.Mock,
       findUnique: jest.Mock,
     ): PostgresEmailDispatchStore {
-      return new PostgresEmailDispatchStore({
-        emailDeliveryRequest: { updateMany, findUnique },
-      } as unknown as ConstructorParameters<
-        typeof PostgresEmailDispatchStore
-      >[0]);
+      return new PostgresEmailDispatchStore(
+        fakeClient({
+          emailDeliveryRequest: { updateMany, findUnique },
+        }),
+      );
     }
 
     it.each([

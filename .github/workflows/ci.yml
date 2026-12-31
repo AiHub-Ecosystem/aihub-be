@@ -457,7 +457,7 @@ jobs:
       # Bun owns assertions; Jest/SWC emits the branch coverage report in the
       # `unit-coverage` job.
       - name: Generate the runtime Prisma client
-        run: node scripts/generate/generate-prisma-client.mjs --runtime
+        run: node scripts/generate/generate-prisma-contract.mjs
 
       # The startup require-graph suite boots dist/main.js; without this
       # build it skipped silently in the unit job (#2341).
@@ -581,7 +581,7 @@ jobs:
         uses: ./.github/actions/setup-ci
 
       - name: Generate the runtime Prisma client
-        run: node scripts/generate/generate-prisma-client.mjs --runtime
+        run: node scripts/generate/generate-prisma-contract.mjs
 
       - name: Exercise scheduled host job wrappers with stubs
         run: bash scripts/ops/host-jobs/host-scheduled-job.spec.sh
@@ -632,6 +632,12 @@ jobs:
 
       - name: Exercise rollback image sourcing without a registry login
         run: bash test/ops/blue-green/blue-green-rollback-image.spec.sh
+
+      - name: Rehearse confirmed and failed rollback with timed evidence
+        run: bash test/ops/blue-green/blue-green-rollback-rehearsal.spec.sh
+
+      - name: Exercise fail-closed rollback Vault preflight
+        run: bash test/ops/blue-green/blue-green-rollback-vault.spec.sh
 
       - name: Exercise resuming a half-deployed release past the caller-IP gate
         run: bash test/ops/blue-green/blue-green-resume.spec.sh
@@ -878,7 +884,7 @@ jobs:
         uses: ./.github/actions/setup-ci
 
       - name: Generate Prisma and Kysely types
-        run: bun run generate:prisma-client
+        run: bun run generate:prisma-contract
 
       - name: Resolve changed mutation targets
         id: targets
@@ -1451,6 +1457,15 @@ jobs:
           build-args: |
             VCS_REF=${{ github.sha }}
 
+      - name: Build the one-shot Prisma contract signer image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --file Dockerfile --target contract-signer \
+            --tag aihub:contract-signer --build-arg "VCS_REF=$GITHUB_SHA" .
+          docker run --rm --entrypoint node aihub:contract-signer \
+            node_modules/prisma/dist/prisma.js --version
+
       - name: Check scheduled job paths in the shipped image
         run: node scripts/ci/image/host-job-image-check.cjs aihub:image-boot
 
@@ -1678,7 +1693,7 @@ jobs:
       # without entering production or receiving its secrets.
       - name: Save booted image for publishing
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker save --output image-to-publish.tar aihub:image-boot
+        run: docker save --output image-to-publish.tar aihub:image-boot aihub:contract-signer
 
       - name: Upload booted image for publishing
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -1744,17 +1759,25 @@ jobs:
           set -euo pipefail
           image_repo="ghcr.io/${REPOSITORY,,}"
           image="${image_repo}:${SHA}"
+          signer="${image_repo}:${SHA}-contract-signer"
           docker tag aihub:image-boot "$image"
+          docker tag aihub:contract-signer "$signer"
           docker push "$image"
+          docker push "$signer"
           digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image")"
+          signer_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$signer")"
           test -n "$digest"
+          test -n "$signer_digest"
           image_ref="${image_repo}@${digest}"
+          signer_image_ref="${image_repo}@${signer_digest}"
           printf '%s\n' "$digest" > image-digest.txt
+          printf '%s\n' "$signer_digest" > contract-signer-image-digest.txt
           printf 'IMAGE_REPO=%s\n' "$image_repo" >> "$GITHUB_ENV"
           printf 'IMAGE_REF=%s\n' "$image_ref" >> "$GITHUB_ENV"
+          printf 'SIGNER_IMAGE_REF=%s\n' "$signer_image_ref" >> "$GITHUB_ENV"
           printf 'IMAGE_DIGEST=%s\n' "$digest" >> "$GITHUB_ENV"
-          printf '### Image published\n\n`%s`\n\nManifest digest `%s`\n\nSBOM provenance: attached as signed SPDX in-toto attestation to `%s`.\n' \
-            "$image" "$digest" "$image_ref" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Images published\n\nApplication: `%s` (`%s`)\n\nContract signer: `%s` (`%s`)\n\nBoth images carry signed SPDX in-toto attestations.\n' \
+            "$image" "$digest" "$signer" "$signer_digest" >> "$GITHUB_STEP_SUMMARY"
 
       # Syft SBOMs for the pushed digest — bound to the digest, not the tag,
       # so the "which image contains CVE X" question (#1814) has one answer.
@@ -1782,8 +1805,13 @@ jobs:
           syft "$IMAGE_REF" \
             -o spdx-json=image-sbom.spdx.json \
             -o cyclonedx-json=image-sbom.cyclonedx.json
+          syft "$SIGNER_IMAGE_REF" \
+            -o spdx-json=contract-signer-sbom.spdx.json \
+            -o cyclonedx-json=contract-signer-sbom.cyclonedx.json
           test -s image-sbom.spdx.json
           test -s image-sbom.cyclonedx.json
+          test -s contract-signer-sbom.spdx.json
+          test -s contract-signer-sbom.cyclonedx.json
 
       # cosign keyless signing: image signature + SPDX attestation, both bound
       # to the pushed digest, plus an offline detached bundle for non-registry verification.
@@ -1820,10 +1848,23 @@ jobs:
             --type spdxjson \
             --predicate image-sbom.spdx.json \
             "$IMAGE_REF"
+          cosign sign --yes \
+            -a "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -a "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -a "sbom.spdx.location=${SIGNER_IMAGE_REF}" \
+            "$SIGNER_IMAGE_REF"
+          cosign attest --yes \
+            --type spdxjson \
+            --predicate contract-signer-sbom.spdx.json \
+            "$SIGNER_IMAGE_REF"
           cosign sign-blob --yes \
             --bundle image-sbom.spdx.json.bundle \
             image-sbom.spdx.json
-          printf 'SBOM attestation and offline bundle signed for `%s` (SPDX JSON, keyless cosign).\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
+          cosign sign-blob --yes \
+            --bundle contract-signer-sbom.spdx.json.bundle \
+            contract-signer-sbom.spdx.json
+          printf 'SBOM attestations and offline bundles signed for `%s` and `%s` (SPDX JSON, keyless cosign).\n' \
+            "$IMAGE_REF" "$SIGNER_IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the signed SBOM and bundle
         if: always() && steps.sbom.outcome == 'success'
@@ -1834,6 +1875,9 @@ jobs:
             image-sbom.spdx.json
             image-sbom.cyclonedx.json
             image-sbom.spdx.json.bundle
+            contract-signer-sbom.spdx.json
+            contract-signer-sbom.cyclonedx.json
+            contract-signer-sbom.spdx.json.bundle
 
       - name: Set up Bun
         uses: ./.github/actions/install-bun
@@ -1876,6 +1920,7 @@ jobs:
         run: |
           set -euo pipefail
           grype sbom:image-sbom.spdx.json --only-fixed --fail-on high
+          grype sbom:contract-signer-sbom.spdx.json --only-fixed --fail-on high
 
       # `workflow_run` payloads carry no job outputs, so this artifact is how
       # the digest reaches CD. It exists only when publishing succeeds.
@@ -1884,6 +1929,12 @@ jobs:
         with:
           name: image-digest
           path: image-digest.txt
+
+      - name: Record the contract signer digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-signer-image-digest
+          path: contract-signer-image-digest.txt
 
   outbox-evaluation:
     name: Zero-table Outbox Evaluation

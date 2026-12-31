@@ -21,6 +21,7 @@ import {
 import { RedisAuthFailureCounter } from '@/modules/identity/shared/infrastructure/redis/redis-auth-failure-counter';
 import { IoredisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
+import type { PrismaClient } from '@/modules/persistence/persistence.module';
 
 import {
   createTestPool,
@@ -33,6 +34,7 @@ import { openFlushedSandboxRedis } from '../../shared/fixtures/flushed-sandbox-r
 const HMAC_KEY = Buffer.alloc(32, 76);
 const KEY_COUNT = 500;
 const ORGANIZATION_ID = 'org_bulk_purge';
+type PrismaQueryPlan = Parameters<PrismaClient['query']>[0];
 
 interface BulkKey {
   readonly raw: string;
@@ -62,23 +64,16 @@ function countingLookups(client: IdentityFixtureClient): {
   let executed = 0;
   const proxy = new Proxy(client, {
     get(target, property) {
-      if (property === '$queryRawUnsafe') {
-        return async (text: string, ...values: unknown[]) => {
-          const counts = text.includes('FROM api_keys AS api_key');
-          if (counts) attempted += 1;
-          const raw = Reflect.get(target, property, target) as (
-            text: string,
-            ...values: unknown[]
-          ) => Promise<unknown>;
-          const result = await raw.call(target, text, ...values);
-          if (counts) executed += 1;
+      if (property === 'query') {
+        return async (plan: PrismaQueryPlan) => {
+          attempted += 1;
+          const result = await target.query(plan);
+          executed += 1;
           return result;
         };
       }
-      const value: unknown = Reflect.get(target, property, target);
-      return typeof value === 'function'
-        ? (value as (...args: unknown[]) => unknown).bind(target)
-        : value;
+      const value = target[property as keyof IdentityFixtureClient];
+      return typeof value === 'function' ? value.bind(target) : value;
     },
   });
   return {
@@ -225,7 +220,7 @@ describe('API-key cache purge of 500 keys', () => {
     const startedAt = Date.now();
     let admitted = 0;
     let refusals = 0;
-    const unexpectedErrors: unknown[] = [];
+    let unexpectedErrors = 0;
     const refusalsSeen: Array<{
       readonly code: string;
       readonly message: string;
@@ -245,7 +240,7 @@ describe('API-key cache purge of 500 keys', () => {
           admitted += 1;
         } catch (error) {
           if (!(error instanceof AppError)) {
-            unexpectedErrors.push(error);
+            unexpectedErrors += 1;
             return;
           }
           refusals += 1;
@@ -268,8 +263,7 @@ describe('API-key cache purge of 500 keys', () => {
     const databaseRefusals = refusalsSeen.filter(
       (refusal) => refusal.code === 'DATABASE_UNAVAILABLE',
     );
-
-    expect(unexpectedErrors).toEqual([]);
+    expect(unexpectedErrors).toBe(0);
     expect(admitted + refusals).toBe(KEY_COUNT);
     // Only budget-admitted keys issue a repository query, and every query
     // PostgreSQL answers authenticates its key.

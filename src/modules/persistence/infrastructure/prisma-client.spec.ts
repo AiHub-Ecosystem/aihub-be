@@ -2,7 +2,20 @@ import {
   createOperatorPrismaClient,
   createPrismaClient,
   createSharedPrismaClients,
+  prismaClientWithClose,
 } from './prisma-client';
+
+describe('prismaClientWithClose', () => {
+  it('closes the holder without replacing the generated Prisma close method', async () => {
+    const holder = createPrismaClient(
+      'integration-test',
+      'postgres://close-proxy',
+    );
+    const client = prismaClientWithClose(holder);
+
+    await expect(client.close()).resolves.toBeUndefined();
+  });
+});
 
 describe('createSharedPrismaClients', () => {
   const equal = 'postgres://shared';
@@ -160,6 +173,9 @@ describe('createSharedPrismaClients', () => {
     const query = jest
       .spyOn(clients.runtime.pool, 'query')
       .mockResolvedValue(undefined as never);
+    const prismaQuery = jest
+      .spyOn(clients.runtime.prisma, 'query')
+      .mockResolvedValue([] as never);
 
     await clients.runtime.checkConnection(750);
 
@@ -167,6 +183,13 @@ describe('createSharedPrismaClients', () => {
       text: 'SELECT 1',
       query_timeout: 750,
     });
+    expect(prismaQuery).toHaveBeenCalledTimes(1);
+    expect(prismaQuery.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+
+    await clients.runtime.checkConnection(750);
+
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(prismaQuery).toHaveBeenCalledTimes(1);
 
     await clients.close();
   });
@@ -185,7 +208,7 @@ describe('createSharedPrismaClients', () => {
     expect(Reflect.get(clients.runtime.prisma, 'close')).toBeUndefined();
     expect('close' in clients.runtime.prisma).toBe(false);
     expect('onApplicationShutdown' in clients.runtime.prisma).toBe(false);
-    expect(() => clients.runtime.prisma.$queryRawUnsafe('SELECT 1')).toThrow(
+    expect(() => clients.runtime.prisma.query({} as never)).toThrow(
       'PostgreSQL is not configured',
     );
     await expect(clients.controlPlaneRead.checkConnection(750)).rejects.toThrow(

@@ -1,7 +1,13 @@
 import {
   type PostgresIdentityQueryClient,
+  type PostgresIdentityTransactionalClient,
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+  RawRowCodecs,
+} from '@/modules/persistence/persistence.module';
 import {
   type QueryFake,
   prismaFromQueryFake,
@@ -24,12 +30,14 @@ interface ArmedPause {
 async function backendPidOf(
   client: PostgresIdentityQueryClient,
 ): Promise<number | undefined> {
-  const rows = await client.query('SELECT pg_backend_pid() AS pid', []);
+  const rows = await client.query('SELECT pg_backend_pid() AS pid', [], {
+    pid: 'pg/int4@1',
+  });
   const first = rows[0];
   if (typeof first !== 'object' || first === null) {
     return undefined;
   }
-  const pid = (first as { pid?: unknown }).pid;
+  const pid = first['pid'];
   return typeof pid === 'number' ? pid : undefined;
 }
 
@@ -114,22 +122,42 @@ export class PausingIdentityClient implements QueryFake {
 
   async query(
     text: string,
-    values: readonly unknown[],
-  ): Promise<readonly unknown[]> {
-    const rows = await this.client.query(text, values);
-    await this.holdIfArmed(text, this.client);
+    values: readonly PostgresRawParameter[],
+    returnsRow?: RawRowCodecs,
+  ): Promise<readonly PostgresRawRow[]> {
+    const client = this.client as PostgresIdentityQueryClient;
+    const rows = await client.query(text, values, returnsRow);
+    await this.holdIfArmed(text, client);
     return rows;
+  }
+
+  async execute(
+    text: string,
+    values: readonly PostgresRawParameter[],
+  ): Promise<number> {
+    const client = this.client as PostgresIdentityQueryClient;
+    if (client.execute === undefined)
+      throw new Error('Postgres identity raw execute is unavailable');
+    return client.execute(text, values);
   }
 
   async transaction<T>(
     callback: (client: PostgresIdentityQueryClient) => Promise<T>,
   ): Promise<T> {
-    const result = await this.client.transaction(async (client) =>
+    const client = this.client as PostgresIdentityTransactionalClient;
+    const result = await client.withTransaction(async (transaction) =>
       callback({
-        query: async (text, values) => {
-          const rows = await client.query(text, values);
-          await this.holdIfArmed(text, client);
+        query: async (text, values, returnsRow) => {
+          const rows = await transaction.query(text, values, returnsRow);
+          await this.holdIfArmed(text, transaction);
           return rows;
+        },
+        execute: async (text, values) => {
+          if (transaction.execute === undefined)
+            throw new Error(
+              'Postgres identity transaction execute is unavailable',
+            );
+          return transaction.execute(text, values);
         },
       }),
     );

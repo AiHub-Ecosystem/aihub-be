@@ -27,7 +27,10 @@ import {
   rethrowDatabaseFailure,
   revokeAccountSessions,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
-import { recordSecurityJournalEntry } from '@/modules/persistence/persistence.module';
+import {
+  queryRawRows,
+  recordSecurityJournalEntry,
+} from '@/modules/persistence/persistence.module';
 
 /** Carries a dry run's report out of the transaction it rolls back. */
 class DryRunRollback extends Error {
@@ -124,16 +127,18 @@ export class PostgresUserAccountClosureRepository
     now: Date,
   ): Promise<boolean> {
     try {
-      const session = await this.client.webSession.findFirst({
-        where: {
-          id: input.sessionId,
-          userAccountId: input.userId,
-          proofKeyJkt: input.proofKeyJkt,
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        select: { id: true },
-      });
+      const session = await this.client.orm.public.WebSession.where(
+        (f, { fns }) =>
+          fns.and(
+            f.id.eq(input.sessionId),
+            f.userAccountId.eq(input.userId),
+            f.proofKeyJkt.eq(input.proofKeyJkt),
+            f.revokedAt.eq(null),
+            f.expiresAt.gt(now),
+          ),
+      )
+        .select('id')
+        .first();
       return session !== null;
     } catch (error) {
       rethrowDatabaseFailure(error);
@@ -147,21 +152,20 @@ export class PostgresUserAccountClosureRepository
     try {
       return await authTransaction(this.client, async (transaction) => {
         // ADR-0107 takes the User Account lock before credential or session rows.
-        const [account] = await transaction.$queryRaw<
-          readonly { status: string }[]
-        >`SELECT status FROM user_accounts WHERE id = ${input.userId} FOR UPDATE`;
+        const [account] = await queryRawRows<{ status: string }>(
+          transaction,
+          'SELECT status FROM user_accounts WHERE id = $1 FOR UPDATE',
+          [input.userId],
+          { status: 'pg/text@1' },
+        );
         if (account?.status !== 'active') return { kind: 'invalid_session' };
 
-        const [identity] = await transaction.$queryRaw<
-          readonly { email: string }[]
-        >`
-          SELECT canonical_email AS email
-          FROM auth_identities
-          WHERE user_account_id = ${input.userId}
-            AND provider = 'password'
-            AND password_hash = ${input.passwordHash}
-          FOR UPDATE
-        `;
+        const [identity] = await queryRawRows<{ email: string }>(
+          transaction,
+          "\n          SELECT canonical_email AS email\n          FROM auth_identities\n          WHERE user_account_id = $1\n            AND provider = 'password'\n            AND password_hash = $2\n          FOR UPDATE\n        ",
+          [input.userId, input.passwordHash],
+          { email: 'pg/text@1' },
+        );
         if (identity === undefined) return { kind: 'invalid_proof' };
         const proof = await authorizeMfaSession(
           transaction,
@@ -171,17 +175,12 @@ export class PostgresUserAccountClosureRepository
         );
         if (proof === undefined) return { kind: 'invalid_proof' };
 
-        const [session] = await transaction.$queryRaw<
-          readonly { expiresAt: Date }[]
-        >`
-          SELECT expires_at AS "expiresAt"
-          FROM web_sessions
-          WHERE id = ${input.sessionId}
-            AND user_account_id = ${input.userId}
-            AND proof_key_jkt = ${input.proofKeyJkt}
-            AND revoked_at IS NULL
-          FOR UPDATE
-        `;
+        const [session] = await queryRawRows<{ expiresAt: Date }>(
+          transaction,
+          '\n          SELECT expires_at AS "expiresAt"\n          FROM web_sessions\n          WHERE id = $1\n            AND user_account_id = $2\n            AND proof_key_jkt = $3\n            AND revoked_at IS NULL\n          FOR UPDATE\n        ',
+          [input.sessionId, input.userId, input.proofKeyJkt],
+          { expiresAt: 'pg/timestamptz-date@1' },
+        );
         const occurredAt = input.now();
         if (session === undefined || session.expiresAt <= occurredAt) {
           throw new SelfClosureRollback({ kind: 'invalid_session' });
@@ -234,10 +233,9 @@ export class PostgresUserAccountClosureRepository
       membershipRelease,
     );
     if (release.kind === 'sole_owner') return release;
-    await transaction.userAccount.update({
-      where: { id: input.userAccountId },
-      data: { status: 'closed', updatedAt: input.occurredAt },
-    });
+    await transaction.orm.public.UserAccount.where({
+      id: input.userAccountId,
+    }).updateFirst({ status: 'closed', updatedAt: input.occurredAt });
     const revokedSessions = await revokeAccountSessions(
       transaction,
       input.userAccountId,
@@ -263,6 +261,6 @@ export class PostgresUserAccountClosureRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

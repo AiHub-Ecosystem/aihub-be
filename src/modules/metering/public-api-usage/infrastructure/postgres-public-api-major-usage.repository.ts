@@ -1,5 +1,4 @@
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
-import { isRecord } from '@/common/is-record';
 import {
   type AihubEnvironment,
   isAihubEnvironment,
@@ -18,6 +17,14 @@ import {
   type PublicApiMajorWindow,
 } from '@/modules/metering/public-api-usage/application/public-api-major-usage';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import {
+  type PostgresRawParameter,
+  type PostgresRawRow,
+  type PostgresRawValue,
+  type RawRowCodecs,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 export const PUBLIC_API_MAJOR_ADD_SQL = `
   INSERT INTO public_api_major_usage
@@ -140,7 +147,7 @@ export class PublicApiMajorSnapshotError extends Error {
   }
 }
 
-function count(value: unknown): number {
+function count(value: PostgresRawValue | undefined): number {
   const parsed = safeNonNegativeCount(value);
   if (parsed === undefined) {
     throw new PublicApiMajorSnapshotError();
@@ -148,24 +155,21 @@ function count(value: unknown): number {
   return parsed;
 }
 
-function text(value: unknown): string {
+function text(value: PostgresRawValue | undefined): string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new PublicApiMajorSnapshotError();
   }
   return value;
 }
 
-function environment(value: unknown): AihubEnvironment {
+function environment(value: PostgresRawValue | undefined): AihubEnvironment {
   if (!isAihubEnvironment(value)) {
     throw new PublicApiMajorSnapshotError();
   }
   return value;
 }
 
-function totalFromRow(row: unknown): PublicApiMajorTotalRow {
-  if (!isRecord(row)) {
-    throw new PublicApiMajorSnapshotError();
-  }
+function totalFromRow(row: PostgresRawRow): PublicApiMajorTotalRow {
   return {
     environment: environment(row['environment']),
     major: count(row['major']),
@@ -176,8 +180,10 @@ function totalFromRow(row: unknown): PublicApiMajorTotalRow {
   };
 }
 
-function organizationFromRow(row: unknown): PublicApiMajorOrganizationRow {
-  if (!isRecord(row) || !(row['last_seen_at'] instanceof Date)) {
+function organizationFromRow(
+  row: PostgresRawRow,
+): PublicApiMajorOrganizationRow {
+  if (!(row['last_seen_at'] instanceof Date)) {
     throw new PublicApiMajorSnapshotError();
   }
   return {
@@ -189,10 +195,9 @@ function organizationFromRow(row: unknown): PublicApiMajorOrganizationRow {
   };
 }
 
-function unattributedFromRow(row: unknown): PublicApiMajorUnattributedTotalRow {
-  if (!isRecord(row)) {
-    throw new PublicApiMajorSnapshotError();
-  }
+function unattributedFromRow(
+  row: PostgresRawRow,
+): PublicApiMajorUnattributedTotalRow {
   return {
     environment: environment(row['environment']),
     major: count(row['major']),
@@ -202,9 +207,8 @@ function unattributedFromRow(row: unknown): PublicApiMajorUnattributedTotalRow {
   };
 }
 
-function collectorFromRow(row: unknown): PublicApiMajorCollectorRow {
+function collectorFromRow(row: PostgresRawRow): PublicApiMajorCollectorRow {
   if (
-    !isRecord(row) ||
     !(row['started_at'] instanceof Date) ||
     !(row['covered_through'] instanceof Date) ||
     !(
@@ -226,10 +230,9 @@ function collectorFromRow(row: unknown): PublicApiMajorCollectorRow {
 }
 
 function droppedIntervalFromRow(
-  row: unknown,
+  row: PostgresRawRow,
 ): PublicApiMajorUsageDroppedInterval {
   if (
-    !isRecord(row) ||
     !(row['dropped_from'] instanceof Date) ||
     !(row['dropped_through'] instanceof Date)
   ) {
@@ -252,32 +255,38 @@ export class PostgresPublicApiMajorUsageRepository
     write: PublicApiMajorUsageWrite,
   ): Promise<void> {
     const { rows, unattributed, collector } = write;
-    await this.client.$transaction(async (transaction) => {
-      const applied = await transaction.$queryRawUnsafe<readonly unknown[]>(
+    await this.client.transaction(async (transaction) => {
+      const applied = await queryRawRows<{ readonly applied_batch: number }>(
+        transaction,
         PUBLIC_API_MAJOR_COVERAGE_ADD_SQL,
-        collector.processId,
-        environment,
-        collector.startedAt,
-        write.coveredThrough,
-        write.stoppedCleanly ? write.coveredThrough : null,
-        write.batch,
+        [
+          collector.processId,
+          environment,
+          collector.startedAt,
+          write.coveredThrough,
+          write.stoppedCleanly ? write.coveredThrough : null,
+          write.batch,
+        ],
+        { applied_batch: 'pg/int8@1' },
       );
       if (applied.length === 0) {
         return;
       }
       if (write.dropped !== null) {
-        await transaction.$executeRawUnsafe(
+        await executeRaw(
+          transaction,
           PUBLIC_API_MAJOR_DROPPED_INTERVAL_ADD_SQL,
-          collector.processId,
-          write.batch,
-          environment,
-          write.dropped.from,
-          write.dropped.through,
+          [
+            collector.processId,
+            write.batch,
+            environment,
+            write.dropped.from,
+            write.dropped.through,
+          ],
         );
       }
       if (rows.length > 0) {
-        await transaction.$executeRawUnsafe(
-          PUBLIC_API_MAJOR_ADD_SQL,
+        await executeRaw(transaction, PUBLIC_API_MAJOR_ADD_SQL, [
           environment,
           rows.map((row) => row.usageDay),
           rows.map((row) => row.major),
@@ -285,18 +294,17 @@ export class PostgresPublicApiMajorUsageRepository
           rows.map((row) => row.requestCount),
           rows.map((row) => row.failureCount),
           rows.map((row) => row.lastSeenAt),
-        );
+        ]);
       }
       if (unattributed.length > 0) {
-        await transaction.$executeRawUnsafe(
-          PUBLIC_API_MAJOR_UNATTRIBUTED_ADD_SQL,
+        await executeRaw(transaction, PUBLIC_API_MAJOR_UNATTRIBUTED_ADD_SQL, [
           environment,
           unattributed.map((row) => row.usageDay),
           unattributed.map((row) => row.major),
           unattributed.map((row) => row.callerKind),
           unattributed.map((row) => row.requestCount),
           unattributed.map((row) => row.failureCount),
-        );
+        ]);
       }
     });
   }
@@ -304,47 +312,83 @@ export class PostgresPublicApiMajorUsageRepository
   async snapshot(
     window: PublicApiMajorWindow,
   ): Promise<PublicApiMajorSnapshot> {
-    return this.client.$transaction(async (transaction) => {
-      await transaction.$executeRawUnsafe(SNAPSHOT_TRANSACTION_SQL);
+    return this.client.transaction(async (transaction) => {
+      await executeRaw(transaction, SNAPSHOT_TRANSACTION_SQL, []);
       const read = async (
         sql: string,
-        ...values: unknown[]
-      ): Promise<readonly unknown[]> =>
-        transaction.$queryRawUnsafe<readonly unknown[]>(sql, ...values); // arch-check: local reader receives only module SQL constants
-      const [asOf] = await read(AS_OF_SQL);
+        values: readonly PostgresRawParameter[],
+        returnsRow: RawRowCodecs,
+      ): Promise<readonly PostgresRawRow[]> =>
+        queryRawRows(transaction, sql, values, returnsRow); // arch-check: local reader receives only module SQL constants
+      const [asOf] = await read(AS_OF_SQL, [], {
+        as_of: 'pg/timestamptz-date@1',
+      });
       const totals = await read(
         PUBLIC_API_MAJOR_TOTALS_SQL,
-        window.fromDay,
-        window.toDay,
+        [window.fromDay, window.toDay],
+        {
+          environment: 'pg/text@1',
+          major: 'pg/int4@1',
+          request_count: 'pg/int8@1',
+          failure_count: 'pg/int8@1',
+          unattributed_count: 'pg/int8@1',
+          unattributed_failure_count: 'pg/int8@1',
+        },
       );
       const organizations = await read(
         PUBLIC_API_MAJOR_ORGANIZATIONS_SQL,
-        window.fromDay,
-        window.toDay,
+        [window.fromDay, window.toDay],
+        {
+          environment: 'pg/text@1',
+          major: 'pg/int4@1',
+          organization_id: 'pg/text@1',
+          request_count: 'pg/int8@1',
+          last_seen_at: 'pg/timestamptz-date@1',
+        },
       );
       const unattributed = await read(
         PUBLIC_API_MAJOR_UNATTRIBUTED_SQL,
-        window.fromDay,
-        window.toDay,
+        [window.fromDay, window.toDay],
+        {
+          environment: 'pg/text@1',
+          major: 'pg/int4@1',
+          caller_kind: 'pg/text@1',
+          request_count: 'pg/int8@1',
+          failure_count: 'pg/int8@1',
+        },
       );
       const collectors = await read(
         PUBLIC_API_MAJOR_COLLECTORS_SQL,
-        window.fromDay,
-        window.toDay,
+        [window.fromDay, window.toDay],
+        {
+          environment: 'pg/text@1',
+          started_at: 'pg/timestamptz-date@1',
+          covered_through: 'pg/timestamptz-date@1',
+          stopped_cleanly_at: {
+            codecId: 'pg/timestamptz-date@1',
+            nullable: true,
+          },
+        },
       );
       const droppedIntervals = await read(
         PUBLIC_API_MAJOR_DROPPED_INTERVALS_SQL,
-        window.fromDay,
-        window.toDay,
+        [window.fromDay, window.toDay],
+        {
+          environment: 'pg/text@1',
+          dropped_from: 'pg/timestamptz-date@1',
+          dropped_through: 'pg/timestamptz-date@1',
+        },
       );
-      const [start] = await read(PUBLIC_API_MAJOR_COVERAGE_SQL);
-      if (!isRecord(asOf) || !(asOf['as_of'] instanceof Date)) {
+      const [start] = await read(PUBLIC_API_MAJOR_COVERAGE_SQL, [], {
+        coverage_start_day: { codecId: 'pg/text@1', nullable: true },
+      });
+      if (!(asOf?.['as_of'] instanceof Date)) {
         throw new PublicApiMajorSnapshotError();
       }
       return {
         asOf: asOf['as_of'],
         coverageStartDay:
-          isRecord(start) && typeof start['coverage_start_day'] === 'string'
+          typeof start?.['coverage_start_day'] === 'string'
             ? start['coverage_start_day']
             : undefined,
         totals: totals.map(totalFromRow),
@@ -357,6 +401,6 @@ export class PostgresPublicApiMajorUsageRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

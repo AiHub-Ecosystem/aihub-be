@@ -1,5 +1,8 @@
+import {
+  type PrismaTransactionClient,
+  param,
+} from '@/modules/persistence/persistence.module';
 import { Logger } from '@nestjs/common';
-import { Prisma } from '@prisma-client/client';
 import { monotonicFactory } from 'ulid';
 
 import {
@@ -89,7 +92,7 @@ function createOrganizationAuditEvent(
  * cannot account for.
  */
 export async function recordOrganizationAuditEvent(
-  client: Prisma.TransactionClient | IdentitySqlClient,
+  client: PrismaTransactionClient | IdentitySqlClient,
   stamp: Omit<OrganizationAuditStamp, 'id'>,
   draft: OrganizationAuditDraft,
 ): Promise<void> {
@@ -104,7 +107,7 @@ export async function recordOrganizationAuditEvent(
     event.outcome,
     event.targetType,
     event.targetId,
-    event.targetLabel,
+    event.targetLabel ?? param(null, { codecId: 'pg/text@1' }),
     JSON.stringify(event.detail),
     event.requestId,
     event.occurredAt,
@@ -126,7 +129,7 @@ export async function recordOrganizationAuditDenial(
   stamp: Omit<OrganizationAuditStamp, 'id'>,
   draft: OrganizationAuditDraft,
   resolveDraft?: (
-    transaction: Prisma.TransactionClient,
+    transaction: PrismaTransactionClient,
   ) => Promise<OrganizationAuditDraft>,
 ): Promise<void> {
   try {

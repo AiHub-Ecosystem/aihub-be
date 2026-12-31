@@ -45,10 +45,14 @@ export type LegalAcceptanceInsertData = LegalAcceptanceInsert & {
 };
 
 export interface LegalAcceptanceTransaction {
-  readonly legalAcceptance: {
-    create(input: {
-      readonly data: LegalAcceptanceInsertData;
-    }): Promise<unknown>;
+  readonly orm: {
+    readonly public: {
+      readonly LegalAcceptance: {
+        create(
+          input: LegalAcceptanceInsertData,
+        ): Promise<{ readonly id: string }>;
+      };
+    };
   };
 }
 
@@ -56,5 +60,5 @@ export async function insertLegalAcceptance(
   transaction: LegalAcceptanceTransaction,
   input: LegalAcceptanceInsertData,
 ): Promise<void> {
-  await transaction.legalAcceptance.create({ data: input });
+  await transaction.orm.public.LegalAcceptance.create(input);
 }

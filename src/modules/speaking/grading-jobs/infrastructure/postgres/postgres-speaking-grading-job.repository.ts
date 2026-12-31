@@ -2,7 +2,13 @@ import type { AihubEnvironment } from '@/common/request-context/aihub-environmen
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type { StoredMeteringEvidence } from '@/modules/metering/public/metering-finalizer';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  organizationTransaction,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
@@ -18,10 +24,11 @@ import type {
   SpeakingGradingJobRepositoryPort,
   SpeakingGradingJobWithOrganizationClass,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import {
   type InFlightCountInput,
+  SPEAKING_GRADING_JOB_CLASSIFIED_ROW_CODECS,
+  SPEAKING_GRADING_JOB_ROW_CODECS,
   type SpeakingGradingJobClassifiedRow,
   type SpeakingGradingJobRow,
   countInFlight,
@@ -55,7 +62,7 @@ export class PostgresSpeakingGradingJobRepository
   /** Request-serving access declares its Organization before any statement. */
   private async scoped<T>(
     organizationId: string,
-    callback: (transaction: Prisma.TransactionClient) => Promise<T>,
+    callback: (transaction: PrismaTransactionClient) => Promise<T>,
   ): Promise<T> {
     return this.run(async () =>
       organizationTransaction(this.client, organizationId, callback),
@@ -85,14 +92,11 @@ export class PostgresSpeakingGradingJobRepository
     jobId: string,
   ): Promise<SpeakingGradingJob | undefined> {
     return this.scoped(owner.organizationId, async (transaction) => {
-      const rows = await transaction.$queryRawUnsafe<
-        readonly SpeakingGradingJobRow[]
-      >(
+      const rows = await queryRawRows<SpeakingGradingJobRow>(
+        transaction,
         `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE job_id = $1 AND organization_id = $2 AND end_user_id = $3 AND environment = $4`,
-        jobId,
-        owner.organizationId,
-        owner.endUserId,
-        owner.environment,
+        [jobId, owner.organizationId, owner.endUserId, owner.environment],
+        SPEAKING_GRADING_JOB_ROW_CODECS,
       );
       return mapJob(rows[0]);
     });
@@ -101,9 +105,10 @@ export class PostgresSpeakingGradingJobRepository
   async eraseByEndUser(input: ErasureSubject, limit: number): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
       // DELETE and the dispatch mark lock the same row, so this sees which won.
-      const erased = await transaction.$queryRawUnsafe<
-        readonly { readonly refundableJobId: string | null }[]
-      >(
+      const erased = await queryRawRows<{
+        readonly refundableJobId: string | null;
+      }>(
+        transaction,
         `WITH candidates AS (
            SELECT job_id FROM speaking_grading_jobs
            WHERE organization_id = $1 AND end_user_id = $2
@@ -115,9 +120,8 @@ export class PostgresSpeakingGradingJobRepository
          WHERE target.job_id = candidates.job_id
          RETURNING CASE WHEN target.environment = 'sandbox' AND target.dispatch_started_at IS NULL
            THEN target.job_id END AS "refundableJobId"`,
-        input.organizationId,
-        input.endUserId,
-        limit,
+        [input.organizationId, input.endUserId, limit],
+        { refundableJobId: 'pg/text@1' },
       );
       const refundableIds = erased
         .map((job) => job.refundableJobId)
@@ -144,27 +148,29 @@ export class PostgresSpeakingGradingJobRepository
 
   async countByEndUser(input: ErasureSubject): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) =>
-      transaction.speakingGradingJob.count({
-        where: {
-          organizationId: input.organizationId,
-          endUserId: input.endUserId,
-        },
-      }),
+      transaction.orm.public.SpeakingGradingJob.where({
+        organizationId: input.organizationId,
+        endUserId: input.endUserId,
+      })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then(({ count }) => count),
     );
   }
 
   async countLiveByEndUser(input: ErasureSubject): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
-      const [row] = await transaction.$queryRawUnsafe<
-        readonly { readonly count: bigint }[]
-      >(
+      const [row] = await queryRawRows<{ readonly count: bigint }>(
+        transaction,
         `SELECT count(*) AS count FROM speaking_grading_jobs
          WHERE organization_id = $1 AND end_user_id = $2
            AND (status IN ('queued', 'running')
              OR completed_at > now() - $3 * INTERVAL '1 millisecond')`,
-        input.organizationId,
-        input.endUserId,
-        SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs,
+        [
+          input.organizationId,
+          input.endUserId,
+          SPEAKING_GRADING_JOB_POLICY.quotaReservationReleaseAfterMs,
+        ],
+        { count: 'pg/int8@1' },
       );
       return Number(row?.count ?? 0);
     });
@@ -186,11 +192,11 @@ export class PostgresSpeakingGradingJobRepository
 
   async returnToQueue(jobId: string): Promise<boolean> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET status = 'queued', lease_expires_at = NULL WHERE job_id = $1 AND status = 'running' AND dispatch_started_at IS NULL RETURNING job_id AS "jobId"`,
-        jobId,
+        [jobId],
+        { jobId: 'pg/text@1' },
       );
       return rows.length === 1;
     });
@@ -198,12 +204,11 @@ export class PostgresSpeakingGradingJobRepository
 
   async markDispatchStarted(jobId: string, now: Date): Promise<boolean> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET dispatch_started_at = $2 WHERE job_id = $1 AND status = 'running' AND dispatch_started_at IS NULL RETURNING job_id AS "jobId"`,
-        jobId,
-        now,
+        [jobId, now],
+        { jobId: 'pg/text@1' },
       );
       return rows.length === 1;
     });
@@ -218,9 +223,8 @@ export class PostgresSpeakingGradingJobRepository
     const result = input.result;
     if (result === undefined) return false;
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `WITH settled AS (
            UPDATE speaking_grading_jobs
            SET status = 'succeeded', result = $2::jsonb, metering_evidence = $5::jsonb, completed_at = $3, lease_expires_at = NULL
@@ -236,11 +240,14 @@ export class PostgresSpeakingGradingJobRepository
            ON CONFLICT DO NOTHING
          )
          SELECT job_id AS "jobId" FROM settled`,
-        input.jobId,
-        JSON.stringify(result),
-        input.completedAt,
-        result.meta.response_id,
-        JSON.stringify(input.meteringEvidence),
+        [
+          input.jobId,
+          JSON.stringify(result),
+          input.completedAt,
+          result.meta.response_id,
+          JSON.stringify(input.meteringEvidence),
+        ],
+        { jobId: 'pg/text@1' },
       );
       return rows.length === 1;
     });
@@ -254,14 +261,13 @@ export class PostgresSpeakingGradingJobRepository
       // completed_at moves to the evidence time: recovery eligibility and
       // the one-hour gauge reason then measure from when the evidence was
       // stored, not from when the sweep ended the job (#510 review).
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET metering_evidence = $2::jsonb, completed_at = now()
          WHERE job_id = $1 AND status = 'failed' AND metering_evidence IS NULL
          RETURNING job_id AS "jobId"`,
-        input.jobId,
-        JSON.stringify(input.meteringEvidence),
+        [input.jobId, JSON.stringify(input.meteringEvidence)],
+        { jobId: 'pg/text@1' },
       );
       return rows.length === 1;
     });
@@ -269,11 +275,11 @@ export class PostgresSpeakingGradingJobRepository
 
   async releaseQuotaReservation(jobId: string): Promise<boolean> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET quota_reservation_active = false WHERE job_id = $1 AND status = 'succeeded' AND quota_reservation_active = true RETURNING job_id AS "jobId"`,
-        jobId,
+        [jobId],
+        { jobId: 'pg/text@1' },
       );
       return rows.length === 1;
     });
@@ -294,19 +300,21 @@ export class PostgresSpeakingGradingJobRepository
     readonly onlyBeforeDispatch?: true;
   }): Promise<boolean> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET status = 'failed', result = NULL, quota_reservation_active = false, completed_at = $2, lease_expires_at = NULL, error_code = $3, error_message = $4, error_retryable = $5
          WHERE job_id = $1 AND status IN ('queued', 'running')
            AND (NOT $6::boolean OR dispatch_started_at IS NULL)
          RETURNING job_id AS "jobId"`,
-        input.jobId,
-        input.completedAt,
-        input.error.code,
-        input.error.message,
-        input.error.retryable,
-        input.onlyBeforeDispatch ?? false,
+        [
+          input.jobId,
+          input.completedAt,
+          input.error.code,
+          input.error.message,
+          input.error.retryable,
+          input.onlyBeforeDispatch ?? false,
+        ],
+        { jobId: 'pg/text@1' },
       );
       return rows.length === 1;
     });
@@ -334,15 +342,14 @@ export class PostgresSpeakingGradingJobRepository
     }[]
   > {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly {
-          readonly jobId: string;
-          readonly environment: AihubEnvironment;
-        }[]
-      >(
+      const rows = await queryRawRows<{
+        readonly jobId: string;
+        readonly environment: AihubEnvironment;
+      }>(
+        this.client,
         `SELECT job_id AS "jobId", environment FROM speaking_grading_jobs WHERE status = 'queued' AND created_at < $1 ORDER BY created_at ASC LIMIT $2`,
-        input.createdBefore,
-        input.limit,
+        [input.createdBefore, input.limit],
+        { jobId: 'pg/text@1', environment: 'pg/text@1' },
       );
       return rows.map(mapIdEnvironment);
     });
@@ -355,14 +362,14 @@ export class PostgresSpeakingGradingJobRepository
     }[]
   > {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly {
-          readonly jobId: string;
-          readonly environment: AihubEnvironment;
-        }[]
-      >(
+      const rows = await queryRawRows<{
+        readonly jobId: string;
+        readonly environment: AihubEnvironment;
+      }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET status = 'queued', lease_expires_at = NULL WHERE status = 'running' AND dispatch_started_at IS NULL AND lease_expires_at <= $1 RETURNING job_id AS "jobId", environment`,
-        now,
+        [now],
+        { jobId: 'pg/text@1', environment: 'pg/text@1' },
       );
       return rows.map(mapIdEnvironment);
     });
@@ -374,15 +381,17 @@ export class PostgresSpeakingGradingJobRepository
     readonly completedAt: Date;
   }): Promise<readonly SpeakingGradingJob[]> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly SpeakingGradingJobRow[]
-      >(
+      const rows = await queryRawRows<SpeakingGradingJobRow>(
+        this.client,
         `UPDATE speaking_grading_jobs SET status = 'failed', result = NULL, quota_reservation_active = false, completed_at = $2, lease_expires_at = NULL, error_code = $3, error_message = $4, error_retryable = $5 WHERE status = 'running' AND dispatch_started_at < $1 RETURNING ${jobColumns()}`,
-        input.startedBefore,
-        input.completedAt,
-        input.error.code,
-        input.error.message,
-        input.error.retryable,
+        [
+          input.startedBefore,
+          input.completedAt,
+          input.error.code,
+          input.error.message,
+          input.error.retryable,
+        ],
+        SPEAKING_GRADING_JOB_ROW_CODECS,
       );
       return rows.map(requiredJob);
     });
@@ -394,9 +403,8 @@ export class PostgresSpeakingGradingJobRepository
     readonly completedAt: Date;
   }): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly SpeakingGradingJobClassifiedRow[]
-      >(
+      const rows = await queryRawRows<SpeakingGradingJobClassifiedRow>(
+        this.client,
         `WITH expired AS (
            UPDATE speaking_grading_jobs
            SET status = 'failed', result = NULL, quota_reservation_active = false,
@@ -409,11 +417,15 @@ export class PostgresSpeakingGradingJobRepository
                 organizations.created_by_user_account_id IS NOT NULL AS "selfServeOrganization"
          FROM expired
          LEFT JOIN organizations ON organizations.id = expired."organizationId"`,
-        input.createdBefore,
-        input.completedAt,
-        input.error.code,
-        input.error.message,
-        input.error.retryable,
+        [
+          input.createdBefore,
+          input.completedAt,
+          input.error.code,
+          input.error.message,
+          input.error.retryable,
+        ],
+        // @ts-expect-error This row includes a computed Organization projection.
+        SPEAKING_GRADING_JOB_CLASSIFIED_ROW_CODECS,
       );
       return rows.map(requiredClassifiedJob);
     });
@@ -423,11 +435,11 @@ export class PostgresSpeakingGradingJobRepository
     completedBefore: Date,
   ): Promise<number> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `UPDATE speaking_grading_jobs SET quota_reservation_active = false WHERE status = 'succeeded' AND quota_reservation_active = true AND completed_at < $1 RETURNING job_id AS "jobId"`,
-        completedBefore,
+        [completedBefore],
+        { jobId: 'pg/text@1' },
       );
       return rows.length;
     });
@@ -435,11 +447,11 @@ export class PostgresSpeakingGradingJobRepository
 
   async deleteCreatedBefore(createdBefore: Date): Promise<number> {
     return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly { readonly jobId: string }[]
-      >(
+      const rows = await queryRawRows<{ readonly jobId: string }>(
+        this.client,
         `DELETE FROM speaking_grading_jobs WHERE created_at < $1 RETURNING job_id AS "jobId"`,
-        createdBefore,
+        [createdBefore],
+        { jobId: 'pg/text@1' },
       );
       return rows.length;
     });

@@ -16,6 +16,12 @@ import type { RenameOrganizationRecordInput } from '@/modules/identity/organizat
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 import { PostgresOrganizationRenameRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-rename.repository';
 import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import type { PostgresRawRow } from '@/modules/persistence/persistence.module';
+import {
+  type QueryFake,
+  type QueryHandle,
+  prismaFromQueryFake,
+} from '@/modules/persistence/testing/query-fake-client';
 
 const USER_ID = 'usr_01J00000000000000000000000';
 const ORGANIZATION_ID = 'org_acme';
@@ -166,24 +172,27 @@ describe('a suspended Organization closes every management surface', () => {
      * proves only that closure is decided at the locked status.
      */
     function scriptedLocks(
-      reads: readonly (readonly Record<string, unknown>[])[],
+      reads: readonly (readonly PostgresRawRow[])[],
     ): IdentityRepositoryClient {
       let read = 0;
-      return {
-        $transaction: (callback: (transaction: unknown) => Promise<unknown>) =>
-          callback({
-            $queryRawUnsafe: async (text: string) => {
-              // The Organization seam declares the tenant before locked reads.
-              if (text.includes('set_config')) return [];
-              const rows = reads[read];
-              read += 1;
-              return rows ?? [];
-            },
-            $executeRawUnsafe: async () => {
-              throw new Error('a closed surface must not write');
-            },
-          }),
-      } as unknown as IdentityRepositoryClient;
+      const handle: QueryHandle = {
+        query: async (text) => {
+          // The Organization seam declares the tenant before locked reads.
+          if (text.includes('set_config'))
+            return [{ set_config: ORGANIZATION_ID }];
+          const rows = reads[read];
+          read += 1;
+          return rows ?? [];
+        },
+        execute: async () => {
+          throw new Error('a closed surface must not write');
+        },
+      };
+      const fake: QueryFake = {
+        ...handle,
+        transaction: async (callback) => callback(handle),
+      };
+      return prismaFromQueryFake(fake);
     }
 
     it('closes invitation revocation at the organization lock', async () => {

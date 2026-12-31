@@ -28,10 +28,23 @@ const REFRESH_TOKEN_ACCOUNT_SQL =
   'SELECT user_account_id FROM refresh_tokens WHERE id = $1 AND token_hash = $2';
 const REFRESH_TOKEN_OWNER_BY_HASH_SQL =
   'SELECT user_account_id FROM refresh_tokens WHERE token_hash = $1';
+const REFRESH_TOKEN_OWNER_CODECS = { user_account_id: 'pg/text@1' } as const;
+const REFRESH_TOKEN_CODECS = {
+  id: 'pg/text@1',
+  familyId: 'pg/text@1',
+  userAccountId: 'pg/text@1',
+  expiresAt: 'pg/timestamptz-date@1',
+  usedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  revokedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  status: 'pg/text@1',
+  usedAfter: 'pg/bool@1',
+} as const;
 
 /**
  * The refresh token and its account's status, locked for rotation. Only the
  * token row is locked here: the account is already held by the caller.
+ * `usedAfter` says another token of the family has been used since this one,
+ * so this is no longer the family's most recently rotated token.
  */
 const LOCK_REFRESH_TOKEN_SQL = `
   SELECT token.id,
@@ -40,7 +53,13 @@ const LOCK_REFRESH_TOKEN_SQL = `
          token.expires_at AS "expiresAt",
          token.used_at AS "usedAt",
          token.revoked_at AS "revokedAt",
-         account.status
+         account.status,
+         EXISTS (
+           SELECT 1
+           FROM refresh_tokens newer
+           WHERE newer.family_id = token.family_id
+             AND newer.used_at > token.used_at
+         ) AS "usedAfter"
   FROM refresh_tokens token
   JOIN user_accounts account ON account.id = token.user_account_id
   WHERE token.id = $1 AND token.token_hash = $2
@@ -87,9 +106,9 @@ export class PostgresRefreshSessionRepository
   async findRefreshTokenByHash(
     tokenHash: string,
   ): Promise<RefreshTokenRecord | undefined> {
-    const token = await this.client.refreshToken.findUnique({
-      where: { tokenHash },
-    });
+    const token = await this.client.orm.public.RefreshToken.where({
+      tokenHash,
+    }).first();
     return token === null ? undefined : this.refreshTokenRecord(token);
   }
 
@@ -104,16 +123,22 @@ export class PostgresRefreshSessionRepository
         transaction,
         REFRESH_TOKEN_ACCOUNT_SQL,
         [input.tokenId, input.tokenHash],
+        REFRESH_TOKEN_OWNER_CODECS,
       );
       const accountId = owner[0]?.['user_account_id'];
       if (typeof accountId !== 'string') {
         return { kind: 'invalid', reason: 'missing' };
       }
-      await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [accountId]);
-      const rows = await authQueryRows<RefreshTokenRow & { status: string }>(
+      await authQueryRows(transaction, LOCK_ACCOUNT_SQL, [accountId], {
+        status: 'pg/text@1',
+      });
+      const rows = await authQueryRows<
+        RefreshTokenRow & { status: string; usedAfter: boolean }
+      >(
         transaction,
         LOCK_REFRESH_TOKEN_SQL,
         [input.tokenId, input.tokenHash],
+        REFRESH_TOKEN_CODECS,
       );
       const row = rows[0];
       if (row === undefined) {
@@ -130,6 +155,7 @@ export class PostgresRefreshSessionRepository
         record,
         accountStatus: row.status,
         now: admittedAt,
+        latestUsed: !row.usedAfter,
       });
       if (decision.kind === 'invalid') {
         if (decision.revokeFamily) {
@@ -137,11 +163,22 @@ export class PostgresRefreshSessionRepository
         }
         return { kind: 'invalid', reason: decision.reason };
       }
-
-      await transaction.refreshToken.updateMany({
-        where: { id: input.tokenId, usedAt: null, revokedAt: null },
-        data: { usedAt: admittedAt },
-      });
+      if (decision.kind === 'grace') {
+        // The successor handed out by the lost response may still be in
+        // flight; revoke it before storing the retry's successor so the
+        // family keeps exactly one live head.
+        await transaction.orm.public.RefreshToken.where({
+          familyId: record.familyId,
+          usedAt: null,
+          revokedAt: null,
+        }).updateAndCount({ revokedAt: admittedAt });
+      } else {
+        await transaction.orm.public.RefreshToken.where({
+          id: input.tokenId,
+          usedAt: null,
+          revokedAt: null,
+        }).updateAndCount({ usedAt: admittedAt });
+      }
       await insertRefreshSession(
         transaction,
         {
@@ -151,7 +188,9 @@ export class PostgresRefreshSessionRepository
         },
         admitSessionContinuation(record.userId),
       );
-      return { kind: 'rotated', userId: record.userId };
+      return decision.kind === 'grace'
+        ? { kind: 'grace_rotated', userId: record.userId }
+        : { kind: 'rotated', userId: record.userId };
     });
   }
 
@@ -179,6 +218,7 @@ export class PostgresRefreshSessionRepository
           FOR UPDATE
         `,
         [input.tokenHash],
+        { family_id: 'pg/text@1' },
       );
       const familyId = rows[0]?.['family_id'];
       if (typeof familyId !== 'string') {
@@ -193,10 +233,10 @@ export class PostgresRefreshSessionRepository
     familyId: string,
     now: Date,
   ): Promise<void> {
-    await transaction.refreshToken.updateMany({
-      where: { familyId, revokedAt: null },
-      data: { revokedAt: now },
-    });
+    await transaction.orm.public.RefreshToken.where({
+      familyId,
+      revokedAt: null,
+    }).updateAndCount({ revokedAt: now });
   }
 
   private refreshTokenRecord(

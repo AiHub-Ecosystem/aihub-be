@@ -10,21 +10,9 @@ import {
 import {
   DOWNSTREAM_USAGE_REPORTING,
   MeteringService,
-  resolveMeteringStatus,
 } from './metering.service';
 
 describe('MeteringService', () => {
-  it('does not meter a retrieval operation', () => {
-    expect(
-      resolveMeteringStatus({
-        mode: 'none',
-        usageReportingExpected: true,
-        modelCalled: true,
-        usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
-      }),
-    ).toBe('not_applicable');
-  });
-
   it('records an unstored result as model-called, unbilled, with its usage (#498)', async () => {
     const repository = new FakeUsageRepository();
     const service = new MeteringService(

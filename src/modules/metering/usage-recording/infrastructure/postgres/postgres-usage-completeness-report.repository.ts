@@ -9,6 +9,7 @@ import {
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { billableRequestSql } from './billable-request-sql';
 
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 export const USAGE_REPORT_SQL = `
   SELECT
     operation,
@@ -64,11 +65,15 @@ export class PostgresUsageCompletenessReportRepository
   async snapshot(
     query: UsageReportSnapshotQuery,
   ): Promise<readonly UsageReportSnapshotRow[]> {
-    const rows = await this.client.$queryRawUnsafe<readonly UsageReportRow[]>(
+    const rows = await queryRawRows<UsageReportRow>(
+      this.client,
       USAGE_REPORT_SQL,
-      query.from,
-      query.to,
-      [...query.operations],
+      [query.from, query.to, [...query.operations]],
+      {
+        operation: 'pg/text@1',
+        successful_count: 'pg/int8@1',
+        missing_usage_count: 'pg/int8@1',
+      },
     );
     return rows
       .map(snapshotFromRow)
@@ -76,6 +81,6 @@ export class PostgresUsageCompletenessReportRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

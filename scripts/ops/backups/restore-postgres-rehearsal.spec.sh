@@ -35,6 +35,9 @@ assert_eq() {
   [[ "$1" == "$2" ]] || { printf 'expected %s, got %s (%s)\n' "$2" "$1" "${3:-}" >&2; exit 1; }
 }
 fail_test() { printf 'FAILED: %s\n' "$1" >&2; exit 1; }
+grep -Fq 'for db in aihub aihub_sandbox ielts_speaking_db; do' \
+  "$repository_root/.github/workflows/restore-rehearsal.yml" ||
+  fail_test 'weekly workflow omits the Speaking database'
 
 key_sentinel='AGE-SECRET-KEY-1TESTSENTINEL0000000000000000000000000000000000'
 row_sentinel='ROW_DATA_SECRET_SENTINEL'
@@ -337,7 +340,7 @@ for spec in 'hourly:hourly:8400' 'daily:daily:93600' 'monthly:monthly:2764800'; 
   assert_not_contains "$log_file" "$key_sentinel"
   assert_not_contains "$log_file" 'r2-secret-sentinel'
   [[ ! -s "$state_dir/security.fail" ]] || fail_test "identity hygiene failed: $(<"$state_dir/security.fail")"
-  [[ -s "$state_dir/removed.containers" ]] || fail_test 'rehearsal container was not removed on EXIT'
+  assert_contains "$state_dir/removed.containers" "--volumes $(<"$state_dir/container.name")"
   [[ ! -e "$(<"$state_dir/plain.dir")" ]] || fail_test 'plaintext directory remained after EXIT'
 
   # Stale by 1 second.
@@ -354,6 +357,18 @@ for spec in 'hourly:hourly:8400' 'daily:daily:93600' 'monthly:monthly:2764800'; 
   run_expect_fail 1 bash "$script" aihub "$tier"
   assert_contains "$log_file" "rehearsal aihub tier=$tier failed reason=no_dump"
 done
+
+# Speaking uses Alembic, which has a revision but no applied timestamp. The
+# observation time may differ between backups; revision identity is what the
+# restored snapshot must match.
+reset_state
+stamp="$(stamp_ago 300)"
+OVERRIDE_MIGRATION='{"filename":"0009_privacy_erasure","applied_at":null,"source":"alembic_version","observed_at":"2026-12-27T11:59:00Z"}' \
+  write_pair hourly ielts_speaking_db "$stamp"
+sed -i 's/0100_users.sql/0009_privacy_erasure/; s/"applied_at":"2026-12-20T01:02:03Z"/"applied_at":null,"source":"alembic_version","observed_at":"2026-12-27T12:00:00Z"/' "$state_dir/actual.out"
+run_rehearsal bash "$script" ielts_speaking_db hourly >"$state_dir/out"
+assert_contains "$log_file" "rehearsal ielts_speaking_db tier=hourly result=ok object=ielts_speaking_db-$stamp.dump.age"
+assert_contains "$log_file" 'migration_mismatch=0'
 
 # 4. random-daily: ignores 26h daily freshness limit, allows up to 31 days,
 # rejects > 31 days (stale_dump), rejects future (negative_loss_window),
@@ -550,7 +565,7 @@ set -e
 trap 'printf "Restore rehearsal spec failed at line %s\n" "$LINENO" >&2' ERR
 assert_eq "$term_rc" 143 'TERM did not terminate rehearsal with 143'
 [[ ! -e "$plain_path" ]] || fail_test "TERM left plaintext directory behind: $plain_path"
-assert_contains "$state_dir/removed.containers" "$container_name"
+assert_contains "$state_dir/removed.containers" "--volumes $container_name"
 assert_contains "$log_file" 'reason=interrupted_TERM'
 
 printf 'Restore rehearsal spec passed: CLI, config, tiers, random-daily, manifest validation, integrity, completeness, hygiene, timeouts, TERM cleanup\n'

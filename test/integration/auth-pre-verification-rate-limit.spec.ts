@@ -365,8 +365,10 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
         .recovery_codes,
     ).toHaveLength(8);
     const stale = results.find((response) => response.statusCode === 409);
+    // The loser presents the TOTP step the winner's commit consumed, so it is
+    // answered as a retry of that same replacement rather than a superseded tab.
     expect(stale?.json()).toMatchObject({
-      error: { code: 'AUTH_RECOVERY_CODES_STALE' },
+      error: { code: 'AUTH_RECOVERY_CODES_ALREADY_REGENERATED' },
     });
 
     const { data: after } = Value.Parse(

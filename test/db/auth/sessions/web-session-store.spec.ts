@@ -8,7 +8,6 @@ import { Argon2PasswordHasher } from '@/modules/auth/local-credentials/infrastru
 import { PostgresPasswordResetTokenRepository } from '@/modules/auth/password-reset/infrastructure/postgres-password-reset-token.repository';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
-import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import { racePausedFirst } from '../pause-before-commit';
 import {
   type PostgresAuthClient,
@@ -512,25 +511,6 @@ describe('renewing one Web Session concurrently on PostgreSQL', () => {
 describe('password reset and Web Session revocation on PostgreSQL', () => {
   const RESET_AT = new Date(NOW.getTime() + 2 * HOUR);
 
-  /**
-   * Fails the Web Session statement inside the reset's real transaction and
-   * delegates everything else to the real client, the way
-   * local-auth-email-outbox.spec.ts flips one store to make a write fail. The
-   * rollback under test is the engine's.
-   */
-  function failingWebSessionRevocation() {
-    return interceptStatements(client, (statement) => {
-      const revokesWebSessions =
-        statement.kind === 'raw'
-          ? statement.text.includes('UPDATE web_sessions')
-          : statement.model === 'webSession' &&
-            statement.action === 'updateMany';
-      if (revokesWebSessions) {
-        throw new Error('the web session revocation was not recorded');
-      }
-    });
-  }
-
   /** An account with a Refresh Session and two Web Sessions to end. */
   async function seedResetTarget(
     tokenExpiresAt = new Date(NOW.getTime() + DAY),
@@ -755,28 +735,51 @@ describe('password reset and Web Session revocation on PostgreSQL', () => {
 
   it('leaves nothing revoked when the transaction fails part-way', async () => {
     const { userId, resetHash } = await seedResetTarget();
-    const failing = failingWebSessionRevocation();
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION fail_test_web_session_revocation()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'the web session revocation was not recorded';
+      END
+      $$
+    `);
+    await pool.query(`
+      CREATE TRIGGER fail_test_web_session_revocation
+      BEFORE UPDATE OF revoked_at ON web_sessions
+      FOR EACH ROW
+      WHEN (
+        NEW.user_account_id = '${userId}' AND
+        NEW.revoked_at IS DISTINCT FROM OLD.revoked_at
+      )
+      EXECUTE FUNCTION fail_test_web_session_revocation()
+    `);
 
-    await expect(
-      new PostgresPasswordResetTokenRepository(
-        failing,
-        UNUSED_EMAIL_OUTBOX,
-      ).consumePasswordReset({
-        tokenHash: resetHash,
-        passwordHash: resetPasswordHash,
-        now: RESET_AT,
-      }),
-    ).rejects.toThrow('the web session revocation was not recorded');
+    try {
+      await expect(
+        new PostgresPasswordResetTokenRepository(
+          client,
+          UNUSED_EMAIL_OUTBOX,
+        ).consumePasswordReset({
+          tokenHash: resetHash,
+          passwordHash: resetPasswordHash,
+          now: RESET_AT,
+        }),
+      ).rejects.toThrow('the web session revocation was not recorded');
 
-    // The Refresh Session revocation above the failed statement really ran on a
-    // real connection, and the engine rolled it back with everything else: an
-    // exchange racing the reset can never see a half-revoked account.
-    expect(await durableState(userId)).toEqual({
-      revokedSessions: 0,
-      openSessions: 2,
-      revokedRefreshTokens: 0,
-      consumedResetTokens: 0,
-      passwordHash: STORED_PASSWORD_HASH,
-    });
+      // The Refresh Session revocation above the failed statement ran first,
+      // and PostgreSQL rolled it back with everything else.
+      expect(await durableState(userId)).toEqual({
+        revokedSessions: 0,
+        openSessions: 2,
+        revokedRefreshTokens: 0,
+        consumedResetTokens: 0,
+        passwordHash: STORED_PASSWORD_HASH,
+      });
+    } finally {
+      await pool.query(
+        'DROP TRIGGER fail_test_web_session_revocation ON web_sessions',
+      );
+      await pool.query('DROP FUNCTION fail_test_web_session_revocation()');
+    }
   });
 });

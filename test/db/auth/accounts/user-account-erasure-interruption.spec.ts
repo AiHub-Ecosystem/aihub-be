@@ -59,24 +59,21 @@ beforeEach(async () => {
 
 async function account(): Promise<string> {
   const userAccountId = `usr_${ulid()}`;
-  await client.userAccount.create({
-    data: {
-      id: userAccountId,
-      status: 'closed',
-      username: 'alice',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      authIdentities: {
-        create: {
-          id: `auth_${ulid()}`,
-          provider: 'password',
-          canonicalEmail: EMAIL,
-          passwordHash: ARGON2ID_DUMMY_HASH,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      },
-    },
+  await client.orm.public.UserAccount.create({
+    id: userAccountId,
+    status: 'closed',
+    username: 'alice',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    authIdentities: (nested) =>
+      nested.create({
+        id: `auth_${ulid()}`,
+        provider: 'password',
+        canonicalEmail: EMAIL,
+        passwordHash: ARGON2ID_DUMMY_HASH,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
   });
   return userAccountId;
 }
@@ -95,15 +92,17 @@ interface Snapshot {
 }
 
 async function snapshot(userAccountId: string): Promise<Snapshot> {
-  const workflow = await client.userAccountErasureWorkflow.findUnique({
-    where: { userAccountId },
-    include: { steps: true },
-  });
+  const workflow = await client.orm.public.UserAccountErasureWorkflow.where({
+    userAccountId,
+  }).first();
   if (workflow === null) throw new Error('erasure workflow is missing');
+  const steps = await client.orm.public.UserAccountErasureWorkflowStep.where({
+    operationId: workflow.operationId,
+  }).all();
   return {
     operationId: workflow.operationId,
     status: workflow.status,
-    steps: workflow.steps
+    steps: steps
       .map((step) => ({
         name: step.stepName,
         status: step.status,
@@ -137,7 +136,9 @@ async function expectOneStableWorkflow(
   before: Snapshot,
 ): Promise<Snapshot> {
   await expect(
-    client.userAccountErasureWorkflow.count({ where: { userAccountId } }),
+    client.orm.public.UserAccountErasureWorkflow.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(1);
   const after = await snapshot(userAccountId);
   expect(after.operationId).toBe(before.operationId);
@@ -348,10 +349,10 @@ it('reclaims an expired Avatar lease after a crash before recordStep', async () 
   expect(run.avatarCalls()).toBe(1);
 
   // Expire the lease the way the fencing test does, then rerun.
-  await client.userAccountErasureWorkflowStep.updateMany({
-    where: { operationId: before.operationId, stepName: 'avatar' },
-    data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
-  });
+  await client.orm.public.UserAccountErasureWorkflowStep.where({
+    operationId: before.operationId,
+    stepName: 'avatar',
+  }).updateAndCount({ leaseExpiresAt: new Date(Date.now() - 1_000) });
 
   await expect(run.erase(userAccountId)).resolves.toMatchObject({
     kind: 'erased',
@@ -451,7 +452,9 @@ it('resumes inside the identity transaction after it rolls back', async () => {
   });
   // The transaction rolled back: the identifier release never committed.
   await expect(
-    client.authIdentity.count({ where: { userAccountId } }),
+    client.orm.public.AuthIdentity.where({ userAccountId })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count),
   ).resolves.toBe(1);
 
   await expect(run.erase(userAccountId)).resolves.toMatchObject({

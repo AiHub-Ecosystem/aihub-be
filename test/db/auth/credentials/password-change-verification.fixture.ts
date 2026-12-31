@@ -155,61 +155,51 @@ export async function passwordChangeVerificationFixture() {
   async function seed(requiresPassword = false) {
     const userId = `usr_${ulid()}`;
     const email = `${userId}@example.com`;
-    await client.userAccount.create({
-      data: {
-        id: userId,
-        username: `user-${userId.slice(4, 16).toLowerCase()}`,
-        status: 'active',
-        createdAt: NOW,
-        updatedAt: NOW,
-      },
+    await client.orm.public.UserAccount.create({
+      id: userId,
+      username: `user-${userId.slice(4, 16).toLowerCase()}`,
+      status: 'active',
+      createdAt: NOW,
+      updatedAt: NOW,
     });
-    await client.authIdentity.create({
-      data: {
-        id: `auth_${ulid()}`,
-        userAccountId: userId,
-        provider: 'password',
-        canonicalEmail: email,
-        passwordHash: oldHash,
-        createdAt: NOW,
-        updatedAt: NOW,
-      },
+    await client.orm.public.AuthIdentity.create({
+      id: `auth_${ulid()}`,
+      userAccountId: userId,
+      provider: 'password',
+      canonicalEmail: email,
+      passwordHash: oldHash,
+      createdAt: NOW,
+      updatedAt: NOW,
     });
     const refresh = refreshTokens.issue(NOW);
-    await client.refreshToken.create({
-      data: {
-        id: refresh.id,
-        familyId: refresh.familyId,
-        userAccountId: userId,
-        tokenHash: refresh.hash,
-        issuedAt: NOW,
-        expiresAt: refresh.expiresAt,
-      },
+    await client.orm.public.RefreshToken.create({
+      id: refresh.id,
+      familyId: refresh.familyId,
+      userAccountId: userId,
+      tokenHash: refresh.hash,
+      issuedAt: NOW,
+      expiresAt: refresh.expiresAt,
     });
     const web = webTokens.issue(NOW);
-    await client.webSession.create({
-      data: {
-        id: web.id,
-        userAccountId: userId,
-        tokenHash: web.hash,
-        createdAt: NOW,
-        lastRenewedAt: NOW,
-        expiresAt: web.expiresAt,
-      },
+    await client.orm.public.WebSession.create({
+      id: web.id,
+      userAccountId: userId,
+      tokenHash: web.hash,
+      createdAt: NOW,
+      lastRenewedAt: NOW,
+      expiresAt: web.expiresAt,
     });
     const token = verificationTokens.issue(NOW);
-    await client.emailVerificationToken.create({
-      data: {
-        id: token.id,
-        userAccountId: userId,
-        tokenHash: token.hash,
-        expiresAt: token.expiresAt,
-        createdAt: NOW,
-        consumedAt: NOW,
-        consumedReason: 'verified',
-        browserBindingHash: verificationTokens.hash(BINDING),
-        requiresPassword,
-      },
+    await client.orm.public.EmailVerificationToken.create({
+      id: token.id,
+      userAccountId: userId,
+      tokenHash: token.hash,
+      expiresAt: token.expiresAt,
+      createdAt: NOW,
+      consumedAt: NOW,
+      consumedReason: 'verified',
+      browserBindingHash: verificationTokens.hash(BINDING),
+      requiresPassword,
     });
     return { userId, email, refresh, web, token };
   }

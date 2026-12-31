@@ -1,7 +1,10 @@
 import { isRecord } from '@/common/is-record';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
-import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import {
+  type QueryResultValue,
+  ScriptedPrisma,
+} from '@/modules/persistence/testing/query-fake-client';
 import {
   securityJournalWrites,
   withFailingSecurityJournal,
@@ -56,7 +59,15 @@ function verificationUpdate(
 }
 
 /** What the reset token's locking read returns, aliased to model field names. */
-function resetToken(overrides: Record<string, unknown> = {}) {
+function resetToken(
+  overrides: Partial<{
+    id: string;
+    userAccountId: string;
+    expiresAt: Date;
+    consumedAt: Date | null;
+    status: string;
+  }> = {},
+) {
   return {
     id: 'prt_01J00000000000000000000000',
     userAccountId: USER_ID,
@@ -71,7 +82,9 @@ function resetToken(overrides: Record<string, unknown> = {}) {
  * The statements a reset issues before it holds the token: the token's account,
  * then that account's lock (ADR-0025). The token read under the lock follows.
  */
-function accountLocked(...tokenReadAndAfter: unknown[]): unknown[] {
+function accountLocked(
+  ...tokenReadAndAfter: QueryResultValue[]
+): QueryResultValue[] {
   return [
     [{ user_account_id: USER_ID }],
     [{ status: 'active' }],

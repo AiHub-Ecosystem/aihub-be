@@ -5,7 +5,7 @@ export async function createOperatorAuthClient(
   databaseUrl: string,
   role: 'control-plane' | 'runtime' = 'control-plane',
 ): Promise<PrismaClientHolder['prisma'] & { close(): Promise<void> }> {
-  const { createOperatorPrismaClient } = await import(
+  const { createOperatorPrismaClient, prismaClientWithClose } = await import(
     '@/modules/persistence/infrastructure/prisma-client'
   );
   const holder = createOperatorPrismaClient(
@@ -13,7 +13,5 @@ export async function createOperatorAuthClient(
     databaseUrl,
     operatorPostgresApplicationName(role),
   );
-  return Object.assign(holder.prisma, {
-    close: async () => holder.close(),
-  });
+  return prismaClientWithClose(holder);
 }

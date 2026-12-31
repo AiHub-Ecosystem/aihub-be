@@ -3,6 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+  PrismaClient,
+  PrismaTransactionClient,
+} from '@/modules/persistence/persistence.module';
+import {
+  type QueryFake,
+  prismaFromQueryFake,
+} from '@/modules/persistence/testing/query-fake-client';
 import { COMMAND_OPTIONS } from '../../../../scripts/cli/operator-safety.cjs';
 import { runSecurityJournalReapplyCommand } from './security-journal-reapply';
 import { replaySecurityJournalAct } from './security-journal-reapply-acts';
@@ -23,62 +34,184 @@ import type {
 type ReapplyClient = NonNullable<
   Parameters<typeof runSecurityJournalReapplyCommand>[0]['client']
 >;
+type ModelArguments = Readonly<Record<string, PostgresRawParameter>>;
+type ModelResult = PostgresRawRow | number | null;
+
+function heldProbeClient(
+  execute: (
+    sql: string,
+    values: readonly PostgresRawParameter[],
+  ) => Promise<number>,
+  opened?: (count: number) => void,
+): HeldProbeClient {
+  let transactions = 0;
+  const fake: QueryFake = {
+    query: async () => [],
+    execute,
+    transaction: async (operation) => {
+      opened?.(++transactions);
+      return operation({ query: async () => [], execute });
+    },
+  };
+  return prismaFromQueryFake(fake);
+}
 
 function runnerClient(
-  execute: (sql: string, ...values: unknown[]) => Promise<number>,
+  execute: (sql: string, ...values: PostgresRawParameter[]) => Promise<number>,
   query: (
     sql: string,
-    ...values: unknown[]
-  ) => Promise<readonly Record<string, unknown>[]> = async () => [],
+    ...values: PostgresRawParameter[]
+  ) => Promise<readonly PostgresRawRow[]> = async () => [],
   models: {
     readonly apiKey?: {
-      readonly findUnique?: (args: unknown) => Promise<unknown>;
-      readonly findFirst?: (args: unknown) => Promise<unknown>;
-      readonly updateMany?: (args: unknown) => Promise<unknown>;
+      readonly findUnique?: (args: ModelArguments) => Promise<ModelResult>;
+      readonly findFirst?: (args: ModelArguments) => Promise<ModelResult>;
+      readonly updateMany?: (args: ModelArguments) => Promise<ModelResult>;
     };
     readonly writingEmbedConfig?: {
-      readonly findFirst?: (args: unknown) => Promise<unknown>;
+      readonly findFirst?: (args: ModelArguments) => Promise<ModelResult>;
     };
   } = {},
 ): ReapplyClient {
-  const tx = {
-    $executeRawUnsafe: execute,
-    $queryRawUnsafe: query,
-    organization: {
-      findUnique: async () => ({ id: 'org_local-development' }),
-      update: async () => undefined,
-    },
-    apiKey: {
-      findUnique: models.apiKey?.findUnique ?? (async () => null),
-      findFirst: models.apiKey?.findFirst ?? (async () => null),
-      updateMany: models.apiKey?.updateMany ?? (async () => ({ count: 1 })),
-    },
-    writingEmbedConfig: {
-      findFirst: models.writingEmbedConfig?.findFirst ?? (async () => null),
-    },
+  const fake: QueryFake = {
+    query: async (sql, values) => await query(sql, ...values),
+    execute: async (sql, values) => await execute(sql, ...values),
+    transaction: async (operation) =>
+      await operation({
+        query: async (sql, values) => await query(sql, ...values),
+        execute: async (sql, values) => await execute(sql, ...values),
+      }),
   };
-  return {
-    $transaction: async (
-      operation: (transaction: typeof tx) => Promise<unknown>,
-    ) => await operation(tx),
-    organization: { findUnique: async () => ({ id: 'org_local-development' }) },
-    apiKey: {
-      findUnique: models.apiKey?.findUnique ?? (async () => null),
-      findFirst: models.apiKey?.findFirst ?? (async () => null),
-    },
-    writingEmbedConfig: {
-      findFirst: models.writingEmbedConfig?.findFirst ?? (async () => null),
-    },
-    userAccount: {
-      findUnique: async ({
-        where,
-      }: { where: { username?: string; id?: string } }) =>
-        where.username === undefined
-          ? { id: where.id }
-          : { id: 'usr_operator', status: 'active' },
-    },
-    $disconnect: async () => undefined,
-  } as unknown as ReapplyClient;
+  const attachOrm = (
+    raw: PrismaClient | PrismaTransactionClient,
+  ): PrismaClient => {
+    const model = (
+      name: string,
+      state: {
+        readonly where?: PostgresRawParameter;
+        readonly select?: readonly string[];
+      } = {},
+    ) =>
+      new Proxy(
+        {},
+        {
+          get: (_target, property) => {
+            if (typeof property !== 'string' || property === 'then')
+              return undefined;
+            if (property === 'where')
+              return (where: PostgresRawParameter) =>
+                model(name, { ...state, where });
+            if (property === 'select')
+              return (...select: string[]) => model(name, { ...state, select });
+
+            const args: Record<string, PostgresRawParameter> = {};
+            if (state.where !== undefined) args['where'] = state.where;
+            if (state.select !== undefined) {
+              args['select'] = Object.fromEntries(
+                state.select.map((field) => [field, true]),
+              );
+            }
+            if (property === 'first') {
+              return async () => {
+                if (name === 'UserAccount') {
+                  const where = state.where;
+                  if (
+                    typeof where === 'object' &&
+                    where !== null &&
+                    'username' in where
+                  ) {
+                    return { id: 'usr_operator', status: 'active' };
+                  }
+                  if (state.select?.includes('status') === true) {
+                    return {
+                      id:
+                        isRecord(where) && typeof where['id'] === 'string'
+                          ? where['id']
+                          : undefined,
+                      status: 'closed',
+                    };
+                  }
+                  return {
+                    id:
+                      isRecord(where) && typeof where['id'] === 'string'
+                        ? where['id']
+                        : undefined,
+                  };
+                }
+                if (name === 'Organization')
+                  return { id: 'org_local-development', status: 'active' };
+                if (name === 'ApiKey') {
+                  if (models.apiKey?.findUnique !== undefined)
+                    return await models.apiKey.findUnique(args);
+                  if (models.apiKey?.findFirst !== undefined)
+                    return await models.apiKey.findFirst(args);
+                  return null;
+                }
+                if (name === 'WritingEmbedConfig')
+                  return await (models.writingEmbedConfig?.findFirst?.(args) ??
+                    null);
+                return null;
+              };
+            }
+            if (property === 'all') return async () => [];
+            if (property === 'aggregate') return async () => ({ count: 0 });
+            if (property === 'updateAndCount') {
+              return async (data: PostgresRawParameter) => {
+                const result = await models.apiKey?.updateMany?.({
+                  ...args,
+                  data,
+                });
+                return typeof result === 'object' &&
+                  result !== null &&
+                  'count' in result
+                  ? result['count']
+                  : typeof result === 'number'
+                    ? result
+                    : 1;
+              };
+            }
+            if (property === 'createAndCount') return async () => 1;
+            if (property === 'create')
+              return async (data: PostgresRawParameter) => data;
+            if (property === 'updateFirst') return async () => 1;
+            if (property === 'deleteAndCount') return async () => 1;
+            return undefined;
+          },
+        },
+      );
+    const orm = {
+      public: new Proxy(
+        {},
+        {
+          get: (_target, name) =>
+            typeof name === 'string' ? model(name) : undefined,
+        },
+      ),
+    };
+    const transaction =
+      'transaction' in raw && typeof raw.transaction === 'function'
+        ? raw.transaction.bind(raw)
+        : undefined;
+    const wrapped = Object.assign(raw, { orm });
+    if (typeof transaction === 'function') {
+      Object.assign(wrapped, {
+        transaction: <T>(
+          operation: (tx: PrismaClient) => Promise<T>,
+          options?: Parameters<PrismaClient['transaction']>[1],
+        ) =>
+          transaction(
+            (tx: PrismaTransactionClient) => operation(attachOrm(tx)),
+            options,
+          ),
+      });
+    }
+    return wrapped as PrismaClient;
+  };
+
+  const client = attachOrm(prismaFromQueryFake(fake));
+  return Object.assign(client, {
+    close: async () => undefined,
+  });
 }
 
 function applyItem(
@@ -430,13 +563,9 @@ describe('security journal held-entry probe', () => {
         state: {},
       },
     }));
-    const fake: HeldProbeClient = {
-      $transaction: async (operation) =>
-        await operation({
-          $executeRawUnsafe: async (_sql, ...values) =>
-            values[0] === heldId ? 0 : 1,
-        }),
-    };
+    const fake = heldProbeClient(async (_sql, values) =>
+      values[0] === heldId ? 0 : 1,
+    );
 
     const held = await findHeldSecurityJournalEntries(fake, records);
     expect([...held]).toEqual([heldId]);
@@ -444,12 +573,12 @@ describe('security journal held-entry probe', () => {
 
   it('probes held entries in transactions capped at one hundred inserts', async () => {
     let transactions = 0;
-    const fake: HeldProbeClient = {
-      $transaction: async (operation) => {
+    const fake = heldProbeClient(
+      async () => 1,
+      () => {
         transactions += 1;
-        return await operation({ $executeRawUnsafe: async () => 1 });
       },
-    };
+    );
     const records: SecurityJournalPayloadRecord[] = Array.from(
       { length: 101 },
       (_, index) => ({
@@ -482,7 +611,7 @@ describe('security journal held-entry probe', () => {
       },
     };
     const fake: HeldProbeClient = {
-      $transaction: async () => {
+      transaction: async () => {
         throw internalError('security-journal-preview-rollback');
       },
     };
@@ -659,8 +788,9 @@ describe('security journal held-entry probe', () => {
     const heldId = 'sj_01J00000000000000000000062';
     const calls = new Map<string, number>();
     const client = runnerClient(async (_sql, id) => {
-      const count = (calls.get(String(id)) ?? 0) + 1;
-      calls.set(String(id), count);
+      if (typeof id !== 'string') throw new Error('expected a journal id');
+      const count = (calls.get(id) ?? 0) + 1;
+      calls.set(id, count);
       return id === heldId ? 0 : 1;
     });
     const state = {
@@ -1159,25 +1289,7 @@ describe('security journal held-entry probe', () => {
     ]
       .map((entry) => JSON.stringify(entry))
       .join('\n');
-    const fake = {
-      $transaction: async (
-        operation: (tx: {
-          $executeRawUnsafe: () => Promise<number>;
-        }) => Promise<unknown>,
-      ) => await operation({ $executeRawUnsafe: async () => 1 }),
-      organization: { findUnique: async () => null },
-      userAccount: {
-        findUnique: async ({
-          where,
-        }: { where: { username?: string; id?: string } }) =>
-          where.username === undefined
-            ? { id: where.id }
-            : { id: 'usr_operator', status: 'active' },
-      },
-      $disconnect: async () => undefined,
-    } as unknown as NonNullable<
-      Parameters<typeof runSecurityJournalReapplyCommand>[0]['client']
-    >;
+    const fake = runnerClient(async () => 1);
     try {
       await expect(
         runSecurityJournalReapplyCommand({

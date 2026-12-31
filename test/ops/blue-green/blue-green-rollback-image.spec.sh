@@ -32,7 +32,7 @@ extract() {
   ' "$2"
 }
 
-for function_name in ensure_local_image prepare_candidate rollback rollback_image verify_container_release_identity image_repo_digest container_revision record_release write_image_env write_app_logging_override compose_override_supported; do
+for function_name in ensure_local_image prepare_candidate rollback rollback_image verify_container_release_identity image_repo_digest container_revision record_release write_image_env write_app_logging_override compose_override_supported record_rollback_attempt start_rollback_record finish_rollback_record check_tier_vault_agents; do
   definition="$(extract "$function_name" scripts/ops/blue-green/blue-green-host.sh)"
   [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
   eval "$definition"
@@ -531,5 +531,7 @@ assert_equals "${#RECORDED_RELEASES[@]}" 1 'recorded one confirmed rollback'
 assert_equals "${RECORDED_RELEASES[0]}" "rollback sandbox a $new_sha b $old_sha $old_image" 'recorded verified rollback identity'
 [[ ! -e "$ROLLBACK_OVERRIDE_FILE" ]] || fail 'removed the temporary Compose override after startup'
 [[ " ${compose[*]} " != *"$ROLLBACK_OVERRIDE_FILE"* ]] || fail 'restored the retained Compose command after startup'
+assert_equals "$(tail -n 1 "$STATE_DIR/rollback-attempts.tsv" | cut -f5-10)" \
+  "$(printf 'manual\tsandbox\t%s\t%s\tsuccess\t0' "$new_sha" "$old_sha")" 'recorded successful manual rollback timing and identity'
 
 printf 'PASS\n'

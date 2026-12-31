@@ -3,11 +3,12 @@ import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
 
 import { findPostgresErrorLink } from './postgres-error-chain';
 
-const ADAPTER_CONNECTION_KINDS = new Set([
+const POSTGRES_CONNECTION_KINDS = new Set([
   'DatabaseNotReachable',
   'ConnectionClosed',
   'SocketTimeout',
   'TooManyConnections',
+  'sql_connection',
 ]);
 
 // P1001 unreachable, P1002 timed out, P1017 closed, P2024 pool timeout.
@@ -47,7 +48,7 @@ export function isPostgresUnavailable(error: unknown): boolean {
     findPostgresErrorLink(
       error,
       ({ code, message, kind, wrapped }) =>
-        (typeof kind === 'string' && ADAPTER_CONNECTION_KINDS.has(kind)) ||
+        (typeof kind === 'string' && POSTGRES_CONNECTION_KINDS.has(kind)) ||
         (typeof code === 'string' &&
           (PRISMA_CONNECTION_CODES.has(code) ||
             SERVER_UNAVAILABLE_SQLSTATES.has(code) ||

@@ -9,7 +9,11 @@
       "temp",
       "test/fixtures",
       ".github/codeql/tests",
-      "artifacts/capacity-benchmark"
+      "artifacts/capacity-benchmark",
+      ".agents/skills/**",
+      ".claude/skills/**",
+      ".cursor/skills/**",
+      ".devin/skills/**"
     ]
   },
   "formatter": {

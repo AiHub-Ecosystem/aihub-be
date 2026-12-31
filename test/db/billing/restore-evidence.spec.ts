@@ -1,3 +1,5 @@
+import { createPrismaRuntime } from '@/modules/persistence/persistence.module';
+import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -78,12 +80,7 @@ async function countedRows(
 
 /** The pool as the billing adapter's raw reader, for spec-side composition. */
 function poolReader(pool: Pool): BillingIdentityQueryClient {
-  return {
-    $queryRawUnsafe: async (query: string, ...values: unknown[]) => {
-      const result = await pool.query<Record<string, unknown>>(query, values);
-      return result.rows;
-    },
-  };
+  return createPrismaRuntime(pool);
 }
 
 const APPLY = { waivers: [] } as const;
@@ -702,22 +699,16 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
         [ORG],
       );
     });
-    // A deliberate delegate, not Object.create: a prototype chain would make
-    // the forwarded call resolve to this wrapper again and recurse.
-    const brokenDatabase = {
-      $queryRawUnsafe: async (sql: string, ...values: unknown[]) =>
-        // Only the Sandbox reinsert fails: the read phase above ran on the
-        // healthy client, so the report proves what succeeded before it.
-        sql.includes('INSERT INTO sandbox_dispatch_reservations')
-          ? Promise.reject(new Error('connection lost'))
-          : client.$queryRawUnsafe(sql, ...values),
-      $executeRawUnsafe: (sql: string, ...values: unknown[]) =>
-        client.$executeRawUnsafe(sql, ...values),
-      $transaction: (...args: Parameters<typeof client.$transaction>) =>
-        client.$transaction(...args),
-    };
+    const brokenDatabase = interceptStatements(client, (statement) => {
+      if (
+        statement.kind === 'raw' &&
+        statement.text.includes('INSERT INTO sandbox_dispatch_reservations')
+      ) {
+        throw new Error('connection lost');
+      }
+    });
     const failing = new RestoreEvidenceCliStore({
-      database: brokenDatabase as never,
+      database: brokenDatabase,
       redis: redisClient(),
       redisDatabase: 14,
       sandbox: budget,

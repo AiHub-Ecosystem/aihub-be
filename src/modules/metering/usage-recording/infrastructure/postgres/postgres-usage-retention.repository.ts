@@ -10,6 +10,7 @@ import {
   type UsageRetentionPort,
 } from '@/modules/metering/usage-recording/application/retention/usage-retention';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 
 // The prune runs inside a SECURITY DEFINER function that computes its own
@@ -157,16 +158,28 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
     sql: string,
     request: UsageRetentionBatchRequest,
   ): Promise<UsageRetentionBatch> {
-    return this.client.$transaction(async (transaction) => {
+    return this.client.transaction(async (transaction) => {
       // arch-check: fixed query uses bound cursor and batch values
-      const rows = await transaction.$queryRawUnsafe<
-        readonly UsageRetentionRow[]
-      >(
-        sql,
+      const values = [
         request.batchSize,
         request.after?.createdAt ?? null,
         request.after?.requestId ?? null,
-      );
+      ];
+      const rows =
+        sql === USAGE_RETENTION_BATCH_SQL
+          ? await queryRawRows<UsageRetentionRow>(transaction, sql, values, {
+              created_at: 'pg/text@1',
+              request_id: 'pg/text@1',
+              deleted: 'pg/int4@1',
+              dispatch_attempts_deleted: 'pg/int4@1',
+              advanced: 'pg/bool@1',
+            })
+          : await queryRawRows<UsageRetentionRow>(transaction, sql, values, {
+              created_at: 'pg/text@1',
+              request_id: 'pg/text@1',
+              deleted: 'pg/int4@1',
+              advanced: 'pg/bool@1',
+            });
       const last = rows[0];
       if (last === undefined) return { deleted: 0 };
       // Thrown inside the transaction, so a batch that did not move forward
@@ -188,9 +201,12 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
     cutoff: Date,
     batchSize: number,
   ): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly DispatchAttemptRetentionRow[]
-    >(DISPATCH_ATTEMPT_RETENTION_BATCH_SQL, cutoff, batchSize);
+    const rows = await queryRawRows<DispatchAttemptRetentionRow>(
+      this.client,
+      DISPATCH_ATTEMPT_RETENTION_BATCH_SQL,
+      [cutoff, batchSize],
+      { attempt_id: 'pg/text@1' },
+    );
     return rows.length;
   }
 
@@ -199,9 +215,16 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
     readonly dispatchAttempts: number;
     readonly undeliveredResponses: number;
   }> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly UsageRetentionPreviewRow[]
-    >(USAGE_RETENTION_PREVIEW_SQL, cutoff);
+    const rows = await queryRawRows<UsageRetentionPreviewRow>(
+      this.client,
+      USAGE_RETENTION_PREVIEW_SQL,
+      [cutoff],
+      {
+        usage_records: 'pg/text@1',
+        dispatch_attempts: 'pg/text@1',
+        undelivered_responses: 'pg/text@1',
+      },
+    );
     const row = rows[0];
     if (row === undefined)
       throw internalError('usage retention preview is empty');
@@ -222,6 +245,6 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 }

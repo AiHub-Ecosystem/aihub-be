@@ -52,6 +52,7 @@ export class PostgresOrganizationIdentityIssuerReleaseRepository
             transaction,
             'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
             [input.organizationId],
+            { id: 'pg/text@1' },
           );
           if (organizations.length === 0) {
             return { kind: 'organization_not_found' as const };
@@ -62,6 +63,7 @@ export class PostgresOrganizationIdentityIssuerReleaseRepository
             `SELECT issuer FROM organization_identity_configs
            WHERE organization_id = $1 AND issuer_claimed FOR UPDATE`,
             [input.organizationId],
+            { issuer: 'pg/text@1' },
           );
           const config = configs[0];
           const issuer =
@@ -79,6 +81,11 @@ export class PostgresOrganizationIdentityIssuerReleaseRepository
            WHERE organization_id = $1
            RETURNING issuer, revision, jwks_cache_version`,
             [input.organizationId],
+            {
+              issuer: 'pg/text@1',
+              revision: 'pg/int8@1',
+              jwks_cache_version: 'pg/int8@1',
+            },
           );
           const released = releasedRows[0];
           const releasedIssuer = isRecord(released)

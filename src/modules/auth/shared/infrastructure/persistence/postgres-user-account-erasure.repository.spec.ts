@@ -1,7 +1,12 @@
+import type {
+  PostgresJsonValue,
+  PostgresRawParameter,
+} from '@/modules/persistence/persistence.module';
 import {
   type QueryFake,
   ScriptedPrisma,
   prismaFromQueryFake,
+  rawParamValue,
 } from '@/modules/persistence/testing/query-fake-client';
 import {
   securityJournalWrites,
@@ -22,12 +27,18 @@ function repositoryOver(prisma: ScriptedPrisma, client = prisma.client()) {
 describe('PostgresUserAccountErasureRepository Security journal', () => {
   it('writes the complete user.erasure_started entry for its new workflow', async () => {
     let operationId = '';
-    const statements: { text: string; values: readonly unknown[] }[] = [];
+    const statements: {
+      text: string;
+      values: readonly PostgresRawParameter[];
+    }[] = [];
     const fake: QueryFake = {
       async query(text, values) {
         statements.push({ text, values });
         if (text.includes('INSERT INTO user_account_erasure_workflows')) {
-          operationId = String(values[0]);
+          const id = values[0];
+          if (typeof id !== 'string')
+            throw new Error('expected an operation id');
+          operationId = id;
         }
         if (
           text.includes(
@@ -51,13 +62,18 @@ describe('PostgresUserAccountErasureRepository Security journal', () => {
 
     const [entry] = statements
       .filter(({ text }) => text.includes('INSERT INTO security_journal'))
-      .map(({ values }) => ({
-        id: values[0],
-        act: values[1],
-        organizationId: values[2],
-        userAccountId: values[3],
-        state: JSON.parse(String(values[4])) as unknown,
-      }));
+      .map(({ values }) => {
+        const state = rawParamValue(values[4] ?? null);
+        if (typeof state !== 'string')
+          throw new Error('expected a serialized journal state');
+        return {
+          id: values[0],
+          act: values[1],
+          organizationId: values[2],
+          userAccountId: values[3],
+          state: JSON.parse(state) as PostgresJsonValue,
+        };
+      });
     expect(entry?.id).toMatch(/^sj_/);
     expect(entry).toMatchObject({
       act: 'user.erasure_started',

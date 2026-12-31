@@ -1,10 +1,10 @@
 /**
- * Cleans `dist/` before `nest build` but keeps the generated Prisma client
+ * Cleans `dist/` before contract generation and `nest build` but keeps the generated Prisma contract
  * (#1619).
  *
  * `build` used to delete the whole of `dist/`, so a `verify` that had already
- * generated the client at its first gate generated it again after `build`.
- * `generate-prisma-client.mjs` decides from its stamp whether the kept client
+ * generated the contract at its first gate generated it again after `build`.
+ * `generate-prisma-contract.mjs` decides from its stamp whether the kept contract
  * is still valid, so keeping it cannot serve a stale one: a changed schema or
  * Prisma version still regenerates, and a Docker build, which starts without
  * `dist/`, still generates from scratch.

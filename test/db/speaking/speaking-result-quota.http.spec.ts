@@ -141,20 +141,21 @@ beforeAll(async () => {
   const sandboxDatabase = sandboxHarness.app.get<PrismaClientHolder>(
     RUNTIME_PRISMA_CLIENT,
   ).prisma;
-  await sandboxDatabase.organization.upsert({
-    where: { id: SANDBOX_OWNER.organizationId },
-    update: {},
+  await sandboxDatabase.orm.public.Organization.upsert({
     create: {
       id: SANDBOX_OWNER.organizationId,
       name: 'Speaking Sandbox test',
       entitlements: ['sandbox_standing'],
     },
+    update: {},
+    conflictOn: ['id'],
   });
   sandboxAllowanceMonth = quotaPeriod(new Date()).start;
-  await sandboxDatabase.sandboxAllowanceDefault.upsert({
-    where: { monthStart: sandboxAllowanceMonth },
+  const sandboxAllowanceDate = sandboxAllowanceMonth.toISOString().slice(0, 10);
+  await sandboxDatabase.orm.public.SandboxAllowanceDefault.upsert({
+    create: { monthStart: sandboxAllowanceDate, allowance: 500 },
     update: { allowance: 500 },
-    create: { monthStart: sandboxAllowanceMonth, allowance: 500 },
+    conflictOn: ['monthStart'],
   });
   sandboxHarness.endUserId = SANDBOX_OWNER.endUserId;
   sandboxHarness.seedStoredResults(SANDBOX_OWNER);
@@ -170,9 +171,9 @@ afterAll(async () => {
   const sandboxDatabase = sandboxHarness.app.get<PrismaClientHolder>(
     RUNTIME_PRISMA_CLIENT,
   ).prisma;
-  await sandboxDatabase.sandboxAllowanceDefault.deleteMany({
-    where: { monthStart: sandboxAllowanceMonth },
-  });
+  await sandboxDatabase.orm.public.SandboxAllowanceDefault.where({
+    monthStart: sandboxAllowanceMonth.toISOString().slice(0, 10),
+  }).deleteAndCount();
   await harness.close();
   await sandboxHarness.close();
   await redis.del(

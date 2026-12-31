@@ -7,6 +7,7 @@ import {
   type AuthRepositoryClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import { and } from '@prisma/orm-postgres/orm-client';
 
 type ClosableClient = AuthRepositoryClient & {
   readonly close?: () => Promise<void>;
@@ -16,7 +17,7 @@ export class PostgresMfaKeyringRepository implements MfaKeyringRepositoryPort {
   constructor(private readonly client: ClosableClient) {}
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.client.close();
   }
 
   async listFactorsOutsideKey(input: {
@@ -39,6 +40,12 @@ export class PostgresMfaKeyringRepository implements MfaKeyringRepositoryPort {
        ORDER BY factor_id
        LIMIT $3`,
       [input.keyId, input.afterFactorId, input.limit],
+      {
+        factor_id: 'pg/text@1',
+        user_account_id: 'pg/text@1',
+        secret_key_id: 'pg/text@1',
+        secret_ciphertext: 'pg/text@1',
+      },
     ).then((rows) =>
       rows.map((row) => ({
         factorId: row.factor_id,
@@ -56,19 +63,18 @@ export class PostgresMfaKeyringRepository implements MfaKeyringRepositoryPort {
     readonly keyId: string;
     readonly ciphertext: string;
   }): Promise<boolean> {
-    const replaced = await this.client.userMfaFactor.updateMany({
-      where: {
-        factorId: input.factorId,
-        secretKeyId: input.sourceKeyId,
-        secretCiphertext: input.sourceCiphertext,
-        status: { in: ['pending', 'enabled'] },
-      },
-      data: {
-        secretKeyId: input.keyId,
-        secretCiphertext: input.ciphertext,
-      },
+    const replaced = await this.client.orm.public.UserMfaFactor.where((f) =>
+      and(
+        f.factorId.eq(input.factorId),
+        f.secretKeyId.eq(input.sourceKeyId),
+        f.secretCiphertext.eq(input.sourceCiphertext),
+        f.status.in(['pending', 'enabled']),
+      ),
+    ).updateAndCount({
+      secretKeyId: input.keyId,
+      secretCiphertext: input.ciphertext,
     });
-    return replaced.count === 1;
+    return replaced === 1;
   }
 
   async countFactorsOutsideKey(keyId: string): Promise<number> {
@@ -78,6 +84,7 @@ export class PostgresMfaKeyringRepository implements MfaKeyringRepositoryPort {
        FROM user_mfa_factors
        WHERE secret_key_id <> $1 AND status IN ('pending', 'enabled')`,
       [keyId],
+      { count: 'pg/int4@1' },
     );
     return row?.count ?? 0;
   }
@@ -94,6 +101,11 @@ export class PostgresMfaKeyringRepository implements MfaKeyringRepositoryPort {
        WHERE status IN ('pending', 'enabled')
        GROUP BY secret_key_id, status`,
       [],
+      {
+        secret_key_id: 'pg/text@1',
+        status: 'pg/text@1',
+        count: 'pg/int4@1',
+      },
     );
     const references = new Map<string, { pending: number; enabled: number }>();
     for (const row of rows) {

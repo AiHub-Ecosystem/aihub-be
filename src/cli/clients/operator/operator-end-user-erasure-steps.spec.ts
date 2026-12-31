@@ -1,3 +1,4 @@
+import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { endUserErasureStepExecutors } from '@/modules/privacy/public/end-user-erasure';
 import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import type { WritingChartUploadStoragePort } from '@/modules/writing/public/chart-uploads';
@@ -22,6 +23,27 @@ const CANDIDATE: WritingChartErasureCandidate = {
   publicationStartedAt: null,
 };
 
+function chartStorage(
+  deletes: Pick<
+    WritingChartUploadStoragePort,
+    'deleteStagingObject' | 'deletePublishedObject'
+  >,
+  close: () => Promise<void> = async () => {},
+): WritingChartUploadStoragePort & { close(): Promise<void> } {
+  return {
+    createUploadUrl: async () => ({
+      url: '',
+      fields: {},
+      expiresAt: new Date(0),
+    }),
+    inspectObject: async () => undefined,
+    publishObject: async () => {},
+    publicUrl: ({ publishedKey }) => publishedKey,
+    ...deletes,
+    close,
+  };
+}
+
 function steps(
   chartStorage: Parameters<typeof operatorErasureSteps>[0]['chartStorage'],
 ) {
@@ -33,14 +55,13 @@ function steps(
       count: async () => 1,
     },
   };
-  const runtime = {
+  const runtime = prismaFromLegacyUnsafe({
     ...raw,
     // The repository scopes its read to one Organization through a guarded
     // transaction; this stub runs the callback against the same fake client.
-    $transaction: async (
-      callback: (transaction: typeof raw) => Promise<unknown>,
-    ) => await callback(raw),
-  } as unknown as Parameters<typeof operatorErasureSteps>[0]['runtime'];
+    transaction: async <T>(callback: (transaction: object) => Promise<T>) =>
+      await callback(raw),
+  });
   return operatorErasureSteps({
     runtime,
     chartStorage,
@@ -58,14 +79,13 @@ function steps(
 describe('operatorErasureSteps', () => {
   it('reports a refused chart delete as pending, not as an empty completed batch', async () => {
     // The step uses only the two delete methods; the rest are never called.
-    const outcome = await steps(
-      () =>
-        ({
-          deleteStagingObject: async () => {
-            throw new Error('store refused the delete');
-          },
-          deletePublishedObject: async () => undefined,
-        }) as unknown as WritingChartUploadStoragePort,
+    const outcome = await steps(() =>
+      chartStorage({
+        deleteStagingObject: async () => {
+          throw new Error('store refused the delete');
+        },
+        deletePublishedObject: async () => undefined,
+      }),
     ).steps.writingChartUploads.eraseBatch(SUBJECT, 10);
 
     expect(outcome).toEqual({
@@ -76,14 +96,13 @@ describe('operatorErasureSteps', () => {
   });
 
   it('records a stable reason without the storage error in step evidence', async () => {
-    const composed = steps(
-      () =>
-        ({
-          deleteStagingObject: async () => {
-            throw new Error('storage connection details');
-          },
-          deletePublishedObject: async () => undefined,
-        }) as unknown as WritingChartUploadStoragePort,
+    const composed = steps(() =>
+      chartStorage({
+        deleteStagingObject: async () => {
+          throw new Error('storage connection details');
+        },
+        deletePublishedObject: async () => undefined,
+      }),
     );
     const executor = endUserErasureStepExecutors(composed.steps, {
       batchSize: 10,
@@ -115,17 +134,17 @@ describe('operatorErasureSteps', () => {
     let closed = 0;
     const composed = steps(() => {
       created += 1;
-      return {
-        deleteStagingObject: async () => {
-          throw new Error('store refused the delete');
+      return chartStorage(
+        {
+          deleteStagingObject: async () => {
+            throw new Error('store refused the delete');
+          },
+          deletePublishedObject: async () => undefined,
         },
-        deletePublishedObject: async () => undefined,
-        close: async () => {
+        async () => {
           closed += 1;
         },
-      } as unknown as WritingChartUploadStoragePort & {
-        close(): Promise<void>;
-      };
+      );
     });
 
     try {

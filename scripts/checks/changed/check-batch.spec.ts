@@ -297,7 +297,9 @@ describe('check batch', () => {
     const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
       scripts: Record<string, string>;
     };
-    expect(scripts['verify']!.match(/generate:prisma-client/g)).toHaveLength(1);
+    expect(scripts['verify']!.match(/generate:prisma-contract/g)).toHaveLength(
+      1,
+    );
     for (const gate of [
       'knip:verify',
       'lint:verify',

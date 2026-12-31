@@ -1,7 +1,11 @@
 import { internalError } from '@/common/errors/app-error';
 import { isAihubEnvironment } from '@/common/request-context/aihub-environment';
 import { canonicalJson } from '@/common/serialization/canonical-json';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 import type {
   InsertPracticeAttemptInput,
@@ -88,9 +92,15 @@ export class PostgresWritingPracticeAttemptRepository
     const queryClient =
       transaction === undefined
         ? this.client
-        : (transaction as Prisma.TransactionClient);
-    const rows =
-      await queryClient.$queryRawUnsafe<{ now: Date }[]>(DATABASE_CLOCK_SQL);
+        : (transaction as PrismaTransactionClient);
+    const rows = await queryRawRows<{ now: Date }>(
+      queryClient,
+      DATABASE_CLOCK_SQL,
+      [],
+      {
+        now: 'pg/timestamptz-date@1',
+      },
+    );
     const row = rows[0];
     if (row === undefined) {
       throw internalError('database clock returned no row');
@@ -103,13 +113,12 @@ export class PostgresWritingPracticeAttemptRepository
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
   ): Promise<boolean> {
-    const client = transaction as Prisma.TransactionClient;
-    const rows = await client.$queryRawUnsafe<{ exercise_id: string }[]>(
+    const client = transaction as PrismaTransactionClient;
+    const rows = await queryRawRows<{ exercise_id: string }>(
+      client,
       LOCK_EXERCISE_FOR_SESSION_ATTEMPT_SQL,
-      exerciseId,
-      owner.environment,
-      owner.organizationId,
-      owner.endUserId,
+      [exerciseId, owner.environment, owner.organizationId, owner.endUserId],
+      { exercise_id: 'pg/text@1' },
     );
     return rows.length > 0;
   }
@@ -120,10 +129,15 @@ export class PostgresWritingPracticeAttemptRepository
     since: Date,
     limit: number,
   ): Promise<Date | null> {
-    const client = transaction as Prisma.TransactionClient;
-    const rows = await client.$queryRawUnsafe<
-      { oldest_in_window: Date | null }[]
-    >(OLDEST_SESSION_ATTEMPT_AT_LIMIT_SQL, exerciseId, since, limit);
+    const client = transaction as PrismaTransactionClient;
+    const rows = await queryRawRows<{ oldest_in_window: Date | null }>(
+      client,
+      OLDEST_SESSION_ATTEMPT_AT_LIMIT_SQL,
+      [exerciseId, since, limit],
+      {
+        oldest_in_window: { codecId: 'pg/timestamptz-date@1', nullable: true },
+      },
+    );
     return rows[0]?.oldest_in_window ?? null;
   }
 
@@ -131,36 +145,40 @@ export class PostgresWritingPracticeAttemptRepository
     transaction: unknown,
     attempt: InsertPracticeAttemptInput,
   ): Promise<void> {
-    const client = transaction as Prisma.TransactionClient;
-    const inserted = await client.$queryRawUnsafe<{ attempt_id: string }[]>(
+    const client = transaction as PrismaTransactionClient;
+    const inserted = await queryRawRows<{ attempt_id: string }>(
+      client,
       INSERT_ATTEMPT_SQL,
-      attempt.attemptId,
-      attempt.exerciseId,
-      attempt.environment,
-      attempt.organizationId,
-      attempt.endUserId,
-      attempt.answersFormat,
-      JSON.stringify(attempt.answers),
-      scoreJson(attempt.reportedScore),
-      scoreJson(attempt.verifiedScore),
-      attempt.aggregateTenths ?? null,
-      attempt.gradeVerification === null ||
+      [
+        attempt.attemptId,
+        attempt.exerciseId,
+        attempt.environment,
+        attempt.organizationId,
+        attempt.endUserId,
+        attempt.answersFormat,
+        JSON.stringify(attempt.answers),
+        scoreJson(attempt.reportedScore),
+        scoreJson(attempt.verifiedScore),
+        attempt.aggregateTenths ?? null,
+        attempt.gradeVerification === null ||
         attempt.gradeVerification === undefined
-        ? null
-        : JSON.stringify({
-            selected_grade_ids: attempt.gradeVerification.selectedGradeIds,
-            reasons: attempt.gradeVerification.reasons,
-          }),
-      attempt.durationMs,
-      attempt.completedAt,
-      attempt.serverReceiptTime,
-      attempt.status,
-      attempt.fromEmbedSession,
+          ? null
+          : JSON.stringify({
+              selected_grade_ids: attempt.gradeVerification.selectedGradeIds,
+              reasons: attempt.gradeVerification.reasons,
+            }),
+        attempt.durationMs,
+        attempt.completedAt,
+        attempt.serverReceiptTime,
+        attempt.status,
+        attempt.fromEmbedSession,
+      ],
+      { attempt_id: 'pg/text@1' },
     );
     if (inserted.length > 0) return;
-    const existing = await client.writingPracticeAttempt.findUnique({
-      where: { attemptId: attempt.attemptId },
-    });
+    const existing = await client.orm.public.WritingPracticeAttempt.where({
+      attemptId: attempt.attemptId,
+    }).first();
     if (
       existing === null ||
       existing.exerciseId !== attempt.exerciseId ||
@@ -200,27 +218,34 @@ export class PostgresWritingPracticeAttemptRepository
     after: PracticeAttemptPosition | undefined,
     limit: number,
   ): Promise<readonly StoredPracticeAttempt[]> {
-    const rows = await this.client.writingPracticeAttempt.findMany({
-      where: {
-        environment: owner.environment,
-        organizationId: owner.organizationId,
-        endUserId: owner.endUserId,
-        exerciseId,
-        ...(after === undefined
-          ? {}
-          : {
-              OR: [
-                { serverReceiptTime: { lt: new Date(after.receiptTime) } },
-                {
-                  serverReceiptTime: new Date(after.receiptTime),
-                  attemptId: { lt: after.attemptId },
-                },
-              ],
-            }),
-      },
-      orderBy: [{ serverReceiptTime: 'desc' }, { attemptId: 'desc' }],
-      take: limit,
-    });
+    const rows = await this.client.orm.public.WritingPracticeAttempt.where(
+      (attempt, { fns }) =>
+        fns.and(
+          attempt.environment.eq(owner.environment),
+          attempt.organizationId.eq(owner.organizationId),
+          attempt.endUserId.eq(owner.endUserId),
+          attempt.exerciseId.eq(exerciseId),
+        ),
+    )
+      .with((query) =>
+        after === undefined
+          ? undefined
+          : query.where((attempt, { fns }) =>
+              fns.or(
+                attempt.serverReceiptTime.lt(new Date(after.receiptTime)),
+                fns.and(
+                  attempt.serverReceiptTime.eq(new Date(after.receiptTime)),
+                  attempt.attemptId.lt(after.attemptId),
+                ),
+              ),
+            ),
+      )
+      .orderBy([
+        (attempt) => attempt.serverReceiptTime.desc(),
+        (attempt) => attempt.attemptId.desc(),
+      ])
+      .limit(limit)
+      .all();
     return rows.map((row) => {
       if (!isAihubEnvironment(row.environment)) {
         throw internalError('stored practice attempt environment is invalid');
@@ -252,31 +277,32 @@ export class PostgresWritingPracticeAttemptRepository
     },
     limit: number,
   ): Promise<number> {
-    const rows = await this.client.writingPracticeAttempt.findMany({
-      where: {
-        organizationId: subject.organizationId,
-        endUserId: subject.endUserId,
-      },
-      select: { attemptId: true },
-      take: limit,
-    });
+    const rows = await this.client.orm.public.WritingPracticeAttempt.where(
+      (f, { fns }) =>
+        fns.and(
+          f.organizationId.eq(subject.organizationId),
+          f.endUserId.eq(subject.endUserId),
+        ),
+    )
+      .select('attemptId')
+      .limit(limit)
+      .all();
     if (rows.length === 0) return 0;
-    const result = await this.client.writingPracticeAttempt.deleteMany({
-      where: { attemptId: { in: rows.map((row) => row.attemptId) } },
-    });
-    return result.count;
+    return this.client.orm.public.WritingPracticeAttempt.where((f) =>
+      f.attemptId.in(rows.map((row) => row.attemptId)),
+    ).deleteAndCount();
   }
 
   async countByEndUser(subject: {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number> {
-    return await this.client.writingPracticeAttempt.count({
-      where: {
-        organizationId: subject.organizationId,
-        endUserId: subject.endUserId,
-      },
-    });
+    return await this.client.orm.public.WritingPracticeAttempt.where({
+      organizationId: subject.organizationId,
+      endUserId: subject.endUserId,
+    })
+      .aggregate((aggregate) => ({ count: aggregate.count() }))
+      .then(({ count }) => count);
   }
 }
 

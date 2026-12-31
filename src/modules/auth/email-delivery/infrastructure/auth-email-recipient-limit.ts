@@ -62,6 +62,7 @@ export async function reserveAuthenticationEmailRecipient(
       [
         `auth-email-recipient:${fingerprint.keyVersion}:${fingerprint.addressHmac}`,
       ],
+      { locked: 'pg/int4@1' },
     );
   }
 
@@ -75,6 +76,13 @@ export async function reserveAuthenticationEmailRecipient(
          WHERE key_version = $1 AND address_hmac = $2 AND expires_at > $3
          FOR UPDATE`,
       [fingerprint.keyVersion, fingerprint.addressHmac, input.now],
+      {
+        key_version: 'pg/text@1',
+        address_hmac: 'pg/text@1',
+        window_started_at: 'pg/timestamptz-date@1',
+        expires_at: 'pg/timestamptz-date@1',
+        request_count: 'pg/int4@1',
+      },
     );
     active.push(...rows);
   }

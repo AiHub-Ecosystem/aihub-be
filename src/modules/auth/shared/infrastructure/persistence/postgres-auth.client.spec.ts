@@ -1,19 +1,35 @@
 import { Buffer } from 'node:buffer';
+import { BigNumber } from '@prisma/orm-postgres/runtime';
 
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+} from '@/modules/persistence/persistence.module';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
-import { Prisma } from '@prisma-client/client';
 
 import {
   deferred,
   fakePrismaClient,
 } from '../../../../../../test/support/runtime/prisma-client-fake';
 
-import { authQueryRows, authTransaction } from './auth-prisma';
+import {
+  type AuthTransactionClient,
+  authQueryRows,
+  authTransaction,
+} from './auth-prisma';
 
 function authClient(
-  query: (...args: unknown[]) => Promise<readonly Record<string, unknown>[]>,
+  query: (
+    ...args: PostgresRawParameter[]
+  ) => Promise<readonly PostgresRawRow[]>,
 ) {
   return fakePrismaClient(query, async () => 1);
+}
+
+function leavePendingQuery(transaction: AuthTransactionClient): void {
+  void authQueryRows(transaction, 'SELECT pending', [], {
+    pending: 'pg/text@1',
+  });
 }
 
 describe('Auth transaction lifetime on Prisma', () => {
@@ -24,14 +40,16 @@ describe('Auth transaction lifetime on Prisma', () => {
 
     const expiredHandle = await authTransaction(client, async (handle) => {
       await expect(
-        authQueryRows<{ value: number }>(handle, 'SELECT value', []),
+        authQueryRows<{ value: number }>(handle, 'SELECT value', [], {
+          value: 'pg/int4@1',
+        }),
       ).resolves.toEqual([{ value: 42 }]);
       return handle;
     });
 
     const callsAtCallbackEnd = queryRaw.mock.calls.length;
     await expect(
-      authQueryRows(expiredHandle, 'SELECT late', []),
+      authQueryRows(expiredHandle, 'SELECT late', [], { late: 'pg/text@1' }),
     ).rejects.toThrow('Auth transaction is no longer active');
 
     expect(queryRaw).toHaveBeenCalledTimes(callsAtCallbackEnd);
@@ -43,14 +61,14 @@ describe('Auth transaction lifetime on Prisma', () => {
 
   it('drains in-flight calls before Prisma can commit', async () => {
     const queryStarted = deferred<void>();
-    const queryResult = deferred<readonly Record<string, unknown>[]>();
+    const queryResult = deferred<readonly PostgresRawRow[]>();
     const { client, outcome } = authClient(async () => {
       queryStarted.resolve();
       return queryResult.promise;
     });
 
     const running = authTransaction(client, async (transaction) => {
-      void authQueryRows(transaction, 'SELECT pending', []);
+      leavePendingQuery(transaction);
     });
     await queryStarted.promise;
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -65,14 +83,14 @@ describe('Auth transaction lifetime on Prisma', () => {
   it('keeps the callback error primary while pending calls drain before rollback', async () => {
     const callbackError = new Error('callback failed');
     const queryStarted = deferred<void>();
-    const queryResult = deferred<readonly Record<string, unknown>[]>();
+    const queryResult = deferred<readonly PostgresRawRow[]>();
     const { client, outcome } = authClient(async () => {
       queryStarted.resolve();
       return queryResult.promise;
     });
 
     const running = authTransaction(client, async (transaction) => {
-      void authQueryRows(transaction, 'SELECT pending', []);
+      leavePendingQuery(transaction);
       throw callbackError;
     });
     await queryStarted.promise;
@@ -93,7 +111,9 @@ describe('Auth transaction lifetime on Prisma', () => {
 
     await expect(
       authTransaction(client, async (transaction) => {
-        void authQueryRows(transaction, 'SELECT forgotten', []);
+        void authQueryRows(transaction, 'SELECT forgotten', [], {
+          forgotten: 'pg/text@1',
+        });
       }),
     ).rejects.toBe(queryError);
     expect(outcome()).toBe('rolled back');
@@ -129,7 +149,9 @@ describe('Auth transaction lifetime on Prisma', () => {
     });
 
     await expect(
-      authQueryRows(client, 'SELECT duplicate', []),
+      authQueryRows(client, 'SELECT duplicate', [], {
+        duplicate: 'pg/text@1',
+      }),
     ).rejects.toMatchObject({
       code: '23505',
       message: 'duplicate key',
@@ -143,13 +165,18 @@ describe('Auth transaction lifetime on Prisma', () => {
     const { client } = authClient(async () => [
       {
         largeNumber: 9_007_199_254_740_993n,
-        preciseNumber: new Prisma.Decimal('12.3400'),
+        preciseNumber: new BigNumber('12.3400'),
         binary: bytes,
         createdAt,
       },
     ]);
 
-    const rows = await authQueryRows(client, 'SELECT mapped values', []);
+    const rows = await authQueryRows(client, 'SELECT mapped values', [], {
+      largeNumber: 'pg/int8@1',
+      preciseNumber: 'pg/numeric@1',
+      binary: 'pg/bytea@1',
+      createdAt: 'pg/timestamptz-date@1',
+    });
 
     expect(rows).toEqual([
       {

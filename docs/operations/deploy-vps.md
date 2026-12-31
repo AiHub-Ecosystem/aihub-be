@@ -170,7 +170,7 @@ Before production rollout:
 4. Sum each PgBouncer alias `max_db_connections`, direct-client pool maxima across their own process overlaps, configured PostgreSQL reserved slots, and approved headroom against the fresh `max_connections` measurement. Separately verify the sum of app client caps against `max_client_conn` and set bounded `max_db_client_connections` queues.
 5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; after the ADR-0246 cutover PostgreSQL is the `aihub-postgres` service in the same Compose project, on the `backend` network. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation is ADR-0246's owner/runtime roles.
 6. Keep the single PgBouncer endpoint's single-point-of-failure behavior, health check, restart/rollback procedure, and HA trigger documented. Fail closed with retryable `DATABASE_UNAVAILABLE`; do not fall back to direct PostgreSQL.
-7. Verify a CI integration probe with real PostgreSQL and PgBouncer, including app checkout and PgBouncer backend saturation, one-second end-to-end retry, prepared statements for Prisma 7.10.1 (`max_prepared_statements > 0`), no late query execution, and no orphan server session. Then prove approved caps, supported overlap, bounded queues, and recovery in staging before production rollout.
+7. Verify a CI integration probe with real PostgreSQL and PgBouncer, including app checkout and PgBouncer backend saturation, one-second end-to-end retry, prepared statement handling across the Prisma 8 candidate and N-1 client (`max_prepared_statements > 0`), no late query execution, and no orphan server session. Then prove approved caps, supported overlap, bounded queues, and recovery in staging before production rollout.
 8. Export PgBouncer client, backend, and waiting-queue metrics and alert on them. #412 settles the thresholds after staging evidence. Keep #474's PostgreSQL connection metric/alert, verify both monitoring layers, and update `docs/reliability-maturity.md` only from measured deployed topology.
 
 Per ADR-0246 AIHUB now has a dedicated PostgreSQL instance (`aihub-postgres`):
@@ -674,12 +674,11 @@ nginx's `/embed/` `limit_conn 400` (ADR-0283 decision 19).
 ### Sweeping Speaking Audio upload orphans
 
 `speaking:audio-upload-sweep` removes rejected uploads and incomplete intents
-whose one-hour expiry passed at least 24 hours ago. It deletes the exact
-final object key in each intent and its derived staging key, then removes the
-intent. The 2,000-object-key ceiling counts both keys for every eligible
-intent, so more than 1,000 intents makes the sweep delete nothing. A missing
-object is an idempotent success; failed deletion keeps the intent for the next
-retry.
+whose one-hour expiry passed at least 24 hours ago. It also deletes an accepted
+audio asset after its 30-day retention deadline. Cleanup deletes the exact
+published key, any still-pending staging key, and then the durable record. A
+live publication lease keeps an asset out of the sweep. A missing object is an
+idempotent success; failed deletion keeps the record for the next retry.
 
 The managed `speaking-upload-sweep` job runs it daily at 04:20 UTC for each
 enabled deployment, with a 30-minute limit per deployment, and logs one summary
@@ -756,8 +755,8 @@ that share means the bucket or the record set is not the one this deployment
 expects. A dry run reports the same field together with `"runtime_scope"` and
 aggregate counts, and exits zero, so an operator can review a legitimate
 backlog. The Speaking Audio upload sweep also caps planned object-key deletion
-attempts at 2,000; each eligible intent contributes its final and staging key,
-and an over-limit run exits non-zero.
+attempts at 2,000, budgeting two keys for each intent or accepted asset and one
+for each reservation. An over-limit run exits non-zero.
 
 ### Bounding Avatar uploads at the S3 ingress
 
@@ -1873,12 +1872,16 @@ version until the restart is verified:
 ### Postgres backups
 
 `scripts/ops/backups/backup-postgres.sh` runs from the CD-managed crontab at minute 47
-of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
-`pg_dump -Fc` inside the database container selected by
-`AIHUB_POSTGRES_CONTAINER` in `~/.aihub-backup.env` (default `aihub-db`
-until the cutover sets it to `aihub-production-aihub-postgres-1`; the
-CD-managed crontab cannot carry it, because CD rewrites that file),
-encrypts the dump on the host with `age` to one or more configured public
+of every hour (#281, spec 10 §N.4). It runs `pg_dump -Fc` for each database
+in turn. Set the containers in `~/.aihub-backup.env` because CD rewrites the
+crontab:
+
+- `aihub` and `aihub_sandbox`: `AIHUB_POSTGRES_CONTAINER` (default `aihub-db`
+  until the cutover sets it to `aihub-production-aihub-postgres-1`).
+- `ielts_speaking_db`: `AIHUB_SPEAKING_POSTGRES_CONTAINER` (default `aihub-db`,
+  the shared cluster that Speaking still uses).
+
+The job encrypts each dump on the host with `age` to one or more configured public
 keys, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
 exits non-zero when any database fails. It takes its own lock, not the
@@ -1890,12 +1893,15 @@ hours and 20 minutes without a success alert as missed
 Since #2451 ([ADR-0276](../adr/0276-a-postgres-backup-carries-a-manifest-from-its-own-snapshot.md))
 each dump is published with an encrypted Backup manifest taken from the same
 PostgreSQL snapshot: one read-only repeatable-read session exports the
-snapshot, counts every application table and reads the newest applied
-`schema_migrations` row, and `pg_dump --snapshot` imports that same snapshot.
+snapshot, counts every application table and reads the migration state, and
+`pg_dump --snapshot` imports that same snapshot. AIHUB's `schema_migrations`
+state includes the applied time. Speaking's `alembic_version` state includes
+the revision and the time the backup observed it, since Alembic stores no
+applied time.
 The manifest (version 1 JSON) records the dump object name, Restore point,
 source database and host, encrypted dump size and SHA-256, recipient
 fingerprints, schema-qualified table row counts, and the newest migration
-filename with its applied time. It is encrypted with the same `AGE_RECIPIENT`
+state. It is encrypted with the same `AGE_RECIPIENT`
 as the dump. Each retention prefix receives the dump first and the manifest
 last, so a `.manifest.age` without its `.dump.age` is incomplete; restore
 selectors glob `*.dump.age` only, never the sidecar.
@@ -1926,8 +1932,8 @@ retained hourly pair (never from a later dump), or accept it explicitly:
 Repair records the actual operation time while keeping the pair's covered
 Restore point, so a late repair never makes an old snapshot look fresh.
 Acknowledgement clears only that gap and never creates success evidence. The
-alerts are `AIHUBPostgresBackupCadenceMissed` (freshness from the older covered
-Restore point across both databases, or from activation for a task that never
+alerts are `AIHUBPostgresBackupCadenceMissed` (freshness from the oldest covered
+Restore point across all three databases, or from activation for a database that never
 succeeded) and `AIHUBPostgresBackupMissingPeriod`. After a deployment installs
 or restores the schedule, one catch-up backup runs only when hourly evidence is
 stale; it rechecks freshness under the backup lock and refuses while the
@@ -1951,7 +1957,8 @@ or changes the release result. Check `~/aihub-ops-job.log` for `catch-up`,
 `scheduled_at` (UTC) and the exit status (`75` means lock contention persisted).
 The usual job logs and metrics record each run that reached the CLI.
 
-`ship-security-journal.sh` runs every minute from the managed crontab. It
+`ship-security-journal.sh` runs every minute from the managed crontab for
+`aihub` and `aihub_sandbox` only. It
 uploads bounded batches to `journal/<database>/<UTC stamp>-<random>.jsonl.age`
 and marks only uploaded rows shipped after the upload succeeds. Shipped rows
 older than 30 days are pruned from Postgres. The job uses the backup job's
@@ -1982,6 +1989,16 @@ ends. The expected rules, including the 7-day multipart abort rule, are in
 credential, not against an account administrator, who can remove a rule. The
 **backup RPO is about one hour**; Security journal shipping runs every minute.
 
+**Speaking erasure and recovery.** A monthly dump taken before an erasure can
+still contain the learner's rows for 365 days plus the lifecycle deletion
+delay. There is no guaranteed deletion deadline. Keep any restored Speaking
+database isolated until the Speaking team has reapplied and verified erasures
+since the Restore point. The AIHUB Security journal does not replay Speaking
+deletions. Before reopening traffic, verify that the team can recover the
+original `PRIVACY_ERASURE_HMAC_KEY` separately from the dump. Record the first
+published pair, off-host Restore point and key recovery evidence in
+[AiSpeaking #9](https://github.com/AiHub-Ecosystem/AiSpeaking/issues/9).
+
 A backup whose object name already exists in a locked prefix fails visibly; it
 never replaces the object.
 
@@ -1989,7 +2006,7 @@ never replaces the object.
 Production host through the pinned `rclone`, created a small object under
 `hourly/lock-probe/`. Overwriting it and deleting it were both refused with
 `409 ObjectLockedByBucketPolicy`, and its content was unchanged. The hourly and
-daily backups of both databases kept succeeding after the rules were enabled.
+daily backups of `aihub` and `aihub_sandbox` kept succeeding after the rules were enabled.
 To repeat the check, use a new object under `hourly/lock-probe/`, never a real
 backup; the lifecycle rule removes it.
 
@@ -2028,7 +2045,7 @@ failure that cost the shared Vault on 2026-10-18.
 #### Restore rehearsal and restore
 
 The rehearsal runs **off-host** with
-`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>`
+`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox|ielts_speaking_db> <hourly|daily|monthly|random-daily>`
 (the old SSH rehearsal command on the Production host is removed;
 [ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
 The `age` identity arrives on stdin, travels through a pipe, and is never
@@ -2056,13 +2073,14 @@ It checks:
   digest-pinned image from `docker-compose.production.yml` (no environment
   override). It then runs `scripts/ops/backups/backup-snapshot.sql` and
   requires exact equality with the manifest on the schema-qualified table
-  inventory, every table's row count, and the newest applied
-  `schema_migrations` entry (`applied_at DESC, filename DESC`). The live
-  database is never queried or compared.
+  inventory, every table's row count, and the newest migration state: the
+  `schema_migrations` filename and applied time for AIHUB, or the Alembic
+  revision for Speaking. Each snapshot records its own `observed_at`, so those
+  timestamps can differ. The rehearsal never queries the live database.
 - **Bounds and cleanup:** every R2 operation, decryption, restore, and count
   query is bounded by timeout, and `EXIT`/`INT`/`TERM` traps remove the
-  disposable container and scratch directory even when signalled during a child
-  command.
+  disposable container, its anonymous Postgres data volume, and the scratch
+  directory even when signalled during a child command.
 
 The log line appends `tier`, `result=ok|mismatch` (or `failed reason=...`),
 `object`, `restore_point`, `loss_window_seconds`, table/mismatch counts
@@ -2076,8 +2094,9 @@ elapsed `seconds`. Exit `0` occurs only for `result=ok`.
 because a schedule cannot wait for ADR-0267 approval):
 
 - **Weekly rehearsal:** Mondays at `03:37` UTC (`37 3 * * 1`), running
-  `restore-postgres-rehearsal.sh` for `aihub` and then `aihub_sandbox` (the
-  second runs even when the first fails). `scripts/ops/backups/rehearsal-tier.mjs`
+  `restore-postgres-rehearsal.sh` for `aihub`, `aihub_sandbox`, and
+  `ielts_speaking_db` in sequence. All three run even if one fails; any failure
+  fails the job. `scripts/ops/backups/rehearsal-tier.mjs`
   rotates whole UTC weeks since Monday `2026-12-28` modulo `4` — `hourly`,
   `daily`, `monthly`, `random-daily` — so the sequence never jumps at a year
   boundary. A single `report` job runs on a separate runner with `if: always()`
@@ -3012,21 +3031,27 @@ CD never recreates a Vault Agent. A rollout that changes the rendered document
 schema must follow the coordinated release sequence below before changing
 mounted files.
 
-Build or pull the release, start dependencies and Vault Agent, run migrations once,
-then start the app:
+Build or pull the release and its separate signer image, start dependencies and
+Vault Agent, then migrate and sign each enabled tier before starting the app:
 
 ```sh
 docker compose --env-file .env.production -f docker-compose.production.yml build app
 docker compose --env-file .env.production -f docker-compose.production.yml up -d vault-agent
 docker compose --env-file .env.production -f docker-compose.production.yml --profile migration run --rm migrate
+AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST docker compose --env-file .env.production -f docker-compose.production.yml --profile migration run --rm sign-contract
 docker compose --env-file .env.production -f docker-compose.production.yml --profile migration --profile sandbox run --rm migrate-sandbox
+AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST docker compose --env-file .env.production -f docker-compose.production.yml --profile migration --profile sandbox run --rm sign-contract-sandbox
 docker compose --env-file .env.production -f docker-compose.production.yml up -d app
 docker compose --env-file .env.production -f docker-compose.production.yml --profile sandbox up -d app-sandbox
 # Replace api.example.com with AIHUB_PRODUCTION_HOST from .env.production.
 curl --fail https://api.example.com/health
 ```
 
-Run the two Sandbox-profile commands only when `AIHUB_SANDBOX_ENABLED=true`.
+Set `AIHUB_SIGNER_IMAGE` to the CI-published signer digest on both signing
+commands. CI/CD passes it automatically. Run the two Sandbox-profile commands
+only when `AIHUB_SANDBOX_ENABLED=true`. Signing also grants the tier's runtime
+roles read access to `prisma.signatures`; a signing or grant failure blocks
+cutover.
 
 ### Adding the standalone MFA keyring
 
@@ -4424,9 +4449,10 @@ caller-IP proof still needs resolution. The CD workflow uses `public-host`,
 checks; do not clear an unresolved gate by editing its state file. The rehearsal
 command deliberately injects a failed post-cutover smoke and succeeds only
 when Sandbox is restored and verified; it does not cut over Production. Use the
-image digest CI published for `AIHUB_IMAGE` when running it manually. The CD Actions
-summary reports the active SHA for each enabled tier after both successful and
-failed deploy attempts.
+image digest CI published for `AIHUB_IMAGE` when running it manually. A manual
+Production deploy also requires the separately published `AIHUB_SIGNER_IMAGE`
+digest. The CD Actions summary reports the active SHA for each enabled tier
+after both successful and failed deploy attempts.
 
 After syncing the reviewed helper to the VPS and logging Docker into GHCR, run
 the Sandbox rehearsal from the deployment directory:
@@ -4434,6 +4460,7 @@ the Sandbox rehearsal from the deployment directory:
 ```bash
 cd "$APP_DIR"
 APP_DIR="$PWD" AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_64_CHAR_CI_DIGEST \
+  AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST \
   ./scripts/ops/blue-green/blue-green-host.sh rehearse sandbox
 APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status
 ```
@@ -4441,6 +4468,143 @@ APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status
 Only use `rollback <tier>` after that tier has a successful blue-green deploy
 record in `releases.tsv`; the direct-Compose history above is not input to this
 helper.
+
+### Vault preflight before rollback (#2299)
+
+Manual rollback, post-cutover automatic recovery, and rollback rehearsal use
+the same Vault preflight before changing rollback inputs, starting a retained
+slot, or changing nginx routing. Production requires `vault-agent`; Sandbox
+also requires `vault-agent-sandbox`. Recovery to disabled Sandbox after its
+first cutover uses the same checks. Pre-routing candidate cleanup is not a
+rollback and still stops a rejected candidate.
+
+Each required Agent must be running, have nonempty `runtime-secrets.json`,
+`auth-mfa-secrets.json`, `connection-secrets.json`, and `email-wal-secrets.json`
+snapshots, answer its local metrics endpoint, and have a successful
+authentication or token-renewal message in the last hour of readable Agent
+logs. These are the existing Agent checks, not a new direct Vault health probe
+or a replacement for the application's typed secret validation at startup.
+
+A failed check stops rollback even when the old slot is already running and
+its snapshot files remain readable: there is no stale-secret bypass. Existing
+application processes continue using their validated startup snapshots through
+a temporary Vault outage ([ADR-0013](../adr/0013-vault-runtime-secret-management.md));
+refusing rollback does not stop either slot. Restore Agent availability and
+authentication evidence before retrying. This policy deliberately favors
+preserving the current route and both slot states over attempting an
+unverified recovery during a Vault outage.
+
+Preflight refusal preserves the image selection, deployment inputs, release
+history, pending recovery state, and caller-IP gate. A final health-window
+failure cannot clear that gate when its rollback failed. Inspect the failed
+attempt in `rollback-attempts.tsv` and the bounded failure category in stderr;
+the helper does not print Agent logs, secret file contents, or raw command
+errors. Do not delete recovery state or treat a refusal as a confirmed rollback.
+
+### Rollback timing and rehearsal evidence (#1857)
+
+The helper appends operator-only events to
+`.aihub-deploy-state/rollback-attempts.tsv` (mode `0600`, inside the existing
+`0700` state directory). It leaves the eight-column `releases.tsv` format
+unchanged. No rollback means no rollback event; an ordinary successful deploy
+does not prove that recovery was rehearsed.
+
+Each attempt has a `started` row and, when the process can finish recording, a
+`success` or `failed` row with the same attempt ID. The ten tab-separated columns
+have no header:
+
+| Column | Value                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| 1      | Attempt ID (UTC start, process ID, process-local sequence)                                      |
+| 2      | Started at, UTC                                                                                 |
+| 3      | Finished at, UTC; `-` on the starting row                                                       |
+| 4      | Elapsed whole seconds; `-` on the starting row                                                  |
+| 5      | Mode: `automatic`, `manual`, or `rehearsal`                                                     |
+| 6      | Tier: `production` or `sandbox`                                                                 |
+| 7      | Source revision: 40-character SHA, `disabled`, or `unknown`                                     |
+| 8      | Target revision: 40-character SHA, `disabled`, or `unknown`                                     |
+| 9      | Result: `started`, `success`, or `failed`                                                       |
+| 10     | Exit status: `-` on start, `0` on confirmed recovery, otherwise the failure status (at least 1) |
+
+Timing uses the Bash elapsed-seconds counter. An automatic attempt starts when
+the helper enters recovery, not at the beginning of candidate deployment. A
+manual attempt starts inside `rollback`, after the deploy lock and managed
+host-job suspension/drain; it includes image preparation, routing, verification,
+and the old-slot drain. `manual` identifies an explicit `rollback <tier>` command,
+including one invoked by CD after its external caller-IP check fails;
+`automatic` identifies recovery entered inside the deploy helper. Confirmation uses the existing health, readiness,
+dependency, identity, and resource checks applicable to that rollback path.
+Guarded rate-format rollback includes its maintenance wait. A rollback to a
+disabled Sandbox instead verifies withdrawal, remaining Production health, and
+Sandbox shutdown. Automatic recovery after a failed first Sandbox cutover also
+records the candidate-to-`disabled` attempt and checks remaining Production
+health after withdrawing the route and stopping its candidate, before clearing
+pending state. A rejected
+candidate that never acquired a public route is cleanup, not a rollback attempt.
+The earlier legacy 9-second rehearsal is a historical,
+different measurement, not a baseline for this timer.
+
+Revisions can be `unknown` on the start row because preparation has not yet read
+the release history or container metadata. The completion row records resolved
+revisions when available. Only bounded revision metadata is written: never
+credentials, request bodies, downstream responses, or environment values.
+
+An unresolved attempt is finalized as failed on process exit, including `INT`
+(130) and `TERM` (143). If a caller caught the error and exits zero, the unresolved
+attempt still records failure status 1. A new attempt first finalizes a previous
+unconfirmed one as failed. `SIGKILL` or host loss can leave only a starting row;
+that is incomplete evidence, never successful recovery. Evidence-write failures
+emit a warning without blocking recovery or changing its exit status. A missing
+completion row or a recording warning requires operator investigation; do not
+claim a measured recovery from it.
+
+After an authorized attempt, inspect the protected file from `APP_DIR`:
+
+```bash
+tail -n 10 .aihub-deploy-state/rollback-attempts.tsv
+awk -F '\t' '$9 == "success" || $9 == "failed" { print $2, $5, $6, $7, "->", $8, $9, $4 "s", "exit=" $10 }' \
+  .aihub-deploy-state/rollback-attempts.tsv
+```
+
+Attach the matching start/completion rows, release SHAs, public/dependency probe
+results, and CI/CD run links to the issue or incident. A successful automatic
+rollback can coexist with a failed deployment: the recovery result is separate
+from the deploy result. The helper does not add a duration threshold or change
+the rollback triggers.
+
+CI's `shell-specs` job runs
+`test/ops/blue-green/blue-green-rollback-rehearsal.spec.sh`. It drives the real
+cutover/recovery functions with stubbed host boundaries and checks confirmed
+rehearsal, automatic recovery, failed restored health/dependencies, interruption,
+elapsed-time recording, evidence-write failure, and recovery to disabled Sandbox
+(manual and automatic bootstrap failure). Existing image, readiness,
+configuration-retention, practice-block, and rate-format suites cover their
+respective rollback boundaries. These are regression checks, not a live Docker
+or staging rehearsal. CI never invokes `rehearse sandbox` on a customer-facing
+host.
+
+For a live rehearsal, obtain separate maintenance authorization, pause CD and
+verify no deployment is active as described above, then use the existing
+`rehearse sandbox` command during an approved quiet window. Sandbox is
+customer-facing and the command really changes its upstream. Verify Production
+stayed on the same revision, Sandbox returned to its previous revision, all
+required probes passed, and the matching completion event is `success` before
+resuming CD. An unconfirmed rollback retains both slots and pending state for
+operator repair; do not delete state to make the rehearsal appear successful.
+The rehearsal refuses a rate-counter format transition before creating pending
+state: that path needs the reviewed maintenance procedure, not an ordinary
+blue-green rehearsal that could otherwise skip the injected rollback.
+
+Issue #1857 acceptance mapping:
+
+- The existing Sandbox rehearsal command, rollback validation, and playbook are
+  reused; CI now exercises the failure/recovery path and timed evidence.
+- Automatic, manual, and rehearsal attempts produce structured timing/results;
+  new host evidence is still required after shipping this helper.
+- A separate staging environment and a pre-Production rehearsal gate remain
+  dependent on #483. Production still deploys before Sandbox; customer-facing
+  Sandbox is not isolated staging. Do not mark that original staging criterion
+  complete or close #1857 based only on these local checks.
 
 ### Rate-counter format maintenance (#2243, #2419)
 
@@ -4468,6 +4632,7 @@ deployment directory, use the immutable digest CI verified:
 ```bash
 APP_DIR="$PWD" AIHUB_RATE_FORMAT_MAINTENANCE=true \
   AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_64_CHAR_CI_DIGEST \
+  AIHUB_SIGNER_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_SIGNER_DIGEST \
   ./scripts/ops/blue-green/blue-green-host.sh deploy production
 
 # A cross-format rollback uses the same maintenance boundary.

@@ -47,23 +47,22 @@ describe('refund crash worker', () => {
     store.releaseUnspentAttempt = async (input) => {
       releaseAttempted = true;
       if (boundary === 'intent_committed') {
-        await client.emailDeliveryRequest.updateMany({
-          where: {
-            id: input.id,
-            status: 'queued',
-            leaseOwner: input.owner,
-            attempts: input.previousAttempts + 1,
+        await client.orm.public.EmailDeliveryRequest.where((f, { fns }) =>
+          fns.and(
+            f.id.eq(input.id),
+            f.status.eq('queued'),
+            f.leaseOwner.eq(input.owner),
+            f.attempts.eq(input.previousAttempts + 1),
+            f.reservationGeneration.eq(input.reservationGeneration ?? 0),
+          ),
+        ).updateAndCount({
+          refundIntent: {
+            owner: input.owner,
             reservationGeneration: input.reservationGeneration ?? 0,
-          },
-          data: {
-            refundIntent: {
-              owner: input.owner,
-              reservationGeneration: input.reservationGeneration ?? 0,
-              previousAttempts: input.previousAttempts,
-              previousAttemptAt: input.previousAttemptAt?.toISOString() ?? null,
-              retryAt: input.retryAt.toISOString(),
-              reason: input.reason ?? 'unknown',
-            },
+            previousAttempts: input.previousAttempts,
+            previousAttemptAt: input.previousAttemptAt?.toISOString() ?? null,
+            retryAt: input.retryAt.toISOString(),
+            reason: input.reason ?? 'unknown',
           },
         });
         await barrier(boundary);

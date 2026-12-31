@@ -38,6 +38,14 @@ const LOCK_CLOSING_ACCOUNT_ORGANIZATIONS_SQL = `
   ORDER BY organization.id ASC
   FOR UPDATE OF organization
 `;
+const LOCK_ORGANIZATION_CODECS = { id: 'pg/text@1' } as const;
+const MEMBERSHIP_CODECS = {
+  organization_id: 'pg/text@1',
+  organization_name: 'pg/text@1',
+  role: 'pg/text@1',
+  username: 'pg/text@1',
+  other_active_owners: 'pg/int4@1',
+} as const;
 
 const CLOSING_ACCOUNT_MEMBERSHIPS_SQL = `
   SELECT
@@ -111,13 +119,19 @@ export async function releaseClosingAccountMemberships(
   transaction: IdentitySqlClient,
   input: ReleaseClosingAccountMembershipsInput,
 ): Promise<ReleaseClosingAccountMembershipsResult> {
-  await identityRows(transaction, LOCK_CLOSING_ACCOUNT_ORGANIZATIONS_SQL, [
-    input.userAccountId,
-  ]);
+  await identityRows(
+    transaction,
+    LOCK_CLOSING_ACCOUNT_ORGANIZATIONS_SQL,
+    [input.userAccountId],
+    LOCK_ORGANIZATION_CODECS,
+  );
   const memberships = (
-    await identityRows(transaction, CLOSING_ACCOUNT_MEMBERSHIPS_SQL, [
-      input.userAccountId,
-    ])
+    await identityRows(
+      transaction,
+      CLOSING_ACCOUNT_MEMBERSHIPS_SQL,
+      [input.userAccountId],
+      MEMBERSHIP_CODECS,
+    )
   ).map(lockedMembership);
 
   const organizations = soleOwnedOrganizations(memberships);

@@ -8,7 +8,7 @@
   },
   "info": {
     "title": "AIHUB API",
-    "version": "1.35.0"
+    "version": "1.36.0"
   },
   "servers": [
     {
@@ -10669,7 +10669,7 @@
       "post": {
         "operationId": "auth.mfa.enrollment.confirm",
         "summary": "Confirm TOTP enrollment",
-        "description": "A valid code enables the factor and returns eight recovery codes once. Their hashes and the security notification are committed in the same transaction.",
+        "description": "A valid code enables the factor and returns eight recovery codes once. Their hashes and the security notification are committed in the same transaction. A retry after a lost response finds the factor enabled and answers `409 AUTH_MFA_ALREADY_ENABLED`: read the MFA status and regenerate the Recovery Codes with a fresh TOTP code to get a new set.",
         "x-identity-scope": "none",
         "security": [
           {
@@ -10754,6 +10754,75 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT | END_USER_ERASURE_IN_PROGRESS | AUTH_IDENTITY_UNAVAILABLE | LEGAL_ACCEPTANCE_REQUIRED | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED | AUTH_MFA_ALREADY_ENABLED",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDEMPOTENCY_CONFLICT",
+                            "END_USER_ERASURE_IN_PROGRESS",
+                            "AUTH_IDENTITY_UNAVAILABLE",
+                            "LEGAL_ACCEPTANCE_REQUIRED",
+                            "AUTH_MFA_ALREADY_ENABLED",
+                            "ORGANIZATION_MEMBER_EXISTS",
+                            "ORGANIZATION_OWNER_REQUIRED",
+                            "ORGANIZATION_IDENTITY_ISSUER_CONFLICT",
+                            "ORGANIZATION_CREATION_LIMIT_REACHED",
+                            "AVATAR_CHANGED",
+                            "AUTH_MFA_ALREADY_ENABLED"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"
@@ -11247,7 +11316,7 @@
             "$ref": "#/components/responses/Error401"
           },
           "409": {
-            "description": "The recovery code set changed. Read the MFA status before trying again.",
+            "description": "The recovery code set changed, or a retry presents the TOTP step its own committed replacement consumed. Read the MFA status, then start a new regeneration with a fresh TOTP code before showing the codes to the user.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11266,7 +11335,10 @@
                       ],
                       "properties": {
                         "code": {
-                          "x-extensible-enum": ["AUTH_RECOVERY_CODES_STALE"],
+                          "x-extensible-enum": [
+                            "AUTH_RECOVERY_CODES_STALE",
+                            "AUTH_RECOVERY_CODES_ALREADY_REGENERATED"
+                          ],
                           "type": "string"
                         },
                         "message": {

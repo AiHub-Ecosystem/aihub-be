@@ -21,6 +21,7 @@ export async function startEndUserErasureInTransaction(
       `SELECT operation_id FROM end_user_erasure_workflows
        WHERE operation_id = $1 AND organization_id = $2 AND end_user_id = $3`,
       [journaledOperationId, input.organizationId, input.endUserId],
+      { operation_id: 'pg/text@1' },
     );
     if (existing !== undefined)
       return { operationId: journaledOperationId, created: false };
@@ -32,6 +33,7 @@ export async function startEndUserErasureInTransaction(
        AND status IN ${FENCED_STATUSES}
      LIMIT 1`,
     [subject.organizationId, subject.endUserId],
+    { operation_id: 'pg/text@1' },
   );
   if (active[0] !== undefined)
     return { operationId: active[0].operation_id, created: false };
@@ -59,6 +61,7 @@ export async function startEndUserErasureInTransaction(
        AND status IN ${FENCED_STATUSES}
      LIMIT 1`,
     [subject.organizationId, subject.endUserId],
+    { operation_id: 'pg/text@1' },
   );
   if (inserted[0] === undefined)
     throw internalError('End-user erasure workflow is unavailable');

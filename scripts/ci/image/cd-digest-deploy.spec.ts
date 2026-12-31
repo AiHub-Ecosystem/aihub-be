@@ -42,6 +42,29 @@ describe('CD digest deploy and read-only registry credential (#366)', () => {
     expect(resolve).not.toContain('echo "image=$image"');
   });
 
+  it('verifies and passes the dedicated contract signer digest', () => {
+    const signerResolve = step(
+      'Check the registry still holds the contract signer',
+      'Verify image signature and SBOM attestation (Cosign)',
+    );
+    const verify = step(
+      'Verify image signature and SBOM attestation (Cosign)',
+      'Record the digest used by this CD run',
+    );
+    const production = step(
+      'Deploy Production and verify caller IP',
+      'Deploy Sandbox release and verify caller IP',
+    );
+
+    expect(signerResolve).toContain('contract-signer-image-digest.txt');
+    expect(signerResolve).toContain('echo "image=${image_name}@${actual}"');
+    expect(verify).toContain('cosign verify "$signer_image_ref"');
+    expect(verify).toContain(
+      'cosign verify-attestation --type spdxjson "$signer_image_ref"',
+    );
+    expect(production).toContain('AIHUB_SIGNER_IMAGE=$signer_image_arg');
+  });
+
   it('takes the target revision from the CI run, never from the image name', () => {
     expect(workflow).not.toMatch(/AIHUB_IMAGE##\*:/);
   });

@@ -1,7 +1,12 @@
 import { Buffer } from 'node:buffer';
+import { BigNumber } from '@prisma/orm-postgres/runtime';
 
 import { isRecord } from '@/common/is-record';
-import { Prisma } from '@prisma-client/client';
+import type {
+  PostgresRawParameter,
+  PostgresRawRow,
+  PrismaClient,
+} from '@/modules/persistence/persistence.module';
 
 import {
   deferred,
@@ -19,8 +24,10 @@ afterEach(() => {
 });
 
 function identityClient(
-  query: (...args: unknown[]) => Promise<readonly Record<string, unknown>[]>,
-  execute: (...args: unknown[]) => Promise<number> = async () => 0,
+  query: (
+    ...args: PostgresRawParameter[]
+  ) => Promise<readonly PostgresRawRow[]>,
+  execute: (...args: PostgresRawParameter[]) => Promise<number> = async () => 0,
 ) {
   const fake = fakePrismaClient(query, execute);
   return {
@@ -29,22 +36,71 @@ function identityClient(
   };
 }
 
+function pendingIdentityQuery(callbackError?: Error) {
+  const queryStarted = deferred<void>();
+  const queryResult = deferred<readonly PostgresRawRow[]>();
+  const { client, outcome } = identityClient(async () => {
+    queryStarted.resolve();
+    return queryResult.promise;
+  });
+  const transaction = client.transaction(async (handle) => {
+    void identityRows(handle, 'SELECT pending', [], {
+      pending: 'pg/text@1',
+    }).catch(() => undefined);
+    if (callbackError !== undefined) throw callbackError;
+  });
+  return { queryStarted, queryResult, outcome, transaction };
+}
+
 describe('Identity transaction lifetime on Prisma', () => {
+  it('preserves an explicitly assigned close hook', async () => {
+    const fake = fakePrismaClient(async () => []);
+    const close = jest.fn(async () => undefined);
+    const client = Object.assign(createIdentityTransactionRunner(fake.client), {
+      close,
+    });
+
+    await client.close();
+
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not initialize a deferred client when Nest probes its constructor', () => {
+    const fake = fakePrismaClient(async () => []);
+    const lazyClient = new Proxy(fake.client, {
+      get(target, property, receiver) {
+        if (property === 'constructor') {
+          throw new Error('deferred Prisma client was initialized');
+        }
+        const value = Reflect.get(
+          target,
+          property,
+          receiver,
+        ) as PrismaClient[keyof PrismaClient];
+        return value;
+      },
+    });
+
+    expect(createIdentityTransactionRunner(lazyClient).constructor).toBe(
+      Object,
+    );
+  });
+
   it('rejects an expired handle before the driver receives another query', async () => {
     const { client, queryRaw, transaction } = identityClient(async () => [
       { value: 42 },
     ]);
 
-    const expiredHandle = await client.$transaction(async (handle) => {
-      await expect(identityRows(handle, 'SELECT value')).resolves.toEqual([
-        { value: 42 },
-      ]);
+    const expiredHandle = await client.transaction(async (handle) => {
+      await expect(
+        identityRows(handle, 'SELECT value', [], { value: 'pg/int4@1' }),
+      ).resolves.toEqual([{ value: 42 }]);
       return handle;
     });
 
     const callsAtCallbackEnd = queryRaw.mock.calls.length;
     await expect(
-      expiredHandle.$queryRawUnsafe('SELECT late'),
+      identityRows(expiredHandle, 'SELECT late', [], { late: 'pg/text@1' }),
     ).rejects.toMatchObject({
       name: 'PostgresIdentityTransactionExpiredError',
       message: 'Identity transaction is no longer active',
@@ -52,53 +108,33 @@ describe('Identity transaction lifetime on Prisma', () => {
 
     expect(queryRaw).toHaveBeenCalledTimes(callsAtCallbackEnd);
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
-      maxWait: 1_000,
       timeout: 5_000,
     });
   });
 
   it('drains in-flight calls before Prisma can commit', async () => {
-    const queryStarted = deferred<void>();
-    const queryResult = deferred<readonly Record<string, unknown>[]>();
-    const { client, outcome } = identityClient(async () => {
-      queryStarted.resolve();
-      return queryResult.promise;
-    });
-
-    const transaction = client.$transaction(async (handle) => {
-      void handle.$queryRawUnsafe('SELECT pending');
-    });
-    await queryStarted.promise;
+    const pending = pendingIdentityQuery();
+    await pending.queryStarted.promise;
     await new Promise<void>((resolve) => setImmediate(resolve));
 
-    expect(outcome()).toBeUndefined();
+    expect(pending.outcome()).toBeUndefined();
 
-    queryResult.resolve([]);
-    await expect(transaction).resolves.toBeUndefined();
-    expect(outcome()).toBe('committed');
+    pending.queryResult.resolve([]);
+    await expect(pending.transaction).resolves.toBeUndefined();
+    expect(pending.outcome()).toBe('committed');
   });
 
   it('drains pending calls before rollback and keeps the callback error primary', async () => {
     const callbackError = new Error('callback failed');
-    const queryStarted = deferred<void>();
-    const queryResult = deferred<readonly Record<string, unknown>[]>();
-    const { client, outcome } = identityClient(async () => {
-      queryStarted.resolve();
-      return queryResult.promise;
-    });
-
-    const transaction = client.$transaction(async (handle) => {
-      void handle.$queryRawUnsafe('SELECT pending');
-      throw callbackError;
-    });
-    await queryStarted.promise;
+    const pending = pendingIdentityQuery(callbackError);
+    await pending.queryStarted.promise;
     await new Promise<void>((resolve) => setImmediate(resolve));
 
-    expect(outcome()).toBeUndefined();
+    expect(pending.outcome()).toBeUndefined();
 
-    queryResult.reject(new Error('pending query failed'));
-    await expect(transaction).rejects.toBe(callbackError);
-    expect(outcome()).toBe('rolled back');
+    pending.queryResult.reject(new Error('pending query failed'));
+    await expect(pending.transaction).rejects.toBe(callbackError);
+    expect(pending.outcome()).toBe('rolled back');
   });
 
   it('rolls back when a callback leaves a failed query unawaited', async () => {
@@ -108,8 +144,10 @@ describe('Identity transaction lifetime on Prisma', () => {
     });
 
     await expect(
-      client.$transaction(async (handle) => {
-        void handle.$queryRawUnsafe('SELECT forgotten');
+      client.transaction(async (handle) => {
+        void identityRows(handle, 'SELECT forgotten', [], {
+          forgotten: 'pg/text@1',
+        }).catch(() => undefined);
       }),
     ).rejects.toBe(queryError);
     expect(outcome()).toBe('rolled back');
@@ -121,7 +159,7 @@ describe('Identity transaction lifetime on Prisma', () => {
     );
 
     await expect(
-      client.$transaction((handle) =>
+      client.transaction((handle) =>
         identityRows(
           handle,
           'INSERT INTO email_delivery_requests (id) VALUES ($1)',
@@ -141,13 +179,18 @@ describe('Identity transaction lifetime on Prisma', () => {
     const { client } = identityClient(async () => [
       {
         largeNumber: 9_007_199_254_740_993n,
-        preciseNumber: new Prisma.Decimal('12.3400'),
+        preciseNumber: new BigNumber('12.3400'),
         binary: bytes,
         createdAt,
       },
     ]);
 
-    const rows = await identityRows(client, 'SELECT mapped values');
+    const rows = await identityRows(client, 'SELECT mapped values', [], {
+      largeNumber: 'pg/int8@1',
+      preciseNumber: 'pg/numeric-bignumber@1',
+      binary: 'pg/bytea@1',
+      createdAt: 'pg/timestamptz-date@1',
+    });
 
     expect(rows).toEqual([
       {
@@ -169,10 +212,12 @@ describe('Organization-scoped identity transaction (#785)', () => {
   it('declares the Organization inside the transaction before any statement', async () => {
     const { client, queryRaw, transaction } = identityClient(async () => []);
     const order: string[] = [];
-    queryRaw.mockImplementation(async (..._args: unknown[]) => {
-      order.push('set_config');
-      return [];
-    });
+    queryRaw.mockImplementation(
+      async (_sql: string, ..._values: PostgresRawParameter[]) => {
+        order.push('set_config');
+        return [];
+      },
+    );
 
     await identityTransaction(client, 'org_a', async () => {
       order.push('callback');
@@ -186,7 +231,6 @@ describe('Organization-scoped identity transaction (#785)', () => {
       'org_a',
     );
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
-      maxWait: 1_000,
       timeout: 5_000,
     });
   });
@@ -195,10 +239,12 @@ describe('Organization-scoped identity transaction (#785)', () => {
     const { client, queryRaw } = identityClient(async () => []);
 
     await identityTransaction(client, async () => {
-      await identityRows(client, 'SELECT 1');
+      await identityRows(client, 'SELECT 1 AS value', [], {
+        value: 'pg/int4@1',
+      });
     });
 
     expect(queryRaw).toHaveBeenCalledTimes(1);
-    expect(queryRaw).toHaveBeenCalledWith('SELECT 1');
+    expect(queryRaw).toHaveBeenCalledWith('SELECT 1 AS value');
   });
 });

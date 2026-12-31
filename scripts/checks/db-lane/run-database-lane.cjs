@@ -138,9 +138,7 @@ async function runDatabaseLane(lane, options = {}) {
 
   return withDatabaseLaneLock(client, async () => {
     const generateExitCode = await run(process.execPath, [
-      path.resolve(ROOT, 'scripts/generate/generate-prisma-client.mjs'),
-      '--runtime',
-      '--timings',
+      path.resolve(ROOT, 'scripts/generate/generate-prisma-contract.mjs'),
     ]);
     if (generateExitCode !== 0) return generateExitCode;
 

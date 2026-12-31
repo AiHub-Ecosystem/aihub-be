@@ -2,6 +2,10 @@ import { Blob } from 'node:buffer';
 import type { OperationContractMap } from '@/catalog/operations/operation-contract';
 import type { AihubEnvironment } from '@/common/request-context/aihub-environment';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
+import {
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -15,7 +19,10 @@ import type {
 } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
-import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import {
+  METERING_WRITE_TIMEOUT_MS,
+  MeteringService,
+} from '@/modules/metering/usage-recording/application/metering.service';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
@@ -484,6 +491,7 @@ describe('end-user erasure sweep with real stores', () => {
         return result;
       },
     };
+    const usageWrites: Promise<void>[] = [];
     const worker = dispatchSpeakingGradingJob(
       {
         repository: speakingJobs,
@@ -499,7 +507,19 @@ describe('end-user erasure sweep with real stores', () => {
         },
         orchestrator,
         finalizer: new MeteringService(
-          usageRepository,
+          {
+            insert: (record) => {
+              const write = (async () => {
+                // real-timer-ok: prove the erasure spec waits for a write past the metering deadline
+                await new Promise((resolve) =>
+                  setTimeout(resolve, METERING_WRITE_TIMEOUT_MS + 100),
+                );
+                await usageRepository.insert(record);
+              })();
+              usageWrites.push(write);
+              return write;
+            },
+          },
           undefined,
           INERT_QUOTA_COUNTER,
         ),
@@ -538,7 +558,11 @@ describe('end-user erasure sweep with real stores', () => {
       expect(await stepStatus('usage_records')).toBe('held');
     } finally {
       releaseWorker.resolve();
-      await worker;
+      try {
+        await worker;
+      } finally {
+        await Promise.all(usageWrites);
+      }
     }
 
     // The late worker finishes after the sweep held both steps, writing the
@@ -724,14 +748,14 @@ describe('end-user erasure sweep with real stores', () => {
     }
     // Sandbox practice assignments live only in the Sandbox runtime database,
     // and are erased only after the Writing provider step completes.
-    await sandboxClient.writingPracticeSessionAssignment.createMany({
-      data: SUBJECTS.map(({ label, value }) => ({
+    await sandboxClient.orm.public.WritingPracticeSessionAssignment.createAll(
+      SUBJECTS.map(({ label, value }) => ({
         sessionKey: `session_${label}`,
         organizationId: value.organizationId,
         endUserId: value.endUserId,
         useDev: false,
       })),
-    });
+    );
 
     // The assignment step is held by the control-plane Writing provider
     // step, so the control plane must sweep too, and before the runtime
@@ -745,12 +769,14 @@ describe('end-user erasure sweep with real stores', () => {
       const remaining = await remainingRows(runtime, database);
       // The seed writes each row with its database's environment, so a
       // Sandbox chart row says 'sandbox' (a row's own column, not the label).
-      const chartEnvironments = await runtime.$queryRawUnsafe<
-        readonly { environment: AihubEnvironment }[]
-      >(
+      const chartEnvironments = await queryRawRows<{
+        environment: AihubEnvironment;
+      }>(
+        runtime,
         `SELECT DISTINCT environment FROM writing_chart_uploads
          WHERE organization_id = ANY($1)`,
-        [ORG, OTHER_ORG],
+        [[ORG, OTHER_ORG]],
+        { environment: 'pg/text@1' },
       );
       expect(chartEnvironments.map((row) => row.environment)).toEqual([
         database,
@@ -840,15 +866,15 @@ describe('end-user erasure sweep with real stores', () => {
       { label: 'other_user', value: OTHER_USER },
       { label: 'other_org', value: SAME_ID_OTHER_ORG },
     ]);
-    await sandboxClient.writingPracticeSessionAssignment.createMany({
-      data: [SUBJECT, SUBJECT, SUBJECT, OTHER_USER, SAME_ID_OTHER_ORG].map(
+    await sandboxClient.orm.public.WritingPracticeSessionAssignment.createAll(
+      [SUBJECT, SUBJECT, SUBJECT, OTHER_USER, SAME_ID_OTHER_ORG].map(
         (owner, index) => ({
           ...owner,
           sessionKey: `session_exact_${index}`,
           useDev: false,
         }),
       ),
-    });
+    );
     const stores = storesFor('sandbox');
 
     for (const name of [
@@ -962,18 +988,21 @@ describe('end-user erasure sweep with real stores', () => {
         `req_${label}`,
         value,
       );
-      await runtime.$executeRawUnsafe(
+      await executeRaw(
+        runtime,
         `INSERT INTO usage_records (
            request_id, organization_id, api_key_id, actor_id, service,
            operation, environment, outcome, http_status, billable_requests,
            metering_status, total_ms, created_at)
          VALUES ($1, $2, $3, $4, 'writing', 'writing.task2.grade',
            $5, 'success', 200, 1, 'complete', 10, now())`,
-        `usage_${label}`,
-        organizationId,
-        `ak_${organizationId}`,
-        endUserId,
-        environment,
+        [
+          `usage_${label}`,
+          organizationId,
+          `ak_${organizationId}`,
+          endUserId,
+          environment,
+        ],
       );
       await storeChartUpload(
         runtime === sandboxClient ? sandboxPool : pool,
@@ -981,18 +1010,16 @@ describe('end-user erasure sweep with real stores', () => {
         new Date(),
       );
       const audioId = `aud_${ulid()}`;
-      await runtime.speakingAudioAsset.create({
-        data: {
-          id: audioId,
-          organizationId,
-          endUserId,
-          environment,
-          objectKey: `orgs/${organizationId}/speaking/${audioId}/original`,
-          contentType: 'audio/wav',
-          byteSize: 1_024,
-          acceptedAt: new Date(Date.now() - 3_600_000),
-          retentionExpiresAt: new Date(Date.now() + 86_400_000),
-        },
+      await runtime.orm.public.SpeakingAudioAsset.create({
+        id: audioId,
+        organizationId,
+        endUserId,
+        environment,
+        objectKey: `orgs/${organizationId}/speaking/${audioId}/original`,
+        contentType: 'audio/wav',
+        byteSize: 1_024,
+        acceptedAt: new Date(Date.now() - 3_600_000),
+        retentionExpiresAt: new Date(Date.now() + 86_400_000),
       });
       // Speaking jobs and result ownership are held by the Speaking provider
       // step (#288), so the sweep cannot reach their rows; the test asserts
@@ -1016,61 +1043,54 @@ describe('end-user erasure sweep with real stores', () => {
         // the jobs step itself stays held by the Speaking provider step. The
         // job was just written to this database, so this is the database to
         // settle it in.
-        await runtime.speakingGradingJob.updateMany({
-          where: { organizationId, endUserId },
-          // Long finished: usage waits for a freshly finished job (#2259).
-          data: {
-            status: 'succeeded',
-            completedAt: new Date(Date.now() - 3_600_000),
-          },
+        await runtime.orm.public.SpeakingGradingJob.where((f, { fns }) =>
+          fns.and(
+            f.organizationId.eq(organizationId),
+            f.endUserId.eq(endUserId),
+          ),
+        ).updateAndCount({
+          status: 'succeeded',
+          completedAt: new Date(Date.now() - 3_600_000),
         });
       }
-      await runtime.speakingV2ResultOwnership.create({
-        data: {
-          organizationId,
-          environment,
-          endUserId,
-          kind: 'response',
-          id: label,
-        },
+      await runtime.orm.public.SpeakingV2ResultOwnership.create({
+        organizationId,
+        environment,
+        endUserId,
+        kind: 'response',
+        id: label,
       });
       const sessionId = `session_${label}`;
       const owner = { environment, organizationId, endUserId };
-      await runtime.writingPracticeExercise.create({
-        data: {
-          exerciseId: `exercise_${label}`,
-          ...owner,
-          sessionId,
-          exerciseIndex: 1,
-          meta: {},
-          exercise: [],
-          plannedTypes: [],
-        },
+      await runtime.orm.public.WritingPracticeExercise.create({
+        exerciseId: `exercise_${label}`,
+        ...owner,
+        sessionId,
+        exerciseIndex: 1,
+        meta: {},
+        exercise: [],
+        plannedTypes: [],
       });
-      await runtime.writingPracticeAttempt.create({
-        data: {
-          attemptId: `attempt_${label}`,
-          exerciseId: `exercise_${label}`,
-          ...owner,
-          answersFormat: 'by-question-number',
-          answers: {},
-          verifiedScore: { correct_count: 1, total: 1 },
-          serverReceiptTime: new Date(),
-          status: 'verified',
-        },
+      await runtime.orm.public.WritingPracticeAttempt.create({
+        attemptId: `attempt_${label}`,
+        exerciseId: `exercise_${label}`,
+        ...owner,
+        answersFormat: 'by-question-number',
+        answers: {},
+        verifiedScore: { correct_count: 1, total: 1 },
+        serverReceiptTime: new Date(),
+        status: 'verified',
       });
-      await runtime.writingPracticeGrade.create({
-        data: {
-          gradeId: `grade_${label}`,
-          exerciseId: `exercise_${label}`,
-          ...owner,
-          questionNo: 1,
-          answerSha256: 'a'.repeat(64),
-          outcome: 'succeeded',
-          score: 5,
-          feedback: 'ok',
-          createdAt: new Date(),
-        },
+      await runtime.orm.public.WritingPracticeGrade.create({
+        gradeId: `grade_${label}`,
+        exerciseId: `exercise_${label}`,
+        ...owner,
+        questionNo: 1,
+        answerSha256: 'a'.repeat(64),
+        outcome: 'succeeded',
+        score: 5,
+        feedback: 'ok',
+        createdAt: new Date(),
       });
     }
   }
@@ -1089,11 +1109,12 @@ describe('end-user erasure sweep with real stores', () => {
     // the Organization list and labels what comes back.
     const rows = async (sql: string, column: string): Promise<string[]> =>
       (
-        await runtime // arch-check: test wrapper, callers pass literals
-          .$queryRawUnsafe<readonly Record<string, unknown>[]>(
-            sql,
-            organizations,
-          )
+        await queryRawRows(
+          runtime, // arch-check: test wrapper, callers pass literals
+          sql,
+          [organizations],
+          { [column]: 'pg/text@1' },
+        )
       )
         .flatMap((row) => {
           const value = row[column];

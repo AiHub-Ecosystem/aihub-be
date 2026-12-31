@@ -69,6 +69,11 @@ export class PostgresOrganizationRenameRepository
             transaction,
             LOCK_ORGANIZATION_SQL,
             [input.organizationId],
+            {
+              id: 'pg/text@1',
+              name: 'pg/text@1',
+              status: 'pg/text@1',
+            },
           );
           const organization = organizationRows[0];
           if (!isRecord(organization)) {
@@ -84,6 +89,10 @@ export class PostgresOrganizationRenameRepository
             transaction,
             LOCK_CALLER_MEMBERSHIP_SQL,
             [input.organizationId, input.userId],
+            {
+              role: 'pg/text@1',
+              status: 'pg/text@1',
+            },
           );
           const membership = membershipRows[0];
           if (!isRecord(membership)) {
@@ -122,10 +131,9 @@ export class PostgresOrganizationRenameRepository
             };
           }
 
-          await transaction.organization.update({
-            where: { id: input.organizationId },
-            data: { name: input.name },
-          });
+          await transaction.orm.public.Organization.where({
+            id: input.organizationId,
+          }).updateFirst({ name: input.name });
           await recordOrganizationAuditEvent(transaction, stamp, {
             action: 'organization.renamed',
             organizationId: input.organizationId,

@@ -86,8 +86,11 @@ if [[ "$1" == exec ]]; then
         printf '__COUNTS_DONE__\n'
       fi
       if [[ "$line" == *'__READY__'* ]]; then
-        [[ "${FAKE_MIGRATIONS_EMPTY:-false}" == true ]] ||
+        if [[ "$db" == ielts_speaking_db ]]; then
+          printf '{"filename":"0009_privacy_erasure","applied_at":null,"source":"alembic_version","observed_at":"2026-10-01T02:03:04Z"}\n'
+        elif [[ "${FAKE_MIGRATIONS_EMPTY:-false}" != true ]]; then
           printf '{"filename":"0100_users.sql","applied_at":"2026-10-01T02:03:04Z"}\n'
+        fi
         printf '__READY__\n'
       fi
       if [[ "$line" == COMMIT* || "$line" == ROLLBACK* ]]; then
@@ -290,12 +293,15 @@ reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-10-18T13:47:00Z bash "$script"
 assert_contains "$test_root/backup.log" 'backup aihub exit=0'
 assert_contains "$test_root/backup.log" 'backup aihub_sandbox exit=0'
+assert_contains "$test_root/backup.log" 'backup ielts_speaking_db exit=0'
 assert_contains "$test_root/dump.calls" 'aihub-db aihub aihub-be:production:backup 00000003-0000001B-1'
 assert_contains "$test_root/dump.calls" 'aihub-db aihub_sandbox aihub-be:sandbox:backup 00000003-0000001B-1'
+assert_contains "$test_root/dump.calls" 'aihub-db ielts_speaking_db aihub-be:speaking:backup 00000003-0000001B-1'
 assert_contains "$test_root/backup.log" 'prefixes=hourly object=aihub-20261018T134700Z.dump.age'
 assert_contains "$test_root/rclone.calls" '/data/aihub-20261018T134700Z.dump.age -> r2:aihub-backups/hourly/aihub/aihub-20261018T134700Z.dump.age'
 assert_contains "$test_root/rclone.calls" '/data/aihub-20261018T134700Z.manifest.age -> r2:aihub-backups/hourly/aihub/aihub-20261018T134700Z.manifest.age'
 assert_contains "$test_root/rclone.calls" 'hourly/aihub_sandbox/aihub_sandbox-20261018T134700Z.dump.age'
+assert_contains "$test_root/rclone.calls" 'hourly/ielts_speaking_db/ielts_speaking_db-20261018T134700Z.dump.age'
 assert_not_contains "$test_root/rclone.calls" 'daily/'
 [[ -f "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.dump.age" ]] || fail_test 'hourly dump not published'
 [[ -f "$fake_bucket/hourly/aihub/aihub-20261018T134700Z.manifest.age" ]] || fail_test 'hourly manifest not published'
@@ -328,6 +334,9 @@ sandbox_manifest="$plain_dir/aihub_sandbox-20261018T134700Z.manifest.age.plain"
 assert_contains "$sandbox_manifest" '"database": "aihub_sandbox"'
 assert_contains "$sandbox_manifest" '"host": "backup-host"'
 assert_contains "$sandbox_manifest" '"dump_object": "aihub_sandbox-20261018T134700Z.dump.age"'
+speaking_manifest="$plain_dir/ielts_speaking_db-20261018T134700Z.manifest.age.plain"
+assert_contains "$speaking_manifest" '"database": "ielts_speaking_db"'
+assert_contains "$speaking_manifest" '"newest_migration": {"filename":"0009_privacy_erasure","applied_at":null,"source":"alembic_version","observed_at":"2026-10-01T02:03:04Z"}'
 assert_contains "$manifest_plain" '{"schema":"public","table":"empty_table","rows":0}'
 assert_contains "$manifest_plain" '{"schema":"public","table":"users","rows":3}'
 assert_contains "$manifest_plain" '"newest_migration": {"filename":"0100_users.sql","applied_at":"2026-10-01T02:03:04Z"}'
@@ -1012,7 +1021,9 @@ code=$?
 set -e
 assert_eq "$code" 1
 assert_contains "$test_root/backup.log" 'backup aihub failed step=manifest reason=migration_history_empty'
-assert_not_contains "$test_root/rclone.calls" '20270203T144700Z'
+assert_not_contains "$test_root/rclone.calls" 'aihub-20270203T144700Z'
+assert_not_contains "$test_root/rclone.calls" 'aihub_sandbox-20270203T144700Z'
+assert_contains "$test_root/rclone.calls" 'ielts_speaking_db-20270203T144700Z'
 
 # No credential ever reaches the log.
 assert_not_contains "$test_root/backup.log" 'super-secret-value'
@@ -1037,7 +1048,14 @@ reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2027-02-05T16:47:00Z bash "$script"
 assert_contains "$test_root/dump.calls" 'aihub-production-aihub-postgres-1 aihub aihub-be:production:backup'
 assert_contains "$test_root/dump.calls" 'aihub-production-aihub-postgres-1 aihub_sandbox aihub-be:sandbox:backup'
-assert_not_contains "$test_root/dump.calls" 'aihub-db'
+assert_contains "$test_root/dump.calls" 'aihub-db ielts_speaking_db aihub-be:speaking:backup'
+assert_not_contains "$test_root/dump.calls" 'aihub-production-aihub-postgres-1 ielts_speaking_db'
+printf 'AIHUB_SPEAKING_POSTGRES_CONTAINER=aihspeaking-db\n' >>"$config"
+chmod 600 "$config"
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2027-02-05T17:47:00Z bash "$script"
+assert_contains "$test_root/dump.calls" 'aihub-production-aihub-postgres-1 aihub aihub-be:production:backup'
+assert_contains "$test_root/dump.calls" 'aihspeaking-db ielts_speaking_db aihub-be:speaking:backup'
 
 # While the restore fence holds, nothing is dumped or published; catch-up is
 # fenced too, so it never runs against a half-restored database.

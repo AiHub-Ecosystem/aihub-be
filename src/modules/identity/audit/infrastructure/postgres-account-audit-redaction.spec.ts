@@ -1,4 +1,8 @@
-import type { Prisma } from '@prisma-client/client';
+import type { PostgresRawParameter } from '@/modules/persistence/persistence.module';
+import {
+  type QueryHandle,
+  prismaFromQueryFake,
+} from '@/modules/persistence/testing/query-fake-client';
 
 import { redactAccountAudit } from './postgres-account-audit-redaction';
 
@@ -6,44 +10,56 @@ describe('redactAccountAudit', () => {
   it('delegates locks and updates to the SECURITY DEFINER function and returns its count', async () => {
     const calls: Array<{
       readonly sql: string;
-      readonly values: readonly unknown[];
+      readonly values: readonly PostgresRawParameter[];
     }> = [];
-    const queryRaw = jest.fn(
-      async (strings: TemplateStringsArray, ...values: unknown[]) => {
-        calls.push({ sql: strings.join('?'), values });
+    const handle: QueryHandle = {
+      query: async (sql, values) => {
+        calls.push({ sql, values });
         return [{ redacted_count: 3 }];
       },
-    );
-    const transaction = {
-      $queryRaw: queryRaw,
-    } as unknown as Prisma.TransactionClient;
+    };
+    const client = prismaFromQueryFake({
+      ...handle,
+      transaction: async (callback) => callback(handle),
+    });
 
     await expect(
-      redactAccountAudit(
-        transaction,
-        ['closed@example.com'],
-        'usr_01J00000000000000000000000',
+      client.transaction((transaction) =>
+        redactAccountAudit(
+          transaction,
+          ['closed@example.com'],
+          'usr_01J00000000000000000000000',
+        ),
       ),
     ).resolves.toBe(3);
 
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
     expect(calls[0]?.sql).toContain('redact_account_audit_events');
     expect(calls[0]?.sql).not.toContain('UPDATE organization_audit_events');
     expect(calls[0]?.values).toEqual([
-      ['closed@example.com'],
+      '{"closed@example.com"}',
       'usr_01J00000000000000000000000',
     ]);
   });
 
   it('passes an empty email list through for the function to handle', async () => {
-    const queryRaw = jest.fn().mockResolvedValue([{ redacted_count: 0 }]);
-    const transaction = {
-      $queryRaw: queryRaw,
-    } as unknown as Prisma.TransactionClient;
+    const queries: string[] = [];
+    const handle: QueryHandle = {
+      query: async (sql) => {
+        queries.push(sql);
+        return [{ redacted_count: 0 }];
+      },
+    };
+    const client = prismaFromQueryFake({
+      ...handle,
+      transaction: async (callback) => callback(handle),
+    });
 
     await expect(
-      redactAccountAudit(transaction, [], 'usr_01J00000000000000000000000'),
+      client.transaction((transaction) =>
+        redactAccountAudit(transaction, [], 'usr_01J00000000000000000000000'),
+      ),
     ).resolves.toBe(0);
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(queries).toHaveLength(1);
   });
 });

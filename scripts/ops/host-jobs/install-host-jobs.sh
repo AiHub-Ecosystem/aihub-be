@@ -26,6 +26,17 @@ template="$APP_DIR/ops/host-jobs/aihub.crontab"
 state_dir="$APP_DIR/.aihub-host-jobs-state"
 metrics_dir=${AIHUB_HOST_JOB_METRICS_DIR:-$HOME/.aihub-host-job-metrics}
 suspension_metric="$metrics_dir/host-jobs-suspended.prom"
+expected_metrics="$metrics_dir/host-jobs-expected.prom"
+expected_metrics_next=
+# Keep these windows aligned with the max_age_seconds values in the task
+# wrappers; this file exists before any individual task has succeeded.
+expected_jobs=(
+  'quota 90000' 'prune 90000' 'report 8400' 'ttl-audit 90000'
+  'avatar-sweep 90000' 'chart-upload-sweep 3000' 'end-user-erase-sweep 3000'
+  'speaking-upload-sweep 90000' 'notification-sweep 90000'
+  'registration-sweep 90000' 'idempotency-cleanup 90000'
+  'postgres-backup 8400' 'security-journal 300' 'container-watchdog 300'
+)
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf -- "$tmp_dir"' EXIT
 current="$tmp_dir/current"
@@ -390,6 +401,7 @@ cleanup() {
   fi
   [[ "$preserve_backup" == true ]] || rm -rf -- "$tmp_dir"
   rm -f -- "$wrapper_next" "$template_next"
+  [[ -z "$expected_metrics_next" ]] || rm -f -- "$expected_metrics_next"
   exit "$status"
 }
 restore_file() {
@@ -409,6 +421,7 @@ restore_previous() {
   local status=0
   restore_file "$tmp_dir/wrapper.old" "$wrapper" 755 || status=1
   restore_file "$tmp_dir/template.old" "$template" 644 || status=1
+  restore_file "$tmp_dir/expected-metrics.old" "$expected_metrics" 644 || status=1
   if [[ "$had_crontab" == true ]]; then
     crontab "$current" || status=1
   else
@@ -460,6 +473,38 @@ else
   exit "$code"
 fi
 
+mkdir -p -- "$metrics_dir" && chmod 755 "$metrics_dir" || {
+  printf 'cannot prepare expected scheduled-job metrics directory\n' >&2
+  exit 1
+}
+if [[ -L "$expected_metrics" || ( -e "$expected_metrics" && ! -f "$expected_metrics" ) ]]; then
+  printf 'expected scheduled-job metrics file is not a regular file\n' >&2
+  exit 1
+fi
+if [[ -e "$expected_metrics" ]]; then
+  cp -p -- "$expected_metrics" "$tmp_dir/expected-metrics.old"
+fi
+expected_metrics_next="$(mktemp "$expected_metrics.XXXXXX")"
+{
+  now=$(date +%s)
+  for entry in "${expected_jobs[@]}"; do
+    job=${entry%% *}
+    max_age=${entry#* }
+    expected_since=
+    if [[ -f "$expected_metrics" ]]; then
+      expected_since=$(awk -v task="$job" \
+        '$1 ~ /^aihub_host_job_expected_since_timestamp_seconds/ && index($0, "{task=\"" task "\"}") { print $2; exit }' \
+        "$expected_metrics" || true)
+    fi
+    [[ "$expected_since" =~ ^[1-9][0-9]*$ ]] || expected_since=$now
+    printf 'aihub_host_job_expected_since_timestamp_seconds{task="%s"} %s\n' \
+      "$job" "$expected_since"
+    printf 'aihub_host_job_expected_max_age_seconds{task="%s"} %s\n' \
+      "$job" "$max_age"
+  done
+} >"$expected_metrics_next"
+chmod 644 "$expected_metrics_next"
+
 if [[ -e "$wrapper" ]]; then
   cp -p -- "$wrapper" "$tmp_dir/wrapper.old"
 fi
@@ -472,6 +517,7 @@ install -m 644 "$candidate_template" "$template_next"
 transaction_active=true
 mv -f -- "$wrapper_next" "$wrapper"
 mv -f -- "$template_next" "$template"
+mv -f -- "$expected_metrics_next" "$expected_metrics"
 if "$wrapper" report; then
   :
 else

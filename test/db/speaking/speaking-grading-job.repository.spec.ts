@@ -1,3 +1,4 @@
+import { executeRaw } from '@/modules/persistence/persistence.module';
 import { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -81,11 +82,11 @@ function owner(job: NewSpeakingGradingJob) {
 }
 
 async function createOrganization(organizationId: string): Promise<void> {
-  await client.$executeRawUnsafe(
+  await executeRaw(
+    client,
     `INSERT INTO organizations (id, name, status) VALUES ($1, $2, 'active')
      ON CONFLICT DO NOTHING`,
-    organizationId,
-    'Speaking settlement test',
+    [organizationId, 'Speaking settlement test'],
   );
 }
 
@@ -532,14 +533,25 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await repository.create(job);
     await claimJobForWorker(job);
 
-    await expect(
-      workerRepository.succeed({
-        jobId: job.jobId,
-        result: RESULT,
-        completedAt: NOW,
-        meteringEvidence: meteringEvidenceForJob(job),
-      }),
-    ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+    await observerPool.query(
+      `ALTER TABLE speaking_v2_result_ownership
+         ADD CONSTRAINT test_refuse_ownership
+         CHECK (organization_id <> '${job.organizationId}') NOT VALID`,
+    );
+    try {
+      await expect(
+        workerRepository.succeed({
+          jobId: job.jobId,
+          result: RESULT,
+          completedAt: NOW,
+          meteringEvidence: meteringEvidenceForJob(job),
+        }),
+      ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+    } finally {
+      await observerPool.query(
+        'ALTER TABLE speaking_v2_result_ownership DROP CONSTRAINT test_refuse_ownership',
+      );
+    }
     await expect(
       repository.findOwned(owner(job), job.jobId),
     ).resolves.toMatchObject({ status: 'running' });
@@ -632,11 +644,12 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       quotaTracked: true,
     });
     await createOrganization(organizationId);
-    await client.$executeRawUnsafe(
+    await executeRaw(
+      client,
       `UPDATE organizations
        SET max_concurrent = 5, monthly_request_quota = 1000, hard_stop_on_quota = true
        WHERE id = $1`,
-      organizationId,
+      [organizationId],
     );
     await repository.create(job);
 
@@ -666,16 +679,16 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         await createOrganization(organizationId);
       if (selfServe) {
         const creatorId = 'usr_' + ulid();
-        await client.$executeRawUnsafe(
+        await executeRaw(
+          client,
           `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
            VALUES ($1, $1, 'active', $2, $2)`,
-          creatorId,
-          NOW,
+          [creatorId, NOW],
         );
-        await client.$executeRawUnsafe(
+        await executeRaw(
+          client,
           `UPDATE organizations SET created_by_user_account_id = $2 WHERE id = $1`,
-          organizationId,
-          creatorId,
+          [organizationId, creatorId],
         );
       }
       const job = makeJob({ organizationId, environment });
@@ -1084,20 +1097,18 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     // The meter increments the live counter before it writes this row, and the
     // release can still fail and wait for the sweep, so admission must see the
     // same remaining quota as if the release had already run.
-    await client.usageRecord.create({
-      data: {
-        requestId: job.jobId,
-        organizationId,
-        apiKeyId: 'key_' + ulid(),
-        service: 'speaking',
-        operation: 'speaking.v2.question-grading',
-        environment: 'production',
-        outcome: 'success',
-        httpStatus: 200,
-        billableRequests: 1,
-        meteringStatus: 'complete',
-        totalMs: 1,
-      },
+    await client.orm.public.UsageRecord.create({
+      requestId: job.jobId,
+      organizationId,
+      apiKeyId: 'key_' + ulid(),
+      service: 'speaking',
+      operation: 'speaking.v2.question-grading',
+      environment: 'production',
+      outcome: 'success',
+      httpStatus: 200,
+      billableRequests: 1,
+      meteringStatus: 'complete',
+      totalMs: 1,
     });
     // Inside the two-minute grace window, so the sweep has not released it.
     await expect(
@@ -1822,13 +1833,13 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     });
     const jobs = [queued, claimed, dispatched, otherUser];
     await Promise.all(jobs.map((job) => repository.create(job)));
-    await client.sandboxDispatchReservation.createMany({
-      data: jobs.map(({ jobId }) => ({
+    await client.orm.public.SandboxDispatchReservation.createAll(
+      jobs.map(({ jobId }) => ({
         requestId: jobId,
         organizationId,
-        monthStart: new Date('2026-11-01T00:00:00.000Z'),
+        monthStart: '2026-11-01',
       })),
-    });
+    );
     await claimJobForWorker(claimed);
     await claimJobForWorker(dispatched);
     await expect(
@@ -1841,9 +1852,10 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await expect(repository.eraseByEndUser(owner(queued), 500)).resolves.toBe(
       0,
     );
-    const reservations = await client.sandboxDispatchReservation.findMany({
-      where: { organizationId },
-    });
+    const reservations =
+      await client.orm.public.SandboxDispatchReservation.where((f) =>
+        f.organizationId.eq(organizationId),
+      ).all();
     const state = Object.fromEntries(
       reservations.map(({ requestId, status, releasedAt }) => [
         requestId,

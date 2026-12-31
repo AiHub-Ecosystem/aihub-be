@@ -7,6 +7,7 @@ import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { QuotaUnverifiedSample } from '@/modules/metering/quota/infrastructure/unverified-usage/quota-unverified-metrics';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 
 // `hard_stop` is the Organization's setting now, not when the record was
 // written (#1971). usage_records has no foreign key to organizations, so a
@@ -47,9 +48,15 @@ export class PostgresQuotaUnverifiedRepository {
 
   /** Every operation and hard stop pair, zero-filled, plus any `other` row. */
   async countRecent(): Promise<readonly QuotaUnverifiedSample[]> {
-    const rows = await this.client.$queryRawUnsafe<readonly unknown[]>(
+    const rows = await queryRawRows(
+      this.client,
       RECENT_QUOTA_UNVERIFIED_SQL,
-      [...OPERATION_IDS],
+      [[...OPERATION_IDS]],
+      {
+        operation: 'pg/text@1',
+        hard_stop: 'pg/bool@1',
+        unverified_count: 'pg/int8@1',
+      },
     );
     const samples = rows.map(sampleFromRow);
     return [

@@ -1118,14 +1118,61 @@ clear_pending() {
   rm -f "$PENDING_FILE" "$PENDING_FILE.tmp"
 }
 
+record_rollback_attempt() {
+  local result="$1" code="$2" finished=- elapsed=-
+  local from="${rollback_record_from:-unknown}" to="${rollback_record_to:-unknown}"
+  [[ "$from" =~ ^[a-f0-9]{40}$ || "$from" == disabled ]] || from=unknown
+  [[ "$to" =~ ^[a-f0-9]{40}$ || "$to" == disabled ]] || to=unknown
+  if [[ "$result" != started ]]; then
+    finished="$(date -u +%FT%TZ)" || finished=unknown
+    elapsed=$((SECONDS - rollback_record_seconds))
+    if ((elapsed < 0)); then elapsed=0; fi
+  fi
+  # Evidence failure must not prevent an incident rollback or mask its status.
+  if ! { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$rollback_record_id" "$rollback_record_started" "$finished" "$elapsed" \
+    "$rollback_record_mode" "$rollback_record_tier" "$from" "$to" "$result" "$code" \
+    >>"$STATE_DIR/rollback-attempts.tsv" && chmod 600 "$STATE_DIR/rollback-attempts.tsv"; }; then
+    printf 'warning: could not record rollback evidence; recovery checks are unchanged\n' >&2
+  fi
+}
+
+start_rollback_record() {
+  finish_rollback_record failed 1
+  rollback_record_pid="$BASHPID"
+  rollback_record_sequence=$((${rollback_record_sequence:-0} + 1))
+  rollback_record_started="$(date -u +%FT%TZ)" || rollback_record_started=unknown
+  rollback_record_seconds=$SECONDS
+  rollback_record_id="$rollback_record_started-$BASHPID-$rollback_record_sequence"
+  rollback_record_mode="$1"
+  rollback_record_tier="$2"
+  rollback_record_from="$3"
+  rollback_record_to="$4"
+  record_rollback_attempt started -
+}
+
+finish_rollback_record() {
+  [[ -n "${rollback_record_id:-}" && "${rollback_record_pid:-}" == "$BASHPID" ]] || return 0
+  local result="$1" code="$2"
+  if [[ "$result" == failed && "$code" == 0 ]]; then code=1; fi
+  record_rollback_attempt "$result" "$code"
+  rollback_record_id=
+}
+
+install_rollback_recording() {
+  trap 'finish_rollback_record failed "$?"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
 # The eighth column is the image digest reference the release ran, so a later
 # rollback pulls that digest instead of a tag (#366). Rows written before it
 # existed have seven columns.
 record_release() {
   local operation="$1" tier="$2" old_slot="$3" old_sha="$4" new_slot="$5" new_sha="$6" image="${7:-}"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$(date -u +%FT%TZ)" "$operation" "$tier" "$old_slot" "$old_sha" "$new_slot" "$new_sha" "$image" >>"$HISTORY_FILE"
-  chmod 600 "$HISTORY_FILE"
+    "$(date -u +%FT%TZ)" "$operation" "$tier" "$old_slot" "$old_sha" "$new_slot" "$new_sha" "$image" >>"$HISTORY_FILE" || return 1
+  chmod 600 "$HISTORY_FILE" || return 1
   rm -f "$STATE_DIR/route-probe-$tier" || return 1
   if [[ -e "$STATE_DIR/route-withdrawn-$tier" ]] && ! route_withdrawn "$tier" "$new_slot"; then
     rm "$STATE_DIR/route-withdrawn-$tier" || return 1
@@ -1439,11 +1486,16 @@ drain_old_slot() {
 
 rollback_current_tier() {
   local tier="$1" old_slot="$2" new_slot="$3" old_sha="$4" old_service new_service old_id new_id api_slot sandbox_slot
+  local mode=automatic
+  [[ "${COMMAND:-}" != rehearse ]] || mode=rehearsal
+  start_rollback_record "$mode" "$tier" unknown "$old_sha"
+  check_tier_vault_agents "$tier" || return 1
   # The tier returns to the policy its old release kept; the other tier keeps
   # its live one, because apply_slots leaves a tier with no override alone.
   set_rollback_nginx_override "$tier" "$old_sha" || return 1
   old_service="$(service_for_slot "$tier" "$old_slot")"
   new_service="$(service_for_slot "$tier" "$new_slot")"
+  rollback_record_from="$(container_revision "$(container_id "$new_service")")" || rollback_record_from=unknown
   api_slot="$(active_slot production "$API_CONFIG")"
   sandbox_slot=a
   if [[ "$sandbox_routed" == true ]]; then
@@ -1483,6 +1535,7 @@ rollback_current_tier() {
   record_release rollback "$tier" "$new_slot" "$(container_revision "$(container_id "$new_service")")" \
     "$old_slot" "$(container_revision "$(container_id "$old_service")")" || return 1
   clear_pending || return 1
+  finish_rollback_record success 0
   printf '%s rollback confirmed\n' "$tier"
 }
 
@@ -1506,6 +1559,10 @@ deploy_tier() {
   fi
   old_sha="$(container_revision "$old_id")"
   rate_transition="$(rate_transition_required "$tier" "$old_id" "$AIHUB_IMAGE")" || return 1
+  if [[ "$inject_failure" == true && "$rate_transition" == true ]]; then
+    printf 'rollback rehearsal requires matching rate-counter formats; use the reviewed maintenance procedure for a transition\n' >&2
+    return 1
+  fi
   # Before anything changes: the policy the old release serves with is kept, so a
   # rollback has a known-good one to return to even if no earlier deploy kept it.
   if ! retain_live_nginx "$tier" "$old_sha"; then
@@ -1610,7 +1667,12 @@ deploy_tier() {
 }
 
 cleanup_sandbox_bootstrap() {
-  local api_slot="$1" service="$2"
+  local api_slot="$1" service="$2" recovering="$sandbox_routed"
+  if [[ "$recovering" == true ]]; then
+    start_rollback_record automatic sandbox unknown disabled
+    rollback_record_from="$(container_revision "$(container_id "$service")")" || rollback_record_from=unknown
+    check_tier_vault_agents sandbox || return 1
+  fi
   if ! apply_slots "$api_slot" a false; then
     if ! load_sandbox_route_state || [[ "$sandbox_routed" == true ]]; then
       printf 'Sandbox bootstrap route could not be removed; preserve its container for operator repair\n' >&2
@@ -1619,7 +1681,12 @@ cleanup_sandbox_bootstrap() {
   fi
   sandbox_routed=false
   "${compose[@]}" stop "$service" || return 1
-  clear_pending
+  if [[ "$recovering" == true ]] && ! probe_window 10 "" rollback-bootstrap-sandbox; then
+    printf 'Sandbox bootstrap rollback health could not be confirmed; keep pending state for operator repair\n' >&2
+    return 1
+  fi
+  clear_pending || return 1
+  if [[ "$recovering" == true ]]; then finish_rollback_record success 0; fi
 }
 
 bootstrap_sandbox() {
@@ -1693,8 +1760,7 @@ preflight() {
   check_backend_network || return 1
   check_socket_dir || return 1
   "${compose[@]}" config --quiet
-  check_vault_agent
-  [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
+  check_tier_vault_agents "${tier:-production}" || return 1
   local expected_count=2
   [[ "$sandbox_routed" == false ]] && expected_count=1
   assert_container_count "$expected_count"
@@ -1724,17 +1790,27 @@ preflight() {
   probe_all
 }
 
+check_tier_vault_agents() {
+  # Rollback is called in conditionals, where errexit cannot enforce preflight.
+  check_vault_agent || return 1
+  if [[ "$1" == sandbox ]]; then
+    check_vault_agent vault-agent-sandbox || return 1
+  fi
+}
+
 # The Production agent, or vault-agent-sandbox for the Sandbox realm (ADR-0244).
 check_vault_agent() {
   local service="${1:-vault-agent}" id running logs
-  id="$(container_id "$service")"
+  if ! id="$(container_id "$service" 2>/dev/null)"; then
+    printf '%s container lookup failed\n' "$service" >&2
+    return 1
+  fi
   if [[ -z "$id" ]]; then
     printf '%s container is missing\n' "$service" >&2
     return 1
   fi
-  running="$(sudo -n docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null || true)"
-  if [[ "$running" != true ]]; then
-    printf '%s is not running\n' "$service" >&2
+  if ! running="$(sudo -n docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" || [[ "$running" != true ]]; then
+    printf '%s is not running or its state is unavailable\n' "$service" >&2
     return 1
   fi
   if ! sudo -n docker exec "$id" sh -ec '
@@ -1743,16 +1819,18 @@ check_vault_agent() {
     test -s /run/secrets/aihub/connection-secrets.json
     test -s /run/secrets/aihub/email-wal-secrets.json
     wget -q -T 2 -O /dev/null "http://127.0.0.1:8220/agent/v1/metrics?format=prometheus"
-  '; then
+  ' >/dev/null 2>&1; then
     printf '%s bundles or metrics endpoint failed checks\n' "$service" >&2
     return 1
   fi
-  logs="$("${compose[@]}" logs --no-color --since 1h "$service" 2>&1 || true)"
+  if ! logs="$("${compose[@]}" logs --no-color --since 1h "$service" 2>&1)"; then
+    printf '%s authentication evidence could not be read\n' "$service" >&2
+    return 1
+  fi
   case "$logs" in
     *"authentication successful"* | *"renewed auth token"*) ;;
     *)
       printf '%s has not authenticated in the last hour\n' "$service" >&2
-      printf '%s\n' "$logs" | tail -100 >&2
       return 1
       ;;
   esac
@@ -1822,6 +1900,7 @@ failed_edge_tiers() {
 final_edge_window() {
   local seconds="$1" log="$STATE_DIR/edge-probes.tsv" offset=0 tier
   local -a failing_tiers=()
+  final_rollback_failed=false
   [[ -f "$log" ]] && offset="$(stat -c %s "$log")"
   probe_window "$seconds" "" "final-window" && return 0
   # Both tiers already stopped their old services, so a failure here has to
@@ -1830,7 +1909,10 @@ final_edge_window() {
   for tier in "${failing_tiers[@]}"; do
     [[ -n "$tier" ]] || continue
     printf 'final edge probe failed for %s; rolling that tier back\n' "$tier" >&2
-    rollback "$tier" || printf '%s rollback was not confirmed; preserve both slots for operator repair\n' "$tier" >&2
+    rollback "$tier" || {
+      final_rollback_failed=true
+      printf '%s rollback was not confirmed; preserve both slots for operator repair\n' "$tier" >&2
+    }
   done
   return 1
 }
@@ -1919,6 +2001,10 @@ deploy() {
     return 2
   }
   [[ -n "$AIHUB_IMAGE" ]] || { printf 'AIHUB_IMAGE is required\n' >&2; return 1; }
+  if [[ "$tier" != sandbox && -z "${AIHUB_SIGNER_IMAGE:-}" ]]; then
+    printf 'AIHUB_SIGNER_IMAGE is required for database signing\n' >&2
+    return 1
+  fi
   preflight
   capture_resources baseline
   # Baseline before the migrations: start_candidate rebaselines per tier, so a
@@ -1928,9 +2014,15 @@ deploy() {
     compose_migrate=("${compose[@]}" --profile migration)
     edge_monitor_start 0 migration
     "${compose_migrate[@]}" run --pull always --no-deps --rm migrate </dev/null || migration_failure='production migration failed'
+    if [[ -z "$migration_failure" ]]; then
+      "${compose_migrate[@]}" run --pull always --no-deps --rm sign-contract </dev/null || migration_failure='production contract signing failed'
+    fi
     if [[ "$sandbox_enabled" == true && -z "$migration_failure" ]]; then
       compose_sandbox_migrate=("${compose[@]}" --profile migration)
       "${compose_sandbox_migrate[@]}" run --pull always --no-deps --rm migrate-sandbox </dev/null || migration_failure='sandbox migration failed'
+      if [[ -z "$migration_failure" ]]; then
+        "${compose_sandbox_migrate[@]}" run --pull always --no-deps --rm sign-contract-sandbox </dev/null || migration_failure='sandbox contract signing failed'
+      fi
     fi
     edge_monitor_stop
     capture_resources after-migrations || migration_failure="${migration_failure:-resource capture failed after migrations}"
@@ -2044,8 +2136,9 @@ rollback_sandbox_to_disabled() {
   fi
   disable_sandbox_config || return 1
   assert_container_count 1 || return 1
-  record_release rollback sandbox "$slot" "$sha" disabled disabled
-  clear_pending
+  record_release rollback sandbox "$slot" "$sha" disabled disabled || return 1
+  clear_pending || return 1
+  finish_rollback_record success 0
   printf 'Sandbox disabled rollback confirmed\n'
 }
 
@@ -2055,6 +2148,9 @@ rollback() {
     printf 'rollback tier must be production or sandbox\n' >&2
     return 1
   }
+  local mode=automatic
+  [[ "${COMMAND:-rollback}" != rollback ]] || mode=manual
+  start_rollback_record "$mode" "$tier" unknown unknown
   [[ "$tier" != sandbox || "$sandbox_enabled" == true ]] || {
     printf 'Sandbox is not enabled\n' >&2
     return 1
@@ -2063,9 +2159,10 @@ rollback() {
   [[ -s "$HISTORY_FILE" ]] || { printf 'no release history exists\n' >&2; return 1; }
   line="$(awk -F '\t' -v tier="$tier" '$2 == "deploy" && $3 == tier { line=$0 } END { print line }' "$HISTORY_FILE")"
   [[ -n "$line" ]] || { printf 'no successful release history for %s\n' "$tier" >&2; return 1; }
-  check_vault_agent
-  [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
+  check_tier_vault_agents "$tier" || return 1
   IFS=$'\t' read -r _ _ _ old_slot old_sha new_slot new_sha _image <<<"$line"
+  rollback_record_from="$new_sha"
+  rollback_record_to="$old_sha"
   if [[ "$tier" == sandbox && "$old_slot" == disabled ]]; then
     rollback_routes_confirmed=false
     rollback_sandbox_to_disabled "$new_slot" "$new_sha"
@@ -2114,8 +2211,9 @@ rollback() {
   if [[ "$rate_transition" == true ]]; then
     rollback_routes_confirmed=false
     write_image_env "$AIHUB_IMAGE"
-    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha"
-    return $?
+    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config" "$old_sha" || return $?
+    finish_rollback_record success 0
+    return 0
   fi
   write_image_env "$AIHUB_IMAGE"
   active_sandbox="$current_sandbox"
@@ -2221,9 +2319,10 @@ rollback() {
     fi
     return 1
   fi
-  record_release rollback "$tier" "$new_slot" "$(container_revision "$active_id")" "$old_slot" "$old_sha" "$AIHUB_IMAGE"
-  clear_pending
+  record_release rollback "$tier" "$new_slot" "$(container_revision "$active_id")" "$old_slot" "$old_sha" "$AIHUB_IMAGE" || return 1
+  clear_pending || return 1
   capture_resources "rollback-confirmed-${tier}" || true
+  finish_rollback_record success 0
   printf '%s rolled back to %s\n' "$tier" "$old_sha"
 }
 
@@ -2273,6 +2372,8 @@ status() {
     fi
   done
 }
+
+install_rollback_recording
 
 case "$COMMAND" in
   withdraw | restore | reconcile)
@@ -2355,7 +2456,7 @@ case "$COMMAND" in
     if final_edge_window 10; then
       clear_gate
     else
-      [[ -s "$PENDING_FILE" ]] || clear_gate
+      [[ "$final_rollback_failed" == true || -s "$PENDING_FILE" ]] || clear_gate
       exit 1
     fi
     ;;

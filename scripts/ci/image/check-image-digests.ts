@@ -47,8 +47,12 @@ function isExemptReference(reference: string): boolean {
 
 /** The reference a YAML `image:` value resolves to, honouring `${VAR:-default}`. */
 function effectiveReference(reference: string): string | undefined {
-  if (!reference.startsWith('${')) return reference;
-  return /:-(.+)\}$/.exec(reference)?.[1];
+  while (reference.startsWith('${')) {
+    const fallback = /^\$\{[^{}:]+:-(.*)\}$/.exec(reference)?.[1];
+    if (fallback === undefined) return undefined;
+    reference = fallback;
+  }
+  return reference;
 }
 
 export function findImagePinViolations(

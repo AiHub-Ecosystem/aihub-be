@@ -909,8 +909,8 @@ async function main() {
       console.log(`[check:changed] running ${gates.join(', ')}`);
       // Several heavy gates generate the Prisma client when it is stale. Two at
       // once would delete each other's output, so it is current before they start.
-      if (heavy && runScript('generate:prisma-client', []) !== 0) {
-        return { failed: ['generate:prisma-client'] };
+      if (heavy && runScript('generate:prisma-contract', []) !== 0) {
+        return { failed: ['generate:prisma-contract'] };
       }
       const result = await runBatch({
         gates,

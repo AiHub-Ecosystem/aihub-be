@@ -96,6 +96,7 @@ export async function lockUndeliverableRecipientFingerprints(
       client,
       'WITH lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) SELECT 1 AS locked FROM lock',
       [undeliverableRecipientLockKey(fingerprint)],
+      { locked: 'pg/int4@1' },
     );
   }
 }
@@ -189,6 +190,10 @@ export async function assertRetainedKeyVersionsCoverLiveWindows(
        WHERE expires_at > $1
        GROUP BY key_version`,
       [now],
+      {
+        key_version: 'pg/text@1',
+        expires_at: 'pg/timestamptz-date@1',
+      },
     );
     retired.push(
       ...rows.map((row) => ({
@@ -237,6 +242,7 @@ export async function pruneExpiredAddressCounterWindows(
            AND counter.address_hmac = expired.address_hmac
          RETURNING counter.key_version`,
         [now, ADDRESS_COUNTER_PRUNE_BATCH_SIZE],
+        { key_version: 'pg/text@1' },
       );
       pruned += rows.length;
       if (rows.length < ADDRESS_COUNTER_PRUNE_BATCH_SIZE) break;

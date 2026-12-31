@@ -11,6 +11,14 @@ import {
   createIdempotencyFingerprint,
 } from '@/modules/idempotency/public/idempotency-operation';
 import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  type RawRowCodecs,
+  executeRaw,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
+
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingGradingJob,
@@ -20,11 +28,45 @@ import type {
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { speakingGradingJobOrganizationClass } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type { SpeakingGradingJobWithOrganizationClass } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
-import { Type } from '@sinclair/typebox';
+import { type Static, Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { jobColumns } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-columns';
+
+export const SPEAKING_GRADING_JOB_ROW_CODECS: RawRowCodecs = {
+  jobId: 'pg/text@1',
+  organizationId: 'pg/text@1',
+  endUserId: 'pg/text@1',
+  environment: 'pg/text@1',
+  identityMode: 'pg/text@1',
+  apiKeyId: 'pg/text@1',
+  maxConcurrent: 'pg/int4@1',
+  quotaTracked: 'pg/bool@1',
+  quotaUnverified: 'pg/bool@1',
+  audioAssetId: 'pg/text@1',
+  part: 'pg/int4@1',
+  questionId: 'pg/text@1',
+  promptText: { codecId: 'pg/text@1', nullable: true },
+  testType: { codecId: 'pg/text@1', nullable: true },
+  testCode: { codecId: 'pg/text@1', nullable: true },
+  partResultId: { codecId: 'pg/text@1', nullable: true },
+  idempotencyKey: { codecId: 'pg/text@1', nullable: true },
+  idempotencyFingerprint: { codecId: 'pg/text@1', nullable: true },
+  status: 'pg/text@1',
+  leaseExpiresAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  dispatchStartedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+  result: { codecId: 'pg/jsonb@1', nullable: true },
+  errorCode: { codecId: 'pg/text@1', nullable: true },
+  errorMessage: { codecId: 'pg/text@1', nullable: true },
+  errorRetryable: { codecId: 'pg/bool@1', nullable: true },
+  createdAt: 'pg/timestamptz-date@1',
+  completedAt: { codecId: 'pg/timestamptz-date@1', nullable: true },
+};
+export const SPEAKING_GRADING_JOB_CLASSIFIED_ROW_CODECS = {
+  ...SPEAKING_GRADING_JOB_ROW_CODECS,
+  selfServeOrganization: 'pg/bool@1',
+  // @ts-expect-error Computed Organization columns are outside the job contract.
+} satisfies RawRowCodecs;
 
 export const SPEAKING_GRADING_QUOTA_LOCK_SQL =
   'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
@@ -32,12 +74,21 @@ export const SPEAKING_GRADING_QUOTA_LOCK_SQL =
 export async function selectOldestQueuedCreatedAt(
   client: PrismaClient,
 ): Promise<Readonly<Record<SpeakingAudioEnvironment, Date | undefined>>> {
-  const rows = await client.$queryRaw<
-    readonly { environment: SpeakingAudioEnvironment; createdAt: Date }[]
-  >`SELECT environment, min(created_at) AS "createdAt"
+  const rows = await queryRawRows<{
+    readonly environment: SpeakingAudioEnvironment;
+    readonly createdAt: Date;
+  }>(
+    client,
+    `SELECT environment, min(created_at) AS "createdAt"
     FROM speaking_grading_jobs
     WHERE status = 'queued'
-    GROUP BY environment`;
+    GROUP BY environment`,
+    [],
+    {
+      environment: 'pg/text@1',
+      createdAt: 'pg/timestamptz-date@1',
+    },
+  );
   return {
     production: rows.find(
       (row) => row.environment === AIHUB_ENVIRONMENT.production,
@@ -56,6 +107,9 @@ const StoredSpeakingV2QuestionResultSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+type StoredSpeakingV2QuestionResult = Static<
+  typeof StoredSpeakingV2QuestionResultSchema
+>;
 
 export interface SpeakingGradingJobRow {
   readonly jobId: string;
@@ -79,7 +133,7 @@ export interface SpeakingGradingJobRow {
   readonly status: string;
   readonly leaseExpiresAt: Date | null;
   readonly dispatchStartedAt: Date | null;
-  readonly result: unknown;
+  readonly result: StoredSpeakingV2QuestionResult | null;
   readonly errorCode: string | null;
   readonly errorMessage: string | null;
   readonly errorRetryable: boolean | null;
@@ -115,12 +169,11 @@ export interface InFlightCountInput {
  * never wrote a record still counts until the sweep releases it.
  */
 export async function countInFlight(
-  client: PrismaClient | Prisma.TransactionClient,
+  client: PrismaClient | PrismaTransactionClient,
   input: InFlightCountInput,
 ): Promise<number> {
-  const rows = await client.$queryRawUnsafe<
-    readonly { readonly count: bigint }[]
-  >(
+  const rows = await queryRawRows<{ readonly count: bigint }>(
+    client,
     `SELECT count(*) AS count FROM speaking_grading_jobs j
      WHERE j.organization_id = $1 AND j.environment = $2
        AND j.status IN ('queued', 'running', 'succeeded')
@@ -129,14 +182,14 @@ export async function countInFlight(
          SELECT 1 FROM usage_records u
          WHERE u.request_id = j.job_id AND u.billable_requests = 1
        )`,
-    input.organizationId,
-    input.environment,
+    [input.organizationId, input.environment],
+    { count: 'pg/int8@1' },
   );
   return Number(rows[0]?.count ?? 0n);
 }
 
 export async function settleQuotaReservation(
-  transaction: Prisma.TransactionClient,
+  transaction: PrismaTransactionClient,
   input: {
     readonly jobId: string;
     readonly organizationId: string;
@@ -146,20 +199,19 @@ export async function settleQuotaReservation(
   // Admission and settlement share the Organization lock. Settlement holds
   // one connection while Metering writes on another; the runtime pool has
   // 44–75 connections, the bounded trade-off that closes the double-count gap.
-  await transaction.$executeRawUnsafe(
-    SPEAKING_GRADING_QUOTA_LOCK_SQL,
+  await executeRaw(transaction, SPEAKING_GRADING_QUOTA_LOCK_SQL, [
     `speaking-grading-quota:${input.organizationId}`,
-  );
+  ]);
   // Release before the counter can move. If this update fails, the
   // transaction rolls back before Metering runs, so a successful increment
   // never coexists with an active reservation; that is the window AC4 names.
-  await transaction.$queryRawUnsafe(
+  await executeRaw(
+    transaction,
     `UPDATE speaking_grading_jobs SET quota_reservation_active = false
      WHERE job_id = $1 AND organization_id = $2 AND environment = 'production'
        AND quota_tracked = true AND status = 'succeeded'
        AND quota_reservation_active = true`,
-    input.jobId,
-    input.organizationId,
+    [input.jobId, input.organizationId],
   );
   const status = await input.settle();
   if (status !== undefined && status !== 'quota_unverified') return;
@@ -167,36 +219,44 @@ export async function settleQuotaReservation(
   // the counter was unreadable. Restore the reservation so the sweep keeps its
   // grace-window meaning. A `quota_unverified` usage row already counts as
   // durable usage, so this flag does not add to the in-flight count.
-  await transaction.$queryRawUnsafe(
+  await executeRaw(
+    transaction,
     `UPDATE speaking_grading_jobs SET quota_reservation_active = true
      WHERE job_id = $1 AND organization_id = $2 AND status = 'succeeded'
        AND quota_reservation_active = false`,
-    input.jobId,
-    input.organizationId,
+    [input.jobId, input.organizationId],
   );
 }
 
 export async function selectKeyedJob(
-  client: PrismaClient | Prisma.TransactionClient,
+  client: PrismaClient | PrismaTransactionClient,
   input: SpeakingGradingJobKeyedLookup & { readonly unexpiredSince?: Date },
 ): Promise<SpeakingGradingJob | undefined> {
   if (input.unexpiredSince === undefined) {
-    const rows = await client.$queryRawUnsafe<readonly SpeakingGradingJobRow[]>(
+    const rows = await queryRawRows<SpeakingGradingJobRow>(
+      client,
       `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4`,
+      [
+        input.organizationId,
+        input.environment,
+        input.endUserId,
+        input.idempotencyKey,
+      ],
+      SPEAKING_GRADING_JOB_ROW_CODECS,
+    );
+    return mapJob(rows[0]);
+  }
+  const rows = await queryRawRows<SpeakingGradingJobRow>(
+    client,
+    `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4 AND created_at >= $5`,
+    [
       input.organizationId,
       input.environment,
       input.endUserId,
       input.idempotencyKey,
-    );
-    return mapJob(rows[0]);
-  }
-  const rows = await client.$queryRawUnsafe<readonly SpeakingGradingJobRow[]>(
-    `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4 AND created_at >= $5`,
-    input.organizationId,
-    input.environment,
-    input.endUserId,
-    input.idempotencyKey,
-    input.unexpiredSince,
+      input.unexpiredSince,
+    ],
+    SPEAKING_GRADING_JOB_ROW_CODECS,
   );
   return mapJob(rows[0]);
 }
@@ -265,16 +325,19 @@ function fingerprintOf(
 }
 
 export async function clearExpiredKeyedJobs(
-  client: PrismaClient | Prisma.TransactionClient,
+  client: PrismaClient | PrismaTransactionClient,
   input: SpeakingGradingJobKeyedLookup & { readonly expiredBefore: Date },
 ): Promise<void> {
-  await client.$executeRawUnsafe(
+  await executeRaw(
+    client,
     `UPDATE speaking_grading_jobs SET idempotency_key = NULL WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4 AND created_at < $5`,
-    input.organizationId,
-    input.environment,
-    input.endUserId,
-    input.idempotencyKey,
-    input.expiredBefore,
+    [
+      input.organizationId,
+      input.environment,
+      input.endUserId,
+      input.idempotencyKey,
+      input.expiredBefore,
+    ],
   );
 }
 

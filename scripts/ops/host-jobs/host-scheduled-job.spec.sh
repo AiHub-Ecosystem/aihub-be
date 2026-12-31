@@ -645,6 +645,17 @@ assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-avatar-sweep.sh'
 assert_contains "$FAKE_BACKUP_CALLS" 'catch-up '
 assert_not_contains "$FAKE_BACKUP_CALLS" 'catch-up 1'
 
+expected_metrics="$home_dir/.aihub-host-job-metrics/host-jobs-expected.prom"
+assert_contains "$expected_metrics" 'aihub_host_job_expected_since_timestamp_seconds{task="quota"} '
+assert_contains "$expected_metrics" 'aihub_host_job_expected_max_age_seconds{task="quota"} 90000'
+sed -i 's/aihub_host_job_expected_since_timestamp_seconds{task="quota"} .*/aihub_host_job_expected_since_timestamp_seconds{task="quota"} 1234567890/' "$expected_metrics"
+cp "$FAKE_DOCKER_CALLS" "$test_root/docker-calls-before-expectation-reinstall"
+cp "$FAKE_BACKUP_CALLS" "$test_root/backup-calls-before-expectation-reinstall"
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
+assert_contains "$expected_metrics" 'aihub_host_job_expected_since_timestamp_seconds{task="quota"} 1234567890'
+cp "$test_root/docker-calls-before-expectation-reinstall" "$FAKE_DOCKER_CALLS"
+cp "$test_root/backup-calls-before-expectation-reinstall" "$FAKE_BACKUP_CALLS"
+
 # A stale catch-up that fails is reported while the schedule stays installed.
 : >"$FAKE_BACKUP_CALLS"
 set +e

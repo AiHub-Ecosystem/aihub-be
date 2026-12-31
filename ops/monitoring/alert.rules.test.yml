@@ -7,6 +7,233 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
+      - series: 'aihub_metrics_collector_runs_total{job="aihub-production-app",collector="dispatch_attempts",outcome="timeout"}'
+        values: "0 0 1 1"
+      - series: 'up{job="aihub-sandbox-app",instance="sandbox:3000"}'
+        values: "0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AIHUBMetricsCollectorFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              collector: dispatch_attempts
+              outcome: timeout
+            exp_annotations:
+              summary: "An AIHUB metrics collector is failing"
+              description: "dispatch_attempts collector on aihub-production-app reported timeout. This differs from a target-down or scrape-transport failure, which is visible through up."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#metrics-collectors
+      - eval_time: 3m
+        alertname: AIHUBMetricsCollectorFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              collector: dispatch_attempts
+              outcome: timeout
+            exp_annotations:
+              summary: "An AIHUB metrics collector is failing"
+              description: "dispatch_attempts collector on aihub-production-app reported timeout. This differs from a target-down or scrape-transport failure, which is visible through up."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#metrics-collectors
+
+  - interval: 1m
+    input_series:
+      - series: 'redis_commands_duration_seconds_total{job="aihub-redis",instance="active"}'
+        values: "0 1 2 3 4 5 6 7 8 9 10"
+      - series: 'redis_commands_total{job="aihub-redis",instance="active"}'
+        values: "0 1 2 3 4 5 6 7 8 9 10"
+      - series: 'redis_commands_duration_seconds_total{job="aihub-redis",instance="idle"}'
+        values: "0 0 0 0 0 5 5 5 5 5 5"
+      - series: 'redis_commands_total{job="aihub-redis",instance="idle"}'
+        values: "0 0 0 0 0 0 0 0 0 0 0"
+      - series: 'aihub_jwks_refresh_failures_total{job="aihub-production-app",instance="app:3000"}'
+        values: "0 0 1 2 3 4 5 6"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AIHUBRedisCommandLatencyAboveBound
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              instance: active
+            exp_annotations:
+              summary: "AIHUB Redis mean command latency exceeded 100 ms"
+              description: "Candidate threshold pending Redis owner and #412 approval."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#redis
+      - eval_time: 7m
+        alertname: AIHUBJwksRefreshFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              instance: app:3000
+            exp_annotations:
+              summary: "AIHUB JWKS refreshes are repeatedly failing"
+              description: "This process reported at least three failed JWKS refreshes in five minutes. Threshold is provisional pending #412 review."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#jwks-resolver-capacity
+
+  - name: object-storage saturation remains slot scoped
+    interval: 1m
+    input_series:
+      - series: 'aihub_postgres_pool_waiting{job="aihub-production-app",pool="runtime"}'
+        values: "1x8"
+      - series: 'aihub_postgres_pool_errors_total{job="aihub-production-app",pool="runtime"}'
+        values: "0 0 0 1 2 3 4 5"
+      - series: 'aihub_object_storage_failures_total{job="aihub-production-app",reason="unavailable"}'
+        values: "0 0 0 1 1 1 1 1"
+      - series: 'aihub_object_storage_in_flight_requests{job="aihub-production-app",instance="node:9100",slot="a"}'
+        values: "16x8"
+      - series: 'aihub_object_storage_request_limit{job="aihub-production-app",instance="node:9100",slot="a"}'
+        values: "16x8"
+      - series: 'aihub_object_storage_in_flight_requests{job="aihub-production-app",instance="node:9100",slot="b"}'
+        values: "16x8"
+      - series: 'aihub_object_storage_request_limit{job="aihub-production-app",instance="node:9100",slot="b"}'
+        values: "16x8"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBPostgresPoolWaiting
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              pool: runtime
+            exp_annotations:
+              summary: "AIHUB PostgreSQL pool requests are waiting"
+              description: "The runtime PostgreSQL pool has had waiting requests for five minutes; inspect pool errors and application logs."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#postgresql
+      - eval_time: 5m
+        alertname: AIHUBPostgresPoolErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              pool: runtime
+            exp_annotations:
+              summary: "AIHUB PostgreSQL pool operations failed"
+              description: "The runtime PostgreSQL pool reported errors in the last five minutes."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#postgresql
+      - eval_time: 5m
+        alertname: AIHUBObjectStorageFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              reason: unavailable
+            exp_annotations:
+              summary: "AIHUB object-storage requests failed"
+              description: "The process recorded object-storage failures in the last five minutes. Threshold is provisional pending #412 review."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#object-storage
+      - eval_time: 2m
+        alertname: AIHUBObjectStorageSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              instance: node:9100
+              slot: a
+            exp_annotations:
+              summary: "AIHUB object-storage request capacity is full"
+              description: "All configured in-flight object-storage request slots have been occupied for two minutes. Capacity is the client bulkhead limit."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#object-storage
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              instance: node:9100
+              slot: b
+            exp_annotations:
+              summary: "AIHUB object-storage request capacity is full"
+              description: "All configured in-flight object-storage request slots have been occupied for two minutes. Capacity is the client bulkhead limit."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#object-storage
+
+  - name: speaking sweep alerts remain slot scoped
+    interval: 1m
+    input_series:
+      - series: 'aihub_speaking_grading_job_sweep_passes_total{job="aihub-production-app",outcome="partial_failure"}'
+        values: "0 1 2 2 2 2 2 2"
+      - series: 'aihub_speaking_grading_job_sweep_never_succeeded{job="aihub-production-app",instance="prod-node:9100",slot="a"}'
+        values: "1x10"
+      - series: 'aihub_speaking_grading_job_sweep_max_age_seconds{job="aihub-production-app",instance="prod-node:9100",slot="a"}'
+        values: "120x10"
+      - series: 'aihub_speaking_grading_job_sweep_never_succeeded{job="aihub-sandbox-app",instance="sandbox-node:9100",slot="a"}'
+        values: "1x10"
+      - series: 'aihub_speaking_grading_job_sweep_max_age_seconds{job="aihub-sandbox-app",instance="sandbox-node:9100",slot="a"}'
+        values: "120x10"
+      - series: 'aihub_speaking_grading_job_sweep_never_succeeded{job="aihub-sandbox-app",instance="sandbox-node:9100",slot="b"}'
+        values: "0x10"
+      - series: 'aihub_speaking_grading_job_sweep_last_success_timestamp_seconds{job="aihub-sandbox-app",instance="sandbox-node:9100",slot="b"}'
+        values: "0x10"
+      - series: 'aihub_speaking_grading_job_sweep_max_age_seconds{job="aihub-sandbox-app",instance="sandbox-node:9100",slot="b"}'
+        values: "120x10"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AIHUBSpeakingGradingSweepFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "Speaking grading job sweep passes are failing"
+              description: "This process reported at least two partial or rejected sweep passes in ten minutes. Threshold is provisional pending #412 review."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-sweep
+      - eval_time: 5m
+        alertname: AIHUBSpeakingGradingSweepNeverSucceeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              instance: prod-node:9100
+              slot: a
+            exp_annotations:
+              summary: "Speaking grading job sweep has never succeeded"
+              description: "This process has not completed a successful sweep within five minutes of startup."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-sweep
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-sandbox-app
+              instance: sandbox-node:9100
+              slot: a
+            exp_annotations:
+              summary: "Speaking grading job sweep has never succeeded"
+              description: "This process has not completed a successful sweep within five minutes of startup."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-sweep
+      - eval_time: 8m
+        alertname: AIHUBSpeakingGradingSweepStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-sandbox-app
+              instance: sandbox-node:9100
+              slot: b
+            exp_annotations:
+              summary: "Speaking grading job sweep success is stale or missing"
+              description: "This process has not exposed a recent successful sweep; check the scheduler and collector health."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-sweep
+
+  - interval: 1m
+    input_series:
       - series: 'aihub_security_journal_oldest_unshipped_timestamp_seconds{database="aihub"}'
         values: "0x10"
     alert_rule_test:
@@ -221,10 +448,18 @@ tests:
         values: "0x200"
       - series: 'aihub_host_job_max_age_seconds{job="aihub-production-node",task="report"}'
         values: "8400x200"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "0x200"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="report"}'
+        values: "8400x200"
       # quota succeeded at t=0, then failed at t=300 s.
       - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="quota"}'
         values: "0x200"
       - series: 'aihub_host_job_max_age_seconds{job="aihub-production-node",task="quota"}'
+        values: "90000x200"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="quota"}'
+        values: "0x200"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="quota"}'
         values: "90000x200"
       - series: 'aihub_host_job_last_failure_timestamp_seconds{job="aihub-production-node",task="quota"}'
         values: "_ _ _ _ _ 300x195"
@@ -294,7 +529,152 @@ tests:
               task: report
             exp_annotations:
               summary: "An AIHUB scheduled job has not succeeded within its window"
-              description: "report last succeeded 2h 21m 0s ago."
+              description: "report has not succeeded within its installed maximum age."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="aihub-production-node",instance="node:9100"}'
+        values: "1x8"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="healthy"}'
+        values: "0x8"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="healthy"}'
+        values: "300x8"
+      - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="healthy"}'
+        values: "0 0 0 180 180 180 180 180"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="never-ran"}'
+        values: "0x8"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="never-ran"}'
+        values: "300x8"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBScheduledJobMissed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AIHUBScheduledJobMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-node
+              task: never-ran
+            exp_annotations:
+              summary: "An AIHUB scheduled job has not succeeded within its window"
+              description: "never-ran has not succeeded within its installed maximum age."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="aihub-production-node",instance="node:9100"}'
+        values: "1x5"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "0x5"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="report"}'
+        values: "120x5"
+      - series: 'aihub_host_job_last_success_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "0 0 0 stale stale"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AIHUBScheduledJobMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-node
+              task: report
+            exp_annotations:
+              summary: "An AIHUB scheduled job has not succeeded within its window"
+              description: "report has not succeeded within its installed maximum age."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="aihub-production-node",instance="node:9100"}'
+        values: "1"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AIHUBScheduledJobExpectationsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-node
+            exp_annotations:
+              summary: "AIHUB scheduled-job expectations are missing"
+              description: "The Production node is up but its expected-task textfile is absent."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
+
+  - name: one missing task expectation fires while sibling expectations remain
+    interval: 1m
+    input_series:
+      - series: 'up{job="aihub-production-node",instance="node:9100"}'
+        values: "1"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="quota"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="quota"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="prune"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="report"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="report"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="ttl-audit"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="ttl-audit"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="avatar-sweep"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="avatar-sweep"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="chart-upload-sweep"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="chart-upload-sweep"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="end-user-erase-sweep"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="end-user-erase-sweep"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="speaking-upload-sweep"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="speaking-upload-sweep"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="notification-sweep"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="notification-sweep"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="registration-sweep"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="registration-sweep"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="idempotency-cleanup"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="idempotency-cleanup"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="postgres-backup"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="postgres-backup"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="security-journal"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="security-journal"}'
+        values: "300"
+      - series: 'aihub_host_job_expected_since_timestamp_seconds{job="aihub-production-node",task="container-watchdog"}'
+        values: "0"
+      - series: 'aihub_host_job_expected_max_age_seconds{job="aihub-production-node",task="container-watchdog"}'
+        values: "300"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AIHUBScheduledJobExpectationMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-node
+              task: prune
+            exp_annotations:
+              summary: "An AIHUB scheduled task expectation is missing"
+              description: "Production is up but prune is missing its expected-since or maximum-age series."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#scheduled-jobs
 
   - interval: 1m

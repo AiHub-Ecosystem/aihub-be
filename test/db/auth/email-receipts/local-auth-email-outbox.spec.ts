@@ -889,38 +889,32 @@ async function seedPasswordChangeTarget(): Promise<PasswordChangeTarget> {
     [`auth_${ulid()}`, userId, email, STORED_PASSWORD_HASH, now],
   );
   for (const familyId of [currentFamilyId, otherFamilyId]) {
-    await authClient.refreshToken.create({
-      data: {
-        id: `rft_${ulid()}`,
-        familyId,
-        userAccountId: userId,
-        tokenHash: createHash('sha256').update(familyId).digest('hex'),
-        issuedAt: now,
-        expiresAt: new Date(now.getTime() + 86_400_000),
-      },
+    await authClient.orm.public.RefreshToken.create({
+      id: `rft_${ulid()}`,
+      familyId,
+      userAccountId: userId,
+      tokenHash: createHash('sha256').update(familyId).digest('hex'),
+      issuedAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
     });
   }
   for (const sessionId of [currentWebSessionId, otherWebSessionId]) {
-    await authClient.webSession.create({
-      data: {
-        id: sessionId,
-        userAccountId: userId,
-        tokenHash: createHash('sha256').update(sessionId).digest('hex'),
-        createdAt: now,
-        lastRenewedAt: now,
-        expiresAt: new Date(now.getTime() + 86_400_000),
-      },
+    await authClient.orm.public.WebSession.create({
+      id: sessionId,
+      userAccountId: userId,
+      tokenHash: createHash('sha256').update(sessionId).digest('hex'),
+      createdAt: now,
+      lastRenewedAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
     });
   }
   const resetTokenId = `prt_${ulid()}`;
-  await authClient.passwordResetToken.create({
-    data: {
-      id: resetTokenId,
-      userAccountId: userId,
-      tokenHash: createHash('sha256').update(resetTokenId).digest('hex'),
-      expiresAt: new Date(now.getTime() + 86_400_000),
-      createdAt: now,
-    },
+  await authClient.orm.public.PasswordResetToken.create({
+    id: resetTokenId,
+    userAccountId: userId,
+    tokenHash: createHash('sha256').update(resetTokenId).digest('hex'),
+    expiresAt: new Date(now.getTime() + 86_400_000),
+    createdAt: now,
   });
   return {
     now,
@@ -989,10 +983,11 @@ describe('password change PostgreSQL transaction', () => {
     );
     expect(webSessions.rows).toHaveLength(2);
     expect(webSessions.rows.every((row) => row.revoked_at !== null)).toBe(true);
-    const resetToken = await authClient.passwordResetToken.findUniqueOrThrow({
-      where: { id: target.resetTokenId },
-      select: { consumedAt: true },
-    });
+    const resetToken = await authClient.orm.public.PasswordResetToken.where(
+      (f) => f.id.eq(target.resetTokenId),
+    )
+      .select('consumedAt')
+      .firstOrThrow();
     expect(resetToken.consumedAt).toEqual(
       new Date(target.now.getTime() + 1_000),
     );

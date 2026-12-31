@@ -1,5 +1,5 @@
 import type { PostgresConnectionRole } from '@/common/observability/metrics/metrics';
-import type { PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from './prisma-runtime';
 
 /**
  * The persistence seam (ADR-0088, #81).
@@ -54,11 +54,7 @@ export interface PrismaClientHolder {
    */
   readonly pool: PrismaPool;
 
-  /**
-   * The readiness statement. It keeps `pg`'s per-query `query_timeout`, which
-   * is what a health probe's budget has always been enforced with, rather than
-   * a client call that carries no timeout of its own.
-   */
+  /** Bounded PostgreSQL readiness that also warms Prisma's contract check. */
   checkConnection(timeoutMs: number): Promise<void>;
 
   /** The database this client's pool reached, for `/ready` (ADR-0243). */

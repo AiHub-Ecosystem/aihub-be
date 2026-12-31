@@ -3,6 +3,7 @@ import { internalError } from '@/common/errors/app-error';
 import type { MonthlyBillableUsagePort } from '@/modules/metering/quota/application/monthly-billable-usage.port';
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import { queryRawRows } from '@/modules/persistence/persistence.module';
 
 /** One Organization's billable count, with the reconciliation job's filter. */
 export const MONTHLY_BILLABLE_USAGE_SQL = `
@@ -27,10 +28,13 @@ export class PostgresMonthlyBillableUsage implements MonthlyBillableUsagePort {
     from: Date,
     to: Date,
   ): Promise<number> {
-    const rows = await this.client.$queryRawUnsafe<
-      readonly { readonly billable_count: unknown }[]
-    >(MONTHLY_BILLABLE_USAGE_SQL, organizationId, from, to);
-    const count = safeNonNegativeCount(rows[0]?.billable_count);
+    const rows = await queryRawRows(
+      this.client,
+      MONTHLY_BILLABLE_USAGE_SQL,
+      [organizationId, from, to],
+      { billable_count: 'pg/int8@1' },
+    );
+    const count = safeNonNegativeCount(rows[0]?.['billable_count']);
     if (count === undefined) {
       throw internalError('monthly billable usage is invalid');
     }

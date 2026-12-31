@@ -62,8 +62,12 @@ export class InMemorySpeakingCleanup implements SpeakingDurableCleanupPort {
       this.rows
         .filter(
           (row) =>
-            this.matchesLifecycle(row, input.expiredBefore) &&
-            !this.hasLiveClaim(row.candidateId),
+            this.matchesLifecycle(
+              row,
+              row.kind === 'asset'
+                ? input.retentionExpiredBefore
+                : input.expiredBefore,
+            ) && !this.hasLiveClaim(row.candidateId),
         )
         .filter((row) => {
           const after = input.after;
@@ -132,6 +136,18 @@ export class InMemorySpeakingCleanup implements SpeakingDurableCleanupPort {
     row: SpeakingAudioCleanupCandidate,
     expiredBefore: Date,
   ): boolean {
+    if (row.kind === 'asset')
+      return (
+        row.status === 'accepted' &&
+        row.expiresAt.getTime() <= expiredBefore.getTime()
+      );
+    if (row.kind === 'reservation')
+      return (
+        (row.status === 'active' || row.status === 'abandoned') &&
+        row.expiresAt.getTime() <= expiredBefore.getTime() &&
+        (row.lastCleanedAt === undefined ||
+          row.lastCleanedAt.getTime() <= expiredBefore.getTime())
+      );
     return (
       row.status === 'rejected' ||
       (row.status === 'open' &&

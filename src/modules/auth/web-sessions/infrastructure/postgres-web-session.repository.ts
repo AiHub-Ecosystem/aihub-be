@@ -14,6 +14,7 @@ import type {
   RevokeWebSessionInput,
   WebSessionRepositoryPort,
 } from '@/modules/auth/web-sessions/application/web-session-repository.port';
+import { and } from '@prisma/orm-postgres/orm-client';
 
 /** Stores only the token hash; see `insertWebSession` for the renewal baseline. */
 export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
@@ -59,6 +60,11 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
        FROM web_sessions
        WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > clock_timestamp()`,
       [input.tokenHash],
+      {
+        id: 'pg/text@1',
+        userAccountId: 'pg/text@1',
+        proofKeyJkt: { codecId: 'pg/text@1', nullable: true },
+      },
     );
     const session = rows[0];
     return session === undefined
@@ -80,21 +86,21 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
         transaction,
         'SELECT id FROM web_sessions WHERE token_hash = $1 FOR UPDATE',
         [input.tokenHash],
+        { id: 'pg/text@1' },
       );
       const sessionId = rows[0]?.id;
       if (sessionId === undefined) return false;
 
       const admittedAt = await authDatabaseNow(transaction);
-      const bound = await transaction.webSession.updateMany({
-        where: {
-          id: sessionId,
-          revokedAt: null,
-          expiresAt: { gt: admittedAt },
-          proofKeyJkt: null,
-        },
-        data: { proofKeyJkt: input.proofKeyJkt },
-      });
-      return bound.count > 0;
+      const bound = await transaction.orm.public.WebSession.where((f) =>
+        and(
+          f.id.eq(sessionId),
+          f.revokedAt.eq(null),
+          f.expiresAt.gt(admittedAt),
+          f.proofKeyJkt.eq(null),
+        ),
+      ).updateAndCount({ proofKeyJkt: input.proofKeyJkt });
+      return bound > 0;
     });
   }
 
@@ -107,16 +113,17 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
    * forward, so a skipped renewal is at worst left to the next exchange.
    */
   async renewWebSession(input: RenewWebSessionInput): Promise<boolean> {
-    const due = await this.client.webSession.findFirst({
-      where: {
-        tokenHash: input.tokenHash,
-        revokedAt: null,
-        lastRenewedAt: {
-          lte: new Date(input.now.getTime() - input.renewalIntervalMs),
-        },
-      },
-      select: { id: true },
-    });
+    const due = await this.client.orm.public.WebSession.where((f) =>
+      and(
+        f.tokenHash.eq(input.tokenHash),
+        f.revokedAt.eq(null),
+        f.lastRenewedAt.lte(
+          new Date(input.now.getTime() - input.renewalIntervalMs),
+        ),
+      ),
+    )
+      .select('id')
+      .first();
     if (due === null) return false;
 
     return authTransaction(this.client, async (transaction) => {
@@ -124,24 +131,25 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
         transaction,
         'SELECT id FROM web_sessions WHERE token_hash = $1 FOR UPDATE',
         [input.tokenHash],
+        { id: 'pg/text@1' },
       );
       const sessionId = rows[0]?.id;
       if (sessionId === undefined) return false;
 
       const renewedAt = await authDatabaseNow(transaction);
       const expiresAt = new Date(renewedAt.getTime() + input.ttlMs);
-      const renewed = await transaction.webSession.updateMany({
-        where: {
-          id: sessionId,
-          revokedAt: null,
-          expiresAt: { gt: renewedAt, lt: expiresAt },
-          lastRenewedAt: {
-            lte: new Date(renewedAt.getTime() - input.renewalIntervalMs),
-          },
-        },
-        data: { expiresAt, lastRenewedAt: renewedAt },
-      });
-      return renewed.count > 0;
+      const renewed = await transaction.orm.public.WebSession.where((f) =>
+        and(
+          f.id.eq(sessionId),
+          f.revokedAt.eq(null),
+          f.expiresAt.gt(renewedAt),
+          f.expiresAt.lt(expiresAt),
+          f.lastRenewedAt.lte(
+            new Date(renewedAt.getTime() - input.renewalIntervalMs),
+          ),
+        ),
+      ).updateAndCount({ expiresAt, lastRenewedAt: renewedAt });
+      return renewed > 0;
     });
   }
 
@@ -153,10 +161,10 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
    * this is the presented session and nothing else.
    */
   async revokeWebSession(input: RevokeWebSessionInput): Promise<boolean> {
-    const revoked = await this.client.webSession.updateMany({
-      where: { tokenHash: input.tokenHash, revokedAt: null },
-      data: { revokedAt: input.revokedAt },
-    });
-    return revoked.count > 0;
+    const revoked = await this.client.orm.public.WebSession.where({
+      tokenHash: input.tokenHash,
+      revokedAt: null,
+    }).updateAndCount({ revokedAt: input.revokedAt });
+    return revoked > 0;
   }
 }

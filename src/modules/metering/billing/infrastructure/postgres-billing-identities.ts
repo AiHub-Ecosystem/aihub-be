@@ -4,6 +4,10 @@ import type {
   BillingIdentityScope,
 } from '@/modules/metering/billing/application/billing-identity.port';
 import type { BillingIdentities } from '@/modules/metering/billing/application/billing-statement';
+import {
+  type PrismaClient,
+  queryRawRows,
+} from '@/modules/persistence/persistence.module';
 
 /**
  * The closure/adjustment identity reads, owned here because billing owns the
@@ -32,12 +36,32 @@ export const BILLING_IDENTITIES_ADJUSTMENTS_SQL = `
 `;
 
 /** The raw reader a Postgres-backed identity adapter is built from. */
-export interface BillingIdentityQueryClient {
-  $queryRawUnsafe(
-    query: string,
-    ...values: unknown[]
-  ): Promise<readonly Record<string, unknown>[]>;
-}
+export type BillingIdentityQueryClient = Pick<PrismaClient, 'raw' | 'query'>;
+
+const CLOSURE_ROW_CODECS = {
+  organization_id: 'pg/text@1',
+  month: 'pg/text@1',
+  operation: 'pg/text@1',
+  billable_requests: 'pg/int4@1',
+  adjustment_requests: 'pg/int4@1',
+  total_requests: 'pg/int4@1',
+  closed_by: 'pg/text@1',
+  actor_source: 'pg/text@1',
+  closed_at: 'pg/timestamptz-date@1',
+} as const;
+
+const ADJUSTMENT_ROW_CODECS = {
+  id: 'pg/text@1',
+  organization_id: 'pg/text@1',
+  month: 'pg/text@1',
+  operation: 'pg/text@1',
+  requests: 'pg/int4@1',
+  reason: 'pg/text@1',
+  corrects: 'pg/jsonb@1',
+  actor: 'pg/text@1',
+  actor_source: 'pg/text@1',
+  created_at: 'pg/timestamptz-date@1',
+} as const;
 
 function text(value: unknown, field: string): string {
   if (typeof value !== 'string') {
@@ -77,15 +101,17 @@ export class PostgresBillingIdentityReader implements BillingIdentityReader {
   async read(scope?: BillingIdentityScope): Promise<BillingIdentities> {
     const organizationId = scope?.organizationId ?? null;
     const month = scope === undefined ? null : `${scope.month}-01`;
-    const closures = await this.client.$queryRawUnsafe(
+    const closures = await queryRawRows(
+      this.client,
       BILLING_IDENTITIES_CLOSURES_SQL,
-      organizationId,
-      month,
+      [organizationId, month],
+      CLOSURE_ROW_CODECS,
     );
-    const adjustments = await this.client.$queryRawUnsafe(
+    const adjustments = await queryRawRows(
+      this.client,
       BILLING_IDENTITIES_ADJUSTMENTS_SQL,
-      organizationId,
-      month,
+      [organizationId, month],
+      ADJUSTMENT_ROW_CODECS,
     );
     return {
       closures: closures.map((row) => ({

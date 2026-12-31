@@ -1,23 +1,46 @@
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  type PrismaClient,
+  type PrismaTransactionClient,
+  executeRaw,
+  organizationTransaction,
+} from '@/modules/persistence/persistence.module';
 
 import { AppError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
 
 // Prisma's query path cannot deserialize PostgreSQL's void result.
 export const WRITING_CHART_LOCK_SQL =
   'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
+export interface WritingChartRevocationLookup {
+  readonly orm: {
+    readonly public: {
+      readonly WritingChartRevocationAudit: {
+        where(where: {
+          readonly assetId: string;
+          readonly phase: 'requested';
+        }): {
+          select(field: 'id'): {
+            first(): Promise<{ readonly id: string } | null>;
+          };
+        };
+      };
+    };
+  };
+}
+
 /** An operator requested this asset's revocation: it may never publish (#1206). */
 export async function isRevoked(
-  client: Prisma.TransactionClient | PrismaClient,
+  client: WritingChartRevocationLookup,
   assetId: string,
 ): Promise<boolean> {
-  const fence = await client.writingChartRevocationAudit.findFirst({
-    where: { assetId, phase: 'requested' },
-    select: { id: true },
-  });
+  const fence = await client.orm.public.WritingChartRevocationAudit.where({
+    assetId,
+    phase: 'requested',
+  })
+    .select('id')
+    .first();
   return fence !== null;
 }
 
@@ -25,7 +48,7 @@ export async function isRevoked(
 export async function writingChartErasureTransaction<T>(
   client: PrismaClient,
   organizationId: string,
-  run: (client: Prisma.TransactionClient) => Promise<T>,
+  run: (client: PrismaTransactionClient) => Promise<T>,
 ): Promise<T> {
   try {
     return await organizationTransaction(client, organizationId, run);
@@ -36,16 +59,16 @@ export async function writingChartErasureTransaction<T>(
 }
 
 export async function lockWritingChart(
-  client: Prisma.TransactionClient,
+  client: PrismaTransactionClient,
   key: string,
 ): Promise<void> {
-  await client.$executeRawUnsafe(WRITING_CHART_LOCK_SQL, key);
+  await executeRaw(client, WRITING_CHART_LOCK_SQL, [key]);
 }
 
 export async function writingChartTransaction<T>(
   client: PrismaClient,
   organizationId: string,
-  run: (client: Prisma.TransactionClient) => Promise<T>,
+  run: (client: PrismaTransactionClient) => Promise<T>,
 ): Promise<T> {
   try {
     return await organizationTransaction(client, organizationId, run);

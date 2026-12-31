@@ -11,7 +11,10 @@ import {
 } from '../../../../../test/support/speaking/in-memory-speaking-cleanup';
 import { SpeakingAudioCleanupSource } from './speaking-audio-upload-session.adapters';
 import { SpeakingAudioCoreStorageAdapter } from './speaking-audio-upload-storage-adapter';
-import type { SpeakingAudioAssetStoragePort } from './speaking-audio-upload.port';
+import type {
+  SpeakingAudioAssetStoragePort,
+  SpeakingAudioCleanupCandidate,
+} from './speaking-audio-upload.port';
 import {
   DELETION_CEILING,
   SpeakingAudioUploadSweep,
@@ -102,7 +105,84 @@ function makeSweep(rows: readonly SpeakingAudioUploadIntent[]): {
   return { sweep, repository, storage };
 }
 
+function makeCandidateSweep(rows: readonly SpeakingAudioCleanupCandidate[]) {
+  const repository = new InMemorySpeakingCleanup(rows);
+  const storage = new RecordingStorage();
+  const sweep = new SpeakingAudioUploadSweep(
+    new UploadSessionSweep(
+      new SpeakingAudioCleanupSource(repository),
+      new SpeakingAudioCoreStorageAdapter(storage),
+      { orphanGraceMs: SPEAKING_AUDIO_ORPHAN_GRACE_MS },
+      DELETION_CEILING,
+      2,
+    ),
+  );
+  return { sweep, repository, storage };
+}
+
+function acceptedAsset(
+  retentionExpiresAt: Date,
+  stagingCleanupPending = false,
+): SpeakingAudioCleanupCandidate {
+  const assetId = 'aud_01J000000000000000000000001';
+  return {
+    kind: 'asset',
+    candidateId: assetId,
+    assetId,
+    organizationId: 'org_test',
+    endUserId: 'student-test',
+    environment: 'sandbox',
+    objectKey: `orgs/org_test/speaking/${assetId}/original`,
+    createdAt: new Date('2026-09-01T00:00:00.000Z'),
+    expiresAt: retentionExpiresAt,
+    status: 'accepted',
+    stagingCleanupPending,
+  };
+}
+
 describe('SpeakingAudioUploadSweep', () => {
+  it('deletes an accepted asset at its retention deadline and retries a failed delete', async () => {
+    const row = acceptedAsset(SWEEP_NOW, true);
+    const { sweep, repository, storage } = makeCandidateSweep([row]);
+    storage.failing.add(row.objectKey);
+
+    await expect(
+      sweep.run({ dryRun: false, now: SWEEP_NOW }),
+    ).resolves.toMatchObject({ deleted: 0, failed: 1 });
+    expect(repository.rows).toEqual([row]);
+
+    repository.advanceTime(61_000);
+    storage.failing.clear();
+    await expect(
+      sweep.run({ dryRun: false, now: SWEEP_NOW }),
+    ).resolves.toMatchObject({ deleted: 1, failed: 0 });
+    expect(repository.rows).toEqual([]);
+    expect(storage.deleted).toHaveLength(3);
+    expect(storage.deleted).toEqual(
+      expect.arrayContaining([
+        { environment: 'sandbox', objectKey: row.objectKey },
+        {
+          environment: 'sandbox',
+          objectKey: speakingAudioStagingObjectKey(
+            row.organizationId,
+            row.assetId,
+          ),
+        },
+      ]),
+    );
+  });
+
+  it('keeps an accepted asset until its 30-day deadline', async () => {
+    const row = acceptedAsset(new Date(SWEEP_NOW.getTime() + 1));
+    const { sweep, repository, storage } = makeCandidateSweep([row]);
+
+    await expect(
+      sweep.run({ dryRun: false, now: SWEEP_NOW }),
+    ).resolves.toMatchObject({ scanned: 0, deleted: 0, failed: 0 });
+    expect(repository.rows).toEqual([row]);
+    expect(storage.deleted).toEqual([]);
+  });
+
   it('removes an expired intent row and deletes its staging and final objects', async () => {
     const row = intent(1);
     const { sweep, repository, storage } = makeSweep([row]);

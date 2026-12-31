@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 export const DATABASE_LANE_TEMPLATE_NAME = 'aihub_db_lane_template';
 
-const TEMPLATE_DESCRIPTION_PREFIX = 'aihub:db-lane-template:v1';
+const TEMPLATE_DESCRIPTION_PREFIX = 'aihub:db-lane-template:v2';
 
 export type MigrationFile = {
   name: string;
@@ -33,8 +33,10 @@ export function databaseTemplateAction(
   fingerprint: string,
 ): 'reuse' | 'rebuild' | 'unowned' {
   const match = new RegExp(
-    `^${TEMPLATE_DESCRIPTION_PREFIX}:([a-f0-9]{64}):(building|ready)$`,
+    '^aihub:db-lane-template:v([12]):([a-f0-9]{64}):(building|ready)$',
   ).exec(description ?? '');
   if (match === null) return 'unowned';
-  return match[1] === fingerprint && match[2] === 'ready' ? 'reuse' : 'rebuild';
+  return match[1] === '2' && match[2] === fingerprint && match[3] === 'ready'
+    ? 'reuse'
+    : 'rebuild';
 }

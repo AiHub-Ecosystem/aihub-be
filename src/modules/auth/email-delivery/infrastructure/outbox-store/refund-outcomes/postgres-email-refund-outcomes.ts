@@ -22,7 +22,10 @@ export async function readEmailRefundUnresolvedAge(
   const rows = await authQueryRows<{
     readonly kind: string;
     readonly oldest_age_seconds: number;
-  }>(client, EMAIL_REFUND_UNRESOLVED_AGE_SQL, [input.now, input.kinds]);
+  }>(client, EMAIL_REFUND_UNRESOLVED_AGE_SQL, [input.now, input.kinds], {
+    kind: 'pg/text@1',
+    oldest_age_seconds: 'pg/float8@1',
+  });
   return rows.map(({ kind, oldest_age_seconds: oldestAgeSeconds }) => ({
     kind,
     oldestAgeSeconds,
