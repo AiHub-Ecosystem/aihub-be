@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import { type RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
+import {
+  MICRO_EXERCISE_RESPONSE_SCHEMAS,
+  type RetainedWritingExerciseResponse,
+} from '@/contracts/writing/v2/exercises';
+import type { RetainedStandaloneMicroExerciseResponse } from '@/contracts/writing/v2/standalone-micro-exercise';
 import {
   type WritingPracticeExerciseOwner,
   isWritingPracticeExerciseId,
@@ -183,11 +187,13 @@ export class WritingPracticeExerciseSnapshots {
       ? await this.repository.findByIdForOwner(owner, exerciseId)
       : undefined;
     if (snapshot === undefined) {
-      throw new AppError({
-        code: 'NOT_FOUND',
-        message: 'Writing practice exercise was not found',
-        retryable: false,
-      });
+      throw this.notFound();
+    }
+    if (
+      snapshot.sessionId === undefined &&
+      snapshot.meta['type'] !== 'long_writing'
+    ) {
+      throw this.notFound();
     }
     const storedExerciseId = snapshot.meta['exercise_id'];
     if (storedExerciseId !== undefined && storedExerciseId !== exerciseId) {
@@ -195,7 +201,7 @@ export class WritingPracticeExerciseSnapshots {
     }
     const meta = { ...snapshot.meta, exercise_id: exerciseId };
     const data =
-      snapshot.meta['type'] === 'long_writing'
+      snapshot.sessionId === undefined
         ? { meta, exercise: snapshot.exercise }
         : {
             meta,
@@ -204,6 +210,40 @@ export class WritingPracticeExerciseSnapshots {
           };
     // Creation validates provider JSON before it reaches the durable snapshot.
     return data as RetainedWritingExerciseResponse;
+  }
+
+  async getStandaloneMicro(
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+  ): Promise<RetainedStandaloneMicroExerciseResponse> {
+    const snapshot = isWritingPracticeExerciseId(exerciseId)
+      ? await this.repository.findByIdForOwner(owner, exerciseId)
+      : undefined;
+    const type = snapshot?.meta['type'];
+    if (
+      snapshot === undefined ||
+      snapshot.sessionId !== undefined ||
+      typeof type !== 'string' ||
+      !Object.hasOwn(MICRO_EXERCISE_RESPONSE_SCHEMAS, type)
+    ) {
+      throw this.notFound();
+    }
+    const storedExerciseId = snapshot.meta['exercise_id'];
+    if (storedExerciseId !== undefined && storedExerciseId !== exerciseId) {
+      throw internalError('stored Writing exercise identity is malformed');
+    }
+    return {
+      meta: { ...snapshot.meta, exercise_id: exerciseId },
+      exercise: snapshot.exercise,
+    } as RetainedStandaloneMicroExerciseResponse;
+  }
+
+  private notFound(): AppError {
+    return new AppError({
+      code: 'NOT_FOUND',
+      message: 'Writing practice exercise was not found',
+      retryable: false,
+    });
   }
 }
 

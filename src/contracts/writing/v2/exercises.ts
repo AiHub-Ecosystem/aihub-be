@@ -356,9 +356,6 @@ export const WritingPracticeExercisePathSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// `exercise_id` is optional here only so a completed replay recorded before
-// this release — which carries none — still validates for the rest of its
-// window (ADR-0254 decision 9). New practice responses always carry it.
 export const PracticeSessionExerciseResponseSchema = Type.Union(
   MicroExerciseResponseSchema.anyOf.map((variant) =>
     Type.Object(

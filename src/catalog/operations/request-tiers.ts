@@ -34,6 +34,7 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'writing.chartUploads.create': 'standard',
   'writing.chartUploads.refresh': 'standard',
   'writing.chartUploads.complete': 'standard',
+  'writing.practiceExercises.standaloneMicro.get': 'standard',
   'writing.practiceExercises.get': 'standard',
   'writing.practiceExercises.attempts.create': 'standard',
   'writing.practiceExercises.attempts.list': 'standard',

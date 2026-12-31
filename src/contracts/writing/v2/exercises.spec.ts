@@ -8,9 +8,14 @@ import {
   MicroExerciseResponseSchema,
   PracticeAttemptResponseEnvelopeSchema,
   PracticeSessionExerciseResponseSchema,
+  RetainedWritingExerciseResponseSchema,
   SubmitPracticeAttemptRequestSchema,
   WritingPracticeExercisePathSchema,
 } from './exercises';
+import {
+  RetainedStandaloneMicroExerciseResponseSchema,
+  StandaloneMicroExerciseResponseEnvelopeSchema,
+} from './standalone-micro-exercise';
 
 describe('LongWritingExerciseResponseSchema', () => {
   it('reads a create replay stored with or without a retained exercise id', () => {
@@ -129,16 +134,28 @@ describe('PracticeSessionExerciseResponseSchema', () => {
     ).toBe(true);
   });
 
-  it('keeps exercise_id out of the standalone micro-exercise contract', () => {
+  it('accepts a standalone micro response only on its dedicated envelope', () => {
     const response = fixtureRecord('micro-gap_filling.response.json');
     const data = response['data'] as Record<string, unknown>;
     const meta = data['meta'] as Record<string, unknown>;
+    const retained = {
+      ...data,
+      meta: { ...meta, exercise_id: '123e4567-e89b-52d3-a456-426614174000' },
+    };
+    const envelope = {
+      data: retained,
+      meta: { request_id: 'request-1' },
+    };
+    expect(Value.Check(MicroExerciseResponseSchema, data)).toBe(true);
     expect(
-      Value.Check(MicroExerciseResponseSchema, {
-        ...data,
-        meta: { ...meta, exercise_id: '123e4567-e89b-52d3-a456-426614174000' },
-      }),
-    ).toBe(false);
+      Value.Check(RetainedStandaloneMicroExerciseResponseSchema, retained),
+    ).toBe(true);
+    expect(
+      Value.Check(StandaloneMicroExerciseResponseEnvelopeSchema, envelope),
+    ).toBe(true);
+    expect(Value.Check(RetainedWritingExerciseResponseSchema, retained)).toBe(
+      false,
+    );
   });
 });
 
