@@ -2,11 +2,11 @@
 # Shared host backup configuration and pinned tools.
 # Callers define fail, CONFIG_FILE, TOOLS_DIR, and STEP_TIMEOUT_SECONDS.
 # This file sets tmp_path, rclone_env, rclone_data_dir, rclone_mount_mode,
-# age_bin, age_recipients, age_recipient_args, and (in load_config) db_container.
+# age_bin, age_recipients, age_recipient_args, and both database containers.
 readonly AGE_VERSION=v1.3.2
 readonly AGE_TARBALL_SHA256=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
 readonly RCLONE_IMAGE=rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
-readonly DATABASES=(aihub aihub_sandbox)
+readonly DATABASES=(aihub aihub_sandbox ielts_speaking_db)
 age_recipients=()
 age_recipient_args=()
 rclone_data_dir=
@@ -47,8 +47,18 @@ parse_age_recipients() {
 load_config() {
   load_r2_config
   parse_age_recipients
-  # Resolved after sourcing so host config can repoint at the cutover container (#298).
-  db_container=${AIHUB_POSTGRES_CONTAINER:-aihub-db}
+  # AIHUB databases can move during cutover; Speaking remains on the shared legacy cluster.
+  aihub_db_container=${AIHUB_POSTGRES_CONTAINER:-aihub-db}
+  db_container=$aihub_db_container
+  speaking_db_container=${AIHUB_SPEAKING_POSTGRES_CONTAINER:-aihub-db}
+}
+
+database_container() { # db
+  case "$1" in
+    aihub | aihub_sandbox) printf '%s' "$aihub_db_container" ;;
+    ielts_speaking_db) printf '%s' "$speaking_db_container" ;;
+    *) return 1 ;;
+  esac
 }
 
 setup_age() {

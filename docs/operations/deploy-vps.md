@@ -1873,12 +1873,16 @@ version until the restart is verified:
 ### Postgres backups
 
 `scripts/ops/backups/backup-postgres.sh` runs from the CD-managed crontab at minute 47
-of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
-`pg_dump -Fc` inside the database container selected by
-`AIHUB_POSTGRES_CONTAINER` in `~/.aihub-backup.env` (default `aihub-db`
-until the cutover sets it to `aihub-production-aihub-postgres-1`; the
-CD-managed crontab cannot carry it, because CD rewrites that file),
-encrypts the dump on the host with `age` to one or more configured public
+of every hour (#281, spec 10 §N.4). It runs `pg_dump -Fc` for each database
+in turn. Set the containers in `~/.aihub-backup.env` because CD rewrites the
+crontab:
+
+- `aihub` and `aihub_sandbox`: `AIHUB_POSTGRES_CONTAINER` (default `aihub-db`
+  until the cutover sets it to `aihub-production-aihub-postgres-1`).
+- `ielts_speaking_db`: `AIHUB_SPEAKING_POSTGRES_CONTAINER` (default `aihub-db`,
+  the shared cluster that Speaking still uses).
+
+The job encrypts each dump on the host with `age` to one or more configured public
 keys, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
 exits non-zero when any database fails. It takes its own lock, not the
@@ -1890,12 +1894,15 @@ hours and 20 minutes without a success alert as missed
 Since #2451 ([ADR-0276](../adr/0276-a-postgres-backup-carries-a-manifest-from-its-own-snapshot.md))
 each dump is published with an encrypted Backup manifest taken from the same
 PostgreSQL snapshot: one read-only repeatable-read session exports the
-snapshot, counts every application table and reads the newest applied
-`schema_migrations` row, and `pg_dump --snapshot` imports that same snapshot.
+snapshot, counts every application table and reads the migration state, and
+`pg_dump --snapshot` imports that same snapshot. AIHUB's `schema_migrations`
+state includes the applied time. Speaking's `alembic_version` state includes
+the revision and the time the backup observed it, since Alembic stores no
+applied time.
 The manifest (version 1 JSON) records the dump object name, Restore point,
 source database and host, encrypted dump size and SHA-256, recipient
 fingerprints, schema-qualified table row counts, and the newest migration
-filename with its applied time. It is encrypted with the same `AGE_RECIPIENT`
+state. It is encrypted with the same `AGE_RECIPIENT`
 as the dump. Each retention prefix receives the dump first and the manifest
 last, so a `.manifest.age` without its `.dump.age` is incomplete; restore
 selectors glob `*.dump.age` only, never the sidecar.
@@ -1926,8 +1933,8 @@ retained hourly pair (never from a later dump), or accept it explicitly:
 Repair records the actual operation time while keeping the pair's covered
 Restore point, so a late repair never makes an old snapshot look fresh.
 Acknowledgement clears only that gap and never creates success evidence. The
-alerts are `AIHUBPostgresBackupCadenceMissed` (freshness from the older covered
-Restore point across both databases, or from activation for a task that never
+alerts are `AIHUBPostgresBackupCadenceMissed` (freshness from the oldest covered
+Restore point across all three databases, or from activation for a database that never
 succeeded) and `AIHUBPostgresBackupMissingPeriod`. After a deployment installs
 or restores the schedule, one catch-up backup runs only when hourly evidence is
 stale; it rechecks freshness under the backup lock and refuses while the
@@ -1951,7 +1958,8 @@ or changes the release result. Check `~/aihub-ops-job.log` for `catch-up`,
 `scheduled_at` (UTC) and the exit status (`75` means lock contention persisted).
 The usual job logs and metrics record each run that reached the CLI.
 
-`ship-security-journal.sh` runs every minute from the managed crontab. It
+`ship-security-journal.sh` runs every minute from the managed crontab for
+`aihub` and `aihub_sandbox` only. It
 uploads bounded batches to `journal/<database>/<UTC stamp>-<random>.jsonl.age`
 and marks only uploaded rows shipped after the upload succeeds. Shipped rows
 older than 30 days are pruned from Postgres. The job uses the backup job's
@@ -1982,6 +1990,16 @@ ends. The expected rules, including the 7-day multipart abort rule, are in
 credential, not against an account administrator, who can remove a rule. The
 **backup RPO is about one hour**; Security journal shipping runs every minute.
 
+**Speaking erasure and recovery.** A monthly dump taken before an erasure can
+still contain the learner's rows for 365 days plus the lifecycle deletion
+delay. There is no guaranteed deletion deadline. Keep any restored Speaking
+database isolated until the Speaking team has reapplied and verified erasures
+since the Restore point. The AIHUB Security journal does not replay Speaking
+deletions. Before reopening traffic, verify that the team can recover the
+original `PRIVACY_ERASURE_HMAC_KEY` separately from the dump. Record the first
+published pair, off-host Restore point and key recovery evidence in
+[AiSpeaking #9](https://github.com/AiHub-Ecosystem/AiSpeaking/issues/9).
+
 A backup whose object name already exists in a locked prefix fails visibly; it
 never replaces the object.
 
@@ -1989,7 +2007,7 @@ never replaces the object.
 Production host through the pinned `rclone`, created a small object under
 `hourly/lock-probe/`. Overwriting it and deleting it were both refused with
 `409 ObjectLockedByBucketPolicy`, and its content was unchanged. The hourly and
-daily backups of both databases kept succeeding after the rules were enabled.
+daily backups of `aihub` and `aihub_sandbox` kept succeeding after the rules were enabled.
 To repeat the check, use a new object under `hourly/lock-probe/`, never a real
 backup; the lifecycle rule removes it.
 
@@ -2028,7 +2046,7 @@ failure that cost the shared Vault on 2026-10-18.
 #### Restore rehearsal and restore
 
 The rehearsal runs **off-host** with
-`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox> <hourly|daily|monthly|random-daily>`
+`scripts/ops/backups/restore-postgres-rehearsal.sh <aihub|aihub_sandbox|ielts_speaking_db> <hourly|daily|monthly|random-daily>`
 (the old SSH rehearsal command on the Production host is removed;
 [ADR-0286](../adr/0286-backups-write-once-multi-recipient-off-host-rehearsal.md)).
 The `age` identity arrives on stdin, travels through a pipe, and is never
@@ -2056,13 +2074,14 @@ It checks:
   digest-pinned image from `docker-compose.production.yml` (no environment
   override). It then runs `scripts/ops/backups/backup-snapshot.sql` and
   requires exact equality with the manifest on the schema-qualified table
-  inventory, every table's row count, and the newest applied
-  `schema_migrations` entry (`applied_at DESC, filename DESC`). The live
-  database is never queried or compared.
+  inventory, every table's row count, and the newest migration state: the
+  `schema_migrations` filename and applied time for AIHUB, or the Alembic
+  revision for Speaking. Each snapshot records its own `observed_at`, so those
+  timestamps can differ. The rehearsal never queries the live database.
 - **Bounds and cleanup:** every R2 operation, decryption, restore, and count
   query is bounded by timeout, and `EXIT`/`INT`/`TERM` traps remove the
-  disposable container and scratch directory even when signalled during a child
-  command.
+  disposable container, its anonymous Postgres data volume, and the scratch
+  directory even when signalled during a child command.
 
 The log line appends `tier`, `result=ok|mismatch` (or `failed reason=...`),
 `object`, `restore_point`, `loss_window_seconds`, table/mismatch counts
@@ -2076,8 +2095,9 @@ elapsed `seconds`. Exit `0` occurs only for `result=ok`.
 because a schedule cannot wait for ADR-0267 approval):
 
 - **Weekly rehearsal:** Mondays at `03:37` UTC (`37 3 * * 1`), running
-  `restore-postgres-rehearsal.sh` for `aihub` and then `aihub_sandbox` (the
-  second runs even when the first fails). `scripts/ops/backups/rehearsal-tier.mjs`
+  `restore-postgres-rehearsal.sh` for `aihub`, `aihub_sandbox`, and
+  `ielts_speaking_db` in sequence. All three run even if one fails; any failure
+  fails the job. `scripts/ops/backups/rehearsal-tier.mjs`
   rotates whole UTC weeks since Monday `2026-12-28` modulo `4` — `hourly`,
   `daily`, `monthly`, `random-daily` — so the sequence never jumps at a year
   boundary. A single `report` job runs on a separate runner with `if: always()`

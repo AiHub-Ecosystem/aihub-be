@@ -33,7 +33,7 @@ real_docker="$(command -v docker)"
 test_root="$(mktemp -d)"
 source_container="aihub-rehearsal-src-$$"
 cleanup() {
-  "$real_docker" rm -f "$source_container" >/dev/null 2>&1 || true
+  "$real_docker" rm -f --volumes "$source_container" >/dev/null 2>&1 || true
   [[ -n "${KEEP:-}" ]] || rm -rf -- "$test_root"
 }
 trap cleanup EXIT
@@ -140,6 +140,7 @@ R2_SECRET_ACCESS_KEY=test-secret
 R2_BUCKET=aihub-backups
 AGE_RECIPIENT="$custodian_pub $rehearsal_pub"
 AIHUB_POSTGRES_CONTAINER=$source_container
+AIHUB_SPEAKING_POSTGRES_CONTAINER=$source_container
 CONF
 chmod 600 "$backup_config"
 
@@ -152,8 +153,8 @@ R2_BUCKET=aihub-backups
 CONF
 chmod 600 "$rehearsal_config"
 
-# Start source Postgres with both databases, empty table, partitioned table,
-# non-public schema table, and schema_migrations.
+# Start source Postgres with the AIHUB, Sandbox, and Speaking databases, empty table,
+# partitioned table, non-public schema table, schema_migrations, and Alembic.
 "$real_docker" run -d --name "$source_container" \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=sourcepass -e POSTGRES_DB=aihub \
   "$postgres_image" >/dev/null
@@ -170,6 +171,8 @@ done
 
 "$real_docker" exec "$source_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
   -c 'CREATE DATABASE aihub_sandbox;' >/dev/null
+"$real_docker" exec "$source_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE ielts_speaking_db;' >/dev/null
 # Provision Production-shaped roles, grants, RLS policies (no TO <role> clause,
 # matching migrations 0108 and 0115), empty publications, pg_stat_statements,
 # and aihub_monitoring so CI proves a real dump restores into a plain container
@@ -228,6 +231,12 @@ CREATE POLICY end_user_erasure_workflows_sandbox_update ON public.end_user_erasu
 ALTER TABLE public.end_user_erasure_workflows ENABLE ROW LEVEL SECURITY;
 SQL
 done
+"$real_docker" exec -i "$source_container" psql -U postgres -d ielts_speaking_db -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+CREATE TABLE public.alembic_version (version_num varchar(32) NOT NULL);
+INSERT INTO public.alembic_version VALUES ('0009_privacy_erasure');
+CREATE TABLE public.speaking_results (id integer PRIMARY KEY, score integer NOT NULL);
+INSERT INTO public.speaking_results VALUES (1, 8);
+SQL
 "$real_docker" exec -i "$source_container" psql -U postgres -d aihub -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
 GRANT SELECT ON public.items TO aihub_sandbox_reader;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.items TO aihub_production_runtime;
@@ -299,17 +308,22 @@ NODE
   rm -f -- "$manifest_plain"
 }
 
-# 1. Complete dump produced by real backup-postgres.sh passes for both databases.
+# 1. Complete AIHUB, Sandbox, and Speaking dumps produced by real backup-postgres.sh restore.
 # Would fail if backup-postgres.sh and restore-postgres-rehearsal.sh disagreed on
 # manifest schema, recipient encryption, or backup-snapshot.sql output.
-env "${common_env[@]}" AIHUB_BACKUP_CONFIG="$backup_config" AIHUB_BACKUP_NOW="$now_iso" \
-  bash "$backup_script"
+if ! env "${common_env[@]}" AIHUB_BACKUP_CONFIG="$backup_config" AIHUB_BACKUP_NOW="$now_iso" \
+  bash "$backup_script"; then
+  cat "$backup_log" >&2
+  exit 1
+fi
 run_rehearsal aihub hourly 0
 grep -Fq 'rehearsal aihub tier=hourly result=ok' "$rehearsal_log"
 grep -Fq 'missing_tables=0 extra_tables=0 count_mismatches=0 migration_mismatch=0' "$rehearsal_log"
 ! grep -Fq "$rehearsal_identity" "$rehearsal_log"
 run_rehearsal aihub_sandbox hourly 0
 grep -Fq 'rehearsal aihub_sandbox tier=hourly result=ok' "$rehearsal_log"
+run_rehearsal ielts_speaking_db hourly 0
+grep -Fq 'rehearsal ielts_speaking_db tier=hourly result=ok' "$rehearsal_log"
 
 # 2. Rows deleted from source after the snapshot do not fail a valid restore.
 # Would fail if the rehearsal compared against the live database instead of the manifest.
@@ -367,4 +381,4 @@ grep -Fq 'migration_mismatch=1' "$rehearsal_log"
 leftover="$("$real_docker" ps -a --filter 'name=aihub-restore-rehearsal-' --format '{{.Names}}')"
 [[ -z "$leftover" ]] || { printf 'leftover rehearsal containers: %s\n' "$leftover" >&2; exit 1; }
 
-printf 'Real-Postgres restore rehearsal spec passed: complete pair, post-snapshot delete, missing data, missing table, migration mismatch (applied_at tie-breaker), cleanup\n'
+printf 'Real-Postgres restore rehearsal spec passed: AIHUB, Sandbox, and Speaking backups, post-snapshot delete, missing data, missing table, migration mismatch (applied_at tie-breaker), cleanup\n'
