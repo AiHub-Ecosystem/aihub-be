@@ -71,6 +71,16 @@ interface OrganizationWritingEmbedOriginDraft {
   readonly origin: string;
 }
 
+/**
+ * Customer-initiated End-User erasure start (#2720). Carries the operation ID
+ * only: never the End-User ID or the support reference.
+ */
+interface OrganizationEndUserErasureStartedDraft {
+  readonly action: 'organization.end_user_erasure_started';
+  readonly organizationId: string;
+  readonly operationId: string;
+}
+
 interface OrganizationEntitlementGrantedDraft {
   readonly action: 'organization.entitlement_granted';
   readonly organizationId: string;
@@ -192,6 +202,7 @@ export type OrganizationAuditDraft =
   | OrganizationIdentityConfigSetDraft
   | OrganizationIdentityIssuerReleasedDraft
   | OrganizationWritingEmbedOriginDraft
+  | OrganizationEndUserErasureStartedDraft
   | OrganizationEntitlementGrantedDraft
   | OrganizationTermsChangedDraft
   | InvitationDraft

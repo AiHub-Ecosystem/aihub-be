@@ -173,6 +173,15 @@ const ROUTE_SUCCESSORS: Readonly<
     kind: 'path',
     successorPath: '/v2/organizations/:organizationId/writing-embed-origins',
   },
+  'organizations.endUserErasures.start': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/end-user-erasures',
+  },
+  'organizations.endUserErasures.get': {
+    kind: 'path',
+    successorPath:
+      '/v2/organizations/:organizationId/end-user-erasures/:operationId',
+  },
   'organizations.invitations.accept': {
     kind: 'path',
     successorPath: '/v2/organizations/invitations/accept',

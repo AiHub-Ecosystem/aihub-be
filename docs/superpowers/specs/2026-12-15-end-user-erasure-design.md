@@ -9,7 +9,7 @@
 
 Erase one `(organization_id, end_user_id)` subject across every AIHUB-owned store in both runtime databases, with durable per-step progress, a subject admission fence, bounded batches, automatic recovery, and honest `action_required` reporting for every boundary AIHUB cannot yet confirm.
 
-Out of scope: a customer-facing route (follow-up issue; needs Customer Web), User Account erasure (already implemented), provider contracts that do not exist yet.
+Out of scope: User Account erasure (already implemented), provider contracts that do not exist yet, and customer-facing `resume`/`abandon` (remain Operator-only). The customer-facing start and status routes shipped in #2720.
 
 ## Topology facts
 

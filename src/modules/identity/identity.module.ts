@@ -32,7 +32,14 @@ import {
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   type PrismaClientHolder,
 } from '@/modules/persistence/persistence.module';
-import { PrivacyModule } from '@/modules/privacy/privacy.module';
+import {
+  END_USER_ERASURE_REQUESTS,
+  type EndUserErasureRequestsPort,
+} from '@/modules/privacy/application/end-user-erasure-requests.port';
+import {
+  PrivacyModule,
+  createEndUserErasureRequests,
+} from '@/modules/privacy/privacy.module';
 import {
   RUNTIME_CONNECTION_CONFIGURATION,
   type RuntimeConnectionConfigurationPort,
@@ -93,6 +100,7 @@ import { ReadOrganizationAuditEvents } from './audit/application/read-organizati
 import { READ_ORGANIZATION_AUDIT_EVENTS } from './audit/application/read-organization-audit-events.port';
 import { PostgresOrganizationAuditReadRepository } from './audit/infrastructure/postgres-organization-audit-read.repository';
 import { OrganizationAuditEventController } from './audit/presentation/organization-audit-event.controller';
+import { EndUserErasureController } from './end-user-erasure/presentation/end-user-erasure.controller';
 import { AcceptOrganizationInvitation } from './invitations/application/issuing/accept-organization-invitation';
 import { ACCEPT_ORGANIZATION_INVITATION } from './invitations/application/issuing/accept-organization-invitation.port';
 import { InviteOrganizationMember } from './invitations/application/issuing/invite-organization-member';
@@ -123,7 +131,10 @@ import { InvitationCredentialsModule } from './invitations/invitation-credential
 import { OrganizationInvitationController } from './invitations/presentation/organization-invitation.controller';
 import { ListOrganizationMemberships } from './membership/application/list-organization-memberships';
 import { ManageOrganizationMembership } from './membership/application/manage-organization-membership';
-import { ORGANIZATION_MANAGER_WRITE_AUTHORITY } from './membership/application/organization-manager-write-authority.port';
+import {
+  ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+  type OrganizationManagerWriteAuthorityPort,
+} from './membership/application/organization-manager-write-authority.port';
 import {
   ORGANIZATION_MEMBERSHIP_LIST,
   type OrganizationMembershipListPort,
@@ -176,8 +187,12 @@ import {
 import { PostgresSandboxTrialRepository } from './sandbox-trial/infrastructure/postgres-sandbox-trial.repository';
 import { SandboxTrialController } from './sandbox-trial/presentation/sandbox-trial.controller';
 import { SandboxTrialDispatchModule } from './sandbox-trial/sandbox-trial-dispatch.module';
-import { ORGANIZATION_AUDIT_RECORDER } from './shared/application/organization-audit-recorder.port';
+import {
+  ORGANIZATION_AUDIT_RECORDER,
+  type OrganizationAuditRecorderPort,
+} from './shared/application/organization-audit-recorder.port';
 import { PostgresOrganizationAuditRecorder } from './shared/infrastructure/postgres-organization-audit-recorder';
+import { PostgresOrganizationErasureAccess } from './shared/infrastructure/postgres-organization-erasure-access';
 import { createIdentityTransactionRunner } from './shared/infrastructure/postgres/postgres-identity.client';
 import { RedisAuthFailureCounter } from './shared/infrastructure/redis/redis-auth-failure-counter';
 import { RedisIdentityStore } from './shared/infrastructure/redis/redis-identity.store';
@@ -253,6 +268,7 @@ type IdentityTransactionClient = ReturnType<
     OrganizationApiKeyController,
     OrganizationAuditEventController,
     OrganizationIdentityConfigController,
+    EndUserErasureController,
   ],
   providers: [
     {
@@ -744,6 +760,26 @@ type IdentityTransactionClient = ReturnType<
     {
       provide: ORGANIZATION_AUDIT_RECORDER,
       useClass: PostgresOrganizationAuditRecorder,
+    },
+    {
+      provide: END_USER_ERASURE_REQUESTS,
+      inject: [
+        CONTROL_PLANE_PRISMA_CLIENT,
+        ORGANIZATION_AUDIT_RECORDER,
+        ORGANIZATION_MANAGER_WRITE_AUTHORITY,
+      ],
+      useFactory: (
+        controlPlane: PrismaClientHolder,
+        auditRecorder: OrganizationAuditRecorderPort,
+        managerAuthority: OrganizationManagerWriteAuthorityPort,
+      ): EndUserErasureRequestsPort =>
+        createEndUserErasureRequests(
+          controlPlane,
+          new PostgresOrganizationErasureAccess(
+            auditRecorder,
+            managerAuthority,
+          ),
+        ),
     },
   ],
   exports: [

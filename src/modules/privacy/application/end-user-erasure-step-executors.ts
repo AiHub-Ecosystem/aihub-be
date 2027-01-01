@@ -95,6 +95,10 @@ export interface EndUserErasureStoreSteps {
     readonly useDev: boolean;
     readonly subject: ErasureSubject;
   }) => Promise<StepOutcome>;
+  /** Deletes the subject from both Speaking runtime environments. */
+  readonly speakingProvider: (input: {
+    readonly subject: ErasureSubject;
+  }) => Promise<StepOutcome>;
   /** Postgres clock for fence age and retry deadlines (D3). */
   readonly databaseNow: () => Promise<Date>;
 }
@@ -287,10 +291,8 @@ export function endUserErasureStepExecutors(
         steps.writingPracticeAssignments,
         claim.subject,
       ),
-    speaking_provider: async () => ({
-      kind: 'action_required',
-      errorCode: 'no_provider_contract',
-    }),
+    speaking_provider: async (claim) =>
+      await steps.speakingProvider({ subject: claim.subject }),
     logs: gated(async () => ({
       kind: 'completed',
       evidence: { retention_days: 30 },

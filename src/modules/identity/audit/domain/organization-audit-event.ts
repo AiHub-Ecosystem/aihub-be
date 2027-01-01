@@ -110,6 +110,14 @@ function shape(draft: OrganizationAuditDraft): Shape {
         },
         outcome: 'applied',
       };
+    case 'organization.end_user_erasure_started':
+      return {
+        targetType: 'organization',
+        targetId: draft.organizationId,
+        targetLabel: 'End-user erasure',
+        detail: { operationId: draft.operationId },
+        outcome: 'applied',
+      };
     case 'organization.entitlement_granted':
       return {
         targetType: 'organization',

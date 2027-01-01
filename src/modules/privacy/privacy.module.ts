@@ -8,6 +8,10 @@ import {
   END_USER_ERASURE_FENCE,
   type EndUserErasureFencePort,
 } from './application/end-user-erasure-fence.port';
+import type {
+  EndUserErasureRequestsPort,
+  OrganizationErasureAccess,
+} from './application/end-user-erasure-requests.port';
 import { PostgresEndUserErasureRepository } from './infrastructure/postgres-end-user-erasure.repository';
 
 @Module({
@@ -25,3 +29,13 @@ import { PostgresEndUserErasureRepository } from './infrastructure/postgres-end-
   exports: [END_USER_ERASURE_FENCE],
 })
 export class PrivacyModule {}
+
+export function createEndUserErasureRequests(
+  controlPlane: PrismaClientHolder,
+  organizationAccess: OrganizationErasureAccess,
+): EndUserErasureRequestsPort {
+  return new PostgresEndUserErasureRepository(
+    controlPlane.prisma,
+    organizationAccess,
+  );
+}

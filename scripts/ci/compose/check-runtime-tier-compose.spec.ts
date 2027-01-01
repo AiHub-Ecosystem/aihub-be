@@ -293,6 +293,16 @@ describe('production Compose Runtime tier declarations', () => {
       'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
       '/run/secrets/aihub/writing-privacy-erasure-token',
     ],
+    [
+      'app-sandbox',
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+      'https://speaking.example.invalid',
+    ],
+    [
+      'app-sandbox',
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+      '/run/secrets/aihub/speaking-privacy-erasure-token',
+    ],
     ['ops-evidence-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_URL', ''],
     ['migrate-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE', ''],
   ])('rejects Sandbox service %s setting %s (ADR-0244)', (name, key, value) => {
@@ -328,6 +338,16 @@ describe('production Compose Runtime tier declarations', () => {
       'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
       undefined,
       '/run/secrets/aihub/writing-privacy-erasure-token',
+    ],
+    [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+      'https://speaking.example.invalid',
+      '',
+    ],
+    [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+      '/run/secrets/aihub/speaking-privacy-erasure-token',
+      undefined,
     ],
   ])(
     'rejects Production slots that differ on %s',

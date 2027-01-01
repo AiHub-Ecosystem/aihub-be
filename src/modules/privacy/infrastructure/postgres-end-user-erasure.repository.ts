@@ -11,6 +11,12 @@ import {
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import { mergeEvidence } from '@/modules/privacy/application/end-user-erasure-batch-evidence';
 import type {
+  EndUserErasureRequestsPort,
+  OrganizationEndUserErasureOperation,
+  StartOrganizationEndUserErasureInput,
+  StartOrganizationEndUserErasureResult,
+} from '@/modules/privacy/application/end-user-erasure-requests.port';
+import type {
   EndUserErasureStatus,
   EndUserErasureStore,
   StepClaim,
@@ -28,6 +34,11 @@ import {
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import { outcomeMapping } from './end-user-erasure-evidence';
 import { markHeldSteps } from './end-user-erasure-held-steps';
+import {
+  type OrganizationErasureAccess,
+  findOrganizationEndUserErasure,
+  startOrganizationEndUserErasure,
+} from './end-user-erasure-organization';
 import type {
   ClaimRow,
   StatusStepRow,
@@ -61,8 +72,36 @@ async function erasureTransaction<T>(
     );
 }
 
-export class PostgresEndUserErasureRepository implements EndUserErasureStore {
-  constructor(private readonly client: PrismaClient) {}
+export class PostgresEndUserErasureRepository
+  implements EndUserErasureStore, EndUserErasureRequestsPort
+{
+  constructor(
+    private readonly client: PrismaClient,
+    private readonly organizationAccess?: OrganizationErasureAccess,
+  ) {}
+
+  async startForOrganization(
+    input: StartOrganizationEndUserErasureInput,
+  ): Promise<StartOrganizationEndUserErasureResult> {
+    if (this.organizationAccess === undefined)
+      throw internalError('Organization erasure access is not configured');
+    return startOrganizationEndUserErasure(
+      this.client,
+      this.organizationAccess,
+      input,
+    );
+  }
+
+  async findForOrganization(
+    organizationId: string,
+    operationId: string,
+  ): Promise<OrganizationEndUserErasureOperation | undefined> {
+    return findOrganizationEndUserErasure(
+      this.client,
+      organizationId,
+      operationId,
+    );
+  }
 
   async start(
     input: Parameters<EndUserErasureStore['start']>[0],
@@ -103,9 +142,8 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       [],
       { now: 'pg/timestamptz-date@1' },
     );
-    if (row === undefined) {
+    if (row === undefined)
       throw internalError('Postgres now() returned no row');
-    }
     return row.now;
   }
 

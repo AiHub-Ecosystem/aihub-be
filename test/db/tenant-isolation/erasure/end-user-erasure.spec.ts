@@ -80,6 +80,10 @@ describe('end-user erasure across Production and Sandbox databases', () => {
         },
         pendingIdempotency:
           idempotencyErasure.countPending.bind(idempotencyErasure),
+        speakingProvider: async () => ({
+          kind: 'action_required',
+          errorCode: 'not_configured',
+        }),
         databaseNow: async () => new Date(Date.now() + 600_000),
       }),
     );
@@ -120,7 +124,7 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     expect(
       status?.steps.find((step) => step.stepName === 'speaking_provider')
         ?.lastErrorCode,
-    ).toBe('no_provider_contract');
+    ).toBe('not_configured');
     expect(status?.status).toBe('action_required');
 
     const rows = await control.query<{ request_id: string }>(

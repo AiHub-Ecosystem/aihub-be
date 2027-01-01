@@ -28,6 +28,7 @@ import {
   SANDBOX_PUBLIC_ROUTES,
 } from './identity';
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './organization-control';
+import { ORGANIZATION_END_USER_ERASURE_PUBLIC_ROUTES } from './organization-end-user-erasures';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './organization-members';
 import { ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES } from './organization-writing-embed-origins';
 import { REFERENCE_PUBLIC_ROUTES } from './reference';
@@ -52,6 +53,7 @@ const GROUP_ROUTES = [
   ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
   ORGANIZATION_CONTROL_PUBLIC_ROUTES,
   ORGANIZATION_WRITING_EMBED_ORIGIN_PUBLIC_ROUTES,
+  ORGANIZATION_END_USER_ERASURE_PUBLIC_ROUTES,
   AUTH_PUBLIC_ROUTES,
   ME_PUBLIC_ROUTES,
   WEB_SESSION_PUBLIC_ROUTES,
@@ -105,6 +107,8 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'organizations.writingEmbedOrigins.list',
   'organizations.writingEmbedOrigins.add',
   'organizations.writingEmbedOrigins.remove',
+  'organizations.endUserErasures.start',
+  'organizations.endUserErasures.get',
   'auth.register',
   'auth.login',
   'auth.mfa.enrollment',
@@ -138,7 +142,7 @@ describe('public route registry groups', () => {
     const v2 = buildOpenApiDocument();
     const paths = isRecord(v2) && isRecord(v2['paths']) ? v2['paths'] : {};
     const v1 = matrix.filter((entry) => entry.major === 1);
-    expect(v1).toHaveLength(61);
+    expect(v1).toHaveLength(63);
     expect(
       v1
         .filter((entry) => entry.successor === null)

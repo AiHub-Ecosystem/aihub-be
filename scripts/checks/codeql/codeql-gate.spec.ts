@@ -173,17 +173,17 @@ describe('codeql gate', () => {
     ).toThrow('fingerprint');
   });
 
-  it('triages the temporary-file alert the main scan reports', () => {
+  it('triages the configured provider URL alert', () => {
     const triage = parseTriage(
       readFileSync(join(process.cwd(), '.github/codeql/triage.json'), 'utf8'),
     );
     const outcome = evaluateSarif(
       sarifOf(
         result(
-          'js/insecure-temporary-file',
-          'scripts/checks/changed/verify-summary.cjs',
+          'js/file-access-to-http',
+          'src/cli/clients/privacy-provider-erasure.ts',
           {
-            fingerprint: '98294ee902fca39:1',
+            fingerprint: '1a0a3dcd18b0385f:1',
           },
         ),
       ),

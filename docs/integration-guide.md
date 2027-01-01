@@ -424,6 +424,42 @@ response arrives, tell the person that closure could not be confirmed and
 check the Web Session. Clear the cookie if the session is invalid. An
 invalid session alone does not establish closure.
 
+### Erase a customer End-User
+
+Active owners and admins of an active Organization can start and follow erasure
+of one `(organization_id, end_user_id)` subject through the Console-session
+routes (Bearer User Access JWT, never an API key; refused on the Sandbox host
+with `403 ENVIRONMENT_NOT_ALLOWED`). These routes share the Bearer Request Rate
+Limit (120 requests per 60 seconds per User Account) and are served on both
+`/v2` and `/v1`:
+
+- `POST /v2/organizations/{organization_id}/end-user-erasures` (compatible
+  `/v1/organizations/{organization_id}/end-user-erasures`) takes
+  `{ "end_user_id": "...", "reference": "...", "acknowledge_permanent_deletion": true }`.
+  Validate `end_user_id` as 1–256 visible ASCII characters with no spaces.
+  `reference` is a trimmed 1–500 character support or customer reference with
+  no control characters. The route returns `202` with
+  `{ "data": { "operation_id", "status", "created", "created_at" }, "meta": { "request_id" } }`.
+  Repeating the call for an active subject returns the existing operation with
+  `created: false` and creates no second workflow or audit event.
+- `GET /v2/organizations/{organization_id}/end-user-erasures/{operation_id}`
+  (compatible `/v1/organizations/{organization_id}/end-user-erasures/{operation_id}`)
+  returns `200` with coarse workflow `status`, `created_at`, `updated_at`,
+  `completed_at`, and `steps` (`{ "environment", "step", "status", "updated_at" }`).
+  Another Organization's operation returns `404 NOT_FOUND`. Internal evidence,
+  error codes, actor IDs, references, and End-User IDs are never returned.
+
+The End-User ID travels only in the `POST` body — never in a URL, response,
+log, error, or Organization audit event. A new workflow records an
+`organization.end_user_erasure_started` Organization audit event with the
+acting User Account and `operation_id` (and without the End-User ID) in the
+same transaction.
+
+Once started, **new requests for the fenced subject receive
+`409 END_USER_ERASURE_IN_PROGRESS`** (`retryable: false`). **An erasure cannot
+complete until AI Speaking has a deletion contract and the 30-day log retention
+has passed.** Resuming and abandoning an erasure remain Operator-only commands.
+
 ## AIHUB account registration and email verification
 
 Registration may include `legal_acceptance` with the current

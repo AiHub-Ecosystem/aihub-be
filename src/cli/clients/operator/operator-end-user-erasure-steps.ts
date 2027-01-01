@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { eraseSpeakingSubject } from '@/cli/clients/speaking/speaking-privacy-erasure-client';
 import { eraseWritingSubject } from '@/cli/clients/writing/writing-privacy-erasure-client';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
@@ -9,6 +10,7 @@ import type { PrismaClientHolder } from '@/modules/persistence/persistence.modul
 import {
   type EndUserErasureStoreSteps,
   countedErasureStep,
+  providerErasureOutcome,
   reportedErasureStep,
   writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
@@ -162,11 +164,34 @@ export function operatorErasureSteps(
       async (subject) => await attempts().countGrades(subject),
     ),
     writingProvider: realWritingProvider(databaseNow),
+    speakingProvider: realSpeakingProvider(databaseNow),
     databaseNow,
   };
   return {
     steps,
     close: async () => await chartStorage?.close?.(),
+  };
+}
+
+/** Calls the configured Speaking endpoint once for the Organization and learner. */
+function realSpeakingProvider(
+  databaseNow: () => Promise<Date>,
+): EndUserErasureStoreSteps['speakingProvider'] {
+  return async ({ subject }) => {
+    const requestedAt = await databaseNow();
+    const outcome = await eraseSpeakingSubject(
+      {
+        url: process.env['AIHUB_SPEAKING_PRIVACY_ERASURE_URL'] ?? '',
+        token: tokenFromFile('AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE'),
+      },
+      subject,
+    );
+    return providerErasureOutcome(
+      outcome,
+      requestedAt,
+      await databaseNow(),
+      'speaking_provider_unavailable',
+    );
   };
 }
 

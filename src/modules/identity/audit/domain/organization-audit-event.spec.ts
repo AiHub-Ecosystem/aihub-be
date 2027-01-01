@@ -53,6 +53,24 @@ describe('organizationAuditEvent', () => {
     });
   });
 
+  it('records an end-user erasure start with the operation id and no end-user id', () => {
+    const event = organizationAuditEvent(STAMP, {
+      action: 'organization.end_user_erasure_started',
+      organizationId: 'org_acme',
+      operationId: 'eue_01J00000000000000000000003',
+    });
+
+    expect(event).toEqual({
+      ...STAMP,
+      action: 'organization.end_user_erasure_started',
+      outcome: 'applied',
+      targetType: 'organization',
+      targetId: 'org_acme',
+      targetLabel: 'End-user erasure',
+      detail: { operationId: 'eue_01J00000000000000000000003' },
+    });
+  });
+
   it('records a first owner attachment against the membership, labelled by the owner username', () => {
     const event = organizationAuditEvent(STAMP, {
       action: 'membership.owner_attached',

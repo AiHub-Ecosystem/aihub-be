@@ -18,6 +18,8 @@ bun run cli end-user:erase --organization <org_id> --end-user <end_user_id> --re
 
 After reviewing it, repeat the same command without `--dry-run true`. `--reviewed true` is required, and the Organization must exist and be active. Starting the same active subject again returns the existing operation rather than creating a second one.
 
+Active Organization owners and admins can also start and read status through the Console-session routes `POST /v1/organizations/{organization_id}/end-user-erasures` and `GET /v1/organizations/{organization_id}/end-user-erasures/{operation_id}` (also served on `/v2`; refused on the Sandbox host, #2720). A new customer-started workflow writes an `organization.end_user_erasure_started` audit event containing only the `operation_id` (never the End-User ID or reference) alongside the Security journal entry. `resume` and `abandon` stay Operator-only.
+
 ## Status
 
 ```sh
@@ -77,9 +79,17 @@ The endpoint is deployed on Production and was proven there on 2026-12-29 with a
 
 ## Speaking, logs and backups
 
-- Speaking jobs and result ownership stay held until a Speaking provider erasure contract exists. The Speaking provider step is `action_required` with `no_provider_contract`, so the workflow remains fenced.
-- The `logs` step completes only after the 30-day retention bound from the fence start. The fence holds until then.
-- The `backups` step records that the workflow row is available for restore replay and that database dumps have a 365-day bound. Object-backup scope remains unresolved.
+- The control-plane Speaking step calls `DELETE /v1/privacy/user-data` once on the configured Speaking provider. The current AIHUB Production and Sandbox deployments use the same Speaking endpoint; the call sends the dedicated bearer token and the Organization and End-User IDs in headers. The step completes on `2xx`; retryable `503`s honor `Retry-After`, while missing configuration and `401` require operator action. Speaking jobs and result ownership stay held until this step completes.
+- The Speaking deletion endpoint removes the learner's matching API request-log rows synchronously. General API logs have a 90-day default retention. AIHUB's `logs` step waits 30 days from the fence start. Speaking's Docker logs rotate by size (five 50 MB files), which gives no deletion deadline.
+- The `backups` step records the restore replay requirement and the 365-day monthly retention policy. [Encrypted Postgres backups](deploy-vps.md#postgres-backups) include `ielts_speaking_db` on the hourly, daily and monthly schedules. Expiration is asynchronous. A pre-erasure backup can retain rows past day 365. Keep the restored Speaking database isolated until operators verify the original HMAC key and reapply erasures since the Restore point. The AIHUB Security journal alone cannot restore Speaking's suppression markers.
+- The Speaking endpoint can delete only the exact S3 keys it can recover from response rows. Check versioning and lifecycle separately. Legacy audio with no recorded key and object backups need separate verification ([AiSpeaking #5](https://github.com/AiHub-Ecosystem/AiSpeaking/issues/5), [#386](https://github.com/AiHub-Ecosystem/aihub-be/issues/386)).
+
+Speaking provider configuration is Production-only in AIHUB's control-plane
+runtime. Set `AIHUB_SPEAKING_PRIVACY_ERASURE_URL` and provision the dedicated
+`privacy_erasure_token` field under the Production `ai-speaking` Vault record.
+AIHUB reads it from `/run/secrets/aihub/speaking-privacy-erasure-token`; it is
+not the Speaking grading credential. Keep the URL empty until the route is
+deployed and its stable HMAC key has an approved off-host recovery path.
 
 ## Completion
 
