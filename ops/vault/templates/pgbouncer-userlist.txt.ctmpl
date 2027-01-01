@@ -2,9 +2,9 @@
 {{ with secret (printf "secret/data/aihub/%s/database-pooler" $environment) }}
 {{ range $alias, $database := .Data.data.databases }}
 {{ range $user := $database.users }}
-{{ toJSON $user.username }} {{ toJSON $user.password }}
+{{ printf "\"%s\"" ($user.username | replaceAll "\"" "\"\"") }} {{ printf "\"%s\"" ($user.password | replaceAll "\"" "\"\"") }}
 {{ end }}
 {{ end }}
-"aihub_pgbouncer_admin" {{ toJSON .Data.data.admin_password }}
-"aihub_pgbouncer_metrics" {{ toJSON .Data.data.stats_password }}
+"aihub_pgbouncer_admin" {{ printf "\"%s\"" (.Data.data.admin_password | replaceAll "\"" "\"\"") }}
+"aihub_pgbouncer_metrics" {{ printf "\"%s\"" (.Data.data.stats_password | replaceAll "\"" "\"\"") }}
 {{ end }}

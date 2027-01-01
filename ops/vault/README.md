@@ -339,11 +339,28 @@ and the dedicated exporter credential into a separate host directory. Set
 the shared runtime directory; the pooler templates render to the separate
 PgBouncer directory.
 
-CI renders its database-lane PgBouncer config from
-`templates/pgbouncer.ini.ctmpl` with `scripts/ci/boot/render-pgbouncer-config.ts`,
-so the lane runs the production `connect_query` and its request timeouts instead
-of a second copy. The database-lane probe reads those timeouts from the template,
-so a template edit either reaches CI or fails the renderer.
+The database lane exercises the production PgBouncer path with synthetic data.
+It starts an ephemeral Vault dev server and temporary read-only AppRole, then
+runs the pinned Vault Agent image with `agent/aihub-pgbouncer.hcl` and all three
+production PgBouncer templates. The resulting files are consumed by the pinned
+PgBouncer and PostgreSQL images; the probe checks application, admin, and stats
+authentication, the metrics credential document, and a synthetic A-to-B
+rotation. After writing version B, it restarts the ephemeral Agent to force a
+fresh render from the same production HCL and templates before it restarts
+PgBouncer. The generated files stay under `temp/` and are removed after the
+probe; credential values and rendered files are not printed or uploaded. Vault,
+PgBouncer, and the fixture PostgreSQL server use an isolated Docker network;
+only ephemeral loopback ports are published to the probe process.
+
+PgBouncer's auth-file format surrounds values with double quotes and represents
+an embedded double quote by doubling it. Backslashes remain literal and must
+not receive JSON escaping. In the pinned PgBouncer 1.26.1 parser, the quoted
+password field must be shorter than 65,531 bytes after quote doubling; the
+parser rejects a field at or above that length ([`MAX_PASSWORD` in the pinned
+parser](https://github.com/pgbouncer/pgbouncer/blob/pgbouncer_1_26_1/include/bouncer.h)).
+The bundle validator does not enforce this parser limit. This encoding fix
+preserves its existing acceptance policy and does not make a longer credential
+usable by PgBouncer.
 
 The rendered file must be readable only by the AIHUB service account. Its
 directory must not be world-readable, and the file must not be copied into

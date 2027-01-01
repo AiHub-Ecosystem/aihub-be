@@ -104,7 +104,7 @@ describe('Organization API key listing HTTP flow', () => {
     apiKeys.listApiKeys.mockResolvedValue([
       keyRecord({
         lastUsedAt: new Date('2026-09-21T08:00:00.000Z'),
-        expiresAt: new Date('2027-01-01T00:00:00.000Z'),
+        expiresAt: new Date('2099-01-01T00:00:00.000Z'),
       }),
     ]);
 
@@ -124,7 +124,7 @@ describe('Organization API key listing HTTP flow', () => {
             scopes: ['writing.grade'],
             allowed_environments: ['production'],
             status: 'active',
-            expires_at: '2027-01-01T00:00:00.000Z',
+            expires_at: '2099-01-01T00:00:00.000Z',
             last_used_at: '2026-09-21T08:00:00.000Z',
             created_at: '2026-09-20T10:00:00.000Z',
             created_by: null,

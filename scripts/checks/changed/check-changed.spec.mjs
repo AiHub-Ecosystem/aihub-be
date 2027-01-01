@@ -1212,13 +1212,17 @@ await test('Vault policies and templates select no local gate and say so (#1767)
   }
 });
 
-await test('the PgBouncer template CI renders runs the renderer spec (#1868)', () => {
-  // The unit lane's renderer spec reads this template, so a template edit is
-  // the one Vault input that can break a local gate.
-  assert.deepEqual(
-    planChangedFiles(['ops/vault/templates/pgbouncer.ini.ctmpl']).gates,
-    ['check:doc-drift', 'test'],
-  );
+await test('all PgBouncer template changes run their selector spec (#2143)', () => {
+  for (const path of [
+    'ops/vault/templates/pgbouncer.ini.ctmpl',
+    'ops/vault/templates/pgbouncer-userlist.txt.ctmpl',
+    'ops/vault/templates/pgbouncer-metrics-credentials.json.ctmpl',
+  ]) {
+    assert.deepEqual(planChangedFiles([path]).gates, [
+      'check:doc-drift',
+      'test',
+    ]);
+  }
 });
 
 await test('a Vault template change does not force the full loop onto its mixed diff (#1767)', () => {
