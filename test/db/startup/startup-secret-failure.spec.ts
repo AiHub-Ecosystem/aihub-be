@@ -57,7 +57,8 @@ withBuild('startup with a broken runtime-secret bundle', () => {
     ],
     [
       'an incomplete required secret',
-      (bundle) => JSON.stringify({ ...bundle, 'ai-writing': {} }),
+      // The ai-writing token is optional since ADR-0289; Speaking still needs both fields.
+      (bundle) => JSON.stringify({ ...bundle, 'ai-speaking': {} }),
     ],
     ['a malformed bundle', () => '{"ai-writing": '],
   ])(
