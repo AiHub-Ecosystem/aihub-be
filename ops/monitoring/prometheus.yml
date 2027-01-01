@@ -30,7 +30,7 @@ scrape_configs:
   - job_name: aihub-postgres
     static_configs:
       - targets: [172.27.0.1:19102]
-        labels: { host: production, database_cluster: shared }
+        labels: { host: production, database_cluster: dedicated }
 
   # #2313: each deployment slot is its own target, whichever slot serves
   # traffic, so a process keeps its own counter history through cutover, drain
