@@ -193,16 +193,14 @@ Production, revision `a4d488665b66b7f3b0ac0b36a49e704c467b1a29`:
 
 Not in Production on 2027-01-02:
 
-- **Pair-scoped `session_id`** (provider PR #42, merged to its `test` branch).
+- **Pair-scoped `session_id`** (on Dev).
   The key becomes `(organization_id, user_identity, session_id)`, so the same
   `session_id` under another pair starts an independent session instead of
   answering `404`. ADR-0140 decision 3, as amended, allows this. The `404`
-  above then stops describing practice sessions. The migration file the reply
-  cites is not in the provider repository.
+  above then stops describing practice sessions.
 - **Telemetry rows without an Organization.** A one-time script sets their
   `user_id` to `erased` instead of guessing an Organization. It ran on Sandbox
-  only. It does not filter for Writing rows, so a shared Production log
-  database has to be checked first.
+  only.
 
 Writing reports `DELETE /v1/privacy/user-data` is deployed on Production in
 commit `b96d6d70ffd64223dec2a0f3746968d67e43ecee` (2026-12-20), and its separate
