@@ -1362,6 +1362,14 @@ async function runK6({
       summary.metrics,
     ),
     postgresPoolWaitingPeak: poolWaitingPeaks(summary.metrics),
+    postgresPoolTotalPeak: poolGaugePeaks(
+      summary.metrics,
+      'benchmark_postgres_total',
+    ),
+    postgresPoolIdlePeak: poolGaugePeaks(
+      summary.metrics,
+      'benchmark_postgres_idle',
+    ),
     downstreamQueuedPeak: downstreamQueuePeaks(summary.metrics),
     downstreamRefusedTotal: downstreamRefusalTotals(summary.metrics),
     redisRttMs: stub.redisRoundTripDelayMs,
@@ -1661,10 +1669,15 @@ async function requestTimingLogs(containerId, since, sinceMs) {
   return results;
 }
 
+/** @param {MetricSet} metrics @param {string} metricName @returns {Record<string, number>} */
+function poolGaugePeaks(metrics, metricName) {
+  const peak = metricValue(metrics, metricName);
+  return peak === null ? {} : { allPools: peak };
+}
+
 /** @param {MetricSet} metrics @returns {Record<string, number>} */
 function poolWaitingPeaks(metrics) {
-  const peak = metricValue(metrics, 'benchmark_postgres_waiting');
-  return peak === null ? {} : { allPools: peak };
+  return poolGaugePeaks(metrics, 'benchmark_postgres_waiting');
 }
 
 /** @param {MetricSet} metrics @returns {Record<string, number>} */

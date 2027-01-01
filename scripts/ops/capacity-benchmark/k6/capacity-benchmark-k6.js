@@ -100,6 +100,8 @@ const pressureCpuBuckets = new Gauge(
   'benchmark_process_pressure_event_loop_cpu_cores_bucket',
 );
 const postgresWaiting = new Gauge('benchmark_postgres_waiting');
+const postgresTotal = new Gauge('benchmark_postgres_total');
+const postgresIdle = new Gauge('benchmark_postgres_idle');
 const downstreamQueued = new Gauge('benchmark_downstream_queued');
 const downstreamLimitDropped = new Gauge('benchmark_downstream_limit_dropped');
 
@@ -329,6 +331,8 @@ export function scrapeMetrics() {
     if (name === 'aihub_process_heap_used_bytes') processHeap.add(value);
     if (name === 'aihub_event_loop_lag_seconds') eventLoopLag.add(value);
     if (name === 'aihub_postgres_pool_waiting') postgresWaiting.add(value);
+    if (name === 'aihub_postgres_pool_total') postgresTotal.add(value);
+    if (name === 'aihub_postgres_pool_idle') postgresIdle.add(value);
     if (name === 'aihub_downstream_pool_queued') downstreamQueued.add(value);
     if (name === 'aihub_downstream_limit_dropped_total')
       downstreamLimitDropped.add(value);
