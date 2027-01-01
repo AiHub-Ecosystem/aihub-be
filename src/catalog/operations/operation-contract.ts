@@ -55,10 +55,22 @@ import type { OperationId } from './operation-id';
 export interface OperationIoPair {
   readonly input: unknown;
   readonly output: unknown;
+  /** Some application hooks add owned fields after the downstream parse. */
+  readonly adapterOutput?: unknown;
 }
 
 /** A contract map of any operation set, production or test-extended. */
 export type OperationContractShape = Readonly<Record<string, OperationIoPair>>;
+
+/** The downstream shape before an application-owned hook finalizes a response. */
+export type OperationAdapterOutputFor<
+  K extends PropertyKey,
+  M extends OperationContractShape = OperationContractMap,
+> = K extends keyof M
+  ? M[K] extends { readonly adapterOutput: infer Output }
+    ? Output
+    : M[K]['output']
+  : never;
 
 /**
  * The one typed contract map (#2260): every catalog operation keys its
@@ -97,6 +109,7 @@ export type OperationContractMap = {
   readonly 'writing.v2.standalone-micro-exercises.create': {
     readonly input: CreateRetainedStandaloneMicroExerciseRequest;
     readonly output: CreateRetainedStandaloneMicroExerciseResponse;
+    readonly adapterOutput: Static<typeof MicroExerciseResponseSchema>;
   };
   readonly 'writing.v2.practice-sessions.micro-exercises.create': {
     readonly input: CreatePracticeSessionExerciseInput;

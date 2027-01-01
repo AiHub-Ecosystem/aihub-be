@@ -54,9 +54,8 @@ export type RetainedStandaloneMicroExerciseResponse = Static<
   typeof RetainedStandaloneMicroExerciseResponseSchema
 >;
 
-// The application hook inserts this before sending or storing the response.
 export const CreateRetainedStandaloneMicroExerciseResponseSchema =
-  microExerciseWithId(Type.Optional(exerciseIdSchema));
+  microExerciseWithId(exerciseIdSchema);
 
 export type CreateRetainedStandaloneMicroExerciseResponse = Static<
   typeof CreateRetainedStandaloneMicroExerciseResponseSchema

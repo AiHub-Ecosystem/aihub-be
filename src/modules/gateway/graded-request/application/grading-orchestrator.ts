@@ -90,6 +90,7 @@ function decodeStoredResult<
   value: unknown,
   operation: K,
   def: Pick<OperationDef, 'responseContract'>,
+  source: 'stored' | 'fresh' = 'stored',
 ): DispatchResult<M[K]['output']> {
   const operationName = String(operation);
   const data =
@@ -101,7 +102,11 @@ function decodeStoredResult<
   if (!isRecord(value) || data === undefined) {
     const operationGroup = operationName.split('.')[0] ?? 'graded';
     const label = `${operationGroup[0]?.toUpperCase()}${operationGroup.slice(1)}`;
-    throw internalError(`stored ${label} grading response is malformed`);
+    throw internalError(
+      source === 'stored'
+        ? `stored ${label} grading response is malformed`
+        : `${label} response is malformed`,
+    );
   }
 
   // Stored bodies and idempotency records are keyed by production catalog
@@ -212,6 +217,18 @@ export class GradingOrchestrator<
         );
         command.onAiServiceResultAvailable?.(result);
         await command.beforeResultStored?.(result);
+        if (
+          command.operation === 'writing.v2.standalone-micro-exercises.create'
+        ) {
+          return decodeStoredResult<K, M>(
+            result,
+            command.operation,
+            def,
+            'fresh',
+          );
+        }
+        // The retained micro route is the only contract whose adapter and
+        // public response differ; it is schema-checked in the branch above.
         return result;
       } catch (error) {
         await release?.().catch(() => undefined);

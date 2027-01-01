@@ -2,8 +2,8 @@ import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type { DownstreamRetryEventReason } from '@/modules/gateway/dispatch/application/dispatch-observer.port';
 import type {
+  AdapterResponseFor,
   DispatchResult,
-  ResponseFor,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type { TransportCall } from '@/modules/gateway/dispatch/application/operation-transport.port';
 import { DispatchAttemptPolicy } from './dispatch-attempt-policy';
@@ -27,18 +27,20 @@ function call(
   };
 }
 
-function succeededRead(): DispatchResult<ResponseFor<typeof READ_OPERATION>> {
+function succeededRead(): DispatchResult<
+  AdapterResponseFor<typeof READ_OPERATION>
+> {
   return {
     operation: READ_OPERATION,
-    data: {} as ResponseFor<typeof READ_OPERATION>,
+    data: {} as AdapterResponseFor<typeof READ_OPERATION>,
     downstreamMs: 1,
   };
 }
 
-function succeeded(): DispatchResult<ResponseFor<typeof OPERATION>> {
+function succeeded(): DispatchResult<AdapterResponseFor<typeof OPERATION>> {
   return {
     operation: OPERATION,
-    data: {} as ResponseFor<typeof OPERATION>,
+    data: {} as AdapterResponseFor<typeof OPERATION>,
     downstreamMs: 1,
   };
 }

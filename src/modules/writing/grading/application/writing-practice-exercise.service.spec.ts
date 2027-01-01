@@ -160,6 +160,10 @@ describe('WritingPracticeExerciseSnapshots', () => {
     await expect(snapshots.get(owner, exerciseId)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+    await expect(snapshots.getForPractice(owner, exerciseId)).resolves.toEqual({
+      meta,
+      exercise,
+    });
     await expect(
       snapshots.getStandaloneMicro(
         { ...owner, organizationId: 'org_other' },

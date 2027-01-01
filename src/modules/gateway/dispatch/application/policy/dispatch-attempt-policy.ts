@@ -2,19 +2,16 @@ import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type { DownstreamRetryEventReason } from '@/modules/gateway/dispatch/application/dispatch-observer.port';
-import type {
-  DispatchResult,
-  ResponseFor,
-} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type { TransportCall } from '@/modules/gateway/dispatch/application/operation-transport.port';
 import type {
   DownstreamRetryBudgetDecision,
   DownstreamRetryBudgetPort,
 } from './downstream-retry-budget.port';
 
-export type AttemptSend<O extends OperationId> = (
+export type AttemptSend<TOutput> = (
   call: TransportCall,
-) => Promise<DispatchResult<ResponseFor<O>>>;
+) => Promise<DispatchResult<TOutput>>;
 
 interface RetryState {
   totalRetries: number;
@@ -131,12 +128,12 @@ export class DispatchAttemptPolicy {
     },
   ) {}
 
-  async execute<O extends OperationId>(
+  async execute<O extends OperationId, TOutput>(
     operation: O,
     requestId: string,
     call: TransportCall,
-    send: AttemptSend<O>,
-  ): Promise<DispatchResult<ResponseFor<O>>> {
+    send: AttemptSend<TOutput>,
+  ): Promise<DispatchResult<TOutput>> {
     const deadlineAt = this.now() + call.deadlineMs;
     const retryEnabled = this.budget?.isEnabled(operation) ?? false;
     const state: RetryState = {

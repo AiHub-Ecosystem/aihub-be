@@ -22,6 +22,8 @@ import { metricsDispatchObserver } from '@/modules/gateway/dispatch/infrastructu
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';
 
+export type ProductionOperationDispatcher = OperationDispatcherPort;
+
 /**
  * The dispatcher `GatewayModule` provides, wired by hand for a test: the same
  * transport, policy, and metrics, with the HTTP client and stores faked.

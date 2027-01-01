@@ -188,7 +188,7 @@ describe('PracticeSessionExerciseResponseSchema', () => {
     expect(Value.Check(MicroExerciseResponseSchema, data)).toBe(true);
     expect(
       Value.Check(CreateRetainedStandaloneMicroExerciseResponseSchema, data),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       Value.Check(
         CreateRetainedStandaloneMicroExerciseResponseSchema,

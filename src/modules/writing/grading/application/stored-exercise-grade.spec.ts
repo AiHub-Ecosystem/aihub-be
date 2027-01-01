@@ -133,6 +133,24 @@ describe('resolveStoredExerciseGradeInput', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('resolves grading from an owner-scoped standalone short-writing exercise', async () => {
+    const repository = new InMemoryWritingPracticeExerciseRepository();
+    const {
+      sessionId: _sessionId,
+      exerciseIndex: _exerciseIndex,
+      ...stored
+    } = snapshot();
+    repository.insert({ ...stored, plannedTypes: [] });
+    const snapshots = new WritingPracticeExerciseSnapshots(repository);
+
+    await expect(
+      resolveStoredExerciseGradeInput(snapshots, owner, EXERCISE_ID, {
+        question_no: 1,
+        user_answer: 'A careful answer.',
+      }),
+    ).resolves.toMatchObject({ exercise_type: 'short_writing' });
+  });
+
   it('rejects a retained exercise that is not short_writing', async () => {
     const repository = new InMemoryWritingPracticeExerciseRepository();
     repository.insert(snapshot('gap_filling'));

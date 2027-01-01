@@ -265,8 +265,11 @@ export const createRetainedStandaloneMicroExerciseAdapter: DownstreamAdapterFor<
           .downstreamPath,
       };
     },
-    parseResponse: (response, input) =>
-      createMicroExerciseAdapter.parseResponse(response, input),
+    parseResponse(response, input) {
+      const data = createMicroExerciseAdapter.parseResponse(response, input);
+      requireUsablePracticeAnswerKey(data);
+      return data;
+    },
     parseError: parseWritingExerciseError,
   };
 

@@ -27,13 +27,13 @@ function setup(
   exerciseType = 'gap_filling',
   exerciseRows?: readonly unknown[],
   idempotency = new InMemoryIdempotencyRepository(),
+  standalone = false,
 ) {
   const exercises = new InMemoryWritingPracticeExerciseRepository();
   exercises.insert({
     ...owner,
     exerciseId: EXERCISE_ID,
-    sessionId: SESSION_ID,
-    exerciseIndex: 1,
+    ...(standalone ? {} : { sessionId: SESSION_ID, exerciseIndex: 1 }),
     meta: { id: 'provider-1', type: exerciseType, instruction: 'Fill.' },
     exercise:
       exerciseRows ??
@@ -80,7 +80,8 @@ function setup(
                 },
               },
             ]),
-    plannedTypes: exerciseType === 'long_writing' ? [] : ['gap_filling'],
+    plannedTypes:
+      standalone || exerciseType === 'long_writing' ? [] : ['gap_filling'],
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
   const grades = new InMemoryWritingPracticeGradeRepository();
@@ -113,6 +114,24 @@ function submission(overrides: Record<string, unknown> = {}) {
 }
 
 describe('WritingPracticeAttemptRecorder', () => {
+  it('records an objective attempt for a retained standalone micro exercise', async () => {
+    const { attempts, service } = setup(
+      'gap_filling',
+      undefined,
+      undefined,
+      true,
+    );
+
+    const result = await service.execute(submission());
+
+    expect(result).toMatchObject({
+      exercise_id: EXERCISE_ID,
+      status: 'verified',
+      verified_score: { correct_count: 2, total: 2 },
+    });
+    expect(attempts.attemptCount).toBe(1);
+  });
+
   it('stores the verified attempt with reported evidence kept separate', async () => {
     const { attempts, service } = setup();
 

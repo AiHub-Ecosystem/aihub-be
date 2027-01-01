@@ -1,4 +1,5 @@
 import type {
+  OperationAdapterOutputFor,
   OperationContractMap,
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
@@ -29,7 +30,9 @@ export interface PreparedDispatch<
   M extends OperationContractShape = OperationContractMap,
 > {
   /** Makes the one downstream call; maps status, parses, and logs a failure. */
-  send(call: TransportCall): Promise<DispatchResult<M[O]['output']>>;
+  send(
+    call: TransportCall,
+  ): Promise<DispatchResult<OperationAdapterOutputFor<O, M>>>;
 }
 
 /**

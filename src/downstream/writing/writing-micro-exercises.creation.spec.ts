@@ -286,6 +286,29 @@ describe('createRetainedStandaloneMicroExerciseAdapter', () => {
     expect(response.meta.type).toBe('short_writing');
     expect(response).not.toHaveProperty('planned_types');
   });
+
+  it.each([
+    ['gap_filling', 'micro-gap_filling.response.json', 0, []],
+    ['annotation', 'micro-annotation.response.json', 9, []],
+    ['reorder', 'micro-reorder.response.json', 0, 'A-A'],
+  ] as const)(
+    'rejects a retained %s response with an unusable answer key',
+    (type, name, rowIndex, key) => {
+      expect(() =>
+        createRetainedStandaloneMicroExerciseAdapter.parseResponse(
+          {
+            status: 200,
+            headers: {},
+            body: responseWithAnswerKey(name, rowIndex, key),
+          },
+          {
+            ...microInput(name.replace('.response.json', '.request.json')),
+            exercise_type: type,
+          },
+        ),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
 });
 
 describe('createLongWritingExerciseAdapter', () => {

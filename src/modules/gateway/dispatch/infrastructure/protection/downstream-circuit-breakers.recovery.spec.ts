@@ -37,7 +37,10 @@ import {
   context,
   gradeInput,
 } from '../../../../../../test/support/gateway/http-operation-dispatcher.spec-support';
-import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
+import {
+  type ProductionOperationDispatcher,
+  createHttpOperationDispatcher,
+} from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
 
 const task1Fixture = fixtureJson('ai-writing', 'grade-task1.response.json');
 const task2Fixture = fixtureJson('ai-writing', 'grade-task2.response.json');
@@ -156,7 +159,7 @@ function earlierSuccessServer(onProbe: (response: ServerResponse) => void) {
 }
 
 async function runEarlierSuccess(
-  dispatcher: ReturnType<typeof createHttpOperationDispatcher>,
+  dispatcher: ProductionOperationDispatcher,
   aStarted: ReturnType<typeof deferred>,
   aReply: ReturnType<typeof deferred>,
 ): Promise<void> {

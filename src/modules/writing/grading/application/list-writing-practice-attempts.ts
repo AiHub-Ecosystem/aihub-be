@@ -53,7 +53,7 @@ export class ListWritingPracticeAttempts {
     exerciseId: string,
     query: ListPracticeAttemptsQuery,
   ): Promise<ListPracticeAttemptsResult> {
-    await this.snapshots.get(owner, exerciseId);
+    await this.snapshots.getForPractice(owner, exerciseId);
     const limit = parsePageLimit(query.limit, {
       defaultSize: 20,
       maxSize: 200,

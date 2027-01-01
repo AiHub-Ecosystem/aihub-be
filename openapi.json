@@ -3295,7 +3295,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {
@@ -3421,7 +3422,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {
@@ -3552,7 +3554,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {
@@ -3666,7 +3669,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {
@@ -3775,7 +3779,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {
@@ -3888,7 +3893,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {
@@ -4002,7 +4008,8 @@
                                 "number_of_questions",
                                 "rationale_for_exercise",
                                 "type",
-                                "error_code"
+                                "error_code",
+                                "exercise_id"
                               ],
                               "properties": {
                                 "id": {

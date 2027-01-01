@@ -219,7 +219,6 @@ describe('WritingExerciseController', () => {
       },
     ]);
     const exerciseId = result.data.meta.exercise_id;
-    if (typeof exerciseId !== 'string') throw new Error('exercise_id missing');
     expect(exerciseId).toMatch(/^[0-9a-f-]{36}$/);
     expect(exercises.snapshotById(exerciseId)).toMatchObject({
       exerciseId,
