@@ -2573,7 +2573,9 @@ async function main() {
     process.argv.slice(2);
   const options = parseOptions(values);
   const /** @type {readonly string[] | undefined} */ declared =
-      command === undefined ? undefined : COMMAND_OPTIONS[command];
+      command === undefined || !Object.hasOwn(COMMAND_OPTIONS, command)
+        ? undefined
+        : COMMAND_OPTIONS[command];
   if (declared === undefined) {
     usageError();
   }
