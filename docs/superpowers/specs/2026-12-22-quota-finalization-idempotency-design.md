@@ -16,13 +16,16 @@ and nightly `quota:reconcile` run are that path. No distributed transaction is
 introduced.
 
 This design owns the remaining gap: repeated/failed finalization must not
-silently accumulate extra quota effects. It does not change quota policy,
-admission, replay handling, `quota_unverified` semantics, or the public API.
+silently accumulate extra quota effects. It does not change business quota
+terms, route code, replay handling, or the public API. When the spend set is
+full, finalization marks the durable usage `quota_unverified`; reconciliation
+remains responsible for the heuristic counter.
 
 ## Goals
 
-- One billable, quota-tracked request produces exactly one counter increment,
-  however many times finalization is invoked with the same `requestId`.
+- Below the spend-set limit, one billable, quota-tracked request produces
+  exactly one counter increment, however many times finalization is invoked
+  with the same `requestId`.
 - A failed usage insert does not leave an unmatched increment.
 - A finalization racing a missing-counter rebuild leaves the counter equal to
   durable usage plus that request.
@@ -56,14 +59,20 @@ hex digest of `requestId`, so an arbitrary request identifier cannot shape the
 Redis key or set member. This follows the digest-keyed replay cache pattern
 already used for DPoP proofs.
 
-`increment` is one Lua script: `SADD` the digest to the spend set; if it was not
-already present, `INCR` the counter key only when that key exists. The return
-value is `1` for a new member that incremented, `0` for an already-seen request.
+`increment` is one Lua script: return `0` for an existing digest, return `-2`
+when the set already has 16,384 members, or add a new digest and `INCR` the
+counter key only when that key exists. The cap check and claim are atomic.
 When the counter key is missing, the adapter calls the existing
 `QuotaCounterSeedPort.seed` after claiming the member, then retries the atomic
 increment once. If the seed fails or the counter is still missing, the increment
 throws and the member stays claimed so a retry cannot silently add a second
-unit. If Redis itself is unavailable, no member is claimed at all; the record is
+unit. At capacity, it throws without adding a member; `MeteringService` stores
+the successful usage as `quota_unverified`. The
+`aihub_quota_spend_idempotency_capacity_reached_total` counter exposes this
+bounded degraded path without request or Organization labels. Existing members
+remain in place so retries stay idempotent; new claims stay refused until the
+set's 40-day TTL expires. A new month uses a separate set.
+If Redis itself is unavailable, no member is claimed at all; the record is
 marked `quota_unverified` and a later retry may claim and count it once.
 
 `release` is one Lua script: `SREM` the digest; when it was present, `DECR` the
@@ -94,23 +103,25 @@ sweep.
 
 ## Failure matrix
 
-| Event                                     | Result                                                               |
-| ----------------------------------------- | -------------------------------------------------------------------- |
-| Repeat finalize, durable row present      | `'already'`, no increment, one durable row                           |
-| Usage insert fails after increment        | `release` removes member and unit; retry counts once                 |
-| Usage insert times out after increment    | No release; 5-minute scrubber heals either direction                 |
-| Redis unavailable at increment            | Status `quota_unverified`, no claim; retry may count once            |
-| Counter missing and seed fails            | Status `quota_unverified`, member claimed; retry cannot double count |
-| Counter key missing, seed races finalize  | Claim, seed from durable usage, increment; counter = durable + 1     |
-| Process dies between increment and insert | No release; scrubber heals from durable usage within five minutes    |
-| `release` fails                           | Counter ahead, observable as `drift_corrected`; scrubber heals       |
+| Event                                     | Result                                                                                                                 |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Repeat finalize, durable row present      | `'already'`, no increment, one durable row                                                                             |
+| Usage insert fails after increment        | `release` removes member and unit; retry counts once                                                                   |
+| Usage insert times out after increment    | No release; 5-minute scrubber heals either direction                                                                   |
+| Redis unavailable at increment            | Status `quota_unverified`, no claim; retry may count once                                                              |
+| Counter missing and seed fails            | Status `quota_unverified`, member claimed; retry cannot double count                                                   |
+| Spend set reaches 16,384 members          | Status `quota_unverified`, no new claim; usage reconciliation repairs the counter, and new claims wait for the set TTL |
+| Counter key missing, seed races finalize  | Claim, seed from durable usage, increment; counter = durable + 1                                                       |
+| Process dies between increment and insert | No release; scrubber heals from durable usage within five minutes                                                      |
+| `release` fails                           | Counter ahead, observable as `drift_corrected`; scrubber heals                                                         |
 
 ## Testing
 
 - `redis-quota-counter.spec.ts`: second increment with the same `requestId`
   returns `'already'` and issues no `INCR`; missing counter seeds then
   increments; `release` decrements only a member this call claimed; a failed
-  seed leaves the member claimed.
+  seed leaves the member claimed; a saturated set rejects distinct IDs,
+  accepts retries for claimed IDs, and remains bounded after durable recovery.
 - `metering.service.spec.ts`: repeated finalize with one `requestId` produces
   one increment; a failed usage write calls `release`; a timed-out write does
   not; `quota_unverified` and status callbacks keep their current values.
@@ -136,9 +147,12 @@ sweep.
 
 ## Risks
 
-- One spend member per billable request for up to 40 days. Accepted: Redis is
-  protection state, the digest bounds member size, and the set expires with the
-  counter's lifetime.
+- A spend set holds at most 16,384 members for an Organization and month. Once
+  full, it refuses new claims until its 40-day TTL expires; the affected usage
+  remains durable and marked `quota_unverified`, and reconciliation repairs the
+  counter. Existing sets already over the cap are not truncated because
+  dropping their claims could double-count retries; they receive no new members
+  and drain by TTL.
 - A counter overcount can still exist for up to one scrubber interval after a
   failed `release`. Existing `drift_corrected` warning makes it observable; the
   durable bill never uses the counter.
