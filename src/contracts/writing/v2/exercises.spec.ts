@@ -5,6 +5,7 @@ import { fixtureRecord } from '../../../../test/support/writing/writing-micro-ex
 import {
   CreateMicroExerciseRequestSchema,
   LongWritingExerciseResponseSchema,
+  MICRO_EXERCISE_TYPES,
   MicroExerciseResponseSchema,
   PracticeAttemptResponseEnvelopeSchema,
   PracticeSessionExerciseResponseSchema,
@@ -13,6 +14,8 @@ import {
   WritingPracticeExercisePathSchema,
 } from './exercises';
 import {
+  CreateRetainedStandaloneMicroExerciseRequestSchema,
+  CreateRetainedStandaloneMicroExerciseResponseSchema,
   RetainedStandaloneMicroExerciseResponseSchema,
   StandaloneMicroExerciseResponseEnvelopeSchema,
 } from './standalone-micro-exercise';
@@ -118,6 +121,42 @@ function practiceData(exerciseId?: string) {
   };
 }
 
+describe('CreateRetainedStandaloneMicroExerciseRequestSchema', () => {
+  const request = {
+    topic: 'Education',
+    writing_task: 2,
+    criterion: 'grammatical_range_accuracy',
+    error_code: 'verb_tense',
+    prompt: 'Write about education.',
+    question_type: 'essay',
+    comments: [{ quote: 'went', explanation: 'Use present tense.' }],
+  };
+
+  it.each(MICRO_EXERCISE_TYPES)(
+    'requires and accepts the selected %s type',
+    (exerciseType) => {
+      expect(
+        Value.Check(CreateRetainedStandaloneMicroExerciseRequestSchema, {
+          ...request,
+          exercise_type: exerciseType,
+        }),
+      ).toBe(true);
+    },
+  );
+
+  it('rejects a missing or null exercise type', () => {
+    expect(
+      Value.Check(CreateRetainedStandaloneMicroExerciseRequestSchema, request),
+    ).toBe(false);
+    expect(
+      Value.Check(CreateRetainedStandaloneMicroExerciseRequestSchema, {
+        ...request,
+        exercise_type: null,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe('PracticeSessionExerciseResponseSchema', () => {
   it('accepts the retained exercise_id in meta', () => {
     expect(
@@ -147,6 +186,15 @@ describe('PracticeSessionExerciseResponseSchema', () => {
       meta: { request_id: 'request-1' },
     };
     expect(Value.Check(MicroExerciseResponseSchema, data)).toBe(true);
+    expect(
+      Value.Check(CreateRetainedStandaloneMicroExerciseResponseSchema, data),
+    ).toBe(false);
+    expect(
+      Value.Check(
+        CreateRetainedStandaloneMicroExerciseResponseSchema,
+        retained,
+      ),
+    ).toBe(true);
     expect(
       Value.Check(RetainedStandaloneMicroExerciseResponseSchema, retained),
     ).toBe(true);

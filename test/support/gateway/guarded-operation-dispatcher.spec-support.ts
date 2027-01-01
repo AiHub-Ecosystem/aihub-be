@@ -1,3 +1,4 @@
+import type { OperationAdapterOutputFor } from '@/catalog/operations/operation-contract';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
@@ -8,7 +9,6 @@ import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/applicati
 import type {
   DispatchResult,
   RequestFor,
-  ResponseFor,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type {
   OperationTransportPort,
@@ -28,7 +28,7 @@ export const result = {
   operation: 'writing.task1.grade',
   data: {},
   downstreamMs: 1,
-} as DispatchResult<ResponseFor<'writing.task1.grade'>>;
+} as DispatchResult<OperationAdapterOutputFor<'writing.task1.grade'>>;
 
 export function context(
   options: {
@@ -62,7 +62,10 @@ export class FakeTransport implements OperationTransportPort {
         await call.onAttemptAdmitted?.();
         await call.onBeforeSend?.();
         // The fake returns one canned result whatever the operation.
-        return await this.behavior(call);
+        // This fake's canned task 1 result is used only by the writing task tests.
+        return (await this.behavior(call)) as DispatchResult<
+          OperationAdapterOutputFor<O>
+        >;
       },
     };
   }

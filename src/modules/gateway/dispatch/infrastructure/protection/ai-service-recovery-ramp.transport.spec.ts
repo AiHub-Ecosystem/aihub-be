@@ -40,7 +40,10 @@ import {
   fakeSandboxBudget,
   gradeInput,
 } from '../../../../../../test/support/gateway/http-operation-dispatcher.spec-support';
-import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
+import {
+  type ProductionOperationDispatcher,
+  createHttpOperationDispatcher,
+} from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
 import { job as speakingJob } from '../../../../../../test/support/speaking/process-speaking-grading-job.spec-support';
 import {
   recordBreakerRecoveryAdmission,
@@ -373,7 +376,7 @@ function requestContext(
 
 interface Slot {
   readonly gate: InMemoryRecoveryGate;
-  readonly dispatcher: ReturnType<typeof createHttpOperationDispatcher>;
+  readonly dispatcher: ProductionOperationDispatcher;
   readonly attempts: ReturnType<typeof fakeDispatchAttempts>;
   readonly client: DownstreamHttpClient;
   readonly breakers: DownstreamCircuitBreakers;

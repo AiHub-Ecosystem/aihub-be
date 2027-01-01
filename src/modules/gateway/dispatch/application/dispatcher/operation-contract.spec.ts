@@ -3,6 +3,7 @@ import type { Static, TSchema } from '@sinclair/typebox';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type {
   AssertTrue,
+  OperationAdapterOutputFor,
   OperationContractCoverage,
 } from '@/catalog/operations/operation-contract';
 import type { OperationId } from '@/catalog/operations/operation-id';
@@ -16,12 +17,18 @@ import type {
   GradeTask1Request,
   GradeTask2Request,
 } from '@/contracts/writing/grading';
+import type { MicroExerciseResponse } from '@/contracts/writing/v2/exercises';
+import type { CreateRetainedStandaloneMicroExerciseResponse } from '@/contracts/writing/v2/standalone-micro-exercise';
 import type {
   BaseGradingCommand,
   CommandFor,
   GradingRequestMetadata,
 } from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
-import type { RequestFor, ResponseFor } from './operation-dispatcher.port';
+import type {
+  AdapterResponseFor,
+  RequestFor,
+  ResponseFor,
+} from './operation-dispatcher.port';
 
 type Equal<Left, Right> = (<Value>() => Value extends Left ? 1 : 2) extends <
   Value,
@@ -37,6 +44,24 @@ type Task1ResponseIsExact = AssertTrue<
 >;
 type SpeakingResponseIsExact = AssertTrue<
   Equal<ResponseFor<'speaking.grading'>, SpeakingGradeResponse>
+>;
+type RetainedMicroAdapterResponseIsRaw = AssertTrue<
+  Equal<
+    AdapterResponseFor<'writing.v2.standalone-micro-exercises.create'>,
+    MicroExerciseResponse
+  >
+>;
+type RetainedMicroFinalResponseIsExact = AssertTrue<
+  Equal<
+    ResponseFor<'writing.v2.standalone-micro-exercises.create'>,
+    CreateRetainedStandaloneMicroExerciseResponse
+  >
+>;
+type GenericAdapterResponseIsExact = AssertTrue<
+  Equal<
+    OperationAdapterOutputFor<'writing.v2.standalone-micro-exercises.create'>,
+    MicroExerciseResponse
+  >
 >;
 type GetInputIsPathParams = AssertTrue<
   Equal<RequestFor<'speaking.v2.response-get'>, SpeakingV2ResponsePath>
@@ -93,6 +118,9 @@ function compileTimeFixture(
     Task1InputIsExact,
     Task1ResponseIsExact,
     SpeakingResponseIsExact,
+    RetainedMicroAdapterResponseIsRaw,
+    RetainedMicroFinalResponseIsExact,
+    GenericAdapterResponseIsExact,
     GetInputIsPathParams,
     ContractMapCoversCatalog,
     AllOutputsMatchCatalog,

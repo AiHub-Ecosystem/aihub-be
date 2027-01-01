@@ -58,6 +58,26 @@ function attempt(
 }
 
 describe('ListWritingPracticeAttempts', () => {
+  it('lists attempts for an owner-scoped standalone micro exercise', async () => {
+    const exercises = new InMemoryWritingPracticeExerciseRepository();
+    exercises.insert({
+      ...owner,
+      exerciseId: EXERCISE_ID,
+      meta: { id: 'provider-1', type: 'gap_filling', instruction: 'Fill.' },
+      exercise: [{ questions_no: 1, correct: ['increases'] }],
+      plannedTypes: [],
+    });
+    const service = new ListWritingPracticeAttempts(
+      new WritingPracticeExerciseSnapshots(exercises),
+      new InMemoryWritingPracticeAttemptRepository(),
+    );
+
+    await expect(service.execute(owner, EXERCISE_ID, {})).resolves.toEqual({
+      attempts: [],
+      next_cursor: null,
+    });
+  });
+
   it('orders newest-first by server receipt time, ties by attempt ID', async () => {
     const { attempts, service } = setup();
     await attempts.insertAttempt(

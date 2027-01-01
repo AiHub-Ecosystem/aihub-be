@@ -178,6 +178,29 @@ describe('WritingPracticeExerciseSnapshots', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('stores an explicitly selected standalone micro snapshot with no session plan', async () => {
+    const repository = new InMemoryWritingPracticeExerciseRepository();
+    const snapshots = new WritingPracticeExerciseSnapshots(repository);
+    const hooks = snapshots.hooksForStandaloneMicro(owner);
+    const { planned_types: _plannedTypes, ...data } = providerResult().data;
+    const result = { data };
+
+    await hooks.beforeResultStored(result);
+
+    const exerciseId = result.data.meta['exercise_id'] as string;
+    expect(exerciseId).toMatch(/^[0-9a-f-]{36}$/);
+    await hooks.completionWrite(result)(undefined);
+    const saved = await repository.findByIdForOwner(owner, exerciseId);
+    expect(saved).toMatchObject({ ...owner, exerciseId, plannedTypes: [] });
+    expect(saved).not.toHaveProperty('sessionId');
+    await expect(
+      snapshots.getStandaloneMicro(owner, exerciseId),
+    ).resolves.toEqual({
+      meta: result.data.meta,
+      exercise: result.data.exercise,
+    });
+  });
+
   it('does not read a practice-session exercise through the standalone route', async () => {
     const repository = new InMemoryWritingPracticeExerciseRepository();
     const snapshots = new WritingPracticeExerciseSnapshots(repository);

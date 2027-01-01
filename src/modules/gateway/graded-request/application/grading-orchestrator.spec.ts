@@ -1,4 +1,5 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { isRecord } from '@/common/is-record';
 import {
   fixture,
   metadata,
@@ -7,6 +8,34 @@ import {
 } from '../../../../../test/support/gateway/grading-orchestrator.spec-support';
 
 describe('GradingOrchestratorPort', () => {
+  it('validates a retained micro response after the application hook adds its exercise id', async () => {
+    const { port } = fixture();
+
+    await expect(
+      port.execute({
+        ...metadata(new AbortController().signal),
+        operation: 'writing.v2.standalone-micro-exercises.create',
+        input: {
+          topic: 'education',
+          writing_task: 2,
+          criterion: 'grammatical_range_accuracy',
+          error_code: 'GRA01',
+          prompt: 'Use the target form.',
+          question_type: 'grammar',
+          comments: [{ quote: 'She go.', explanation: 'Use agreement.' }],
+          exercise_type: 'choose_from_list',
+        },
+        idempotencyKey: 'retained-micro-1',
+        beforeResultStored: async (result) => {
+          if (!isRecord(result.data) || !isRecord(result.data['meta'])) {
+            throw new Error('Expected a retained micro response');
+          }
+          result.data['meta']['exercise_id'] = 'not-a-uuid';
+        },
+      }),
+    ).rejects.toThrow('Writing response is malformed');
+  });
+
   it('returns a quota-approved completed replay without rechecking idempotency or dispatching', async () => {
     const { port, calls, executions } = fixture();
     const result = await port.execute({

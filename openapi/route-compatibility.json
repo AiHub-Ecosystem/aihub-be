@@ -2262,6 +2262,35 @@
   },
   {
     "major": 2,
+    "routeId": "writing.v2.standalone-micro-exercises.create",
+    "method": "POST",
+    "path": "/v2/ielts/writing/micro-exercises/retained",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "api-key",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#3d-writing-task-1-chart-uploads",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": null,
+    "flowDependencies": [
+      {
+        "id": "writing.chartUploads.create",
+        "method": "POST",
+        "path": "/v2/ielts/writing/task1/chart-uploads",
+        "major": 2,
+        "docs": "/docs?version=v2#writing.chartUploads.create"
+      },
+      {
+        "id": "writing.chartUploads.complete",
+        "method": "POST",
+        "path": "/v2/ielts/writing/task1/chart-uploads/:assetId/complete",
+        "major": 2,
+        "docs": "/docs?version=v2#writing.chartUploads.complete"
+      }
+    ]
+  },
+  {
+    "major": 2,
     "routeId": "writing.v2.practice-sessions.micro-exercises.create",
     "method": "POST",
     "path": "/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises",

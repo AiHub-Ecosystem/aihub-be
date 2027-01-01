@@ -21,6 +21,7 @@ import {
 import {
   createLongWritingExerciseAdapter,
   createMicroExerciseAdapter,
+  createRetainedStandaloneMicroExerciseAdapter,
 } from './writing-micro-exercises.adapters';
 
 describe('createMicroExerciseAdapter', () => {
@@ -257,6 +258,57 @@ describe('createMicroExerciseAdapter', () => {
       ),
     ).toMatchObject({ code: 'INVALID_REQUEST', retryable: false });
   });
+});
+
+describe('createRetainedStandaloneMicroExerciseAdapter', () => {
+  const input = {
+    ...microInput('micro-short_writing.request.json'),
+    exercise_type: 'short_writing' as const,
+  };
+
+  it('uses the typed retained route and the existing provider request', () => {
+    expect(
+      createRetainedStandaloneMicroExerciseAdapter.buildRequest(input, context),
+    ).toEqual({
+      method: 'POST',
+      path: '/v2/create-micro-exercise',
+      headers: IDENTITY_HEADERS,
+      body: fixtureRecord('micro-short_writing.request.json'),
+      contentType: 'application/json',
+    });
+  });
+
+  it('validates the explicitly selected provider response', () => {
+    const response = createRetainedStandaloneMicroExerciseAdapter.parseResponse(
+      providerResponse('micro-short_writing.response.json'),
+      input,
+    );
+    expect(response.meta.type).toBe('short_writing');
+    expect(response).not.toHaveProperty('planned_types');
+  });
+
+  it.each([
+    ['gap_filling', 'micro-gap_filling.response.json', 0, []],
+    ['annotation', 'micro-annotation.response.json', 9, []],
+    ['reorder', 'micro-reorder.response.json', 0, 'A-A'],
+  ] as const)(
+    'rejects a retained %s response with an unusable answer key',
+    (type, name, rowIndex, key) => {
+      expect(() =>
+        createRetainedStandaloneMicroExerciseAdapter.parseResponse(
+          {
+            status: 200,
+            headers: {},
+            body: responseWithAnswerKey(name, rowIndex, key),
+          },
+          {
+            ...microInput(name.replace('.response.json', '.request.json')),
+            exercise_type: type,
+          },
+        ),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
 });
 
 describe('createLongWritingExerciseAdapter', () => {

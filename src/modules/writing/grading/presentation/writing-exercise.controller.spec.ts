@@ -62,30 +62,29 @@ function controllerWithDispatch(providerFailure?: {
           ? { grade_id: 'grade_1' }
           : context.operation === 'writing.v2.long-writing-exercises.create'
             ? fixture('longwriting.response.json')['data']
-            : {
-                grade_id: 'grade_1',
-                exercise_id: 'exercise_1',
-                question_no: 1,
-                score: 8,
-                feedback: 'Clear answer.',
-                created_at: '2026-12-16T00:00:00.000Z',
-                answer_sha256: 'ab'.repeat(32),
-                outcome:
-                  providerFailure?.failedOutcome === true
-                    ? 'failed'
-                    : 'succeeded',
-              },
+            : context.operation ===
+                'writing.v2.standalone-micro-exercises.create'
+              ? fixture('micro-gap_filling.response.json')['data']
+              : {
+                  grade_id: 'grade_1',
+                  exercise_id: 'exercise_1',
+                  question_no: 1,
+                  score: 8,
+                  feedback: 'Clear answer.',
+                  created_at: '2026-12-16T00:00:00.000Z',
+                  answer_sha256: 'ab'.repeat(32),
+                  outcome:
+                    providerFailure?.failedOutcome === true
+                      ? 'failed'
+                      : 'succeeded',
+                },
     };
     await hooks?.beforeResultStored?.(result as never);
     const written = await hooks?.completionWrite?.(result)?.(
       undefined,
       'reservation-1',
     );
-    return {
-      operation: context.operation,
-      data: (written ?? {}) as never,
-      downstreamMs: 1,
-    };
+    return (written ?? result) as never;
   };
   const engine = { execute } as unknown as GradedPipelineEnginePort;
   const exercises = new InMemoryWritingPracticeExerciseRepository();
@@ -192,6 +191,39 @@ describe('WritingExerciseController', () => {
         input: body,
       },
     ]);
+  });
+
+  it('retains a typed standalone micro exercise before returning it', async () => {
+    const { controller, calls, exercises } = controllerWithDispatch();
+    const body = {
+      topic: 'education',
+      writing_task: 2,
+      criterion: 'grammatical_range_accuracy',
+      error_code: 'GRA01',
+      prompt: 'Use the target form.',
+      question_type: 'grammar',
+      comments: [{ quote: 'She go.', explanation: 'Use agreement.' }],
+      exercise_type: 'gap_filling',
+    };
+
+    const result = await controller.createRetainedStandaloneMicro(
+      request,
+      body,
+      reply,
+    );
+
+    expect(calls).toEqual([
+      {
+        operation: 'writing.v2.standalone-micro-exercises.create',
+        input: body,
+      },
+    ]);
+    const exerciseId = result.data.meta.exercise_id;
+    expect(exerciseId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(exercises.snapshotById(exerciseId)).toMatchObject({
+      exerciseId,
+      plannedTypes: [],
+    });
   });
 
   it('rejects a criterion that does not apply to the selected task', async () => {

@@ -1,4 +1,5 @@
 import type {
+  OperationAdapterOutputFor,
   OperationContractMap,
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
@@ -29,13 +30,14 @@ export interface DownstreamAdapter<TInput, TOutput> {
 
 /**
  * An adapter correlated to one operation (#2260): its declared operation is
- * the literal key `K`, and its input/output are exactly the contract map's
- * pair for `K`, so an adapter cannot declare one operation while mapping
- * another operation's input or output types.
+ * the literal key `K`, and its input/adapter output are exactly the contract
+ * map's pair for `K`, so an adapter cannot declare one operation while mapping
+ * another operation's input or output types. `adapterOutput` is used only
+ * where the application finalizes a response after parsing.
  */
 export interface DownstreamAdapterFor<
   K extends Extract<keyof M, string>,
   M extends OperationContractShape = OperationContractMap,
-> extends DownstreamAdapter<M[K]['input'], M[K]['output']> {
+> extends DownstreamAdapter<M[K]['input'], OperationAdapterOutputFor<K, M>> {
   readonly operation: K;
 }

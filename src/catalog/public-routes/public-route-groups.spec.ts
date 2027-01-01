@@ -179,6 +179,7 @@ describe('public route registry groups', () => {
       'speaking.gradingJobs.create',
       'writing.v2.task1.grade',
       'writing.v2.micro-exercises.create',
+      'writing.v2.standalone-micro-exercises.create',
       'writing.v2.practice-sessions.micro-exercises.create',
       'writing.v2.long-writing-exercises.create',
     ]);

@@ -2,6 +2,7 @@ import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import type { TrialDispatchAuthorization } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 
 import type {
+  OperationAdapterOutputFor,
   OperationContractMap,
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
@@ -41,7 +42,6 @@ import type {
   DispatchResult,
   ObserveAiServiceAttempt,
   OperationDispatcherPort,
-  ResponseFor,
 } from './operation-dispatcher.port';
 
 /**
@@ -125,7 +125,7 @@ export class GuardedOperationDispatcher<
     input: M[O]['input'],
     context: RequestContext,
     onAiServiceAttemptSettled?: ObserveAiServiceAttempt,
-  ): Promise<DispatchResult<M[O]['output']>> {
+  ): Promise<DispatchResult<OperationAdapterOutputFor<O, M>>> {
     // The hook refuses best-effort HTTP work before this runs; this check also
     // covers background work (Speaking jobs) with no HTTP request, and the
     // race between the hook's read and this one. It runs before prepare,
@@ -168,7 +168,7 @@ export class GuardedOperationDispatcher<
   private async attempt<O extends keyof M>(
     prepared: PreparedDispatch<O, M>,
     run: DispatchRun<M, O>,
-  ): Promise<DispatchResult<M[O]['output']>> {
+  ): Promise<DispatchResult<OperationAdapterOutputFor<O, M>>> {
     const { context, operation } = run;
     requireTimeLeft(context);
     const organizationId = context.organizationId;
@@ -194,7 +194,7 @@ export class GuardedOperationDispatcher<
     prepared: PreparedDispatch<O, M>,
     run: DispatchRun<M, O>,
     window: CallWindow,
-  ): Promise<DispatchResult<M[O]['output']>> {
+  ): Promise<DispatchResult<OperationAdapterOutputFor<O, M>>> {
     const { signal } = window;
     const organizationId = run.context.organizationId;
     if (organizationId === undefined) {
@@ -297,10 +297,7 @@ export class GuardedOperationDispatcher<
             });
             run.hasReceivedResponse = true;
             await this.record(run, attemptId, 'response_received');
-            // The retry policy is keyed by production catalog operations and
-            // types its send callback over the whole catalog union; this
-            // dispatch's own output type is restored by the cast on return.
-            return result as DispatchResult<ResponseFor<OperationId>>;
+            return result;
           } catch (error) {
             if (
               responseStatus === undefined &&

@@ -213,6 +213,19 @@ export function writingV2Folder(): Record<string, unknown> {
 });`,
       ),
       exerciseRequest(
+        'Create a retained standalone micro exercise',
+        'Creates and stores the explicitly selected micro exercise so it can be reopened, graded, and submitted to attempt history.',
+        '/v2/ielts/writing/micro-exercises/retained',
+        MICRO_EXERCISE_BODY,
+        'writing.v2.standalone-micro-exercises.create',
+        `pm.test('response includes a retained exercise id', function () {
+  const data = pm.response.json().data;
+  pm.expect(data.meta.type).to.equal('short_writing');
+  pm.expect(data.meta.exercise_id).to.match(/^[0-9a-f-]{36}$/i);
+  pm.expect(data).not.to.have.property('planned_types');
+});`,
+      ),
+      exerciseRequest(
         '4. Create a long-writing exercise',
         'Creates a long-writing exercise from two to four selected Task 2 errors. Each error includes its criterion, code, prompt, question type, and comments.',
         '/v2/ielts/writing/long-writing-exercises',

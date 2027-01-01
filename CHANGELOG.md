@@ -9,6 +9,14 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.44.0] - Unreleased
+
+### Added
+
+- `POST /v2/ielts/writing/micro-exercises/retained` creates one explicitly
+  selected standalone micro-exercise type and stores its owner-scoped snapshot
+  before returning `meta.exercise_id` (Customer Web PR #166; ADR-0254).
+
 ## [2.43.0] - Unreleased
 
 ### Added
