@@ -17,6 +17,7 @@ import {
   parseRequestBody,
 } from '@/common/http/parsing/parse-request-body';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
+import { withStageSpan } from '@/common/observability/tracing/with-stage-span';
 import type { SpeakingV2PartResult } from '@/contracts/speaking/v2/part-result';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import {
@@ -77,10 +78,15 @@ export class SpeakingV2Controller {
         QUESTION_GRADING,
         async (signal) => {
           const source = createFastifySpeakingMultipartSource(request);
-          const input = await this.multipartParser.parseQuestionV2(
-            source,
-            signal,
-            callerIsAuthenticated(request),
+          const input = await withStageSpan(
+            'graded.speaking.multipart_parse',
+            { 'aihub.operation': QUESTION_GRADING },
+            async () =>
+              this.multipartParser.parseQuestionV2(
+                source,
+                signal,
+                callerIsAuthenticated(request),
+              ),
           );
           return { input };
         },

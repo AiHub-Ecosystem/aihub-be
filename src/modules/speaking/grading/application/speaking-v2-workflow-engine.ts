@@ -1,5 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { internalError } from '@/common/errors/app-error';
+import { withStageSpan } from '@/common/observability/tracing/with-stage-span';
 import type {
   SpeakingV2PartGradeInput,
   SpeakingV2PartPath,
@@ -107,11 +108,38 @@ export class SpeakingV2WorkflowEngine {
     kind: SpeakingV2ResultKind,
     ids: readonly string[],
   ): Promise<void> {
-    await requireOwnedSpeakingResults(
-      this.resultOwnership,
-      this.owner(context),
-      kind,
-      ids,
+    await withStageSpan(
+      'graded.speaking.result_ownership',
+      { 'aihub.operation': context.operation, 'aihub.speaking_stage': 'check' },
+      async () =>
+        requireOwnedSpeakingResults(
+          this.resultOwnership,
+          this.owner(context),
+          kind,
+          ids,
+        ),
+    );
+  }
+
+  private async recordOwnership(
+    context: SpeakingV2WorkflowContext,
+    entries: ReadonlyArray<{
+      readonly kind: SpeakingV2ResultKind;
+      readonly id: string;
+    }>,
+  ): Promise<void> {
+    await withStageSpan(
+      'graded.speaking.result_ownership',
+      {
+        'aihub.operation': context.operation,
+        'aihub.speaking_stage': 'record',
+      },
+      async () => {
+        const owner = this.owner(context);
+        for (const entry of entries) {
+          await this.resultOwnership.record(owner, entry.kind, entry.id);
+        }
+      },
     );
   }
 
@@ -142,15 +170,12 @@ export class SpeakingV2WorkflowEngine {
         }
       },
       async (result) => {
-        const owner = this.owner(context);
-        await this.resultOwnership.record(
-          owner,
-          'response',
-          result.data.meta.response_id,
-        );
-        if (partResultId !== undefined) {
-          await this.resultOwnership.record(owner, 'part', partResultId);
-        }
+        await this.recordOwnership(context, [
+          { kind: 'response', id: result.data.meta.response_id },
+          ...(partResultId === undefined
+            ? []
+            : [{ kind: 'part' as const, id: partResultId }]),
+        ]);
       },
     );
   }
@@ -178,11 +203,12 @@ export class SpeakingV2WorkflowEngine {
         if (input === undefined) {
           throw internalError('Speaking Part input was not prepared');
         }
-        const owner = this.owner(context);
-        await this.resultOwnership.record(owner, 'part', input.part_result_id);
-        if (input.test_id !== undefined) {
-          await this.resultOwnership.record(owner, 'test', input.test_id);
-        }
+        await this.recordOwnership(context, [
+          { kind: 'part', id: input.part_result_id },
+          ...(input.test_id === undefined
+            ? []
+            : [{ kind: 'test' as const, id: input.test_id }]),
+        ]);
       },
     );
   }
@@ -213,11 +239,9 @@ export class SpeakingV2WorkflowEngine {
         if (input === undefined) {
           throw internalError('Speaking Test input was not prepared');
         }
-        await this.resultOwnership.record(
-          this.owner(context),
-          'test',
-          input.test_id,
-        );
+        await this.recordOwnership(context, [
+          { kind: 'test', id: input.test_id },
+        ]);
       },
     );
   }
