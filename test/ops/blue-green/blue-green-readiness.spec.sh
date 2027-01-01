@@ -29,11 +29,19 @@ available_probe=current
 container_service=app
 observed_paths="$test_root/observed-paths"
 observed_tiers="$test_root/observed-tiers"
+observed_runs="$test_root/observed-runs"
+release_probe_ok=true
+unset AIHUB_IMAGE
 
 sudo() {
   if [[ "$1" == -n && "$2" == docker && "$3" == inspect ]]; then
     printf '%s\n' "$container_service"
     return 0
+  fi
+  if [[ "$1" == -n && "$2" == docker && "$3" == run ]]; then
+    printf '%s\n' "$*" >>"$observed_runs"
+    [[ "$release_probe_ok" == true ]]
+    return
   fi
   [[ "$1" == -n && "$2" == docker && "$3" == exec ]] || fail "unexpected sudo call: $*"
   if [[ "$4" == -e ]]; then
@@ -65,6 +73,24 @@ probe_container_dependencies app-container true
 container_ready app-container healthy
 [[ "$(cat "$observed_paths")" == "$legacy_probe
 $legacy_probe" ]] || fail "legacy image checks did not use its probe"
+
+# A release-provided image supplies readiness code for slots whose bundled
+# probe predates the current readiness schema.
+: >"$observed_paths"
+: >"$observed_runs"
+AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  container_ready app-container healthy
+assert_contains "$observed_runs" 'container:app-container' "release probe shares the active slot network"
+assert_contains "$observed_runs" 'AIHUB_EXPECTED_RUNTIME_TIER=production' "release probe checks the service tier"
+assert_contains "$observed_runs" 'ghcr.io/aihub-ecosystem/aihub-be@sha256:' "release probe uses the release image"
+assert_contains "$observed_runs" '/app/scripts/ops/monitoring/probe-runtime-dependencies.cjs' "release probe uses its bundled code"
+[[ ! -s "$observed_paths" ]] || fail "release probe must not use the active image's bundled script"
+release_probe_ok=false
+if AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  container_ready app-container healthy; then
+  fail "release probe failure must keep the active slot gated"
+fi
+release_probe_ok=true
 
 available_probe=missing
 assert_fails container_probe_path app-container true
