@@ -27,12 +27,15 @@ import {
 const NOW = new Date('2026-10-22T00:00:00.000Z');
 const LATER = new Date('2026-10-23T00:00:00.000Z');
 const RESTORED = new Date('2026-10-22T02:00:00.000Z');
+const SUSPENDED_AGAIN = new Date('2026-10-22T03:00:00.000Z');
+const RESTORED_AGAIN = new Date('2026-10-22T04:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
 const ORG = 'org_suspended_between';
 const nextUlid = monotonicFactory();
 const OWNER = `usr_${nextUlid()}`;
 const ADMIN = `usr_${nextUlid()}`;
 const KEY = 'key_expiring';
+const SECOND_KEY = 'key_expiring_second';
 
 function decodeNoticePayload(
   serialized: string,
@@ -134,6 +137,16 @@ async function cancelNotice(id: string, at: Date): Promise<void> {
          lease_owner = NULL, lease_expires_at = NULL
      WHERE id = $1`,
     [id, at],
+  );
+}
+
+/** The state a poller leaves on rows it has claimed as one batch. */
+async function claimNotices(ids: readonly string[], at: Date): Promise<void> {
+  await pool.query(
+    `UPDATE email_delivery_requests
+     SET lease_owner = 'dispatcher-a', lease_expires_at = $2
+     WHERE id = ANY($1::text[])`,
+    [ids, new Date(at.getTime() + 60_000)],
   );
 }
 
@@ -599,5 +612,158 @@ describe('near-expiry notices across a withdrawal and re-record (#1098)', () => 
     await sweep(noticesOver(client), RESTORED);
     expect(await queuedNotices()).toHaveLength(2);
     await expect(actionableNotices(RESTORED)).resolves.toBe(2);
+  });
+
+  it('keeps a newly grouped key deliverable when an older claimed batch is withdrawn twice (#2160)', async () => {
+    await sweep(noticesOver(client), NOW);
+    const oldBatch = await queuedNotices();
+    expect(oldBatch).toHaveLength(2);
+    expect(
+      oldBatch.every((notice) => notice.payload.apiKeyIds.join() === KEY),
+    ).toBe(true);
+    await claimNotices(
+      oldBatch.map((notice) => notice.id),
+      NOW,
+    );
+
+    // The first claimed notice observes the suspension and withdraws K1. The
+    // other claimed notice remains with its dispatcher.
+    await setOrganizationStatus('suspended');
+    const first = oldBatch[0];
+    const second = oldBatch[1];
+    if (first === undefined || second === undefined) {
+      throw new Error('the sweep queued no notices to dispatch');
+    }
+    await expect(
+      noticesOver(client).resolve(first.payload, NOW),
+    ).resolves.toBeUndefined();
+    await cancelNotice(first.id, NOW);
+
+    // Restoration and a second eligible key produce fresh [K1,K2] notices for
+    // both recipients while the old K1 notice is still claimed.
+    await setOrganizationStatus('active');
+    await pool.query(
+      `INSERT INTO api_keys (
+         id, organization_id, key_hash, key_prefix, name, status, expires_at,
+         revoked_at, internal
+       ) VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x',
+                 'Second expiring key', 'active', $3, NULL, false)`,
+      [SECOND_KEY, ORG, new Date(NOW.getTime() + 6 * DAY)],
+    );
+    await expect(sweep(noticesOver(client), RESTORED)).resolves.toEqual({
+      eventsRecorded: 2,
+      emailsQueued: 2,
+      keysSkipped: 0,
+    });
+    const fresh = (await queuedNotices()).filter((notice) =>
+      notice.payload.apiKeyIds.includes(SECOND_KEY),
+    );
+    expect(fresh).toHaveLength(2);
+    expect(
+      fresh.every(
+        (notice) =>
+          notice.payload.apiKeyIds.length === 2 &&
+          notice.payload.apiKeyIds.includes(KEY),
+      ),
+    ).toBe(true);
+
+    // The second old K1 notice resolves on the next suspension. Its
+    // withdrawal must not take the fresh notices' K2 half with it.
+    await setOrganizationStatus('suspended');
+    await expect(
+      noticesOver(client).resolve(second.payload, SUSPENDED_AGAIN),
+    ).resolves.toBeUndefined();
+    await cancelNotice(second.id, SUSPENDED_AGAIN);
+
+    await setOrganizationStatus('active');
+    await expect(sweep(noticesOver(client), RESTORED_AGAIN)).resolves.toEqual({
+      eventsRecorded: 1,
+      emailsQueued: 2,
+      keysSkipped: 1,
+    });
+
+    const surviving = await queuedNotices();
+    expect(surviving).toHaveLength(4);
+    const secondKeyNotices = surviving.filter((notice) =>
+      notice.payload.apiKeyIds.includes(SECOND_KEY),
+    );
+    expect(secondKeyNotices).toHaveLength(2);
+    expect(
+      secondKeyNotices.every(
+        (notice) =>
+          notice.payload.apiKeyIds.length === 1 &&
+          notice.payload.apiKeyIds[0] === SECOND_KEY,
+      ),
+    ).toBe(true);
+    const firstKeyNotices = surviving.filter(
+      (notice) => !notice.payload.apiKeyIds.includes(SECOND_KEY),
+    );
+    expect(firstKeyNotices).toHaveLength(2);
+    expect(
+      firstKeyNotices.every(
+        (notice) =>
+          notice.payload.apiKeyIds.length === 1 &&
+          notice.payload.apiKeyIds[0] === KEY,
+      ),
+    ).toBe(true);
+    const { rows: secondKeyEvents } = await pool.query<{ events: number }>(
+      `SELECT count(*)::int AS events FROM notification_events WHERE api_key_id = $1`,
+      [SECOND_KEY],
+    );
+    expect(secondKeyEvents[0]?.events).toBe(1);
+    await expect(actionableNotices(RESTORED_AGAIN)).resolves.toBe(4);
+
+    await expect(sweep(noticesOver(client), LATER)).resolves.toEqual({
+      eventsRecorded: 0,
+      emailsQueued: 0,
+      keysSkipped: 2,
+    });
+    expect(await queuedNotices()).toHaveLength(4);
+  });
+
+  it('leaves a claimed grouped notice with its dispatcher', async () => {
+    await sweep(noticesOver(client), NOW);
+    await setOrganizationStatus('suspended');
+    await expect(dispatch(NOW)).resolves.toBe(0);
+    await setOrganizationStatus('active');
+    await pool.query(
+      `INSERT INTO api_keys (
+         id, organization_id, key_hash, key_prefix, name, status, expires_at,
+         revoked_at, internal
+       ) VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x',
+                 'Second expiring key', 'active', $3, NULL, false)`,
+      [SECOND_KEY, ORG, new Date(NOW.getTime() + 6 * DAY)],
+    );
+    await sweep(noticesOver(client), RESTORED);
+    const claimed = (await queuedNotices()).filter((notice) =>
+      notice.payload.apiKeyIds.includes(SECOND_KEY),
+    );
+    expect(claimed).toHaveLength(2);
+    expect(claimed.map((notice) => notice.payload.apiKeyIds)).toEqual([
+      [KEY, SECOND_KEY],
+      [KEY, SECOND_KEY],
+    ]);
+    await claimNotices(
+      claimed.map((notice) => notice.id),
+      RESTORED,
+    );
+
+    await setOrganizationStatus('suspended');
+    await expect(
+      noticesOver(client).resolve(
+        { organizationId: ORG, userAccountId: OWNER, apiKeyIds: [KEY] },
+        SUSPENDED_AGAIN,
+      ),
+    ).resolves.toBeUndefined();
+
+    const after = await queuedNotices();
+    const stillClaimed = after.filter((notice) =>
+      notice.payload.apiKeyIds.includes(SECOND_KEY),
+    );
+    expect(stillClaimed).toHaveLength(2);
+    expect(stillClaimed.map((notice) => notice.payload.apiKeyIds)).toEqual([
+      [KEY, SECOND_KEY],
+      [KEY, SECOND_KEY],
+    ]);
   });
 });

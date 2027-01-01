@@ -406,6 +406,15 @@ export class PostgresApiKeyNearExpiryNotices
       matches: (candidate) =>
         candidate.organizationId === payload.organizationId &&
         candidate.apiKeyIds.some((id) => payload.apiKeyIds.includes(id)),
+      // A grouped notice may also cover a key this withdrawal does not take.
+      // Keep that key's warning deliverable instead of cancelling the whole
+      // message and leaving its event with no queued notice (#2160).
+      replacement: (candidate) => {
+        const apiKeyIds = candidate.apiKeyIds.filter(
+          (id) => !payload.apiKeyIds.includes(id),
+        );
+        return apiKeyIds.length === 0 ? undefined : { ...candidate, apiKeyIds };
+      },
       reason: 'not_actionable',
       cancelledAt: now,
     });
