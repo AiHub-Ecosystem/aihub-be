@@ -655,8 +655,8 @@ assert_contains "$expected_metrics" 'aihub_host_job_expected_since_timestamp_sec
 assert_contains "$expected_metrics" 'aihub_host_job_expected_max_age_seconds{task="quota"} 90000'
 assert_not_contains "$expected_metrics" 'task="vault-snapshot"'
 sed -i '/^# 20 3 \* \* \* .*backup-vault-snapshot\.sh/s/^# //' \
-  "$app_dir/ops/host-jobs/aihub.crontab"
-assert_no_shared_start_minute "$app_dir/ops/host-jobs/aihub.crontab"
+  "$app_dir/.aihub-host-jobs-candidate/aihub.crontab"
+assert_no_shared_start_minute "$app_dir/.aihub-host-jobs-candidate/aihub.crontab"
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
 assert_contains "$FAKE_CRONTAB_FILE" \
   "20 3 * * * '$app_dir/scripts/ops/backups/backup-vault-snapshot.sh' --scheduled"
@@ -664,6 +664,13 @@ assert_contains "$expected_metrics" \
   'aihub_host_job_expected_since_timestamp_seconds{task="vault-snapshot"} '
 assert_contains "$expected_metrics" \
   'aihub_host_job_expected_max_age_seconds{task="vault-snapshot"} 90000'
+sed -i '/^20 3 \* \* \* .*backup-vault-snapshot\.sh/s/^/# /' \
+  "$app_dir/.aihub-host-jobs-candidate/aihub.crontab"
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
+if grep -Eq '^20 3 \* \* \* .*backup-vault-snapshot\.sh' "$FAKE_CRONTAB_FILE"; then
+  fail_test 'disabled candidate Vault schedule remained active'
+fi
+assert_not_contains "$expected_metrics" 'task="vault-snapshot"'
 sed -i 's/aihub_host_job_expected_since_timestamp_seconds{task="quota"} .*/aihub_host_job_expected_since_timestamp_seconds{task="quota"} 1234567890/' "$expected_metrics"
 cp "$FAKE_DOCKER_CALLS" "$test_root/docker-calls-before-expectation-reinstall"
 cp "$FAKE_BACKUP_CALLS" "$test_root/backup-calls-before-expectation-reinstall"

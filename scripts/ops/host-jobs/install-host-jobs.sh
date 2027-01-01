@@ -37,9 +37,6 @@ expected_jobs=(
   'registration-sweep 90000' 'idempotency-cleanup 90000'
   'postgres-backup 8400' 'security-journal 300' 'container-watchdog 300'
 )
-if awk '$1 !~ /^#/ && /backup-vault-snapshot\.sh/ { found = 1 } END { exit !found }' "$template"; then
-  expected_jobs+=('vault-snapshot 90000')
-fi
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf -- "$tmp_dir"' EXIT
 current="$tmp_dir/current"
@@ -382,6 +379,9 @@ fi
   printf 'scheduled-job wrapper or crontab template is missing\n' >&2
   exit 1
 }
+if awk '$1 !~ /^#/ && /backup-vault-snapshot\.sh/ { found = 1 } END { exit !found }' "$candidate_template"; then
+  expected_jobs+=('vault-snapshot 90000')
+fi
 bash -n "$candidate_wrapper"
 
 wrapper_next="$(mktemp "$wrapper.XXXXXX")"

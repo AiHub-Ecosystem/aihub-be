@@ -111,10 +111,11 @@ endpoints before restore.
    material. Restore the snapshot with `vault operator raft snapshot restore
 -force <snapshot>`; the force flag is required for a snapshot from another
    cluster. The restore command returning does not mean recovery is complete.
-3. Wait for the scratch server log messages `post-unseal setup complete` and
-   `vault is unsealed`. Use the original cluster's Shamir shares to unseal the
-   restored snapshot. Never use the scratch cluster's newly generated shares
-   for that step.
+3. Once the restored server accepts unseal requests, unseal it with the
+   original cluster's Shamir shares. Never use the scratch cluster's newly
+   generated shares for that step. The restore command returns before the
+   background restore completes; wait for the server log messages
+   `post-unseal setup complete` and `vault is unsealed` after unsealing.
 4. Check that the expected Production bundle paths exist, including the
    non-recreatable `email-outbox`, `user-access-jwt`, and
    `secret/aihub/production/ai-speaking` bundles. Check values only in memory;
