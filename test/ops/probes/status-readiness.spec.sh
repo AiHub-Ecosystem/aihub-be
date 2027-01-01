@@ -231,6 +231,8 @@ cat >"$rsyslog_config_path" <<'CONFIG'
 template(name="AIHUBAppTimestamped" type="list") {
   constant(value="AIHUBSYSLOG:")
   property(name="timegenerated" dateFormat="unixtimestamp")
+  constant(value=".")
+  property(name="timegenerated" dateFormat="subseconds")
   constant(value="|")
   property(name="msg" droplastlf="on")
   template="AIHUBAppTimestamped"
@@ -240,14 +242,14 @@ CONFIG
 touch -d "@$((timestamped_started_seconds - 1))" "$rsyslog_config_path"
 rm -f -- "$app_log_dir"/aihub-app-*.log*
 printf 'untimed prior-container error\n' >"$app_log_dir/aihub-app-production.log.1"
-printf 'AIHUBSYSLOG:%s|ERROR: current failure\n' \
+printf 'AIHUBSYSLOG:%s.000001|ERROR: current failure\n' \
   "$((timestamped_started_seconds + 1))" >"$app_log_dir/aihub-app-production.log"
-printf 'AIHUBSYSLOG:%s|{\"level\":\"warn\",\"msg\":\"Exception was handled\"}\n' \
+printf 'AIHUBSYSLOG:%s.000002|{\"level\":\"warn\",\"msg\":\"Exception was handled\"}\n' \
   "$((timestamped_started_seconds + 2))" >>"$app_log_dir/aihub-app-production.log"
-printf 'AIHUBSYSLOG:%s|{\"level\":\"error\",\"time\":%s,\"msg\":\"old event\"}\n' \
+printf 'AIHUBSYSLOG:%s.000000|{\"level\":\"error\",\"time\":%s,\"msg\":\"old event\"}\n' \
   "$((timestamped_started_seconds - 1))" "$((timestamped_started_ms - 1))" \
   >>"$app_log_dir/aihub-app-production.log"
-printf 'AIHUBSYSLOG:%s|sandbox started\n' "$((timestamped_started_seconds - 1))" \
+printf 'AIHUBSYSLOG:%s.000000|sandbox started\n' "$((timestamped_started_seconds - 1))" \
   >"$app_log_dir/aihub-app-sandbox.log"
 run_status normal 200 "$all_up" syslog "$level_log_started_at"
 [[ "$exit_code" == 0 ]] || fail "timestamped syslog status exited $exit_code"
@@ -255,11 +257,36 @@ assert_contains "$output" 'errors=1 since=2026-10-22T00:00:00Z'
 assert_contains "$output" 'sandbox    ok   revision=0123456 state=running health=healthy health_probe=200 readiness_probe=200'
 assert_contains "$output" 'errors=0 since=2026-10-22T00:00:00Z'
 
-printf 'AIHUBSYSLOG:%s|ERROR: boundary failure\n' "$timestamped_started_seconds" \
-  >"$app_log_dir/aihub-app-production.log"
+printf 'AIHUBSYSLOG:%s|prior-container marker\n' \
+  "$((timestamped_started_seconds - 1))" >"$app_log_dir/aihub-app-production.log.1"
+printf 'AIHUBSYSLOG:%s.000001|ERROR: boundary failure\n' \
+  "$timestamped_started_seconds" >"$app_log_dir/aihub-app-production.log"
 run_status normal 200 "$all_up" syslog "$level_log_started_at"
 [[ "$exit_code" == 0 ]] || fail "ambiguous timestamped syslog status exited $exit_code"
+assert_contains "$output" 'errors=1 since=2026-10-22T00:00:00Z'
+
+printf 'AIHUBSYSLOG:%s.000000|ERROR: same-microsecond boundary\n' \
+  "$timestamped_started_seconds" >"$app_log_dir/aihub-app-production.log"
+run_status normal 200 "$all_up" syslog "$level_log_started_at"
+[[ "$exit_code" == 0 ]] || fail "same-microsecond syslog status exited $exit_code"
 assert_contains "$output" 'errors=unavailable since=2026-10-22T00:00:00Z'
+
+printf 'AIHUBSYSLOG:%s|ERROR: legacy same-second boundary\n' \
+  "$timestamped_started_seconds" >"$app_log_dir/aihub-app-production.log"
+run_status normal 200 "$all_up" syslog "$level_log_started_at"
+[[ "$exit_code" == 0 ]] || fail "legacy same-second syslog status exited $exit_code"
+assert_contains "$output" 'errors=unavailable since=2026-10-22T00:00:00Z'
+
+precise_started_at='2026-10-22T00:00:00.500000000Z'
+touch -d "@${timestamped_started_seconds}.250000000" "$rsyslog_config_path"
+printf 'AIHUBSYSLOG:%s|prior-container marker\n' \
+  "$((timestamped_started_seconds - 1))" >"$app_log_dir/aihub-app-production.log.1"
+printf 'untimed prior-container error\n' >>"$app_log_dir/aihub-app-production.log.1"
+printf 'AIHUBSYSLOG:%s.500001|ERROR: current microsecond failure\n' \
+  "$timestamped_started_seconds" >"$app_log_dir/aihub-app-production.log"
+run_status normal 200 "$all_up" syslog "$precise_started_at"
+[[ "$exit_code" == 0 ]] || fail "same-second config cutover status exited $exit_code"
+assert_contains "$output" 'errors=1 since=2026-10-22T00:00:00.500000000Z'
 
 printf 'AIHUBSYSLOG:invalid|ERROR: malformed timestamp\n' \
   >"$app_log_dir/aihub-app-production.log"

@@ -9,7 +9,7 @@ readonly LOGROTATE_SOURCE="$STAGING_DIR/aihub-access-logrotate"
 readonly APP_LOGS_SOURCE="$STAGING_DIR/30-aihub-app-logs.conf"
 readonly APP_LOGROTATE_SOURCE="$STAGING_DIR/aihub-app-logrotate"
 readonly LOGROTATE_SHA256=fa44816b1cebdb9111b478e842bf8e953bf89f84a57272dfa1536fb05d0e513a
-readonly APP_LOGS_SHA256=08c3b5941a2dfab02ac68d12b6389b707dac13655e9bb51c2e17b8a2d6ccdb1d
+readonly APP_LOGS_SHA256=87c72711238b7635937a83c864f9c71bac3e68169716e78714fc1bb50cf1393b
 readonly APP_LOGROTATE_SHA256=d52185c56d12e15f9dcd521117ba72a87c314fdf66f2345053a4401ff5bad0ef
 readonly API_DEST=/etc/nginx/conf.d/aihub-api.conf
 readonly SANDBOX_DEST=/etc/nginx/conf.d/sandbox.conf
@@ -226,4 +226,4 @@ nginx -t
 systemctl reload nginx
 trap - ERR INT TERM
 rm -rf "$backup_dir"
-printf 'AIHUB_HOST_CONFIG_VERSION=5\n'
+printf 'AIHUB_HOST_CONFIG_VERSION=6\n'

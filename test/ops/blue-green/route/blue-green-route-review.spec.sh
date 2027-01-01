@@ -37,7 +37,7 @@ sudo() {
   cp "$NGINX_STAGING/aihub-api.conf" "$API_CONFIG"
   if [[ -f "$NGINX_STAGING/sandbox.conf" ]]; then cp "$NGINX_STAGING/sandbox.conf" "$SANDBOX_CONFIG";
   else rm -f "$SANDBOX_CONFIG"; fi
-  printf 'AIHUB_HOST_CONFIG_VERSION=5\n'
+  printf 'AIHUB_HOST_CONFIG_VERSION=6\n'
 }
 curl() {
   if [[ -s "$test_root/stale-worker" ]]; then
