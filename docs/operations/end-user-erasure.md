@@ -77,7 +77,7 @@ The endpoint is deployed on Production and was proven there on 2026-12-29 with a
 
 ## Speaking, logs and backups
 
-- Speaking jobs and result ownership stay held until a Speaking provider erasure contract exists. The Speaking provider step is `action_required` with `no_provider_contract`, so the workflow remains fenced.
+- Speaking jobs and result ownership stay held until a Speaking provider erasure contract exists. The Speaking provider step is `action_required` with `no_provider_contract`, so the workflow remains fenced. When that step is built, it needs one call with the original `org_...` Organization ID and one with the UUIDv5 from `speakingSandboxOrganizationId`, because Sandbox stores its results under the second value (ADR-0140 decision 2).
 - The `logs` step completes only after the 30-day retention bound from the fence start. The fence holds until then.
 - The `backups` step records that the workflow row is available for restore replay and that database dumps have a 365-day bound. Object-backup scope remains unresolved.
 

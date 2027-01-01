@@ -187,7 +187,16 @@ question, since retrying the read will not help.
 
 AIHUB's Integration Guide documents customer Organization IDs as opaque
 `org_...` strings. AI Speaking commit `148f126` now accepts those IDs directly
-and retains legacy UUID support, so AIHUB does not need a derived mapping. The
+and retains legacy UUID support, so Production sends the ID unchanged.
+
+AI Speaking runs one environment, and AIHUB Sandbox calls it too. Sandbox
+therefore sends a UUIDv5 derived from the Organization ID
+(`speakingSandboxOrganizationId`, ADR-0140 decision 2), so Sandbox and
+Production keep separate stored results, aggregation, history and deletion for
+the same Organization and End-User. Sandbox results stored before this change
+stay under the plain Organization ID.
+
+The
 Production POST and GET smoke above verifies one synthetic Organization/User
 pair only; cross-Organization isolation still needs its separate evidence in
 #1456. Existing v1 records are not migrated.
