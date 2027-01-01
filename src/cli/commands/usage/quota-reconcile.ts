@@ -53,6 +53,9 @@ export function formatQuotaReconciliationEvent(
       month: event.month,
       postgres_count: event.postgresCount,
       redis_count: event.redisCount,
+      ...(event.redisCountInvalid === true
+        ? { redis_count_invalid: true }
+        : {}),
       drift_requests: event.driftRequests,
       threshold_requests: event.thresholdRequests,
     });
@@ -93,7 +96,10 @@ export function formatQuotaReconciliationEvent(
     drifted_organizations: event.summary.driftedOrganizations,
     drift_requests: event.summary.driftRequests,
     status:
-      event.summary.driftRequests > 0 || event.summary.overQuota > 0
+      event.summary.failed > 0 ||
+      event.summary.driftedOrganizations > 0 ||
+      event.summary.driftRequests > 0 ||
+      event.summary.overQuota > 0
         ? 'attention'
         : 'healthy',
     failed: event.summary.failed,
@@ -124,16 +130,12 @@ async function connectRedis(
   };
 }
 
-export async function runQuotaReconciliationCommand(
+async function connectReconciliation(
   input: QuotaReconciliationCliInput,
-): Promise<QuotaReconciliationSummary> {
-  if (input.databaseUrl.trim().length === 0) {
-    throw internalError('DATABASE_URL is required');
-  }
-  if (input.redisUrl.trim().length === 0) {
-    throw internalError('REDIS_URL is required');
-  }
-
+): Promise<{
+  repository: Pick<PostgresQuotaReconciliationRepository, 'list' | 'close'>;
+  counter: RedisQuotaReconciliationCounter;
+}> {
   const repository = new PostgresQuotaReconciliationRepository(
     await createOperatorMeteringClient(input.databaseUrl),
   );
@@ -146,7 +148,23 @@ export async function runQuotaReconciliationCommand(
     throw error;
   }
 
-  const counter = new RedisQuotaReconciliationCounter(redisClient);
+  return {
+    repository,
+    counter: new RedisQuotaReconciliationCounter(redisClient),
+  };
+}
+
+export async function runQuotaReconciliationCommand(
+  input: QuotaReconciliationCliInput,
+  connect: typeof connectReconciliation = connectReconciliation,
+): Promise<QuotaReconciliationSummary> {
+  if (input.databaseUrl.trim().length === 0) {
+    throw internalError('DATABASE_URL is required');
+  }
+  if (input.redisUrl.trim().length === 0) {
+    throw internalError('REDIS_URL is required');
+  }
+  const { repository, counter } = await connect(input);
   const service = new QuotaReconciliationService(
     repository,
     counter,

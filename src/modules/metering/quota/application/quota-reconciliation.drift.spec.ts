@@ -224,6 +224,17 @@ describe('QuotaReconciliationService', () => {
         driftRequests: 1,
         failed: 1,
       },
+      {
+        type: 'summary',
+        month: '2026-09',
+        summary: {
+          reconciled: 1,
+          overQuota: 0,
+          driftedOrganizations: 1,
+          driftRequests: 1,
+          failed: 1,
+        },
+      },
     ]);
   });
 

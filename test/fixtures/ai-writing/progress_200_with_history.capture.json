@@ -1,0 +1,195 @@
+{
+  "case_id": "progress_200_with_history",
+  "captured_at": "2026-12-31T16:20:04Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "GET",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/progress-insights?task_type=task_2&limit=20",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ],
+      [
+        "X-AIHUB-User-Id",
+        "synthetic_contract_user_d3f3978c"
+      ],
+      [
+        "X-AIHUB-User-Identity-Mode",
+        "declared_id"
+      ]
+    ],
+    "body": null
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "8bfcab68dcb74ec2b40aa494fbef02a1"
+    },
+    "body": {
+      "success": true,
+      "message": "Phân tích tiến độ thành công từ cơ sở dữ liệu",
+      "data": {
+        "current_essay": {
+          "essay_id": "e3b71406-adcc-422d-b9cc-44c51b87fa9e",
+          "question": "Some people think that public libraries should be replaced by digital resources. Do you agree or disagree?",
+          "task_type": "Task 2",
+          "graded_at": "2026-12-31T16:19:52.113Z",
+          "sequence_number": 1
+        },
+        "analysis_scope": {
+          "total_graded_essays": 1,
+          "baseline_window": 5,
+          "baseline_sample_size": 0,
+          "trend_min_sample": 1,
+          "weakness_window": 1
+        },
+        "score_summary": {
+          "current_overall": 8,
+          "baseline_overall": 0,
+          "delta_overall": 0,
+          "change": "STABLE",
+          "trend": "STABLE",
+          "trend_basis": "1 bài trong window phân tích"
+        },
+        "historical_comparison": [
+          {
+            "criterion": "TR_TA",
+            "display_name": "Task Response / Task Achievement",
+            "current_score": 8,
+            "baseline_score": 0,
+            "delta": 0,
+            "change": "STABLE",
+            "trend": "STABLE"
+          },
+          {
+            "criterion": "CC",
+            "display_name": "Coherence & Cohesion",
+            "current_score": 8,
+            "baseline_score": 0,
+            "delta": 0,
+            "change": "STABLE",
+            "trend": "STABLE"
+          },
+          {
+            "criterion": "LR",
+            "display_name": "Lexical Resource",
+            "current_score": 8,
+            "baseline_score": 0,
+            "delta": 0,
+            "change": "STABLE",
+            "trend": "STABLE"
+          },
+          {
+            "criterion": "GRA",
+            "display_name": "Grammatical Range & Accuracy",
+            "current_score": 8,
+            "baseline_score": 0,
+            "delta": 0,
+            "change": "STABLE",
+            "trend": "STABLE"
+          }
+        ],
+        "timeline": [
+          {
+            "essay_id": "e3b71406-adcc-422d-b9cc-44c51b87fa9e",
+            "graded_at": "2026-12-31T16:19:52.113Z",
+            "scores": {
+              "OVERALL": 8,
+              "TR_TA": 8,
+              "CC": 8,
+              "LR": 8,
+              "GRA": 8
+            },
+            "is_current": true,
+            "is_outlier": false
+          }
+        ],
+        "trend_details": [
+          {
+            "criterion": "OVERALL",
+            "sample_size": 1,
+            "classification": "STABLE",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "TR_TA",
+            "sample_size": 1,
+            "classification": "STABLE",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "CC",
+            "sample_size": 1,
+            "classification": "STABLE",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "LR",
+            "sample_size": 1,
+            "classification": "STABLE",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "GRA",
+            "sample_size": 1,
+            "classification": "STABLE",
+            "excluded_essay_ids": []
+          }
+        ],
+        "weaknesses": [],
+        "progress_summary": {
+          "headline": "Overall Band ổn định ở mức 8.0, nhưng không có tiến bộ nào đáng kể trong các tiêu chí.",
+          "insights": [
+            {
+              "type": "HIGHLIGHT_IMPROVEMENT",
+              "title": "Task Response giữ phong độ ổn định: 8.0",
+              "body": "Tiêu chí Task Response đã duy trì điểm số 8.0, cho thấy khả năng đáp ứng nhiệm vụ của học viên vẫn ở mức cao và không có sự suy giảm nào. Điều này cho thấy học viên có thể tiếp tục phát huy khả năng này trong các bài viết tiếp theo.",
+              "criterion": "TR_TA",
+              "evidence_refs": [
+                "/historical_comparison/0",
+                "/trend_details/1"
+              ]
+            },
+            {
+              "type": "STAGNATION_OR_DECLINE",
+              "title": "Coherence & Cohesion không có sự thay đổi: 8.0",
+              "body": "Tiêu chí Coherence & Cohesion cũng giữ nguyên ở mức 8.0, cho thấy không có sự cải thiện nào trong khả năng tổ chức và liên kết ý tưởng. Điều này có thể ảnh hưởng đến khả năng truyền đạt thông điệp một cách mạch lạc trong các bài viết tương lai.",
+              "criterion": "CC",
+              "evidence_refs": [
+                "/historical_comparison/1",
+                "/trend_details/2"
+              ]
+            },
+            {
+              "type": "TOP_WEAKNESS",
+              "title": "Không có điểm yếu lặp lại nào được ghi nhận.",
+              "body": "Dữ liệu không chỉ ra bất kỳ điểm yếu nào lặp lại, điều này cho thấy học viên đã duy trì được sự ổn định trong các tiêu chí. Tuy nhiên, cần chú ý để không xuất hiện lỗi mới trong các bài viết tiếp theo.",
+              "criterion": "OVERALL",
+              "evidence_refs": [
+                "/weaknesses/0"
+              ]
+            }
+          ],
+          "grounding_note": "Tổng hợp từ các bài viết hợp lệ gần nhất."
+        }
+      },
+      "usage": {
+        "input_tokens": 1649,
+        "output_tokens": 446,
+        "total_tokens": 2095,
+        "cost": 0.00051495
+      },
+      "metrics": {
+        "ai_processing_ms": 9202
+      }
+    }
+  }
+}

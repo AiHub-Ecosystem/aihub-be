@@ -315,6 +315,7 @@ export const groups: readonly Group[] = [
             status: 'open',
             expiresAt: speakingIntent.expiresAt,
             publicationLeaseExpiresAt: null,
+            stagingCleanupPending: false,
           },
           NOW,
         ),

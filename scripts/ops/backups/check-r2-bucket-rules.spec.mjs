@@ -49,6 +49,12 @@ const liveLifecycle = [
     conditions: { prefix: 'journal/' },
     deleteObjectsTransition: { condition: { type: 'Age', maxAge: 34560000 } },
   },
+  {
+    id: 'expire-vault',
+    enabled: true,
+    conditions: { prefix: 'vault/' },
+    deleteObjectsTransition: { condition: { type: 'Age', maxAge: 34560000 } },
+  },
 ];
 
 const liveLocks = [
@@ -74,6 +80,12 @@ const liveLocks = [
     id: 'lock-journal',
     enabled: true,
     prefix: 'journal/',
+    condition: { type: 'Age', maxAgeSeconds: 34560000 },
+  },
+  {
+    id: 'lock-vault',
+    enabled: true,
+    prefix: 'vault/',
     condition: { type: 'Age', maxAgeSeconds: 34560000 },
   },
 ];
@@ -133,6 +145,7 @@ void test('fails on missing lock rules (including today with only lock-journal)'
     'lock: missing rule lock:daily/ (type=Age,maxAgeSeconds=2592000)',
     'lock: missing rule lock:hourly/ (type=Age,maxAgeSeconds=172800)',
     'lock: missing rule lock:monthly/ (type=Age,maxAgeSeconds=31536000)',
+    'lock: missing rule lock:vault/ (type=Age,maxAgeSeconds=34560000)',
   ]);
 });
 

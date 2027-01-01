@@ -33,7 +33,7 @@ printf 'AIHUB_PRODUCTION_HOST=production.test\nAIHUB_SANDBOX_ENABLED=false\n' >"
 cat >"$test_root/helper" <<'HELPER'
 #!/usr/bin/env bash
 cp "$FIXTURE/staging/aihub-api.conf" "$FIXTURE/api.conf"
-printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
+printf 'AIHUB_HOST_CONFIG_VERSION=6\n'
 HELPER
 cat >"$test_root/bin/sudo" <<'SUDO'
 #!/usr/bin/env bash

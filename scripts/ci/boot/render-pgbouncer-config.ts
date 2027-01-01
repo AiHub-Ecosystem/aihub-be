@@ -1,24 +1,4 @@
-/**
- * Renders the CI PgBouncer configuration from the production Vault template
- * (#1868). The database lane used to set its timeouts with `ALTER ROLE` and to
- * write a separate PgBouncer config, so a broken quote or value in the
- * production `connect_query` passed CI and failed only on deploy.
- *
- * Only the values Vault supplies in production are filled in; the
- * `connect_query` literal and every other setting come from the template
- * verbatim. A template edit this renderer cannot follow fails the job rather
- * than shipping a config that stopped matching production.
- */
-
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import process from 'node:process';
-import { fileURLToPath } from 'node:url';
-
-const TEMPLATE_PATH = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../ops/vault/templates/pgbouncer.ini.ctmpl',
-);
+/** The unit suite's pure assertions for the production PgBouncer template. */
 
 /** The CI topology, in place of the Vault-secret values production renders. */
 export const CI_PGBOUNCER = {
@@ -136,54 +116,4 @@ export function renderCiPgBouncerConfig(
     }
   }
   return `${rendered.trimEnd()}\n`;
-}
-
-function main(): void {
-  const argv = process.argv.slice(2);
-  const valueOf = (name: string): string | undefined => {
-    const index = argv.indexOf(name);
-    return index < 0 ? undefined : argv[index + 1];
-  };
-  const out = valueOf('--out');
-  const userlist = valueOf('--userlist');
-  const poolerUrl = process.env['AIHUB_PGBOUNCER_TEST_URL']?.trim();
-  if (out === undefined || userlist === undefined || poolerUrl === undefined) {
-    throw new Error(
-      'usage: --out <path> --userlist <path> (AIHUB_PGBOUNCER_TEST_URL required)',
-    );
-  }
-  const url = new URL(poolerUrl);
-  if (url.pathname !== `/${CI_PGBOUNCER.alias}`) {
-    throw new Error(
-      `the lane URL must name the ${CI_PGBOUNCER.alias} database alias`,
-    );
-  }
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(
-    out,
-    renderCiPgBouncerConfig(readFileSync(TEMPLATE_PATH, 'utf8')),
-  );
-  mkdirSync(dirname(userlist), { recursive: true });
-  // PgBouncer accepts a plaintext auth_file password for SCRAM client auth;
-  // the lane's client sends the same secret from its connection URL.
-  const quote = (value: string): string => `"${value.replace(/"/g, '""')}"`;
-  writeFileSync(
-    userlist,
-    `${quote(decodeURIComponent(url.username))} ${quote(decodeURIComponent(url.password))}\n`,
-  );
-}
-
-const invokedDirectly =
-  process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (invokedDirectly) {
-  try {
-    main();
-  } catch (error) {
-    console.error(
-      `render-pgbouncer-config: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    process.exit(2);
-  }
 }

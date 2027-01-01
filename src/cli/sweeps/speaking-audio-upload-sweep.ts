@@ -17,6 +17,8 @@ type ClosableUploadRepository = Pick<
   | 'listDurableCleanupCandidates'
   | 'claimDurableCleanupCandidate'
   | 'removeDurableCleanupCandidate'
+  | 'stagingCleanupCandidates'
+  | 'stagingCleanupDone'
 > & {
   close(): Promise<void>;
 };
@@ -59,6 +61,7 @@ export async function runSpeakingAudioUploadSweepCommand(
       DELETION_CEILING,
       2,
     ),
+    { repository, storage },
   );
   return runUploadSessionSweepCli({
     repository,

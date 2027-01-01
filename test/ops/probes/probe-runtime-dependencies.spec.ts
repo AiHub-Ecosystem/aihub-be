@@ -20,6 +20,7 @@ const {
     probeReadiness(
       this: void,
       fetchImpl?: typeof fetch,
+      expectedTier?: string,
     ): Promise<{
       name: string;
       ok: boolean;
@@ -120,6 +121,32 @@ describe('runtime dependency probe', () => {
     });
   });
 
+  it('accepts the admission Postgres check emitted by the active release', async () => {
+    await expect(
+      probeReadiness(
+        jest.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: 'ok',
+            runtimeTier: 'production',
+            database: 'aihub',
+            dependencies: {
+              'runtime-postgres': 'up',
+              'admission-postgres': 'up',
+              redis: 'up',
+            },
+          }),
+        }),
+        'production',
+      ),
+    ).resolves.toEqual({
+      name: 'postgres-redis',
+      ok: true,
+      result: 'READY',
+    });
+  });
+
   it('still blocks readiness when Postgres and Redis are down together', async () => {
     await expect(
       probeReadiness(
@@ -175,7 +202,12 @@ describe('runtime dependency probe', () => {
           status: 200,
           json: async () => ({
             status: 'ok',
-            dependencies: { 'unrelated-check': 'up' },
+            dependencies: {
+              'runtime-postgres': 'up',
+              'admission-postgres': 'up',
+              redis: 'up',
+              'unrelated-check': 'up',
+            },
           }),
         }),
       ),

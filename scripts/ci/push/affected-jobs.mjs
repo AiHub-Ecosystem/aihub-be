@@ -162,10 +162,11 @@ export const AREAS = [
     checks: ['check:doc-drift', 'check:nginx-headers'],
   },
   {
-    // #1868: the database lane renders its PgBouncer config from this template,
-    // so a template-only change must run the lane that exercises it.
+    // #2143: the database lane renders all three production PgBouncer
+    // templates through Vault Agent, so each template selects that lane.
     area: 'the PgBouncer template CI renders',
-    pattern: /^ops\/vault\/templates\/pgbouncer\.ini\.ctmpl$/,
+    pattern:
+      /^ops\/vault\/templates\/pgbouncer(?:\.ini|-userlist\.txt|-metrics-credentials\.json)\.ctmpl$/,
     jobs: ['static', 'test', 'database'],
     checks: ['check:doc-drift'],
   },

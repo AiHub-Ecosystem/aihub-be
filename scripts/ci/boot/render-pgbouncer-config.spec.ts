@@ -87,15 +87,10 @@ describe('CI PgBouncer configuration renderer', () => {
     );
   });
 
-  it('starts the CI PgBouncer from the rendered file, not a second config', () => {
-    // #1868: the database job must render the template and start PgBouncer
-    // from that file. A `pgbouncer` service would be a second config.
-    expect(WORKFLOW).toContain('render-pgbouncer-config.ts');
-    expect(WORKFLOW).toContain(
-      'temp/ci/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro',
-    );
-    expect(WORKFLOW).not.toMatch(/^ {6}pgbouncer:$/m);
-    // The timeouts come only from `connect_query`: no ALTER ROLE may set them.
+  it('runs the production Vault Agent template probe in the database lane (#2143)', () => {
+    expect(WORKFLOW).toContain('pgbouncer-vault-probe.mjs');
+    expect(WORKFLOW).toContain("if: matrix.shard == 'rest'");
+    expect(WORKFLOW).not.toContain('render-pgbouncer-config.ts');
     expect(WORKFLOW).not.toMatch(
       /ALTER ROLE [^;]*statement_timeout|ALTER ROLE [^;]*lock_timeout/,
     );

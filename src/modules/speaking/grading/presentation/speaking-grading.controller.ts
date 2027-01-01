@@ -16,6 +16,7 @@ import {
   callerIsAuthenticated,
   parseRequestBody,
 } from '@/common/http/parsing/parse-request-body';
+import { withStageSpan } from '@/common/observability/tracing/with-stage-span';
 import type { RuntimeConfiguration } from '@/config/runtime-configuration';
 import {
   type SpeakingGradeJsonInput,
@@ -138,10 +139,15 @@ export class SpeakingGradingController {
         const release = this.uploadCeiling.enter();
         try {
           const source = createFastifySpeakingMultipartSource(request);
-          const input = await this.multipartParser.parse(
-            source,
-            signal,
-            callerIsAuthenticated(request),
+          const input = await withStageSpan(
+            'graded.speaking.multipart_parse',
+            { 'aihub.operation': OPERATION },
+            async () =>
+              this.multipartParser.parse(
+                source,
+                signal,
+                callerIsAuthenticated(request),
+              ),
           );
           return { input, release };
         } catch (error) {
@@ -180,9 +186,14 @@ export class SpeakingGradingController {
           }
           gradingInput = {
             ...input,
-            audioUrl: await this.recordings.gradingUrl(
-              { ...speakingRequestOwner(request), assetId },
-              input.audioUrl,
+            audioUrl: await withStageSpan(
+              'graded.speaking.audio_url_resolution',
+              { 'aihub.operation': JSON_OPERATION },
+              async () =>
+                this.recordings.gradingUrl(
+                  { ...speakingRequestOwner(request), assetId },
+                  input.audioUrl,
+                ),
             ),
           };
         }

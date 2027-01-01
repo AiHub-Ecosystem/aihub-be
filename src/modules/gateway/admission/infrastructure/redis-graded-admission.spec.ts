@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { AppError } from '@/common/errors/app-error';
 import { stableOffsetMs } from '@/common/ids/stable-offset';
+import { registry } from '@/common/observability/metrics/metrics';
 import type { GradedAdmissionRequest } from '@/modules/gateway/admission/application/graded-admission.port';
 import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
@@ -450,6 +451,69 @@ describe('RedisGradedAdmission', () => {
       retryAfterMs: expect.closeTo(1_499.5, -3) as unknown,
     });
   });
+
+  it('keeps repeated invalid decisions degraded and counts each unavailable call (#2066)', async () => {
+    const redis = new FakeRedis();
+    redis.result = 4;
+    const logger = { warn: jest.fn(), log: jest.fn() };
+    const admission = new RedisGradedAdmission(
+      redis,
+      () => NOW,
+      () => 0,
+      logger,
+    );
+    const unavailable = async (): Promise<number> => {
+      const metric = await registry
+        .getSingleMetric('aihub_redis_unavailable_total')
+        ?.get();
+      return (
+        metric?.values.find(
+          (value) => value.labels['seam'] === 'graded_admission',
+        )?.value ?? 0
+      );
+    };
+    const before = await unavailable();
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      await expect(admission.consume(request)).rejects.toMatchObject({
+        code: 'REDIS_UNAVAILABLE',
+      });
+    }
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.log).not.toHaveBeenCalled();
+    expect(await unavailable()).toBe(before + 100);
+  });
+
+  it.each([0, 1, 2, 3])(
+    'recovers only on a valid policy decision %s after a timeout and invalid result',
+    async (result) => {
+      const redis = new FakeRedis();
+      redis.failure = new Error('command timed out');
+      const logger = { warn: jest.fn(), log: jest.fn() };
+      const admission = new RedisGradedAdmission(
+        redis,
+        () => NOW,
+        () => 0,
+        logger,
+      );
+      await expect(admission.consume(request)).rejects.toMatchObject({
+        code: 'REDIS_UNAVAILABLE',
+      });
+      redis.failure = undefined;
+      redis.result = 4;
+      await expect(admission.consume(request)).rejects.toMatchObject({
+        code: 'REDIS_UNAVAILABLE',
+      });
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.log).not.toHaveBeenCalled();
+      redis.result = result;
+      redis.rateCount = result === 1 ? 61 : 1;
+      await expect(admission.consume(request)).resolves.toMatchObject({
+        stage: ['admitted', 'rate_limit', 'retry_budget', 'quota'][result],
+      });
+      await admission.consume(request);
+      expect(logger.log).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('fails unavailable when no Redis client is configured', async () => {
     await expect(

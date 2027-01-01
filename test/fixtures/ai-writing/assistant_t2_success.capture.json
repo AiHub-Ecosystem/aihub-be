@@ -1,0 +1,130 @@
+{
+  "case_id": "assistant_t2_success",
+  "captured_at": "2026-12-31T16:18:20Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "POST",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/writing-assistant-task2",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ]
+    ],
+    "body": {
+      "question": "Some people believe that unpaid community service should be a compulsory part of high school programmes. To what extent do you agree or disagree?",
+      "topic": "Education",
+      "level": "Band 7.0"
+    }
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "b4d2b355c38740f78e5d8bd3f1d8c6b9"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "task": "IELTS_WRITING_TASK_2",
+        "QuestionAnalysis": {
+          "TaskDescription": {
+            "Context-Reason": "The discussion revolves around the idea of integrating unpaid community service into high school curricula, reflecting on its potential benefits and drawbacks.",
+            "MainSubject": "The necessity and implications of making unpaid community service a mandatory component of high school education.",
+            "EssayType": "Opinion essay. The writer must express their degree of agreement or disagreement with the statement and support their viewpoint with relevant arguments."
+          },
+          "TaskSuggestion": {
+            "Viewpoint#1": "Unpaid community service should be compulsory as it fosters social responsibility and personal development among students.",
+            "Viewpoint#2": "Making community service mandatory may impose undue pressure on students and detract from their academic focus."
+          },
+          "JobsToBeDone": {
+            "KeyActivities": {
+              "Introduction": "Introduce the topic and state your position clearly regarding the necessity of community service in high school.",
+              "BodyParagraph#1": "Present arguments supporting the compulsory nature of community service, including benefits like skill development and social awareness.",
+              "BodyParagraph#2": "Discuss counterarguments, such as the potential negative effects on students' academic performance and personal choice.",
+              "Conclusion": "Summarize your views and restate your position on whether community service should be compulsory."
+            },
+            "BandGuidance": [
+              "With the goal of Band 7.0:",
+              "- Clearly state your opinion and maintain a consistent viewpoint throughout the essay.",
+              "- Develop arguments with relevant examples and explanations.",
+              "- Use a variety of sentence structures and vocabulary to enhance clarity.",
+              "- Ensure logical flow and coherence between paragraphs."
+            ]
+          }
+        },
+        "sample": {
+          "1_introduction": {
+            "huong_dan": "Mở bài 2 câu - paraphrase đề + thesis statement",
+            "cau_1_paraphrase": {
+              "muc_dich": "Paraphrase vấn đề chính trong câu hỏi",
+              "vi_du": "There is a growing debate about whether high school students should be required to engage in unpaid community service as part of their educational experience."
+            },
+            "cau_2_thesis": {
+              "muc_dich": "Thesis statement thể hiện quan điểm của người viết.",
+              "vi_du": "This essay will argue that while community service can be beneficial, making it compulsory may not be the best approach."
+            }
+          },
+          "2_body_1": {
+            "topic_sentence": {
+              "y_tuong": "Unpaid community service should be a mandatory part of high school education due to its numerous benefits.",
+              "vi_du": "Requiring students to participate in community service can cultivate a sense of social responsibility and empathy."
+            },
+            "supporting_idea_1": {
+              "chu_de": "Development of essential life skills",
+              "vi_du_cu_the": "Engaging in community service helps students develop skills such as teamwork, communication, and problem-solving.",
+              "mo_rong": "These skills are invaluable not only in their future careers but also in their personal lives, as they learn to work collaboratively towards common goals."
+            },
+            "supporting_idea_2": {
+              "chu_de": "Fostering a sense of community and belonging",
+              "vi_du_cu_the": "Participating in community service allows students to connect with diverse groups and understand the challenges faced by others.",
+              "mo_rong": "This exposure can lead to greater social awareness and a commitment to contributing positively to society, shaping them into more responsible citizens."
+            }
+          },
+          "3_body_2": {
+            "topic_sentence": {
+              "y_tuong": "However, making community service compulsory may have drawbacks.",
+              "vi_du": "Imposing mandatory community service can lead to resentment among students who may feel coerced into participating."
+            },
+            "supporting_idea_1": {
+              "chu_de": "Pressure and stress on students",
+              "vi_du_cu_the": "Students already face significant academic pressure, and adding compulsory community service may overwhelm them.",
+              "mo_rong": "This added burden could detract from their studies and lead to burnout, ultimately affecting their academic performance."
+            },
+            "supporting_idea_2": {
+              "chu_de": "Undermining the spirit of volunteerism",
+              "vi_du_cu_the": "When community service is mandated, it may lose its intrinsic value, as students might participate just to fulfill requirements.",
+              "mo_rong": "This could result in a lack of genuine engagement and commitment to the community, which is contrary to the purpose of volunteering."
+            }
+          },
+          "4_conclusion": {
+            "huong_dan": "Kết bài 2 câu - summary + recommendation",
+            "cau_1_summary": {
+              "muc_dich": "Tóm tắt cả 2 phần body và main topic, không nêu quan điểm mới.",
+              "vi_du": "In conclusion, while unpaid community service can provide significant benefits to high school students, making it compulsory may not be the most effective solution."
+            },
+            "cau_2_final": {
+              "muc_dich": "Final recommendation về giải pháp hoặc quan điểm bền vững liên quan đến đề bài.",
+              "vi_du": "Instead of mandating community service, schools should encourage voluntary participation by highlighting its benefits and providing support for students to engage meaningfully."
+            }
+          }
+        }
+      },
+      "usage": {
+        "input_tokens": 3544,
+        "output_tokens": 1159,
+        "total_tokens": 4703,
+        "cost": 0.001227
+      },
+      "metrics": {
+        "ai_processing_ms": 17467
+      }
+    }
+  }
+}

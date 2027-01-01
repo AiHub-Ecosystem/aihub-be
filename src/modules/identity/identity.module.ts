@@ -28,6 +28,7 @@ import {
 } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import {
+  ADMISSION_PRISMA_CLIENT,
   CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   type PrismaClientHolder,
@@ -225,6 +226,7 @@ import { SandboxDemoKeyValidationController } from './user-assertions/presentati
 const IDENTITY_TRANSACTION_CLIENT = Symbol('IDENTITY_TRANSACTION_CLIENT');
 const API_KEY_NEAR_EXPIRY_NOTICES = Symbol('API_KEY_NEAR_EXPIRY_NOTICES');
 const IDENTITY_READ_CLIENT = Symbol('IDENTITY_READ_CLIENT');
+const IDENTITY_ADMISSION_CLIENT = Symbol('IDENTITY_ADMISSION_CLIENT');
 const apiKeyAuthenticatorLogger = new Logger('ApiKeyAuthenticator');
 type IdentityTransactionClient = ReturnType<
   typeof createIdentityTransactionRunner
@@ -277,6 +279,12 @@ type IdentityTransactionClient = ReturnType<
         createIdentityTransactionRunner(controlPlane.prisma),
     },
     {
+      provide: IDENTITY_ADMISSION_CLIENT,
+      inject: [ADMISSION_PRISMA_CLIENT],
+      useFactory: (admission: PrismaClientHolder): IdentityTransactionClient =>
+        createIdentityTransactionRunner(admission.prisma),
+    },
+    {
       provide: IDENTITY_READ_CLIENT,
       inject: [
         IDENTITY_TRANSACTION_CLIENT,
@@ -317,20 +325,27 @@ type IdentityTransactionClient = ReturnType<
     },
     {
       provide: IDENTITY_POSTGRES_READINESS,
-      inject: [CONTROL_PLANE_PRISMA_CLIENT, CONTROL_PLANE_READ_PRISMA_CLIENT],
+      inject: [
+        CONTROL_PLANE_PRISMA_CLIENT,
+        CONTROL_PLANE_READ_PRISMA_CLIENT,
+        ADMISSION_PRISMA_CLIENT,
+      ],
       useFactory: (
         controlPlane: PrismaClientHolder,
         controlPlaneRead: PrismaClientHolder,
+        admission: PrismaClientHolder,
       ): IdentityPostgresReadiness => ({
         checkControlPlaneWrite: async (timeoutMs) =>
           controlPlane.checkConnection(timeoutMs),
         checkControlPlaneRead: async (timeoutMs) =>
           controlPlaneRead.checkConnection(timeoutMs),
+        checkAdmission: async (timeoutMs) =>
+          admission.checkConnection(timeoutMs),
       }),
     },
     {
       provide: API_KEY_REPOSITORY,
-      inject: [IDENTITY_READ_CLIENT, IDENTITY_TRANSACTION_CLIENT],
+      inject: [IDENTITY_ADMISSION_CLIENT, IDENTITY_TRANSACTION_CLIENT],
       useFactory: (
         readClient: IdentityTransactionClient,
         writeClient: IdentityTransactionClient,
@@ -341,9 +356,18 @@ type IdentityTransactionClient = ReturnType<
       useFactory: (
         client: IdentityTransactionClient,
         readClient: IdentityTransactionClient,
+        admissionClient: IdentityTransactionClient,
       ): OrganizationIdentityConfigRepositoryPort =>
-        new PostgresOrganizationIdentityConfigRepository(client, readClient),
-      inject: [IDENTITY_TRANSACTION_CLIENT, IDENTITY_READ_CLIENT],
+        new PostgresOrganizationIdentityConfigRepository(
+          client,
+          readClient,
+          admissionClient,
+        ),
+      inject: [
+        IDENTITY_TRANSACTION_CLIENT,
+        IDENTITY_READ_CLIENT,
+        IDENTITY_ADMISSION_CLIENT,
+      ],
     },
     {
       provide: ORGANIZATION_MEMBERSHIP,

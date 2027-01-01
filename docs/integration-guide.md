@@ -1367,18 +1367,21 @@ curl -X POST https://api.example.com/v1/ielts/writing/task1/grade \
 ```
 
 The `image_url` above is a real, reachable URL; the API host is a placeholder
-for your own deployment. The difference is deliberate: the AI Writing service
-fetches the chart itself, outside your request. Use an HTTPS URL from any
-public host; it must be readable with an unauthenticated GET and must not rely
-on credentials or an expiring signature. AIHUB rejects URLs with embedded
-credentials, a port other than 443, a literal IP address that is not public, or
-a host name that cannot be public (a name without a dot, `localhost`, or a name
-under `.local`, `.home.arpa`, or `.internal`).
-AIHUB does not resolve hostnames; AI Writing checks every resolved IPv4 and
-IPv6 address before fetching and rejects non-public or special-use destinations.
-It also rejects redirects, limits the response to 10 MiB, and applies a
-10-second total fetch deadline. Replace it with your own chart's URL when you
-supply your own essay.
+for your own deployment. Use a publicly hosted HTTPS image that can be fetched
+without credentials or an expiring signature. AIHUB checks the URL before
+dispatch: it rejects non-HTTPS URLs, embedded credentials, non-default ports,
+IP literals outside AIHUB's allowed public-address ranges, and host names
+reserved for private or local use. AIHUB does not resolve DNS or fetch the
+chart.
+
+For Task 1 grading, AIHUB passes the image URL to AI Writing; the current
+grading implementation passes it to its configured vision provider for image
+retrieval. As of 2026-12-31, a controlled fetcher had been added to Writing's
+Task 1 Assistant and Vocabulary routes, but its use on the `/v1`, `/v2`, and
+`/v3` grading routes and its Production promotion were not verified. Do not
+assume DNS-answer validation, address pinning, redirect refusal, a 10 MiB
+response cap, or a 10-second total fetch deadline for this grading request.
+Use an image URL that is safe for the configured vision provider to retrieve.
 
 The `image_url` above points at a sample chart AIHUB hosts, showing UK
 telephone call minutes from 1995 to 2002, and the question and essay in that

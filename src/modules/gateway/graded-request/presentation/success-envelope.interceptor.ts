@@ -1,3 +1,4 @@
+import { isOperationId } from '@/catalog/operations/operation-id';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import {
@@ -14,6 +15,7 @@ import {
   type SuccessEnvelope,
   buildSuccessEnvelope,
 } from '@/common/http/success-envelope';
+import { withStageSpan } from '@/common/observability/tracing/with-stage-span';
 import { isRequestId } from '@/common/request-context/request-id';
 import { completeGradedResponse } from '@/modules/gateway/graded-request/presentation/complete-graded-response';
 import { completeGradedPipelineResponse } from '@/modules/gateway/public/graded-pipeline';
@@ -72,14 +74,23 @@ export class SuccessEnvelopeInterceptor implements NestInterceptor {
             );
           }
 
-          const { downstreamMs, totalMs } = await completeGradedResponse({
-            request,
-            reply,
-            result: value,
-            metering: this.metering,
-            httpStatus: 200,
-            startedAt,
-          });
+          const { downstreamMs, totalMs } = await withStageSpan(
+            'graded.metering',
+            {
+              'aihub.operation': isOperationId(value.operation)
+                ? value.operation
+                : 'unknown',
+            },
+            async () =>
+              completeGradedResponse({
+                request,
+                reply,
+                result: value,
+                metering: this.metering,
+                httpStatus: 200,
+                startedAt,
+              }),
+          );
           const requestId = isRequestId(request.id)
             ? request.id
             : String(request.id);

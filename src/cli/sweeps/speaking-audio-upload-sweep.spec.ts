@@ -1,5 +1,10 @@
-import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import type {
+  SpeakingAudioAssetStoragePort,
+  SpeakingAudioCleanupCandidate,
+  SpeakingAudioUploadRepositoryPort,
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
+  type SpeakingAudioEnvironment,
   type SpeakingAudioUploadIntent,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
@@ -36,6 +41,7 @@ function intent(
 
 class FakeStorage implements SpeakingAudioAssetStoragePort {
   readonly deleted: string[] = [];
+  readonly objects = new Set<string>();
   readonly fail = new Set<string>();
   closed = false;
 
@@ -60,23 +66,62 @@ class FakeStorage implements SpeakingAudioAssetStoragePort {
   }
 
   async deleteObject(input: {
+    readonly environment: SpeakingAudioEnvironment;
     readonly objectKey: string;
   }): Promise<void> {
     if (this.fail.has(input.objectKey)) throw new Error('storage unavailable');
     this.deleted.push(input.objectKey);
+    this.objects.delete(`${input.environment}:${input.objectKey}`);
   }
 }
 
-function run(intents: readonly SpeakingAudioUploadIntent[], dryRun: boolean) {
-  const repository = Object.assign(
-    new InMemorySpeakingCleanup(intents.map(speakingIntentCleanupCandidate)),
-    {
-      closed: false,
-      close: async function close() {
-        this.closed = true;
-      },
-    },
-  );
+type StagingCleanupRepository = Required<
+  Pick<
+    SpeakingAudioUploadRepositoryPort,
+    'stagingCleanupCandidates' | 'stagingCleanupDone'
+  >
+>;
+
+class FakeRepository
+  extends InMemorySpeakingCleanup
+  implements StagingCleanupRepository
+{
+  closed = false;
+
+  async close(): Promise<void> {
+    this.closed = true;
+  }
+
+  readonly stagingCleanupCandidates: StagingCleanupRepository['stagingCleanupCandidates'] =
+    async ({ limit }) =>
+      this.rows
+        .filter(
+          (row) => row.kind === 'asset' && row.stagingCleanupPending === true,
+        )
+        .slice(0, limit);
+
+  readonly stagingCleanupDone: StagingCleanupRepository['stagingCleanupDone'] =
+    async (input) => {
+      this.rows = this.rows.map((row) =>
+        row.assetId === input.assetId &&
+        row.organizationId === input.organizationId &&
+        row.environment === input.environment
+          ? { ...row, stagingCleanupPending: false }
+          : row,
+      );
+      return true;
+    };
+}
+
+function run(
+  intents: readonly SpeakingAudioUploadIntent[],
+  dryRun: boolean,
+  assets: readonly SpeakingAudioCleanupCandidate[] = [],
+) {
+  const repository = new FakeRepository([
+    ...intents.map(speakingIntentCleanupCandidate),
+    ...assets,
+  ]);
   const storage = new FakeStorage();
   const output: string[] = [];
   const result = runSpeakingAudioUploadSweepCommand({
@@ -91,6 +136,62 @@ function run(intents: readonly SpeakingAudioUploadIntent[], dryRun: boolean) {
 }
 
 describe('Speaking Audio upload cleanup command', () => {
+  it.each([false, true])(
+    'retries accepted staging cleanup without deleting retained audio (dryRun=%s)',
+    async (dryRun) => {
+      const accepted = intent(4);
+      const asset: SpeakingAudioCleanupCandidate = {
+        ...speakingIntentCleanupCandidate(accepted),
+        kind: 'asset',
+        status: 'accepted',
+        createdAt: new Date(NOW.getTime() - GRACE_MS),
+        expiresAt: new Date(NOW.getTime() + 29 * GRACE_MS),
+        stagingCleanupPending: true,
+      };
+      const stagingKey = speakingAudioStagingObjectKey(
+        asset.organizationId,
+        asset.assetId,
+      );
+      const { result, repository, storage, output } = run([], dryRun, [asset]);
+      storage.objects.add(`${asset.environment}:${asset.objectKey}`);
+      storage.objects.add(`${asset.environment}:${stagingKey}`);
+
+      await expect(result).resolves.toEqual({
+        scanned: 0,
+        eligible: 0,
+        deleted: 0,
+        failed: 0,
+        dryRun,
+        ceilingExceeded: false,
+      });
+      expect(repository.rows).toEqual([
+        { ...asset, stagingCleanupPending: dryRun },
+      ]);
+      expect(
+        storage.objects.has(`${asset.environment}:${asset.objectKey}`),
+      ).toBe(true);
+      expect(storage.objects.has(`${asset.environment}:${stagingKey}`)).toBe(
+        dryRun,
+      );
+      expect(storage.deleted).toEqual(dryRun ? [] : [stagingKey]);
+      expect(output).toEqual([
+        JSON.stringify({
+          scanned: 0,
+          eligible: 0,
+          deleted: 0,
+          failed: 0,
+          dryRun,
+          ceilingExceeded: false,
+          cutoff_source: 'process',
+        }),
+      ]);
+      expect(output.join('')).not.toContain(asset.endUserId);
+      expect(output.join('')).not.toContain(stagingKey);
+      expect(repository.closed).toBe(true);
+      expect(storage.closed).toBe(true);
+    },
+  );
+
   it('applies the expiry grace, retries rejected deletes, and emits no keys', async () => {
     const expired = intent(1);
     const tooYoung = intent(2, {

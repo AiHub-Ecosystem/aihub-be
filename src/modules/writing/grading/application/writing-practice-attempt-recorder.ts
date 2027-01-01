@@ -322,11 +322,8 @@ export class WritingPracticeAttemptRecorder {
     exerciseId: string,
     transaction: unknown,
   ): Promise<PracticeAttemptResponseDraft> {
-    if (
-      snapshot.meta['type'] !== 'short_writing' &&
-      snapshot.meta['type'] !== 'long_writing'
-    )
-      return attempt;
+    const type = snapshot.meta['type'];
+    if (type !== 'short_writing' && type !== 'long_writing') return attempt;
     const questionNumbers = snapshot.exercise
       .filter(isWritingQuestion)
       .map((question) => question.questions_no);

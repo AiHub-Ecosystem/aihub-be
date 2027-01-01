@@ -118,7 +118,7 @@ describe('WritingPracticeExerciseSnapshots', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('reads a standalone micro-exercise only through its dedicated route', async () => {
+  it('keeps the public read narrow while practice flows can read standalone micro-exercises', async () => {
     const repository = new InMemoryWritingPracticeExerciseRepository();
     const snapshots = new WritingPracticeExerciseSnapshots(repository);
     const exerciseId = '55555555-5555-4555-8555-555555555555';
@@ -164,6 +164,12 @@ describe('WritingPracticeExerciseSnapshots', () => {
       meta,
       exercise,
     });
+    await expect(
+      snapshots.getForPractice(
+        { ...owner, organizationId: 'org_other' },
+        exerciseId,
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(
       snapshots.getStandaloneMicro(
         { ...owner, organizationId: 'org_other' },

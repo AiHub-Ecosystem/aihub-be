@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import type { Tracer } from '@opentelemetry/api';
 import { MockAgent } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
@@ -232,7 +233,7 @@ export class GradedRequestChainHarness {
   /** Set while an erasure workflow is open for every subject in the harness. */
   fenced = false;
 
-  async init(): Promise<void> {
+  async init(options: { readonly tracer?: Tracer } = {}): Promise<void> {
     useTestRuntimeConfiguration({
       AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
       DOWNSTREAM_AI_WRITING_TOKEN: 'writing-token',
@@ -362,7 +363,10 @@ export class GradedRequestChainHarness {
       })
       .compile();
 
-    this.app = await bootTestHttpApplication(moduleRef);
+    this.app = await bootTestHttpApplication(
+      moduleRef,
+      options.tracer === undefined ? {} : { tracer: options.tracer },
+    );
   }
 
   async close(): Promise<void> {

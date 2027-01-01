@@ -10,6 +10,13 @@ Scrubbed live Writing Dev failure captures supplied on 2026-12-21 are named
 deletion and repeated-deletion responses; its Authorization value is redacted
 and its identities are synthetic. No private erasure credential is stored here.
 
+The 2026-12-31 #2736 handoff captures are `assistant_*`,
+`vocab_*`, and `progress_*` (12 exchanges). They are synthetic, scrubbed Dev exchanges
+from provider revision `9455263`; their source and per-capture timestamps are
+recorded in each fixture and in
+[`ai-writing-assistant-v1.md`](../../../docs/contracts/ai-services/ai-writing-assistant-v1.md).
+They do not prove Production behavior.
+
 ## Response limits (#377)
 
 AIHUB reads an AI Service response as untrusted input. It bounds the body it

@@ -3,6 +3,10 @@
 Production uses Vault Agent-rendered files. Local development and tests may use
 an explicit `.env` source; production and staging never fall back to it.
 
+For disaster recovery of shared Vault state, use the
+[Vault recovery runbook](vault-recovery.md). Runtime bundle rotation and
+disaster recovery use different procedures.
+
 ## Source selection
 
 AIHUB supports two explicit sources:

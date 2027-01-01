@@ -258,6 +258,11 @@ const fields = {
     kind: 'boolean',
     defaultValue: false,
   },
+  AIHUB_POSTGRES_ADMISSION_CONNECTIONS: {
+    kind: 'number',
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
   AIHUB_POSTGRES_POOL_MAX_RUNTIME: { kind: 'number', minValue: 1 },
   AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE: { kind: 'number', minValue: 1 },
   AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ: {
@@ -616,6 +621,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_SANDBOX_ORG_IDS',
   ],
   connections: [
+    'AIHUB_POSTGRES_ADMISSION_CONNECTIONS',
     'AIHUB_POSTGRES_POOL_MAX_RUNTIME',
     'AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE',
     'AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ',
@@ -718,6 +724,7 @@ export function parseIdentityCacheHmacKey(
 
 export interface RuntimeConnectionConfiguration {
   readonly databaseScope: 'production' | 'sandbox';
+  readonly admissionConnections?: number | undefined;
   readonly databaseUrl: string | undefined;
   readonly databasePoolerEnabled: boolean;
   readonly poolConnections: {
@@ -963,7 +970,10 @@ function loadConnectionSettings(
   context: RuntimeLoadContext,
 ): RuntimeLoadStep {
   const step = loadRuntimeFieldGroup(raw, context, 'connections');
-  if (raw['AIHUB_DATABASE_POOLER_ENABLED'] === 'true') {
+  if (
+    raw['AIHUB_DATABASE_POOLER_ENABLED'] === 'true' ||
+    nonEmpty(raw['AIHUB_POSTGRES_ADMISSION_CONNECTIONS']) !== undefined
+  ) {
     for (const name of [
       'AIHUB_POSTGRES_POOL_MAX_RUNTIME',
       'AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE',
@@ -1129,6 +1139,7 @@ export function getRuntimeConnectionConfiguration(): RuntimeConnectionConfigurat
   const configuration = getRuntimeConfiguration();
   return Object.freeze({
     databaseScope: configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
+    admissionConnections: configuration.AIHUB_POSTGRES_ADMISSION_CONNECTIONS,
     databaseUrl: configuration.DATABASE_URL,
     databasePoolerEnabled: configuration.AIHUB_DATABASE_POOLER_ENABLED,
     poolConnections: {

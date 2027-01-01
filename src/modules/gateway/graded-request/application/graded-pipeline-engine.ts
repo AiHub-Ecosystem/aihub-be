@@ -7,6 +7,7 @@ import {
   backgroundWorkStarted,
 } from '@/common/http/runtime/background-work-tracker';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+import { withStageSpan } from '@/common/observability/tracing/with-stage-span';
 import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   invalidDeclaredUserId,
@@ -153,6 +154,12 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
     } = {};
     let releaseTransferred = false;
 
+    const stageAttributes = { 'aihub.operation': operation };
+    const prepare = async () =>
+      withStageSpan('graded.prepare_input', stageAttributes, async () =>
+        context.prepareInput(context.signal),
+      );
+
     try {
       const userId = identity.userId;
       if (userId.trim().length === 0) {
@@ -193,41 +200,46 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         retryBudget: policy.retryBudget,
       });
 
-      const decision = await this.gate.admit(
-        {
-          operation,
-          environment: requestEnvironment,
-          requestedInput,
-          quota: policy.quota,
-          countReserved: async () =>
-            await this.reservations.count({
-              organizationId: authenticated.organizationId,
-              environment: requestedInput.environment,
-            }),
-          maxConcurrent: authenticated.maxConcurrent,
-        },
-        async () => {
-          let candidate: PreparedGradedInput<RequestFor<K>>;
-          try {
-            candidate = await context.prepareInput(context.signal);
-          } catch {
-            // A quota bypass requires a valid body and a confirmed stored replay.
-            return false;
-          }
-          prepared = candidate;
-          replay.completed = await findCompletedWritingReplay(
-            this.idempotency,
+      const decision = await withStageSpan(
+        'graded.admission',
+        stageAttributes,
+        async () =>
+          this.gate.admit(
             {
-              organizationId: authenticated.organizationId,
               operation,
               environment: requestEnvironment,
-              idempotencyKey: requestedInput.idempotencyKey,
-              actorId: userId,
-              requestBody: candidate.input,
+              requestedInput,
+              quota: policy.quota,
+              countReserved: async () =>
+                await this.reservations.count({
+                  organizationId: authenticated.organizationId,
+                  environment: requestedInput.environment,
+                }),
+              maxConcurrent: authenticated.maxConcurrent,
             },
-          );
-          return replay.completed !== undefined;
-        },
+            async () => {
+              let candidate: PreparedGradedInput<RequestFor<K>>;
+              try {
+                candidate = await prepare();
+              } catch {
+                // A quota bypass requires a valid body and a confirmed stored replay.
+                return false;
+              }
+              prepared = candidate;
+              replay.completed = await findCompletedWritingReplay(
+                this.idempotency,
+                {
+                  organizationId: authenticated.organizationId,
+                  operation,
+                  environment: requestEnvironment,
+                  idempotencyKey: requestedInput.idempotencyKey,
+                  actorId: userId,
+                  requestBody: candidate.input,
+                },
+              );
+              return replay.completed !== undefined;
+            },
+          ),
       );
       context.onRateLimitStanding?.(decision.rate);
       if (decision.kind === 'refused') {
@@ -271,7 +283,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       }
       permit = concurrencyPermit(decision.lease);
 
-      prepared ??= await context.prepareInput(context.signal);
+      prepared ??= await prepare();
       if (OPERATION_CATALOG[operation].idempotency !== 'none') {
         idempotencyKey = resolveIdempotencyKey(
           operation,
@@ -306,50 +318,68 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
               receivedAt: context.receivedAt,
             });
 
-      const resultHooks = context.resultHooksFor?.(prepared.input);
-      const result = await this.orchestrator.execute({
-        operation,
-        input: prepared.input,
-        requestId: context.requestId,
-        receivedAt: context.receivedAt,
-        signal: context.signal,
-        onDispatchStart: () => context.markAdmission(),
-        onAiServiceResultAvailable: (result) => {
-          metering.markCompletionStarted();
-          // Evidence now, before idempotency persistence: if storing the
-          // result fails for good, the metering record must still say the
-          // model ran and carry any reported usage (ADR-0256, #498).
-          metering.addEvidence(dispatchResultEvidence(result));
+      const preparedInput = prepared.input;
+      const resultHooks = context.resultHooksFor?.(preparedInput);
+      const result = await withStageSpan(
+        'graded.dispatch',
+        stageAttributes,
+        async () =>
+          this.orchestrator.execute({
+            operation,
+            input: preparedInput,
+            requestId: context.requestId,
+            receivedAt: context.receivedAt,
+            signal: context.signal,
+            onDispatchStart: () => context.markAdmission(),
+            onAiServiceResultAvailable: (result) => {
+              metering.markCompletionStarted();
+              // Evidence now, before idempotency persistence: if storing the
+              // result fails for good, the metering record must still say the
+              // model ran and carry any reported usage (ADR-0256, #498).
+              metering.addEvidence(dispatchResultEvidence(result));
+            },
+            organizationId: authenticated.organizationId,
+            apiKeyId: authenticated.apiKeyId,
+            environment: authenticated.environment,
+            userId,
+            identityMode: identity.mode,
+            scopes: authenticated.scopes,
+            ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+            ...(replay.completed === undefined
+              ? {}
+              : { completedReplay: replay.completed }),
+            ...(backgroundLifecycle === undefined
+              ? {}
+              : { backgroundLifecycle }),
+            ...(storeMeteringEvidence === undefined
+              ? {}
+              : { storeMeteringEvidence }),
+            ...(resultHooks?.beforeDispatch === undefined
+              ? {}
+              : { beforeDispatch: resultHooks.beforeDispatch }),
+            ...(resultHooks?.beforeResultStored === undefined
+              ? {}
+              : { beforeResultStored: resultHooks.beforeResultStored }),
+            ...(resultHooks?.completionWrite === undefined
+              ? {}
+              : { completionWrite: resultHooks.completionWrite }),
+          }),
+      );
+      await withStageSpan(
+        'graded.result_handling',
+        stageAttributes,
+        async () => {
+          await context.onDispatchResult?.(result);
         },
-        organizationId: authenticated.organizationId,
-        apiKeyId: authenticated.apiKeyId,
-        environment: authenticated.environment,
-        userId,
-        identityMode: identity.mode,
-        scopes: authenticated.scopes,
-        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-        ...(replay.completed === undefined
-          ? {}
-          : { completedReplay: replay.completed }),
-        ...(backgroundLifecycle === undefined ? {} : { backgroundLifecycle }),
-        ...(storeMeteringEvidence === undefined
-          ? {}
-          : { storeMeteringEvidence }),
-        ...(resultHooks?.beforeDispatch === undefined
-          ? {}
-          : { beforeDispatch: resultHooks.beforeDispatch }),
-        ...(resultHooks?.beforeResultStored === undefined
-          ? {}
-          : { beforeResultStored: resultHooks.beforeResultStored }),
-        ...(resultHooks?.completionWrite === undefined
-          ? {}
-          : { completionWrite: resultHooks.completionWrite }),
-      });
-      await context.onDispatchResult?.(result);
+      );
       const responsePermit = permit;
       let responseCompletion: Promise<void> | undefined;
       const completeResponse: GradedPipelineCompletion = async () => {
-        responseCompletion ??= this.finishRequest(responsePermit, metering);
+        responseCompletion ??= this.finishRequest(
+          responsePermit,
+          metering,
+          operation,
+        );
         await responseCompletion;
       };
       context.registerResponseCompletion(completeResponse);
@@ -364,7 +394,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       } finally {
         try {
           if (permit !== undefined && !releaseTransferred) {
-            await this.finishRequest(permit, metering);
+            await this.finishRequest(permit, metering, operation);
           }
         } finally {
           context.dispose();
@@ -376,12 +406,19 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
   private async finishRequest(
     permit: ConcurrencyPermitLifecycle,
     metering: GradedPipelineMetering,
+    operation: OperationId,
   ): Promise<void> {
-    try {
-      await permit.requestFinished();
-    } catch {
-      // A failed release is retried by the limiter and cannot rewrite the response.
-    }
-    if (permit.isReleased()) metering.markCompletionSettled();
+    await withStageSpan(
+      'graded.completion',
+      { 'aihub.operation': operation },
+      async () => {
+        try {
+          await permit.requestFinished();
+        } catch {
+          // A failed release is retried by the limiter and cannot rewrite the response.
+        }
+        if (permit.isReleased()) metering.markCompletionSettled();
+      },
+    );
   }
 }

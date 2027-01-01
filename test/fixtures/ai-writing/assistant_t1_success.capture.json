@@ -1,0 +1,94 @@
+{
+  "case_id": "assistant_t1_success",
+  "captured_at": "2026-12-31T16:18:00Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "POST",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/writing-assistant-task1",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ]
+    ],
+    "body": {
+      "question": "The line graph shows the percentage of Australian exports to four countries from 1990 to 2012.",
+      "url": "https://s3.wispace.app/wispace/task1-user-images/673f1271-040d-486e-bd38-c9b107cdd1be.png",
+      "topic": "Line Graph",
+      "level": "Band 7.0"
+    }
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "b3bb1fd3a91f44f6b0c57a01fa7b056b"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "task": "IELTS_WRITING_TASK_1",
+        "analyze_question": {
+          "1_task_description": {
+            "chart_type": "Line Graph",
+            "topic": "Percentage of Australian exports to four countries from 1990 to 2012",
+            "unit_measurement": "%",
+            "time_period": "1990 to 2012",
+            "verb_tense": "Past tense, as the data period has ended in 2012."
+          },
+          "2_task_suggestion": {
+            "overall_trends": [
+              "The percentage of exports to Japan generally declined over the period.",
+              "Exports to China experienced a significant increase, surpassing Japan by the end of the period.",
+              "The export percentages for the US and India showed moderate fluctuations, remaining relatively stable."
+            ],
+            "key_data_points": [
+              "In 1990, Japan accounted for approximately 26% of Australian exports.",
+              "By 2012, China had risen to become the largest export destination at around 27%.",
+              "India's export percentage remained consistently low throughout the entire period."
+            ],
+            "significant_changes": [
+              "A notable decline in exports to Japan, particularly between 1990 and 2000.",
+              "China's export percentage saw a remarkable surge, especially after 2000.",
+              "The US experienced fluctuations but remained stable compared to Japan and China."
+            ]
+          },
+          "3_jobs_to_done": {
+            "question_requirement": "The line graph illustrates the percentage of Australian exports directed towards four specific countries over a 22-year period, from 1990 to 2012, including Japan, the US, China, and India.",
+            "key_activities": [
+              "Introduction: Paraphrase the chart description. The chart depicts the percentage of Australian exports to four countries (Japan, US, China, and India) from 1990 to 2012.",
+              "Overview: Summarize the main trends visible in the chart, identifying which countries saw increases or decreases in export percentages over the observed period.",
+              "Body paragraphs: Describe specific data from the chart, including starting and ending values for each country, significant increases or decreases, and comparisons between the countries at various time points."
+            ],
+            "band_guidance": [
+              "The overview effectively highlights the main trends, such as the decline in exports to Japan and the increase to China, without delving into specific figures.",
+              "Key features are presented with relevant data points, though some details may not be fully developed, which is necessary for higher band scores.",
+              "The writing maintains clarity and focus on the task of reporting on export trends, ensuring that the response remains relevant throughout."
+            ]
+          }
+        },
+        "sample": {
+          "paragraph_1_introduction": "The line graph illustrates the changing percentages of Australian exports to four distinct countries over a 22-year period, from 1990 to 2012.",
+          "paragraph_2_overview": "Overall, the data reveals a general decline in exports to Japan, while exports to China saw a substantial increase, ultimately overtaking Japan. In contrast, the percentages of exports to the United States and India exhibited moderate fluctuations throughout the observed timeframe.",
+          "paragraph_3_first_main_feature": "In 1990, Japan represented the largest share of Australian exports, accounting for approximately 26%. However, this figure experienced a significant decline, dropping to around 15% by 2000, and continued to decrease to roughly 10% by 2012, making it the lowest of the four countries by the end of the period.",
+          "paragraph_4_second_main_feature": "Conversely, China's export percentage began at a modest 5% in 1990 but underwent a dramatic increase, particularly after 2000. By 2012, China emerged as the primary destination for Australian exports, reaching approximately 27%, thereby demonstrating the most significant change among the four countries."
+        }
+      },
+      "usage": {
+        "input_tokens": 10515,
+        "output_tokens": 715,
+        "total_tokens": 11230,
+        "cost": 0.00200625
+      },
+      "metrics": {
+        "ai_processing_ms": 13247
+      }
+    }
+  }
+}

@@ -366,10 +366,13 @@ function classifyPathGates(p) {
   // #1767: provisioning is a deploy action, so no local gate reads a Vault
   // policy or template. Recorded as an explicit no-gate answer so a mixed
   // diff does not force the full loop.
-  if (path === 'ops/vault/templates/pgbouncer.ini.ctmpl') {
-    // #1868: CI renders its PgBouncer config from this template, and the unit
-    // lane's renderer spec pins the parts CI depends on, so a template-only
-    // diff runs that spec instead of only the documentation gate.
+  if (
+    /^ops\/vault\/templates\/pgbouncer(?:\.ini|-userlist\.txt|-metrics-credentials\.json)\.ctmpl$/.test(
+      path,
+    )
+  ) {
+    // #2143: the database lane runs the production templates; the unit suite
+    // pins the affected-job selection for every PgBouncer template.
     return ['test'];
   }
   if (

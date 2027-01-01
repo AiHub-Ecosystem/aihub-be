@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { withStageSpan } from '@/common/observability/tracing/with-stage-span';
 import {
   MICRO_EXERCISE_RESPONSE_SCHEMAS,
   type RetainedWritingExerciseResponse,
@@ -103,6 +104,17 @@ export interface WritingPracticeExerciseHooks {
   ) => (transaction: unknown) => Promise<unknown>;
 }
 
+async function withSnapshotStage<T>(
+  hook: 'before_result_stored' | 'completion_write',
+  work: () => Promise<T>,
+): Promise<T> {
+  return withStageSpan(
+    'graded.writing.practice_snapshot',
+    { 'aihub.writing_hook': hook },
+    work,
+  );
+}
+
 export class WritingPracticeExerciseSnapshots {
   constructor(
     private readonly repository: WritingPracticeExerciseRepositoryPort,
@@ -116,57 +128,59 @@ export class WritingPracticeExerciseSnapshots {
     const exerciseIndex = input.exercise_index;
     let exerciseId: string | undefined;
     return {
-      beforeResultStored: async (result: unknown): Promise<void> => {
-        const existing = await this.repository.findByOwnerAndSessionIndex(
-          owner,
-          sessionId,
-          exerciseIndex,
-        );
-        exerciseId = existing?.exerciseId ?? randomUUID();
-        const data = practiceExerciseData(result);
-        data.meta['exercise_id'] = exerciseId;
-        if (
-          existing !== undefined &&
-          !practiceExerciseContentEqual(existing, {
-            meta: data.meta,
-            exercise: data.exercise,
-            plannedTypes: data.planned_types,
-          })
-        ) {
-          throw new AppError({
-            code: 'AI_SERVICE_CONTRACT_VIOLATION',
-            message: 'AI service returned an unexpected response shape',
-            retryable: false,
-            diagnostic:
-              'the provider returned a different practice exercise for the same session and index',
-          });
-        }
-      },
-      completionWrite:
-        (result: unknown) =>
-        async (transaction: unknown): Promise<unknown> => {
-          if (exerciseId === undefined) {
-            throw internalError('practice exercise id was not assigned');
-          }
-          const data = practiceExerciseData(result);
-          const snapshot: WritingPracticeExerciseSnapshot = {
-            ...owner,
-            exerciseId,
+      beforeResultStored: async (result: unknown): Promise<void> =>
+        withSnapshotStage('before_result_stored', async () => {
+          const existing = await this.repository.findByOwnerAndSessionIndex(
+            owner,
             sessionId,
             exerciseIndex,
-            meta: data.meta,
-            exercise: data.exercise,
-            plannedTypes: data.planned_types,
-          };
-          const storedId = await this.repository.insertSnapshot(
-            transaction,
-            snapshot,
           );
-          // The stored body is what a replay serves, so it carries the id the
-          // row actually holds, not the one this request drew.
-          data.meta['exercise_id'] = storedId;
-          return result;
-        },
+          exerciseId = existing?.exerciseId ?? randomUUID();
+          const data = practiceExerciseData(result);
+          data.meta['exercise_id'] = exerciseId;
+          if (
+            existing !== undefined &&
+            !practiceExerciseContentEqual(existing, {
+              meta: data.meta,
+              exercise: data.exercise,
+              plannedTypes: data.planned_types,
+            })
+          ) {
+            throw new AppError({
+              code: 'AI_SERVICE_CONTRACT_VIOLATION',
+              message: 'AI service returned an unexpected response shape',
+              retryable: false,
+              diagnostic:
+                'the provider returned a different practice exercise for the same session and index',
+            });
+          }
+        }),
+      completionWrite:
+        (result: unknown) =>
+        async (transaction: unknown): Promise<unknown> =>
+          withSnapshotStage('completion_write', async () => {
+            if (exerciseId === undefined) {
+              throw internalError('practice exercise id was not assigned');
+            }
+            const data = practiceExerciseData(result);
+            const snapshot: WritingPracticeExerciseSnapshot = {
+              ...owner,
+              exerciseId,
+              sessionId,
+              exerciseIndex,
+              meta: data.meta,
+              exercise: data.exercise,
+              plannedTypes: data.planned_types,
+            };
+            const storedId = await this.repository.insertSnapshot(
+              transaction,
+              snapshot,
+            );
+            // The stored body is what a replay serves, so it carries the id the
+            // row actually holds, not the one this request drew.
+            data.meta['exercise_id'] = storedId;
+            return result;
+          }),
     };
   }
 
@@ -197,27 +211,29 @@ export class WritingPracticeExerciseSnapshots {
   ): WritingPracticeExerciseHooks {
     let exerciseId: string | undefined;
     return {
-      beforeResultStored: async (result: unknown): Promise<void> => {
-        exerciseId = randomUUID();
-        exerciseData(result).meta['exercise_id'] = exerciseId;
-      },
+      beforeResultStored: async (result: unknown): Promise<void> =>
+        withSnapshotStage('before_result_stored', async () => {
+          exerciseId = randomUUID();
+          exerciseData(result).meta['exercise_id'] = exerciseId;
+        }),
       completionWrite:
         (result: unknown) =>
-        async (transaction: unknown): Promise<unknown> => {
-          if (exerciseId === undefined) {
-            throw internalError(missingIdMessage);
-          }
-          const data = exerciseData(result);
-          const storedId = await this.repository.insertSnapshot(transaction, {
-            ...owner,
-            exerciseId,
-            meta: data.meta,
-            exercise: data.exercise,
-            plannedTypes: [],
-          });
-          data.meta['exercise_id'] = storedId;
-          return result;
-        },
+        async (transaction: unknown): Promise<unknown> =>
+          withSnapshotStage('completion_write', async () => {
+            if (exerciseId === undefined) {
+              throw internalError(missingIdMessage);
+            }
+            const data = exerciseData(result);
+            const storedId = await this.repository.insertSnapshot(transaction, {
+              ...owner,
+              exerciseId,
+              meta: data.meta,
+              exercise: data.exercise,
+              plannedTypes: [],
+            });
+            data.meta['exercise_id'] = storedId;
+            return result;
+          }),
     };
   }
 
@@ -269,8 +285,10 @@ export class WritingPracticeExerciseSnapshots {
     exerciseId: string,
   ): Promise<RetainedStandaloneMicroExerciseResponse> {
     const snapshot = await this.ownedSnapshot(owner, exerciseId);
-    const type = snapshot.meta['type'];
-    if (snapshot.sessionId !== undefined || !isMicroExerciseType(type)) {
+    if (
+      snapshot.sessionId !== undefined ||
+      !isMicroExerciseType(snapshot.meta['type'])
+    ) {
       throw this.notFound();
     }
     return {

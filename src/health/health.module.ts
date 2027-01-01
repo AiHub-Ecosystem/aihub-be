@@ -33,18 +33,66 @@ import { ReadinessTerminusModule } from './readiness-terminus.module';
 export function uniquePostgresProbes(
   probes: readonly ReadinessProbe[],
 ): ReadinessProbe[] {
-  const seenUrls = new Set<string>();
+  const seenPools = new Set<string>();
   return probes.filter((probe) => {
     const url = probe.databaseUrl?.trim();
     if (url === undefined || url.length === 0) {
       return true;
     }
-    if (seenUrls.has(url)) {
+    const pool = `${probe.poolGroup ?? 'general'}:${url}`;
+    if (seenPools.has(pool)) {
       return false;
     }
-    seenUrls.add(url);
+    seenPools.add(pool);
     return true;
   });
+}
+
+export function createReadinessProbes(
+  configuration: Pick<
+    RuntimeConnectionConfigurationPort,
+    | 'databaseScope'
+    | 'databaseUrl'
+    | 'controlPlaneDatabaseUrl'
+    | 'controlPlaneReadDatabaseUrl'
+    | 'admissionConnections'
+  >,
+  runtimePostgres: AuthPostgresReadiness,
+  identityPostgres: IdentityPostgresReadiness,
+  redis: GatewayRedisReadiness,
+): ReadinessProbe[] {
+  const probes: ReadinessProbe[] = [
+    {
+      name: 'runtime-postgres',
+      databaseUrl: configuration.databaseUrl,
+      check: async (timeoutMs) => runtimePostgres.check(timeoutMs),
+    },
+    {
+      name: 'control-plane-write-postgres',
+      databaseUrl: configuration.controlPlaneDatabaseUrl,
+      check: async (timeoutMs) =>
+        identityPostgres.checkControlPlaneWrite(timeoutMs),
+    },
+    {
+      name: 'control-plane-read-postgres',
+      databaseUrl: configuration.controlPlaneReadDatabaseUrl,
+      check: async (timeoutMs) =>
+        identityPostgres.checkControlPlaneRead(timeoutMs),
+    },
+  ];
+  if (configuration.admissionConnections !== undefined) {
+    probes.push({
+      name: 'admission-postgres',
+      databaseUrl:
+        configuration.databaseScope === 'sandbox'
+          ? configuration.controlPlaneReadDatabaseUrl
+          : configuration.controlPlaneDatabaseUrl,
+      poolGroup: 'admission',
+      check: async (timeoutMs) => identityPostgres.checkAdmission(timeoutMs),
+    });
+  }
+  probes.push({ name: 'redis', check: async () => redis.check() });
+  return uniquePostgresProbes(probes);
 }
 
 @Module({
@@ -65,32 +113,7 @@ export function uniquePostgresProbes(
         IDENTITY_POSTGRES_READINESS,
         GATEWAY_REDIS_READINESS,
       ],
-      useFactory: (
-        configuration: RuntimeConnectionConfigurationPort,
-        runtimePostgres: AuthPostgresReadiness,
-        identityPostgres: IdentityPostgresReadiness,
-        redis: GatewayRedisReadiness,
-      ): ReadinessProbe[] =>
-        uniquePostgresProbes([
-          {
-            name: 'runtime-postgres',
-            databaseUrl: configuration.databaseUrl,
-            check: async (timeoutMs) => runtimePostgres.check(timeoutMs),
-          },
-          {
-            name: 'control-plane-write-postgres',
-            databaseUrl: configuration.controlPlaneDatabaseUrl,
-            check: async (timeoutMs) =>
-              identityPostgres.checkControlPlaneWrite(timeoutMs),
-          },
-          {
-            name: 'control-plane-read-postgres',
-            databaseUrl: configuration.controlPlaneReadDatabaseUrl,
-            check: async (timeoutMs) =>
-              identityPostgres.checkControlPlaneRead(timeoutMs),
-          },
-          { name: 'redis', check: async () => redis.check() },
-        ]),
+      useFactory: createReadinessProbes,
     },
     {
       provide: RUNTIME_TIER_REPORT,

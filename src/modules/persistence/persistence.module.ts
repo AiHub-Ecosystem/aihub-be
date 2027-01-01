@@ -5,6 +5,7 @@ import { RUNTIME_CONNECTION_CONFIGURATION } from '@/modules/secrets/application/
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 
 import {
+  ADMISSION_PRISMA_CLIENT,
   CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   EMAIL_DAILY_BUDGET_PRISMA_CLIENT,
@@ -42,6 +43,12 @@ class SharedPrismaClientsLifecycle implements OnApplicationShutdown {
         createSharedPrismaClients(configuration),
     },
     {
+      provide: ADMISSION_PRISMA_CLIENT,
+      inject: [PRISMA_CLIENTS],
+      useFactory: (clients: SharedPrismaClients): PrismaClientHolder =>
+        clients.admission,
+    },
+    {
       provide: RUNTIME_PRISMA_CLIENT,
       inject: [PRISMA_CLIENTS],
       useFactory: (clients: SharedPrismaClients): PrismaClientHolder =>
@@ -73,6 +80,7 @@ class SharedPrismaClientsLifecycle implements OnApplicationShutdown {
     },
   ],
   exports: [
+    ADMISSION_PRISMA_CLIENT,
     RUNTIME_PRISMA_CLIENT,
     CONTROL_PLANE_PRISMA_CLIENT,
     CONTROL_PLANE_READ_PRISMA_CLIENT,
@@ -94,6 +102,7 @@ export {
   type WritingChartUpload,
 } from './infrastructure/prisma-runtime';
 export {
+  ADMISSION_PRISMA_CLIENT,
   CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   EMAIL_DAILY_BUDGET_PRISMA_CLIENT,
