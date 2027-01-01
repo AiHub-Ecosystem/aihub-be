@@ -101,10 +101,11 @@ describe('Organization API key listing HTTP flow', () => {
 
   it('returns the organization key metadata for an owner', async () => {
     const execute = jest.spyOn(app.get(QueryBus), 'execute');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000);
     apiKeys.listApiKeys.mockResolvedValue([
       keyRecord({
         lastUsedAt: new Date('2026-09-21T08:00:00.000Z'),
-        expiresAt: new Date('2027-01-01T00:00:00.000Z'),
+        expiresAt,
       }),
     ]);
 
@@ -124,7 +125,7 @@ describe('Organization API key listing HTTP flow', () => {
             scopes: ['writing.grade'],
             allowed_environments: ['production'],
             status: 'active',
-            expires_at: '2027-01-01T00:00:00.000Z',
+            expires_at: expiresAt.toISOString(),
             last_used_at: '2026-09-21T08:00:00.000Z',
             created_at: '2026-09-20T10:00:00.000Z',
             created_by: null,
