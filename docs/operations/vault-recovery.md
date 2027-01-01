@@ -22,8 +22,9 @@ Vault custodians.
   recipients through `VAULT_AGE_RECIPIENT`; either key can decrypt the backup,
   so this provides alternate access, not joint approval. It does not reuse the
   Postgres rehearsal key.
-- The expected R2 rules give `vault/` a 400-day object lock and lifecycle
-  retention. Record the retrieval owner and an independent location for any
+- Live R2 rules now give `vault/` a 400-day object lock and lifecycle
+  retention. The prefix was empty after the rules were applied. Record the
+  retrieval owner and an independent location for any
   replacement R2 access credential in the restricted access register; neither
   may depend on the Production VPS or Vault.
 - Targets from the #798 recovery decision are detection within 15 minutes and
@@ -85,9 +86,9 @@ be recreated.
 ## Current state
 
 The local daily snapshot was observed on the Production VPS and its file
-permissions were restricted to the host account. The code for the R2 uploader
-and expected rules is prepared, but those changes are not deployed and the
-cron entry is intentionally not enabled. The
+permissions were restricted to the host account. The live R2 rules for
+`vault/` now have 400-day lock and lifecycle retention. The Vault uploader code
+is not deployed and its cron entry is intentionally not enabled. The
 Vault-specific age recipients, the retrieval owner, the current Shamir
 share-to-holder mapping, the private access register entry, and the isolated
 restore rehearsal remain unverified. The owner-approved target share
