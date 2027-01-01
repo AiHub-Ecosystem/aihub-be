@@ -59,12 +59,17 @@ export class PostgresOrganizationIdentityConfigRepository
   constructor(
     private readonly client: IdentityRepositoryClient,
     private readonly readClient: IdentityRepositoryClient = client,
+    private readonly admissionClient: IdentityRepositoryClient = readClient,
   ) {}
 
   async findActiveByOrganizationId(
     organizationId: string,
   ): Promise<OrganizationIdentityConfig | null> {
-    const first = await this.firstRow(organizationId, 'active');
+    const first = await this.firstRow(
+      this.admissionClient,
+      organizationId,
+      'active',
+    );
     if (first === undefined) {
       return null;
     }
@@ -80,7 +85,7 @@ export class PostgresOrganizationIdentityConfigRepository
   async findByOrganizationId(
     organizationId: string,
   ): Promise<StoredOrganizationIdentityConfig | null> {
-    const first = await this.firstRow(organizationId, null);
+    const first = await this.firstRow(this.readClient, organizationId, null);
     if (first === undefined) {
       return null;
     }
@@ -157,6 +162,7 @@ export class PostgresOrganizationIdentityConfigRepository
   }
 
   private async firstRow(
+    client: IdentityRepositoryClient,
     organizationId: string,
     status: IdentityConfigStatus | null,
   ) {
@@ -166,7 +172,7 @@ export class PostgresOrganizationIdentityConfigRepository
 
     try {
       return await identityTransaction(
-        this.readClient,
+        client,
         organizationId,
         async (transaction) => {
           const query = transaction.orm.public.OrganizationIdentityConfig.where(

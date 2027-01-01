@@ -178,6 +178,41 @@ repeat the measurements, owner approvals, and connection budget against that
 instance before the pooler rollout gate below is met. A proposed cap is not
 approval to deploy the pooler.
 
+### Request-admission pool reservation (#588)
+
+`AIHUB_POSTGRES_ADMISSION_CONNECTIONS` reserves connections for durable API-key
+and active Signed User Assertion configuration lookups. Set the Production
+value and `AIHUB_SANDBOX_POSTGRES_ADMISSION_CONNECTIONS` independently; Compose
+maps the latter to the canonical name in both Sandbox slots. Both are unset
+by default. Do not set them before #560 records explicit approved role caps,
+the per-tier reservation, supported process overlap and the monitoring proof.
+The four `AIHUB_POSTGRES_POOL_MAX_*` settings must all be explicit when either
+tier enables its reservation.
+
+For each tier, find the exact URL used by authoritative Identity reads:
+Production uses the control-plane writer; Sandbox uses its restricted
+control-plane-read login against the Production primary. Sum only the role
+caps sharing that exact URL. The admission reservation must be positive and
+strictly below that sum; the general pool gets the remainder. Other URLs keep
+their caps. This partitions the existing cap rather than adding another role
+to the PgBouncer budget sum. Do not treat the historical defaults as an
+approved allocation. Repeat #560's sizing against ADR-0246's dedicated instance.
+
+Check `aihub_postgres_pool_total`, `aihub_postgres_pool_idle` and
+`aihub_postgres_pool_waiting` for `pool="admission"` separately from the
+existing general-pool labels. Readiness includes `admission-postgres` and
+warms that pool even when its URL matches a general pool. Audit/owner reads
+and API-key `lastUsed` writes must remain on general capacity. The local
+row-lock proof is in `test/db/persistence/postgres-admission-isolation.spec.ts`.
+
+A shared PgBouncer alias can still exhaust its backend capacity across the two
+application pools; measure and reserve backend headroom before enabling this
+mechanism. It does not protect against server-wide exhaustion or a row lock
+that directly blocks an admission query. Unsetting the reservation restores
+legacy sharing. N-1 ignores it, so rollback or mixed-version traffic loses
+the isolation while retaining the existing aggregate cap; this is not a
+production activation or closure approval.
+
 ### PgBouncer runtime gate and recovery
 
 The Compose profile `database-pooler` contains one PgBouncer endpoint, its

@@ -119,6 +119,7 @@ describe('runtime configuration', () => {
     expect(config.SEAWEEDFS_ENDPOINT_URL).toBe('https://s3.wispace.app');
     expect(config.SEAWEEDFS_REGION).toBe('us-east-1');
     expect(config.AIHUB_DATABASE_POOLER_ENABLED).toBe(false);
+    expect(config.AIHUB_POSTGRES_ADMISSION_CONNECTIONS).toBeUndefined();
     expect(config.AIHUB_WRITING_EMBED_SESSIONS_ENABLED).toBe(false);
   });
 
@@ -194,5 +195,38 @@ describe('runtime configuration', () => {
         'AIHUB_POSTGRES_POOL_MAX_EMAIL_DAILY_BUDGET',
       ]),
     );
+  });
+
+  it('requires explicit role caps before enabling the admission reservation', () => {
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...deployedEnvironment,
+        AIHUB_POSTGRES_ADMISSION_CONNECTIONS: '2',
+        AIHUB_POSTGRES_POOL_MAX_RUNTIME: '',
+        AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE: '',
+        AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ: '',
+        AIHUB_POSTGRES_POOL_MAX_EMAIL_DAILY_BUDGET: '',
+      }),
+    ).toThrow('AIHUB_POSTGRES_POOL_MAX_RUNTIME');
+  });
+
+  it('parses an explicit admission reservation with its existing role budgets', () => {
+    const settings = {
+      ...deployedEnvironment,
+      AIHUB_POSTGRES_ADMISSION_CONNECTIONS: '2',
+      AIHUB_POSTGRES_POOL_MAX_RUNTIME: '4',
+      AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE: '3',
+      AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ: '2',
+      AIHUB_POSTGRES_POOL_MAX_EMAIL_DAILY_BUDGET: '1',
+    };
+    expect(
+      loadRuntimeConfiguration(settings).AIHUB_POSTGRES_ADMISSION_CONNECTIONS,
+    ).toBe(2);
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_POSTGRES_ADMISSION_CONNECTIONS: '1.5',
+      }),
+    ).toThrow('AIHUB_POSTGRES_ADMISSION_CONNECTIONS');
   });
 });

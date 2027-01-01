@@ -14,6 +14,25 @@ configuration change and the prior release ignores these new variables.
 - Build one SeaweedFS S3 client per process through a shared factory in the secrets infrastructure. Nest modules receive the client through `SecretsModule`'s public seam; the independent CLI composition root calls the factory with explicit configuration and Vault values. Adapters select their bucket; deployment configuration maps tier-specific bucket values to canonical application variable names.
 - Avatar uploads require `aihub-user-asset-staging` in Production and `aihub-sandbox-user-asset-staging` in Sandbox. Both buckets must exist and remain private, with no anonymous policy, before releasing code that uses them; otherwise Avatar storage returns `AVATAR_STORAGE_UNAVAILABLE`. `SEAWEEDFS_USER_ASSET_STAGING_BUCKET` is an optional per-tier override.
 
+## PostgreSQL admission reservation (#588)
+
+`AIHUB_POSTGRES_ADMISSION_CONNECTIONS` is an optional non-secret positive
+integer with no default. Enabling it requires explicit values for all four
+`AIHUB_POSTGRES_POOL_MAX_*` settings. It carves admission capacity from the
+existing cap at the authoritative Identity URL, leaves at least one general
+connection, and adds no connections to that URL's aggregate budget. Production
+uses the writer URL; Sandbox uses its restricted control-plane-read URL.
+Compose passes the Production value to both Production slots and maps
+`AIHUB_SANDBOX_POSTGRES_ADMISSION_CONNECTIONS` independently in both Sandbox
+slots. No Vault document shape changes.
+
+Leave both settings unset until #560 approves the caps and per-tier
+reservation. Unset retains existing sharing; N-1 ignores the new variable and
+also shares pools, so isolation is not guaranteed during mixed-version
+overlap or rollback. Activation and production evidence remain separate from
+implementation. See ADR-0088 and the deploy runbook for PgBouncer backend
+capacity limits and the required readiness/metrics checks.
+
 ## Speaking job admission bounds (#2272)
 
 Configure each Environment's deployment independently with

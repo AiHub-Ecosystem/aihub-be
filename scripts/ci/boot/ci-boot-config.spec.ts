@@ -19,6 +19,7 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'AIHUB_ROUTE_WITHDRAWAL_PRODUCTION_ENABLED',
   'AIHUB_ROUTE_WITHDRAWAL_SANDBOX_ENABLED',
   'AIHUB_SANDBOX_APP_PORT',
+  'AIHUB_SANDBOX_POSTGRES_ADMISSION_CONNECTIONS',
   'AIHUB_SANDBOX_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT',
   'AIHUB_SANDBOX_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT',
   'AIHUB_SANDBOX_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',
@@ -84,19 +85,30 @@ function productionAppEnvironmentNames(): string[] {
   return [...names, 'AIHUB_RUNTIME_DATABASE_SCOPE'];
 }
 
+function productionServiceBlock(service: string): string | undefined {
+  const compose = readFileSync('docker-compose.production.yml', 'utf8');
+  return new RegExp(
+    `^ {2}${service}:\\r?\\n((?: {4}.*\\r?\\n|\\r?\\n)+)`,
+    'm',
+  ).exec(compose)?.[1];
+}
+
 // Blue-green alternates the two Sandbox services, so a pin on only one of them
 // would change the iframe with every deployment.
 it.each(['app-sandbox', 'app-sandbox-slot-b'])(
   'pins its own Writing embed bundle on %s, falling back to the shared one',
   (service) => {
-    const compose = readFileSync('docker-compose.production.yml', 'utf8');
-    const block = new RegExp(
-      `^ {2}${service}:\\r?\\n((?: {4}.*\\r?\\n|\\r?\\n)+)`,
-      'm',
-    ).exec(compose)?.[1];
-
-    expect(block).toContain(
+    expect(productionServiceBlock(service)).toContain(
       'AIHUB_WRITING_EMBED_BUNDLE_VERSION: ${AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION:-${AIHUB_WRITING_EMBED_BUNDLE_VERSION:-}}',
+    );
+  },
+);
+
+it.each(['app-sandbox', 'app-sandbox-slot-b'])(
+  'maps an independent admission reservation to the canonical runtime name on %s',
+  (service) => {
+    expect(productionServiceBlock(service)).toContain(
+      'AIHUB_POSTGRES_ADMISSION_CONNECTIONS: ${AIHUB_SANDBOX_POSTGRES_ADMISSION_CONNECTIONS:-}',
     );
   },
 );

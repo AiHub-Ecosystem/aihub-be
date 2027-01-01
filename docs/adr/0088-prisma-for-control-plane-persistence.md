@@ -43,6 +43,37 @@ This amendment narrows the one-pool-per-distinct-URL rule above: a process may u
 
 This separation protects admission from saturation of AIHUB's general pool. It does not protect against exhausting the shared PostgreSQL server's total connections or from contention that directly blocks admission statements; #560 and #383 own those boundaries.
 
+**Implementation mechanism (2027-01-01; #588).** The optional, non-secret
+`AIHUB_POSTGRES_ADMISSION_CONNECTIONS` setting reserves a positive number of
+connections from the existing aggregate role cap at the selected Identity
+database URL. Production selects the control-plane writer, preserving
+[ADR-0182](0182-security-reads-use-postgres-writer.md); Sandbox selects its
+restricted control-plane-read login against that primary. Every role cap must
+be explicit before a reservation is enabled. A reservation must leave at least
+one general connection at that exact URL; no other URL contributes capacity.
+The general cap is reduced by the reservation, so the total client cap and the
+four-role PgBouncer budget calculation do not increase.
+
+Only API-key lookup and active assertion-configuration lookup use the dedicated
+pool. Owner-facing configuration reads, audit reads, `lastUsed` updates and
+other work remain on general capacity. The dedicated pool reports
+`pool="admission"` through the existing total, idle, waiting and error metrics;
+general pools keep their existing role labels. Admission is not an additional
+role-budget allocation. A configured admission pool has its own readiness
+probe even when the general pool uses the same URL; readiness warms both.
+
+The setting has no default. Until #560 approves each tier's explicit role caps
+and reservation, leave it unset: the admission binding aliases the existing
+Identity client. The implementation and direct-PostgreSQL row-lock proof do
+not authorize activation or close #588. Apply #560's required remeasurement
+to the dedicated instance established by
+[ADR-0246](0246-aihub-runs-its-own-postgresql-with-owner-and-runtime-roles.md).
+Two application pools using the same PgBouncer alias still share that alias's
+backend capacity; rollout evidence must reserve enough backend capacity for
+admission as well. This mechanism does not isolate a saturated PgBouncer alias
+or PostgreSQL cluster. N-1 ignores the new setting and restores shared-pool
+routing, so mixed-version overlap and rollback do not preserve this isolation.
+
 **TypedSQL.** TypedSQL is not adopted. On Prisma 7 it is a preview feature, and `prisma generate --sql` needs a live database to infer result types. That would add a database dependency to static, unit, and build jobs, including the database-free Docker build stage, changing the build and deploy contract. Repositories instead preserve their exact SQL through Prisma `$queryRawUnsafe` and declare explicit result row types, following the existing Identity and Auth row-mapping pattern. No-result writes use `$executeRawUnsafe`; the Sandbox dispatch budget's advisory lock also uses it because Prisma 7.10 cannot deserialize the PostgreSQL `void` result returned by `$queryRawUnsafe`.
 
 `idempotency_records` remains `@@ignore` because it has no addressable unique

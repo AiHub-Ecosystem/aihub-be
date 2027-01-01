@@ -19,8 +19,8 @@ const postgresPoolErrorsTotal = new Counter({
  * open it, because ADR-0088 collapses the per-module pools into one pool per
  * distinct database URL. When several roles name one URL they share one pool,
  * which carries the first role's name; `aihub_postgres_pool_role` lists every
- * role the pool serves. `integration-test` labels the pools database-lane specs
- * open for themselves.
+ * role the pool serves. `admission` names the separately reserved pool, not
+ * another role budget. `integration-test` labels database-lane fixture pools.
  */
 export type PostgresConnectionRole =
   | 'runtime'
@@ -28,7 +28,10 @@ export type PostgresConnectionRole =
   | 'control-plane-read'
   | 'email-daily-budget';
 
-export type PostgresPoolName = PostgresConnectionRole | 'integration-test';
+export type PostgresPoolName =
+  | PostgresConnectionRole
+  | 'admission'
+  | 'integration-test';
 
 export interface PostgresPoolStatsSample {
   readonly pool: PostgresPoolName;
