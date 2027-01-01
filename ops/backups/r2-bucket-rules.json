@@ -1,5 +1,5 @@
 {
-  "description": "Expected Cloudflare R2 lifecycle and object-lock rules for the AIHUB Postgres backup bucket (#2450, #2454). Every rule covers aihub, aihub_sandbox, and ielts_speaking_db under <prefix>/<db>/.",
+  "description": "Expected Cloudflare R2 lifecycle and object-lock rules for AIHUB backups (#2450, #2454, #364). Database rules cover aihub, aihub_sandbox, and ielts_speaking_db under <prefix>/<db>/; Vault snapshots use vault/.",
   "databases": ["aihub", "aihub_sandbox", "ielts_speaking_db"],
   "lifecycle": {
     "rules": [
@@ -65,6 +65,19 @@
             "maxAge": 34560000
           }
         }
+      },
+      {
+        "id": "expire-vault",
+        "enabled": true,
+        "conditions": {
+          "prefix": "vault/"
+        },
+        "deleteObjectsTransition": {
+          "condition": {
+            "type": "Age",
+            "maxAge": 34560000
+          }
+        }
       }
     ]
   },
@@ -101,6 +114,15 @@
         "id": "lock-journal",
         "enabled": true,
         "prefix": "journal/",
+        "condition": {
+          "type": "Age",
+          "maxAgeSeconds": 34560000
+        }
+      },
+      {
+        "id": "lock-vault",
+        "enabled": true,
+        "prefix": "vault/",
         "condition": {
           "type": "Age",
           "maxAgeSeconds": 34560000
