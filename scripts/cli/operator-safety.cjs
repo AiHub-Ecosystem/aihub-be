@@ -1,3 +1,15 @@
+const { createHash } = require('node:crypto');
+const {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} = require('node:fs');
+const { hostname: osHostname, tmpdir } = require('node:os');
+const path = require('node:path');
+
 /** @typedef {'production' | 'sandbox' | 'test' | 'unknown'} OperatorDeployment */
 /** @typedef {'process' | 'database'} MaintenanceClockSource */
 /** @typedef {{ now: Date; source: MaintenanceClockSource }} MaintenanceClock */
@@ -533,6 +545,194 @@ function previewOperatorMutation(command, options) {
   };
 }
 
+class OperatorCliLockError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'OperatorCliLockError';
+  }
+}
+
+/** @param {number} pid @returns {boolean} */
+function defaultIsProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(
+      error !== null &&
+      typeof error === 'object' &&
+      'code' in error &&
+      error.code === 'ESRCH'
+    );
+  }
+}
+
+/**
+ * Derives the shared lockfile path for one database target without storing
+ * credentials. Returns undefined when no database URL is configured so parallel
+ * unit tests that pass empty URLs do not falsely contend before failing usage.
+ * @param {string | undefined} command
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | undefined}
+ */
+function operatorCliLockPath(command, env = process.env) {
+  const controlPlaneUrl =
+    command !== undefined && CONTROL_PLANE_COMMANDS.has(command)
+      ? (env.CONTROL_PLANE_DATABASE_URL?.trim() ?? '')
+      : '';
+  const rawUrl =
+    controlPlaneUrl !== '' ? controlPlaneUrl : (env.DATABASE_URL?.trim() ?? '');
+  if (rawUrl === '') {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    const key = `${parsed.hostname.toLowerCase()}:${parsed.port || '5432'}${parsed.pathname}`;
+    const digest = createHash('sha256').update(key).digest('hex').slice(0, 16);
+    return path.join(tmpdir(), `aihub-operator-cli-${digest}.lock`);
+  } catch {
+    return path.join(tmpdir(), 'aihub-operator-cli-default.lock');
+  }
+}
+
+/**
+ * @param {string} lockPath
+ * @returns {{pid?: unknown; hostname?: unknown} | undefined}
+ */
+function readLockMetadata(lockPath) {
+  try {
+    const parsed = /** @type {unknown} */ (
+      JSON.parse(readFileSync(lockPath, 'utf8'))
+    );
+    if (parsed !== null && typeof parsed === 'object') {
+      return /** @type {{pid?: unknown; hostname?: unknown}} */ (parsed);
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Fails fast if another manual or scheduled operator CLI run targeting the same
+ * filesystem lock already holds it, before opening any database pool (#560).
+ * @param {{
+ *   command: string | undefined;
+ *   env?: NodeJS.ProcessEnv;
+ *   lockPath?: string;
+ *   hostname?: string;
+ *   pid?: number;
+ *   isProcessAlive?: (pid: number) => boolean;
+ * }} options
+ */
+function acquireOperatorCliLock(options) {
+  const targetPath =
+    options.lockPath ?? operatorCliLockPath(options.command, options.env);
+  if (targetPath === undefined) {
+    return {
+      lockPath: undefined,
+      release() {},
+    };
+  }
+  const currentHost = options.hostname ?? osHostname();
+  const currentPid = options.pid ?? process.pid;
+  const isAlive = options.isProcessAlive ?? defaultIsProcessAlive;
+  mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    /** @type {number | undefined} */
+    let fd;
+    try {
+      fd = openSync(targetPath, 'wx', 0o600);
+      writeFileSync(
+        fd,
+        JSON.stringify({
+          pid: currentPid,
+          hostname: currentHost,
+          command: options.command ?? 'unknown',
+          acquiredAt: new Date().toISOString(),
+        }),
+        'utf8',
+      );
+      closeSync(fd);
+      fd = undefined;
+      let released = false;
+      return {
+        lockPath: targetPath,
+        release() {
+          if (released) return;
+          released = true;
+          const existing = readLockMetadata(targetPath);
+          if (
+            existing?.pid === currentPid &&
+            existing.hostname === currentHost
+          ) {
+            try {
+              unlinkSync(targetPath);
+            } catch (error) {
+              if (
+                !(
+                  error !== null &&
+                  typeof error === 'object' &&
+                  'code' in error &&
+                  error.code === 'ENOENT'
+                )
+              ) {
+                throw error;
+              }
+            }
+          }
+        },
+      };
+    } catch (error) {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {
+          // Best-effort close on failed metadata write.
+        }
+        try {
+          unlinkSync(targetPath);
+        } catch {
+          // Best-effort cleanup if we created the file before failing.
+        }
+      }
+      const isExists =
+        error !== null &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'EEXIST';
+      if (!isExists) {
+        throw error;
+      }
+      if (attempt === 0) {
+        const existing = readLockMetadata(targetPath);
+        if (
+          existing?.hostname === currentHost &&
+          typeof existing.pid === 'number' &&
+          Number.isSafeInteger(existing.pid) &&
+          existing.pid > 0 &&
+          !isAlive(existing.pid)
+        ) {
+          try {
+            unlinkSync(targetPath);
+          } catch {
+            // Another contender may have already cleared the stale lock.
+          }
+          continue;
+        }
+      }
+      throw new OperatorCliLockError(
+        'another operator CLI command is already running; refusing concurrent run before opening a database pool',
+      );
+    }
+  }
+  throw new OperatorCliLockError(
+    'another operator CLI command is already running; refusing concurrent run before opening a database pool',
+  );
+}
+
 module.exports = {
   COMMAND_OPTIONS,
   CONTROL_PLANE_COMMANDS,
@@ -540,10 +740,13 @@ module.exports = {
   MUTATION_ACTIONS,
   MUTATION_PREVIEW_OPTIONS,
   NATIVE_DRY_RUN_COMMANDS,
+  OperatorCliLockError,
+  acquireOperatorCliLock,
   classifyDatabase,
   effectiveMaintenanceTime,
   formatOperatorTarget,
   isMutatingCommand,
+  operatorCliLockPath,
   previewOperatorMutation,
   requireControlPlaneDatabase,
   requireStorageDeployment,

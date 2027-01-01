@@ -31,6 +31,30 @@ export const MUTATION_PREVIEW_OPTIONS: Readonly<
 >;
 export const NATIVE_DRY_RUN_COMMANDS: ReadonlySet<string>;
 
+export interface OperatorCliLockOptions {
+  readonly command: string | undefined;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly lockPath?: string;
+  readonly hostname?: string;
+  readonly pid?: number;
+  readonly isProcessAlive?: (pid: number) => boolean;
+}
+
+export interface OperatorCliLock {
+  readonly lockPath: string | undefined;
+  release(): void;
+}
+
+export class OperatorCliLockError extends Error {}
+
+export function operatorCliLockPath(
+  command: string | undefined,
+  env?: NodeJS.ProcessEnv,
+): string | undefined;
+export function acquireOperatorCliLock(
+  options: OperatorCliLockOptions,
+): OperatorCliLock;
+
 export function classifyDatabase(databaseName: string): OperatorDeployment;
 export function effectiveMaintenanceTime(
   processNow: Date,
