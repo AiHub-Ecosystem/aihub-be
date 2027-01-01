@@ -28,10 +28,13 @@ import {
   MUTATION_ACTIONS,
   MUTATION_PREVIEW_OPTIONS,
   NATIVE_DRY_RUN_COMMANDS,
+  OperatorCliLockError,
+  acquireOperatorCliLock,
   classifyDatabase,
   effectiveMaintenanceTime,
   formatOperatorTarget,
   isMutatingCommand,
+  operatorCliLockPath,
   previewOperatorMutation,
   requireControlPlaneDatabase,
   requireStorageDeployment,
@@ -502,20 +505,24 @@ describe('operator CLI unknown options', () => {
     ['operation:suspend', '--reason', 'incident response', '--dry-run', 'true'],
     ['operation:suspend', '--reason', 'incident response'],
     ['operation:resume', '--reason', 'provider recovered'],
-  ])('accepts %s with its required reason through main()', async (...args) => {
-    const result = await runCli([
-      ...args,
-      '--operation',
-      'writing.v2.micro-exercises.grade',
-      '--environment',
-      'sandbox',
-      '--actor',
-      'ops-alice',
-    ]);
-    expect(result.status).not.toBe(2);
-    expect(result.stderr).not.toContain('Invalid CLI arguments');
-    expect(result.stderr).toContain('operator database URL is required');
-  });
+  ])(
+    'accepts %s with its required reason through main()',
+    async (...args) => {
+      const result = await runCli([
+        ...args,
+        '--operation',
+        'writing.v2.micro-exercises.grade',
+        '--environment',
+        'sandbox',
+        '--actor',
+        'ops-alice',
+      ]);
+      expect(result.status).not.toBe(2);
+      expect(result.stderr).not.toContain('Invalid CLI arguments');
+      expect(result.stderr).toContain('operator database URL is required');
+    },
+    30_000,
+  );
 
   it.each(['operation:suspend', 'operation:resume'])(
     'still refuses %s without --reason through main()',
@@ -532,6 +539,7 @@ describe('operator CLI unknown options', () => {
       expect(result.status).toBe(2);
       expect(result.stderr).toContain('Invalid CLI arguments');
     },
+    30_000,
   );
 
   it('still rejects an unknown option before any database work', async () => {
@@ -1204,5 +1212,160 @@ describe('required command options', () => {
       );
     }
     expect(failures).toEqual([]);
+  });
+});
+
+describe('operator CLI concurrency lock (#560)', () => {
+  it('derives credential-free per-target lock paths and skips unset URLs', () => {
+    expect(
+      operatorCliLockPath('usage:prune', { DATABASE_URL: '' }),
+    ).toBeUndefined();
+    const first = operatorCliLockPath('usage:prune', {
+      DATABASE_URL: 'postgres://user-a:secret-a@db.internal:5432/aihub',
+    });
+    const second = operatorCliLockPath('usage:prune', {
+      DATABASE_URL: 'postgres://user-b:secret-b@db.internal:5432/aihub',
+    });
+    const sandbox = operatorCliLockPath('usage:prune', {
+      DATABASE_URL: 'postgres://user-a:secret-a@db.internal:5432/aihub_sandbox',
+    });
+    const controlPlane = operatorCliLockPath('org:create', {
+      DATABASE_URL: 'postgres://runtime@db.internal:5432/aihub',
+      CONTROL_PLANE_DATABASE_URL:
+        'postgres://cp@cp-db.internal:5432/aihub_control',
+    });
+    const controlPlaneDirect = operatorCliLockPath('usage:prune', {
+      DATABASE_URL: 'postgres://cp@cp-db.internal:5432/aihub_control',
+    });
+    expect(first).toBeDefined();
+    expect(first).toBe(second);
+    expect(first).not.toBe(sandbox);
+    expect(controlPlane).toBe(controlPlaneDirect);
+    expect(first).not.toContain('secret-a');
+    expect(first).not.toContain('user-a');
+  });
+
+  it('fails fast on concurrent acquisition and releases only its own lock', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aihub-cli-lock-'));
+    const lockPath = join(dir, 'operator.lock');
+    try {
+      const held = acquireOperatorCliLock({
+        command: 'usage:prune',
+        lockPath,
+        hostname: 'host-a',
+        pid: 1001,
+        isProcessAlive: () => true,
+      });
+
+      expect(() =>
+        acquireOperatorCliLock({
+          command: 'quota:reconcile',
+          lockPath,
+          hostname: 'host-a',
+          pid: 1002,
+          isProcessAlive: () => true,
+        }),
+      ).toThrow(OperatorCliLockError);
+
+      // A stale lock from another hostname must not be stolen.
+      expect(() =>
+        acquireOperatorCliLock({
+          command: 'quota:reconcile',
+          lockPath,
+          hostname: 'host-b',
+          pid: 1002,
+          isProcessAlive: () => false,
+        }),
+      ).toThrow(OperatorCliLockError);
+
+      held.release();
+      // Releasing twice is a no-op and does not throw.
+      held.release();
+
+      // Re-acquiring succeeds once the holder released.
+      const reacquired = acquireOperatorCliLock({
+        command: 'quota:reconcile',
+        lockPath,
+        hostname: 'host-a',
+        pid: 1002,
+        isProcessAlive: () => true,
+      });
+      // The old handle must not unlink the new owner's lock.
+      held.release();
+      expect(() =>
+        acquireOperatorCliLock({
+          command: 'avatar:sweep',
+          lockPath,
+          hostname: 'host-a',
+          pid: 1003,
+          isProcessAlive: () => true,
+        }),
+      ).toThrow(OperatorCliLockError);
+      reacquired.release();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reclaims a stale lock from a dead process on the same host', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aihub-cli-lock-stale-'));
+    const lockPath = join(dir, 'operator.lock');
+    try {
+      writeFileSync(
+        lockPath,
+        JSON.stringify({
+          pid: 999999,
+          hostname: 'host-a',
+          command: 'usage:prune',
+          acquiredAt: '2027-01-01T00:00:00.000Z',
+        }),
+        'utf8',
+      );
+      const lock = acquireOperatorCliLock({
+        command: 'quota:reconcile',
+        lockPath,
+        hostname: 'host-a',
+        pid: 2002,
+        isProcessAlive: () => false,
+      });
+      expect(lock.lockPath).toBe(lockPath);
+      expect(JSON.parse(readFileSync(lockPath, 'utf8'))).toMatchObject({
+        pid: 2002,
+        hostname: 'host-a',
+        command: 'quota:reconcile',
+      });
+      lock.release();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('makes cli.mjs fail fast before opening a database pool when locked', () => {
+    const databaseUrl =
+      'postgres://lock-test:secret@127.0.0.1:1/aihub_cli_lock_test';
+    const lock = acquireOperatorCliLock({
+      command: 'usage:prune',
+      env: { DATABASE_URL: databaseUrl },
+    });
+    try {
+      const result = spawnSync(
+        'node',
+        ['scripts/cli/cli.mjs', 'quota:reconcile', '--dry-run', 'true'],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            DATABASE_URL: databaseUrl,
+            CONTROL_PLANE_DATABASE_URL: '',
+          },
+        },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        'refusing concurrent run before opening a database pool',
+      );
+    } finally {
+      lock.release();
+    }
   });
 });

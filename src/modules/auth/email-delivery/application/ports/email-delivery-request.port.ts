@@ -77,6 +77,33 @@ export interface EmailDeliveryRequestWriterPort {
     readonly { readonly id: string; readonly payloadCiphertext: string }[]
   >;
   /**
+   * Locks and returns the still-queued, unclaimed rows among `ids`, in
+   * `created_at, id` order, so a caller can rewrite several payloads without
+   * racing another withdrawal. A row a dispatch claimed is omitted.
+   */
+  lockQueuedPayloadCiphertexts(
+    transaction: EmailDeliveryTransaction,
+    input: {
+      readonly kind: EmailDeliveryKind;
+      readonly ids: readonly string[];
+    },
+  ): Promise<
+    readonly { readonly id: string; readonly payloadCiphertext: string }[]
+  >;
+  /**
+   * Replaces ciphertext for rows locked by `lockQueuedPayloadCiphertexts` in
+   * this transaction. A row no longer queued and unclaimed aborts the write.
+   */
+  replaceQueuedPayloads(
+    transaction: EmailDeliveryTransaction,
+    input: {
+      readonly replacements: readonly {
+        readonly id: string;
+        readonly payloadCiphertext: string;
+      }[];
+    },
+  ): Promise<void>;
+  /**
    * Cancels requests no dispatch has claimed, recording why. A claim in flight
    * is left to finish: its own dispatch decides the row's outcome.
    */

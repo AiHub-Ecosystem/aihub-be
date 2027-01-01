@@ -74,6 +74,35 @@ const SETTLED_REQUEST_CODECS = {
 } as const;
 
 export class EmailDeliveryRequestMutations {
+  async replaceQueuedPayloads(
+    transaction: EmailDeliveryTransaction,
+    input: {
+      readonly replacements: readonly {
+        readonly id: string;
+        readonly payloadCiphertext: string;
+      }[];
+    },
+  ): Promise<void> {
+    if (input.replacements.length === 0) return;
+    const client = emailDeliveryTransactionClient(transaction);
+    for (const replacement of input.replacements) {
+      const updated = await client.orm.public.EmailDeliveryRequest.where((f) =>
+        and(
+          f.id.eq(replacement.id),
+          f.status.eq('queued'),
+          f.leaseOwner.eq(null),
+        ),
+      ).updateAndCount({
+        payloadCiphertext: replacement.payloadCiphertext,
+      });
+      if (updated !== 1) {
+        throw emailDeliveryStoreError(
+          'Email delivery request is not in a queued state',
+        );
+      }
+    }
+  }
+
   async cancelQueued(
     transaction: EmailDeliveryTransaction,
     input: {

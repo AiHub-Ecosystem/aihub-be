@@ -1,11 +1,13 @@
 import type { Provider } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { appConfig } from '@/config/runtime-configuration';
 import {
+  ADMISSION_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   type PostgresRawRow,
+  type PrismaClient,
 } from '@/modules/persistence/persistence.module';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 
@@ -89,7 +91,107 @@ function createClient(
   };
 }
 
+async function createReadModule(clients: {
+  readonly writer: PrismaClient;
+  readonly replica: PrismaClient;
+  readonly admission: PrismaClient;
+  readonly scope: 'production' | 'sandbox';
+}): Promise<TestingModule> {
+  const transactionToken = symbolToken(
+    providerForDescription('IDENTITY_TRANSACTION_CLIENT'),
+  );
+  return Test.createTestingModule({
+    providers: [
+      { provide: transactionToken, useValue: clients.writer },
+      {
+        provide: appConfig.KEY,
+        useValue: { AIHUB_RUNTIME_DATABASE_SCOPE: clients.scope },
+      },
+      {
+        provide: CONTROL_PLANE_READ_PRISMA_CLIENT,
+        useValue: { prisma: clients.replica },
+      },
+      {
+        provide: ADMISSION_PRISMA_CLIENT,
+        useValue: { prisma: clients.admission },
+      },
+      providerForDescription('IDENTITY_READ_CLIENT'),
+      providerForDescription('IDENTITY_ADMISSION_CLIENT'),
+      providerForToken(API_KEY_REPOSITORY),
+      providerForToken(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY),
+      providerForToken(ORGANIZATION_AUDIT_EVENT_READ),
+    ],
+  }).compile();
+}
+
 describe('IdentityModule database read wiring', () => {
+  it.each(['production', 'sandbox'] as const)(
+    'keeps %s admission reads separate from owner, audit and last-used work',
+    async (scope) => {
+      const writer = new ScriptedPrisma();
+      const replica = new ScriptedPrisma();
+      const admission = new ScriptedPrisma();
+      admission.outside = [[]];
+      admission.inside = [undefined, null];
+      const module = await createReadModule({
+        writer: writer.client(),
+        replica: replica.client(),
+        admission: admission.client(),
+        scope,
+      });
+      const apiKeys = module.get<ApiKeyRepositoryPort>(API_KEY_REPOSITORY);
+      const configs = module.get<OrganizationIdentityConfigRepositoryPort>(
+        ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
+      );
+      const unavailable = Object.assign(new Error('capacity unavailable'), {
+        code: 'P1001',
+      });
+      writer.statementFailure = unavailable;
+      replica.statementFailure = unavailable;
+
+      await expect(apiKeys.findByHash('a'.repeat(64))).resolves.toBeNull();
+      await expect(
+        configs.findActiveByOrganizationId('org_acme'),
+      ).resolves.toBeNull();
+
+      writer.statementFailure = undefined;
+      replica.statementFailure = undefined;
+      admission.statementFailure = unavailable;
+      const general = scope === 'sandbox' ? replica : writer;
+      general.inside = [undefined, null];
+      await expect(
+        configs.findByOrganizationId('org_acme'),
+      ).resolves.toBeNull();
+      await expect(
+        apiKeys.touchLastUsed(
+          'org_acme',
+          'ak_backend',
+          new Date('2026-09-22T00:00:00.000Z'),
+        ),
+      ).resolves.toBeUndefined();
+      const audit = module.get<OrganizationAuditEventReadPort>(
+        ORGANIZATION_AUDIT_EVENT_READ,
+      );
+      general.inside = [undefined, []];
+      await expect(
+        audit.listAuditEvents({
+          context: createRequestContext({
+            requestId: 'req_01J00000000000000000000000',
+            receivedAt: new Date('2026-09-22T00:00:00.000Z'),
+            deadlineMs: 5_000,
+            organizationId: 'org_acme',
+            userId: 'usr_01J00000000000000000000000',
+            scopes: [],
+          }),
+          organizationId: 'org_acme',
+          filter: {},
+          limit: 10,
+        }),
+      ).resolves.toEqual([]);
+      await module.close();
+    },
+  );
+
   it('uses the writer for durable reads and does not fall back to a replica', async () => {
     const currentApiKey = {
       organizationId: 'org_acme',
@@ -123,27 +225,12 @@ describe('IdentityModule database read wiring', () => {
     };
     const writer = createClient(currentApiKey, currentIdentityConfig);
     const replica = createClient(staleApiKey, staleIdentityConfig);
-    const transactionToken = symbolToken(
-      providerForDescription('IDENTITY_TRANSACTION_CLIENT'),
-    );
-
-    const module = await Test.createTestingModule({
-      providers: [
-        { provide: transactionToken, useValue: writer.client },
-        {
-          provide: appConfig.KEY,
-          useValue: { AIHUB_RUNTIME_DATABASE_SCOPE: 'production' },
-        },
-        {
-          provide: CONTROL_PLANE_READ_PRISMA_CLIENT,
-          useValue: { prisma: replica.client },
-        },
-        providerForDescription('IDENTITY_READ_CLIENT'),
-        providerForToken(API_KEY_REPOSITORY),
-        providerForToken(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY),
-        providerForToken(ORGANIZATION_AUDIT_EVENT_READ),
-      ],
-    }).compile();
+    const module = await createReadModule({
+      writer: writer.client,
+      replica: replica.client,
+      admission: writer.client,
+      scope: 'production',
+    });
 
     const apiKeys = module.get<ApiKeyRepositoryPort>(API_KEY_REPOSITORY);
     await expect(apiKeys.findByHash('a'.repeat(64))).resolves.toMatchObject({

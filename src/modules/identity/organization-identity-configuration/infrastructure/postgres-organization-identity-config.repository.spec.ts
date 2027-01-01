@@ -25,6 +25,34 @@ const row = {
   revision: 7n,
 };
 
+describe('Organization identity configuration read capacity', () => {
+  it('reads assertion configuration through admission while owner reads use general capacity', async () => {
+    const writer = new ScriptedPrisma();
+    const general = new ScriptedPrisma();
+    const admission = new ScriptedPrisma();
+    general.inside = [undefined, { ...row, status: 'disabled' }];
+    admission.inside = [undefined, row];
+    const repository = new PostgresOrganizationIdentityConfigRepository(
+      writer.client(),
+      general.client(),
+      admission.client(),
+    );
+
+    await expect(
+      repository.findActiveByOrganizationId('org_acme'),
+    ).resolves.toMatchObject({ status: 'active' });
+    expect(admission.opened).toBe(1);
+    expect(general.opened).toBe(0);
+
+    await expect(
+      repository.findByOrganizationId('org_acme'),
+    ).resolves.toMatchObject({ status: 'disabled', revision: '7' });
+    expect(general.opened).toBe(1);
+    expect(admission.opened).toBe(1);
+    expect(writer.opened).toBe(0);
+  });
+});
+
 describe('identityConfigFromRow', () => {
   it('maps the stored settings an Organization signed assertions against', () => {
     expect(identityConfigFromRow(row)).toEqual({

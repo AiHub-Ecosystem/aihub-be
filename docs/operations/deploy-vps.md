@@ -178,6 +178,83 @@ repeat the measurements, owner approvals, and connection budget against that
 instance before the pooler rollout gate below is met. A proposed cap is not
 approval to deploy the pooler.
 
+### Approved baseline budget for `aihub-postgres` (2027-01-01; #560, #588)
+
+On 2027-01-01, a read-only inspection of `aihub-production-aihub-postgres-1`
+(`127.0.0.1:5434`, PostgreSQL 16.15 on `srv1888608`: 2 vCPUs, 7.7 GiB RAM,
+3.0 GiB available, 0 swap) confirmed `max_connections = 100`,
+`superuser_reserved_connections = 3`, `reserved_connections = 0` (**97 usable
+non-superuser slots**), `max_wal_senders = 10`, `shared_buffers = 128MB`,
+`effective_cache_size = 4GB`, and `work_mem = 4MB`. Live backends were 22 client
+sessions + 2 `walsender` sessions (24 total), with `application_name` populated
+on all AIHUB BE connections. `aihub-db` had zero AIHUB BE connections.
+
+AIHUB owner `@lengocanh2005it` approved the following **initial baseline
+budget** for `aihub-postgres` on **2027-01-01** (`walsender` sessions count
+toward `max_connections`; #588 admission reservations are carved from existing
+role caps, never added on top). Staging 50 RPS load verification and live
+activation remain separate gates; adjust this table if measured load exceeds
+these caps:
+
+| Line                                                                                                                                  | Approved baseline | Notes                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----------------: | --------------------------------------------------- |
+| Production app (`runtime` 12 + `control-plane` 6 incl. 2 admission + `control-plane-read` 2 + `email-daily-budget` 1 + `email-wal` 1) |    22 / container | Live idle observed: 9 + 1 + 1                       |
+| Sandbox app (`runtime` 10 + `control-plane` 2 + `control-plane-read` 2 incl. 1 admission + `email-daily-budget` 1 + `email-wal` 1)    |    16 / container | Live idle observed: 9 + 1 + 1 + 1                   |
+| `postgres-exporter` (`aihub_monitoring`)                                                                                              |                 1 | Live observed                                       |
+| Migration (`scripts/cli/migrate.mjs`)                                                                                                 |                 1 | Source cap `max: 1`                                 |
+| Backup (`backup-postgres.sh`)                                                                                                         |                 2 | Snapshot + `pg_dump` per database (#2451, ADR-0276) |
+| Operator / scheduled CLI                                                                                                              |                 1 | Source cap `max: 1`; fail-fast lock in `cli.mjs`    |
+| Unallocated operational/monitoring reserve                                                                                            |                20 | Single line                                         |
+
+Overlap calculations against **97** usable non-superuser slots:
+
+- 3 app containers (2 Prod + 1 Sandbox) + monitoring (1) + reserve (20) = **81 / 97** (`16` headroom)
+- 2 app containers (1 Prod + 1 Sandbox) + migration (1) + backup (2) + monitoring (1) + reserve (20) = **62 / 97** (`35` headroom)
+- 2 app containers (1 Prod + 1 Sandbox) + CLI (1) + monitoring (1) + reserve (20) = **60 / 97** (`37` headroom)
+- Extreme 4-slot overlap (2 Prod + 2 Sandbox) + migration (1) + backup (2) + CLI (1) + monitoring (1) = **81 / 97** (`16` reserve remaining)
+
+Safe pool-change procedure: set explicit `AIHUB_POSTGRES_POOL_MAX_*` caps and
+admission reservations together, never exceed the approved row sums above,
+verify `aihub_postgres_pool_{total,idle,waiting}` and `postgres-exporter`
+`connections_total / max_connections < 0.80` after cutover, and revert by
+unsetting the admission reservation (restoring legacy shared-pool routing) if
+admission or general contention degrades.
+
+### Request-admission pool reservation (#588)
+
+`AIHUB_POSTGRES_ADMISSION_CONNECTIONS` reserves connections for durable API-key
+and active Signed User Assertion configuration lookups. Set the Production
+value and `AIHUB_SANDBOX_POSTGRES_ADMISSION_CONNECTIONS` independently; Compose
+maps the latter to the canonical name in both Sandbox slots. Both are unset
+by default. Do not set them before #560 records explicit approved role caps,
+the per-tier reservation, supported process overlap and the monitoring proof.
+The four `AIHUB_POSTGRES_POOL_MAX_*` settings must all be explicit when either
+tier enables its reservation.
+
+For each tier, find the exact URL used by authoritative Identity reads:
+Production uses the control-plane writer; Sandbox uses its restricted
+control-plane-read login against the Production primary. Sum only the role
+caps sharing that exact URL. The admission reservation must be positive and
+strictly below that sum; the general pool gets the remainder. Other URLs keep
+their caps. This partitions the existing cap rather than adding another role
+to the PgBouncer budget sum. Do not treat the historical defaults as an
+approved allocation. Repeat #560's sizing against ADR-0246's dedicated instance.
+
+Check `aihub_postgres_pool_total`, `aihub_postgres_pool_idle` and
+`aihub_postgres_pool_waiting` for `pool="admission"` separately from the
+existing general-pool labels. Readiness includes `admission-postgres` and
+warms that pool even when its URL matches a general pool. Audit/owner reads
+and API-key `lastUsed` writes must remain on general capacity. The local
+row-lock proof is in `test/db/persistence/postgres-admission-isolation.spec.ts`.
+
+A shared PgBouncer alias can still exhaust its backend capacity across the two
+application pools; measure and reserve backend headroom before enabling this
+mechanism. It does not protect against server-wide exhaustion or a row lock
+that directly blocks an admission query. Unsetting the reservation restores
+legacy sharing. N-1 ignores it, so rollback or mixed-version traffic loses
+the isolation while retaining the existing aggregate cap; this is not a
+production activation or closure approval.
+
 ### PgBouncer runtime gate and recovery
 
 The Compose profile `database-pooler` contains one PgBouncer endpoint, its

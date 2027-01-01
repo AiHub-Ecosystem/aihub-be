@@ -5,4 +5,5 @@ export const IDENTITY_POSTGRES_READINESS = Symbol(
 export interface IdentityPostgresReadiness {
   checkControlPlaneWrite(timeoutMs: number): Promise<void>;
   checkControlPlaneRead(timeoutMs: number): Promise<void>;
+  checkAdmission(timeoutMs: number): Promise<void>;
 }

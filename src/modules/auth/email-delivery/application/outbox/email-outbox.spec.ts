@@ -20,6 +20,7 @@ const now = new Date('2026-10-27T00:00:00.000Z');
 function harness() {
   const inserted: InsertEmailDeliveryRequestInput[] = [];
   const cancelled: unknown[] = [];
+  const replaced: unknown[] = [];
   const contexts: unknown[] = [];
   const writer: EmailDeliveryRequestWriterPort = {
     reserveAuthenticationEmailRecipient: async () => true,
@@ -27,6 +28,10 @@ function harness() {
       inserted.push(input);
     },
     queuedPayloadCiphertexts: async () => [],
+    lockQueuedPayloadCiphertexts: async () => [],
+    replaceQueuedPayloads: async (_transaction, input) => {
+      replaced.push(input);
+    },
     cancelQueued: async (_transaction, input) => {
       cancelled.push(input);
     },
@@ -44,7 +49,7 @@ function harness() {
   const outbox = new EmailOutbox(writer, cipher, () => 'edr_generated', {
     admit: async () => undefined,
   });
-  return { outbox, inserted, cancelled, contexts, writer };
+  return { outbox, inserted, cancelled, replaced, contexts, writer };
 }
 
 describe('EmailOutbox', () => {
@@ -124,5 +129,71 @@ describe('EmailOutbox', () => {
       id: 'edr_current',
       kind: 'api_key_near_expiry_notification',
     });
+  });
+
+  it('keeps the surviving keys of a grouped notice instead of cancelling it', async () => {
+    const { outbox, cancelled, replaced, writer } = harness();
+    const queued = [
+      {
+        id: 'edr_grouped',
+        payloadCiphertext: `sealed:${JSON.stringify({
+          organizationId: 'org_acme',
+          userAccountId: 'usr_one',
+          apiKeyIds: ['key_old', 'key_current'],
+        })}`,
+      },
+      {
+        id: 'edr_only_old',
+        payloadCiphertext: `sealed:${JSON.stringify({
+          organizationId: 'org_acme',
+          userAccountId: 'usr_two',
+          apiKeyIds: ['key_old'],
+        })}`,
+      },
+      {
+        id: 'edr_unrelated',
+        payloadCiphertext: `sealed:${JSON.stringify({
+          organizationId: 'org_acme',
+          userAccountId: 'usr_three',
+          apiKeyIds: ['key_other'],
+        })}`,
+      },
+    ];
+    writer.queuedPayloadCiphertexts = async () => queued;
+    writer.lockQueuedPayloadCiphertexts = async (_transaction, input) =>
+      queued.filter((request) => input.ids.includes(request.id));
+
+    await outbox.withdraw(transaction, {
+      kind: 'api_key_near_expiry_notification',
+      matches: (payload) => payload.apiKeyIds.includes('key_old'),
+      replacement: (payload) => {
+        const apiKeyIds = payload.apiKeyIds.filter((id) => id !== 'key_old');
+        return apiKeyIds.length === 0 ? undefined : { ...payload, apiKeyIds };
+      },
+      reason: 'not_actionable',
+      cancelledAt: now,
+    });
+
+    expect(replaced).toEqual([
+      {
+        replacements: [
+          {
+            id: 'edr_grouped',
+            payloadCiphertext: `sealed:${JSON.stringify({
+              organizationId: 'org_acme',
+              userAccountId: 'usr_one',
+              apiKeyIds: ['key_current'],
+            })}`,
+          },
+        ],
+      },
+    ]);
+    expect(cancelled).toEqual([
+      {
+        ids: ['edr_only_old'],
+        reason: 'not_actionable',
+        cancelledAt: now,
+      },
+    ]);
   });
 });

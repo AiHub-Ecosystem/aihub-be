@@ -1,0 +1,74 @@
+{
+  "case_id": "progress_200_no_data",
+  "captured_at": "2026-12-31T16:19:31Z",
+  "environment": "dev",
+  "provider_revision": "9455263",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8259587863",
+  "request": {
+    "method": "GET",
+    "url": "https://dev-api-ielts-writing.aihubproduction.com/progress-insights?task_type=task_2&limit=20",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ],
+      [
+        "X-AIHUB-User-Id",
+        "synthetic_empty_user_d3f3978c"
+      ],
+      [
+        "X-AIHUB-User-Identity-Mode",
+        "declared_id"
+      ]
+    ],
+    "body": null
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "3662ead7a9014d9dad67460ed222c0d9"
+    },
+    "body": {
+      "success": true,
+      "message": "Học viên chưa có bài viết nào được chấm trong hệ thống.",
+      "data": {
+        "status": "NO_DATA",
+        "user_id": "synthetic_empty_user_d3f3978c",
+        "task_type": "task_2",
+        "total_graded_essays": 0,
+        "current_essay": null,
+        "analysis_scope": {
+          "total_graded_essays": 0,
+          "baseline_window": 0,
+          "baseline_sample_size": 0,
+          "trend_min_sample": 2,
+          "weakness_window": 0
+        },
+        "score_summary": null,
+        "historical_comparison": [],
+        "timeline": [],
+        "trend_details": [],
+        "weaknesses": [],
+        "progress_summary": {
+          "headline": "Chưa có dữ liệu bài viết để phân tích tiến trình.",
+          "insights": [],
+          "grounding_note": "Học viên cần nộp ít nhất 1 bài viết để bắt đầu theo dõi tiến độ."
+        }
+      },
+      "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "cost": 0
+      },
+      "metrics": {
+        "ai_processing_ms": 67
+      }
+    }
+  }
+}

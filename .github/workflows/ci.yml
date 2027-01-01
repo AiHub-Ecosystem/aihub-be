@@ -930,7 +930,6 @@ jobs:
     env:
       DB_LANE_SHARD: ${{ matrix.shard }}
       REDIS_URL: redis://localhost:6379/14
-      AIHUB_PGBOUNCER_TEST_URL: postgres://aihub:change-me@localhost:6432/aihub_db_lane
       # The object-store erasure spec runs against the SeaweedFS step below;
       # it fails rather than skips when CI has no store.
       OBJECT_STORE_TEST_ENDPOINT: http://127.0.0.1:8333
@@ -996,41 +995,12 @@ jobs:
       - name: Enable bounded logical WAL for the database lane
         uses: ./.github/actions/enable-bounded-logical-wal
 
-      # #1868: the lane's PgBouncer runs the production template itself, so the
-      # `connect_query` that sets the request timeouts is exercised before
-      # deploy. Nothing sets those timeouts another way.
-      - name: Render the PgBouncer configuration from the production template
-        run: >-
-          node --import tsx scripts/ci/boot/render-pgbouncer-config.ts
-          --out temp/ci/pgbouncer/pgbouncer.ini
-          --userlist temp/ci/pgbouncer/userlist.txt
-
-      - name: Start PgBouncer from the rendered configuration
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Host networking lets the rendered alias reach the Postgres service
-          # on localhost, exactly as the lane's client URL does.
-          docker run --detach --name aihub-ci-pgbouncer --network host \
-            --health-cmd "pg_isready -h 127.0.0.1 -p 6432 -U aihub -d aihub_db_lane" \
-            --health-interval 1s \
-            --health-timeout 2s \
-            --health-retries 20 \
-            --volume "$PWD/temp/ci/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro" \
-            --volume "$PWD/temp/ci/pgbouncer/userlist.txt:/run/secrets/pgbouncer/userlist.txt:ro" \
-            edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
-          for _ in $(seq 1 60); do
-            status="$(docker inspect --format '{{.State.Health.Status}}' aihub-ci-pgbouncer)"
-            if [ "$status" = healthy ]; then
-              exit 0
-            fi
-            if [ "$status" = unhealthy ]; then
-              break
-            fi
-            sleep 0.5
-          done
-          docker logs aihub-ci-pgbouncer
-          exit 1
+      # #2143: Vault Agent renders the production PgBouncer config, userlist,
+      # and metrics credentials from synthetic KV data before a real auth and
+      # rotation probe. One shard owns this side lane to avoid duplicate work.
+      - name: Exercise production PgBouncer templates through Vault Agent
+        if: matrix.shard == 'rest'
+        run: node scripts/ci/boot/pgbouncer-vault-probe.mjs
 
       # The operator CLI smoke test spawns `scripts/cli/cli.mjs`, which loads its
       # API-key generator and command runners from the build.

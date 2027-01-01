@@ -35,6 +35,7 @@ import {
   COMMAND_OPTIONS,
   CONTROL_PLANE_COMMANDS,
   NATIVE_DRY_RUN_COMMANDS,
+  acquireOperatorCliLock,
   classifyDatabase,
   effectiveMaintenanceTime,
   formatOperatorTarget,
@@ -2564,6 +2565,9 @@ async function billingAdjustCommand(options) {
   });
 }
 
+/** @type {import('./operator-safety.cjs').OperatorCliLock | undefined} */
+let activeCliLock;
+
 async function main() {
   const [/** @type {string | undefined} */ command, ...values] =
     process.argv.slice(2);
@@ -2590,6 +2594,9 @@ async function main() {
   ) {
     usageError();
   }
+
+  // Acquire the shared fail-fast lock before any command opens a DB pool (#560).
+  activeCliLock = acquireOperatorCliLock({ command, env: process.env });
 
   if (command === 'org:create') {
     await createOrganization(options);
@@ -2837,14 +2844,31 @@ function describeFailure(error) {
   );
 }
 
-main().catch(
-  /** @param {Error & { code?: string }} error */
-  (error) => {
-    console.error(
-      error instanceof Error && error.code === 'AUDIT_COMPLETION_FAILURE'
-        ? 'Revocation outcome is unconfirmed: the request is audited, but completion could not be confirmed. After database recovery, rerun the same URL and actor; deletion is idempotent.'
-        : `Command failed: ${describeFailure(error)}`,
-    );
-    process.exitCode = error instanceof CliUsageError ? 2 : 1;
-  },
-);
+const onCliSigint = () => {
+  activeCliLock?.release();
+  process.exit(130);
+};
+const onCliSigterm = () => {
+  activeCliLock?.release();
+  process.exit(143);
+};
+process.once('SIGINT', onCliSigint);
+process.once('SIGTERM', onCliSigterm);
+
+main()
+  .catch(
+    /** @param {Error & { code?: string }} error */
+    (error) => {
+      console.error(
+        error instanceof Error && error.code === 'AUDIT_COMPLETION_FAILURE'
+          ? 'Revocation outcome is unconfirmed: the request is audited, but completion could not be confirmed. After database recovery, rerun the same URL and actor; deletion is idempotent.'
+          : `Command failed: ${describeFailure(error)}`,
+      );
+      process.exitCode = error instanceof CliUsageError ? 2 : 1;
+    },
+  )
+  .finally(() => {
+    process.removeListener('SIGINT', onCliSigint);
+    process.removeListener('SIGTERM', onCliSigterm);
+    activeCliLock?.release();
+  });

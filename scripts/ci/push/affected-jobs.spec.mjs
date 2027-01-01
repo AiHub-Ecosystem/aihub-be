@@ -111,13 +111,18 @@ await test('a path no row claims runs every job instead of skipping', () => {
   for (const job of CI_JOBS) assert.equal(jobs[job], true, job);
 });
 
-await test('the PgBouncer template change runs the database lane (#1868)', () => {
-  // The lane renders its PgBouncer config from this template, so the change
-  // that can break the lane must run it.
-  const { jobs, fallback } = plan(['ops/vault/templates/pgbouncer.ini.ctmpl']);
-  assert.equal(fallback, undefined);
-  assert.equal(jobs.database, true);
-  // Another Vault template stays off the database lane: only this one is read.
+await test('all production PgBouncer template changes run the database lane (#2143)', () => {
+  const paths = [
+    'ops/vault/templates/pgbouncer.ini.ctmpl',
+    'ops/vault/templates/pgbouncer-userlist.txt.ctmpl',
+    'ops/vault/templates/pgbouncer-metrics-credentials.json.ctmpl',
+  ];
+  for (const path of paths) {
+    const { jobs, fallback } = plan([path]);
+    assert.equal(fallback, undefined, path);
+    assert.equal(jobs.database, true, path);
+  }
+  // Unrelated Vault templates stay outside the database lane.
   assert.equal(
     plan(['ops/vault/templates/runtime-secrets.json.ctmpl']).jobs.database,
     false,

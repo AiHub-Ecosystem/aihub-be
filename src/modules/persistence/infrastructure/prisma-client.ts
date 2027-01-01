@@ -24,11 +24,8 @@ import { type PrismaClient, createPrismaRuntime } from './prisma-runtime';
 /**
  * The shared Prisma clients (ADR-0088, #81).
  *
- * One process opens one pool per distinct connection URL, not one per module: a
- * Production tier whose three URLs are equal opens a single pool, and a tier
- * that separates control-plane reads opens exactly as many pools as it has
- * distinct databases. That makes the connection budget per database something a
- * reader can check, instead of a multiple of the number of modules.
+ * General roles share one pool per distinct URL rather than one per module.
+ * An explicitly configured admission pool reserves part of its URL's budget.
  *
  * Nothing here reads the environment. Nest passes validated configuration and
  * CLI composition roots pass an explicit URL, so a command can only reach a
@@ -49,7 +46,9 @@ import { type PrismaClient, createPrismaRuntime } from './prisma-runtime';
  *
  * #383 owns tuning; `aihub_postgres_pool_waiting` is the signal.
  */
-const POOL_CONNECTIONS: Readonly<Record<PostgresPoolName, number>> = {
+type PrismaClientRole = PostgresConnectionRole | 'integration-test';
+
+const POOL_CONNECTIONS: Readonly<Record<PrismaClientRole, number>> = {
   runtime: 44,
   'control-plane': 20,
   'control-plane-read': 10,
@@ -59,6 +58,7 @@ const POOL_CONNECTIONS: Readonly<Record<PostgresPoolName, number>> = {
 
 interface PrismaClientOptions {
   readonly max?: number;
+  readonly poolName?: PostgresPoolName;
   readonly applicationName?: string;
   readonly transactionPoolerEnabled?: boolean;
   readonly poolConnections?: Partial<Record<PostgresConnectionRole, number>>;
@@ -67,7 +67,7 @@ interface PrismaClientOptions {
 }
 
 export function createPrismaClient(
-  role: PostgresPoolName,
+  role: PrismaClientRole,
   databaseUrl: string,
   options: PrismaClientOptions = {},
 ): PrismaClientHolder {
@@ -87,7 +87,7 @@ export function createPrismaClient(
           0,
         ));
   const pool = createPostgresPool(
-    role,
+    options.poolName ?? role,
     postgresPoolOptions(
       databaseUrl,
       connections,
@@ -135,7 +135,7 @@ export function createPrismaClient(
 }
 
 export function createOperatorPrismaClient(
-  role: PostgresPoolName,
+  role: PrismaClientRole,
   databaseUrl: string,
   applicationName: string,
 ): PrismaClientHolder {
@@ -220,9 +220,9 @@ function unconfiguredPrismaClient(): PrismaClientHolder {
 }
 
 /**
- * The three clients, sharing one pool per distinct URL. A Production tier sets
- * one URL for all three roles; the first role to claim it names the pool's
- * metric label, which is why the claim order below is fixed.
+ * General clients share one pool per URL. An explicitly configured admission
+ * reservation is carved from its URL's existing cap, not added to the budget.
+ * The first general role names that pool's metric label.
  */
 export function createSharedPrismaClients(
   urls: PrismaClientUrls,
@@ -240,6 +240,40 @@ export function createSharedPrismaClients(
   ];
   const rolesFor = (url: string): readonly PostgresConnectionRole[] =>
     roleUrls.flatMap(([role, candidate]) => (candidate === url ? [role] : []));
+  const connectionsFor = (url: string): number =>
+    rolesFor(url).reduce(
+      (sum, role) =>
+        sum + (urls.poolConnections?.[role] ?? POOL_CONNECTIONS[role]),
+      0,
+    );
+  const reserved = urls.admissionConnections;
+  // Keep Production reads on the writer; Sandbox uses its restricted login.
+  const admissionUrl =
+    urls.databaseScope === 'sandbox'
+      ? urls.controlPlaneReadDatabaseUrl
+      : urls.controlPlaneDatabaseUrl;
+  if (reserved !== undefined) {
+    if (
+      roleUrls.some(([role]) => {
+        const cap = urls.poolConnections?.[role];
+        return cap === undefined || !Number.isSafeInteger(cap) || cap < 1;
+      })
+    ) {
+      throw internalError(
+        'PostgreSQL admission reservation requires explicit pool caps',
+      );
+    }
+    if (
+      !Number.isSafeInteger(reserved) ||
+      reserved < 1 ||
+      admissionUrl === undefined ||
+      admissionUrl.trim().length === 0 ||
+      !Number.isSafeInteger(connectionsFor(admissionUrl)) ||
+      reserved >= connectionsFor(admissionUrl)
+    ) {
+      throw internalError('PostgreSQL admission reservation is invalid');
+    }
+  }
 
   const holderFor = (
     role: PostgresConnectionRole,
@@ -256,12 +290,12 @@ export function createSharedPrismaClients(
 
     const created = createPrismaClient(role, databaseUrl, {
       roles: rolesFor(databaseUrl),
+      max:
+        connectionsFor(databaseUrl) -
+        (reserved !== undefined && databaseUrl === admissionUrl ? reserved : 0),
       ...(urls.databaseScope === undefined
         ? {}
         : { applicationName: `aihub-be:${urls.databaseScope}:${role}` }),
-      ...(urls.poolConnections === undefined
-        ? {}
-        : { poolConnections: urls.poolConnections }),
       ...(urls.databasePoolerEnabled === undefined
         ? {}
         : { transactionPoolerEnabled: urls.databasePoolerEnabled }),
@@ -280,14 +314,34 @@ export function createSharedPrismaClients(
     'email-daily-budget',
     urls.emailDailyBudgetDatabaseUrl,
   );
+  const admission =
+    reserved !== undefined && admissionUrl !== undefined
+      ? createPrismaClient(
+          urls.databaseScope === 'sandbox'
+            ? 'control-plane-read'
+            : 'control-plane',
+          admissionUrl,
+          {
+            poolName: 'admission',
+            max: reserved,
+            roles: [],
+            applicationName:
+              'aihub-be:' + (urls.databaseScope ?? 'production') + ':admission',
+            transactionPoolerEnabled: urls.databasePoolerEnabled ?? false,
+          },
+        )
+      : urls.databaseScope === 'sandbox'
+        ? controlPlaneRead
+        : controlPlane;
 
   return {
+    admission,
     runtime,
     controlPlane,
     controlPlaneRead,
     emailDailyBudget,
     close: async () => {
-      for (const holder of new Set(pools.values())) {
+      for (const holder of new Set([...pools.values(), admission])) {
         await holder.close();
       }
     },

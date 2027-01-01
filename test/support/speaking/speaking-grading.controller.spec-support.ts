@@ -7,6 +7,7 @@ import {
   type TestingModule,
   type TestingModuleBuilder,
 } from '@nestjs/testing';
+import type { Tracer } from '@opentelemetry/api';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
@@ -53,6 +54,7 @@ export function allowAllConcurrencyAndAdmission(
 
 export function createSpeakingTestApp(
   moduleRef: TestingModule,
+  tracer?: Tracer,
 ): NestFastifyApplication {
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter({
@@ -60,7 +62,7 @@ export function createSpeakingTestApp(
       genReqId: () => generateRequestId(),
     }),
   );
-  registerTestHttpApplication(app);
+  registerTestHttpApplication(app, tracer === undefined ? {} : { tracer });
   return app;
 }
 

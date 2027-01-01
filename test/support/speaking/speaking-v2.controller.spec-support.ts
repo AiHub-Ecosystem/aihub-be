@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import type { Tracer } from '@opentelemetry/api';
 import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
 import {
   allowAllConcurrencyAndAdmission,
@@ -226,14 +227,15 @@ export class SpeakingV2Harness {
   }
 
   async init(
-    options:
+    options: (
       | { readonly admission?: 'stub' }
       | {
           readonly admission: 'redis';
           readonly redisUrl: string;
           readonly databaseUrl: string;
           readonly runtimeScope?: 'production' | 'sandbox';
-        } = {},
+        }
+    ) & { readonly tracer?: Tracer } = {},
   ): Promise<void> {
     const realAdmission = options.admission === 'redis';
     useTestRuntimeConfiguration({
@@ -369,7 +371,7 @@ export class SpeakingV2Harness {
       : allowAllConcurrencyAndAdmission(builder);
     const moduleRef = await admissionBuilder.compile();
 
-    this.app = createSpeakingTestApp(moduleRef);
+    this.app = createSpeakingTestApp(moduleRef, options.tracer);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
     this.admissionConsume = jest.spyOn(

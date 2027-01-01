@@ -5,12 +5,13 @@ import type { PrismaClient } from './prisma-runtime';
  * The persistence seam (ADR-0088, #81).
  *
  * A module takes the client it needs from here rather than opening a pool, so
- * one process holds one pool per distinct database URL instead of one per
- * module. These tokens are the published way to ask for one; the clients behind
- * them are chosen by connection role, not by which module is asking.
+ * general roles share a pool per URL instead of one per module. The admission
+ * token selects reserved capacity when explicitly configured, otherwise the
+ * existing Identity client. Clients are chosen by purpose, not by module.
  */
 
 export const RUNTIME_PRISMA_CLIENT = Symbol('RUNTIME_PRISMA_CLIENT');
+export const ADMISSION_PRISMA_CLIENT = Symbol('ADMISSION_PRISMA_CLIENT');
 export const CONTROL_PLANE_PRISMA_CLIENT = Symbol(
   'CONTROL_PLANE_PRISMA_CLIENT',
 );
@@ -65,6 +66,7 @@ export interface PrismaClientHolder {
 
 export interface PrismaClientUrls {
   readonly databaseScope?: 'production' | 'sandbox';
+  readonly admissionConnections?: number | undefined;
   readonly poolConnections?: Partial<Record<PostgresConnectionRole, number>>;
   readonly databasePoolerEnabled?: boolean;
   readonly databaseUrl: string | undefined;
@@ -74,6 +76,7 @@ export interface PrismaClientUrls {
 }
 
 export interface SharedPrismaClients {
+  readonly admission: PrismaClientHolder;
   readonly runtime: PrismaClientHolder;
   readonly controlPlane: PrismaClientHolder;
   readonly controlPlaneRead: PrismaClientHolder;

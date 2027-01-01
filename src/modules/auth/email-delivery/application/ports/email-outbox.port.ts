@@ -50,6 +50,14 @@ export interface EmailOutboxPort {
     input: {
       readonly kind: K;
       readonly matches: (payload: EmailDeliveryPayloadByKind[K]) => boolean;
+      /**
+       * For a matching payload, returns what to keep queued instead of
+       * cancelling the whole request. `undefined` cancels it. Used when only
+       * part of a grouped notice is superseded.
+       */
+      readonly replacement?: (
+        payload: EmailDeliveryPayloadByKind[K],
+      ) => EmailDeliveryPayloadByKind[K] | undefined;
       readonly reason: EmailDeliveryCancelReason;
       readonly cancelledAt: Date;
     },
