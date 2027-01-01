@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type {
+  OperationAdapterOutputFor,
   OperationContractMap,
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
@@ -238,9 +239,9 @@ export class HttpOperationTransport<
           call.onResponseReceived(response.status);
 
           const telemetry = extractDownstreamTelemetry(response.body);
-          // The one place the dispatch table's type erasure surfaces as a
-          // cast: the adapter registered for this operation literal produced
-          // `data`, so its shape matches `M[O]['output']` by construction.
+          // The dispatch table erases per-operation types here. A retained
+          // response may still need its application snapshot hook to finish
+          // `data` before the graded request returns it.
           const data = adapter.parseResponse(response, input);
           succeeded = true;
           return {
@@ -256,7 +257,7 @@ export class HttpOperationTransport<
             ...(telemetry?.aiProcessingMs === undefined
               ? {}
               : { aiProcessingMs: telemetry.aiProcessingMs }),
-          } as DispatchResult<M[O]['output']>;
+          } as DispatchResult<OperationAdapterOutputFor<O, M>>;
         } catch (error) {
           if (
             responseStatus === undefined &&

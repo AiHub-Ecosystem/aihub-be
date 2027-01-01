@@ -72,6 +72,9 @@ const WRITING_INPUTS: Readonly<Record<string, unknown>> = {
   'writing.v2.micro-exercises.create': microInput(
     'micro-short_writing.request.json',
   ),
+  'writing.v2.standalone-micro-exercises.create': microInput(
+    'micro-short_writing.request.json',
+  ),
   'writing.v2.practice-sessions.micro-exercises.create': {
     session_id: '11111111-1111-4111-8111-111111111111',
     exercise_index: 1,

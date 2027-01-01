@@ -184,7 +184,7 @@ if grep -Fq 'logs --timestamps' "$FAKE_DOCKER_CALLS"; then
 fi
 : >"$fixture_dir/aihub-app-production.log"
 write_app_event "$fixture_dir/aihub-app-production.log" '/v1/items/:itemId' 200 success
-sed -i 's/^/AIHUBSYSLOG:1792700000|/' "$fixture_dir/aihub-app-production.log"
+sed -i 's/^/AIHUBSYSLOG:1792700000.000001|/' "$fixture_dir/aihub-app-production.log"
 run_lookup
 assert_status 0
 assert_contains "$test_root/output.log" 'application: route=/v1/items/:itemId status=200 outcome=success'

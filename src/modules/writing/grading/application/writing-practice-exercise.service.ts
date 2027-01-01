@@ -24,7 +24,7 @@ export interface PracticeExerciseData {
   readonly planned_types: readonly unknown[];
 }
 
-interface LongWritingExerciseData {
+interface StandaloneWritingExerciseData {
   readonly meta: Record<string, unknown>;
   readonly exercise: readonly unknown[];
 }
@@ -51,13 +51,15 @@ function practiceExerciseData(result: unknown): PracticeExerciseData {
   };
 }
 
-function longWritingExerciseData(result: unknown): LongWritingExerciseData {
+function standaloneExerciseData(
+  result: unknown,
+): StandaloneWritingExerciseData {
   if (!isRecord(result) || !isRecord(result['data'])) {
-    throw internalError('long Writing exercise result is malformed');
+    throw internalError('standalone Writing exercise result is malformed');
   }
   const { meta, exercise } = result['data'];
   if (!isRecord(meta) || !Array.isArray(exercise)) {
-    throw internalError('long Writing exercise result is malformed');
+    throw internalError('standalone Writing exercise result is malformed');
   }
   return { meta, exercise };
 }
@@ -69,6 +71,17 @@ function isMicroExerciseType(
     typeof value === 'string' &&
     Object.hasOwn(MICRO_EXERCISE_RESPONSE_SCHEMAS, value)
   );
+}
+
+function standaloneMicroExerciseData(
+  result: unknown,
+): StandaloneWritingExerciseData {
+  const data = standaloneExerciseData(result);
+  const type = data.meta['type'];
+  if (!isMicroExerciseType(type)) {
+    throw internalError('standalone micro exercise result is malformed');
+  }
+  return data;
 }
 
 /**
@@ -174,23 +187,43 @@ export class WritingPracticeExerciseSnapshots {
   hooksForStandalone(
     owner: WritingPracticeExerciseOwner,
   ): WritingPracticeExerciseHooks {
+    return this.hooksForStandaloneData(
+      owner,
+      standaloneExerciseData,
+      'standalone Writing exercise id was not assigned',
+    );
+  }
+
+  hooksForStandaloneMicro(
+    owner: WritingPracticeExerciseOwner,
+  ): WritingPracticeExerciseHooks {
+    return this.hooksForStandaloneData(
+      owner,
+      standaloneMicroExerciseData,
+      'standalone micro exercise id was not assigned',
+    );
+  }
+
+  private hooksForStandaloneData(
+    owner: WritingPracticeExerciseOwner,
+    exerciseData: (result: unknown) => StandaloneWritingExerciseData,
+    missingIdMessage: string,
+  ): WritingPracticeExerciseHooks {
     let exerciseId: string | undefined;
     return {
       beforeResultStored: async (result: unknown): Promise<void> =>
         withSnapshotStage('before_result_stored', async () => {
           exerciseId = randomUUID();
-          longWritingExerciseData(result).meta['exercise_id'] = exerciseId;
+          exerciseData(result).meta['exercise_id'] = exerciseId;
         }),
       completionWrite:
         (result: unknown) =>
         async (transaction: unknown): Promise<unknown> =>
           withSnapshotStage('completion_write', async () => {
             if (exerciseId === undefined) {
-              throw internalError(
-                'standalone Writing exercise id was not assigned',
-              );
+              throw internalError(missingIdMessage);
             }
-            const data = longWritingExerciseData(result);
+            const data = exerciseData(result);
             const storedId = await this.repository.insertSnapshot(transaction, {
               ...owner,
               exerciseId,

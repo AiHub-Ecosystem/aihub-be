@@ -419,6 +419,10 @@ const UPLOAD_FLOW_DEPENDENCIES: ReadonlyMap<RouteId, readonly PublicRouteId[]> =
       ['writing.chartUploads.create', 'writing.chartUploads.complete'],
     ],
     [
+      'writing.v2.standalone-micro-exercises.create',
+      ['writing.chartUploads.create', 'writing.chartUploads.complete'],
+    ],
+    [
       'writing.v2.practice-sessions.micro-exercises.create',
       ['writing.chartUploads.create', 'writing.chartUploads.complete'],
     ],

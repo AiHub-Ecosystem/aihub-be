@@ -1,5 +1,8 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import type { OperationContractMap } from '@/catalog/operations/operation-contract';
+import type {
+  OperationAdapterOutputFor,
+  OperationContractMap,
+} from '@/catalog/operations/operation-contract';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { SpeakingGradeResponse } from '@/contracts/speaking/grading';
 import type { GradeResponse } from '@/contracts/writing/grading';
@@ -82,7 +85,7 @@ function fixture(catalog: CatalogLookup) {
         operation,
         data: operation.startsWith('writing.') ? writingData : speakingData,
         downstreamMs: 23,
-      } as DispatchResult<EchoContracts[O]['output']>;
+      } as DispatchResult<OperationAdapterOutputFor<O, EchoContracts>>;
     },
   };
   const idempotency: IdempotencyServicePort = {

@@ -23,7 +23,7 @@ hosts, their log-format include, both AIHUB logrotate policies, and the
 AIHUB-only rsyslog receiver. It creates or tightens the active log files
 without truncating them, validates logrotate, rsyslog, and nginx, restarts
 rsyslog only when its config changes, and restores the previous config files
-on failure. The deploy script requires helper version 5 before it changes
+on failure. The deploy script requires helper version 6 before it changes
 application containers. The operator must review and install helper updates;
 CD never installs or updates its own privileged helper.
 
@@ -36,7 +36,8 @@ rollback.
 
 Production and Sandbox app containers send only their JSON message payloads to
 the TCP receiver on `127.0.0.1:1514`. The receiver prefixes each payload with
-its Unix receive timestamp so host status can count untimed records. The fixed `aihub-production` and
+its Unix receive timestamp and microseconds so host status can count untimed
+records. The fixed `aihub-production` and
 `aihub-sandbox` tags route to separate files; other tags are discarded. Docker's remote log cache is disabled, and each app container uses a bounded
 16 MiB non-blocking buffer. A full buffer can drop new messages. `docker logs`
 is therefore unavailable for these app containers; use

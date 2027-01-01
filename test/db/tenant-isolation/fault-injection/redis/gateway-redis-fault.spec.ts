@@ -16,10 +16,10 @@ import {
   organizationRateLimitKey,
 } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import type {
+  AdapterResponseFor,
   DispatchResult,
   OperationDispatcherPort,
   RequestFor,
-  ResponseFor,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { createAdmissionGate } from '@/modules/gateway/graded-request/application/admission-gate.port';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
@@ -198,7 +198,7 @@ async function runOrganizationGradedRequest(
       _operation: O,
       _input: RequestFor<O>,
       _context: RequestContext,
-    ): Promise<DispatchResult<ResponseFor<O>>> {
+    ): Promise<DispatchResult<AdapterResponseFor<O>>> {
       throw dispatchReached;
     },
   };

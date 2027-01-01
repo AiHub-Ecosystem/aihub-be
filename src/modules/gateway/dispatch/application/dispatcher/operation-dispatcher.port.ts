@@ -1,4 +1,5 @@
 import type {
+  OperationAdapterOutputFor,
   OperationContractMap,
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
@@ -33,6 +34,10 @@ export type RequestFor<K extends OperationId> =
 export type ResponseFor<K extends OperationId> =
   OperationContractMap[K]['output'];
 
+/** The response shape returned by transport before an application hook runs. */
+export type AdapterResponseFor<K extends OperationId> =
+  OperationAdapterOutputFor<K>;
+
 export interface OperationDispatcherPort<
   M extends OperationContractShape = OperationContractMap,
 > {
@@ -52,7 +57,7 @@ export interface OperationDispatcherPort<
     input: M[O]['input'],
     context: RequestContext,
     onAiServiceAttemptSettled?: ObserveAiServiceAttempt,
-  ): Promise<DispatchResult<M[O]['output']>>;
+  ): Promise<DispatchResult<OperationAdapterOutputFor<O, M>>>;
 }
 
 export const OPERATION_DISPATCHER = Symbol('OPERATION_DISPATCHER');

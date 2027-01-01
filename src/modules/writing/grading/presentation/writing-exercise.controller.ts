@@ -31,6 +31,11 @@ import {
   StoredExerciseGradeRequestSchema,
   type StoredPracticeGradeResponse,
 } from '@/contracts/writing/v2/practice-grades';
+import {
+  type CreateRetainedStandaloneMicroExerciseRequest,
+  CreateRetainedStandaloneMicroExerciseRequestSchema,
+  type CreateRetainedStandaloneMicroExerciseResponse,
+} from '@/contracts/writing/v2/standalone-micro-exercise';
 import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   GRADED_PIPELINE_ENGINE,
@@ -52,6 +57,8 @@ import {
 import { ownerOf } from '@/modules/writing/grading/presentation/writing-practice-owner';
 
 const MICRO_CREATE = 'writing.v2.micro-exercises.create' as const;
+const RETAINED_MICRO_CREATE =
+  'writing.v2.standalone-micro-exercises.create' as const;
 const SESSION_EXERCISE_CREATE =
   'writing.v2.practice-sessions.micro-exercises.create' as const;
 const LONG_CREATE = 'writing.v2.long-writing-exercises.create' as const;
@@ -89,6 +96,36 @@ export class WritingExerciseController {
         }
         return { input };
       }),
+    );
+  }
+
+  @Post(OPERATION_CATALOG[RETAINED_MICRO_CREATE].path)
+  @HttpCode(200)
+  @RequireOperation(RETAINED_MICRO_CREATE)
+  async createRetainedStandaloneMicro(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<DispatchResult<CreateRetainedStandaloneMicroExerciseResponse>> {
+    return this.gradedRequest.execute(
+      createGradedPipelineContext(
+        request,
+        reply,
+        RETAINED_MICRO_CREATE,
+        () => {
+          const input = parseRequestBody(
+            CreateRetainedStandaloneMicroExerciseRequestSchema,
+            body,
+            request,
+          ) as CreateRetainedStandaloneMicroExerciseRequest;
+          if (!isValidWritingExerciseError(input.writing_task, input)) {
+            throw invalidRequest();
+          }
+          return { input };
+        },
+        undefined,
+        () => this.practiceSnapshots.hooksForStandaloneMicro(ownerOf(request)),
+      ),
     );
   }
 

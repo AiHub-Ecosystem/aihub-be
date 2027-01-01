@@ -27,6 +27,7 @@ assert_contains "$rsyslog_config" 'input(type="imtcp" address="127.0.0.1" port="
 assert_contains "$rsyslog_config" 'template(name="AIHUBAppTimestamped" type="list")'
 assert_contains "$rsyslog_config" 'constant(value="AIHUBSYSLOG:")'
 assert_contains "$rsyslog_config" 'property(name="timegenerated" dateFormat="unixtimestamp")'
+assert_contains "$rsyslog_config" 'property(name="timegenerated" dateFormat="subseconds")'
 assert_contains "$rsyslog_config" 'template="AIHUBAppTimestamped"'
 assert_contains "$rsyslog_config" 'property(name="msg" droplastlf="on")'
 assert_contains "$rsyslog_config" 'if $programname == "aihub-production"'
@@ -55,7 +56,7 @@ app_logs_sha="$(sha256sum "$rsyslog_config" | cut -d ' ' -f 1)"
 app_logrotate_sha="$(sha256sum "$logrotate_config" | cut -d ' ' -f 1)"
 assert_contains "$root_helper" "readonly APP_LOGS_SHA256=$app_logs_sha"
 assert_contains "$root_helper" "readonly APP_LOGROTATE_SHA256=$app_logrotate_sha"
-assert_contains "$root_helper" "printf 'AIHUB_HOST_CONFIG_VERSION=5\\n'"
+assert_contains "$root_helper" "printf 'AIHUB_HOST_CONFIG_VERSION=6\\n'"
 assert_contains "$root_helper" 'if [[ "$rsyslog_config_changed" == true ]]; then'
 assert_contains "$root_helper" 'chown root:root "$APP_LOGS_DEST"'
 eval "$(extract has_active_rsyslog_include "$root_helper")"

@@ -1,4 +1,8 @@
 import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
+import {
+  InvalidQuotaReconciliationCounterError,
+  QuotaReconciliationCounterUnavailableError,
+} from '@/modules/metering/quota/application/quota-reconciliation.port';
 import { QUOTA_TTL_SECONDS } from './redis-quota-counter';
 import {
   RedisQuotaReconciliationCounter,
@@ -14,10 +18,13 @@ class FakeRedis implements RedisQuotaReconciliationEvalClient {
     readonly seconds: number;
   }> = [];
   result: string | null = 'OK';
+  readFailure: Error | undefined;
+  writeFailure: Error | undefined;
   /** Runs before the next eval, to model a concurrent increment. */
   beforeEval: (() => void) | undefined;
 
   async get(key: string): Promise<string | null> {
+    if (this.readFailure !== undefined) throw this.readFailure;
     return this.values.get(key) ?? null;
   }
 
@@ -27,6 +34,7 @@ class FakeRedis implements RedisQuotaReconciliationEvalClient {
     mode: 'EX',
     seconds: number,
   ): Promise<string | null> {
+    if (this.writeFailure !== undefined) throw this.writeFailure;
     this.calls.push({ key, value, mode, seconds });
     if (this.result === 'OK') {
       this.values.set(key, value);
@@ -75,7 +83,7 @@ describe('RedisQuotaReconciliationCounter', () => {
     await expect(counter.read(request)).resolves.toBe(4);
   });
 
-  it.each(['-1', '1.5', '01', '9007199254740992'])(
+  it.each(['not-a-number', '', '-1', '1.5', '01', '9007199254740992'])(
     'rejects invalid count %s',
     async (value) => {
       const redis = new FakeRedis();
@@ -84,9 +92,56 @@ describe('RedisQuotaReconciliationCounter', () => {
 
       await expect(
         counter.read({ organizationId: 'org_alpha', month: '2026-09' }),
-      ).rejects.toThrow('Redis quota counter value is invalid');
+      ).rejects.toBeInstanceOf(InvalidQuotaReconciliationCounterError);
     },
   );
+
+  it.each([
+    'Command timed out',
+    'LOADING Redis is loading',
+    'CLUSTERDOWN unavailable',
+  ])(
+    'classifies an unavailable read without retaining the raw error: %s',
+    async (message) => {
+      const redis = new FakeRedis();
+      redis.readFailure = Object.assign(new Error(message), {
+        name: message.startsWith('Command') ? 'Error' : 'ReplyError',
+      });
+      await expect(
+        new RedisQuotaReconciliationCounter(redis).read({
+          organizationId: 'org_a',
+          month: '2026-09',
+        }),
+      ).rejects.toBeInstanceOf(QuotaReconciliationCounterUnavailableError);
+    },
+  );
+
+  it('classifies a wrong-type key as an invalid counter', async () => {
+    const redis = new FakeRedis();
+    redis.readFailure = Object.assign(new Error('WRONGTYPE wrong value type'), {
+      name: 'ReplyError',
+    });
+    await expect(
+      new RedisQuotaReconciliationCounter(redis).read({
+        organizationId: 'org_a',
+        month: '2026-09',
+      }),
+    ).rejects.toBeInstanceOf(InvalidQuotaReconciliationCounterError);
+  });
+
+  it('classifies a server-wide write failure as unavailable', async () => {
+    const redis = new FakeRedis();
+    redis.writeFailure = Object.assign(new Error('READONLY replica'), {
+      name: 'ReplyError',
+    });
+    await expect(
+      new RedisQuotaReconciliationCounter(redis).overwrite({
+        organizationId: 'org_a',
+        month: '2026-09',
+        count: 1,
+      }),
+    ).rejects.toBeInstanceOf(QuotaReconciliationCounterUnavailableError);
+  });
 
   it('overwrites zero with the canonical organization-month key and 40-day TTL', async () => {
     const redis = new FakeRedis();

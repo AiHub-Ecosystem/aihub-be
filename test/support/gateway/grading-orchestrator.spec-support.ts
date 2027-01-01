@@ -126,7 +126,34 @@ export function fixture(catalog: CatalogLookup = OPERATION_CATALOG) {
       });
       return {
         operation,
-        data: operation.startsWith('writing.') ? writingData : speakingData,
+        data:
+          operation === 'writing.v2.standalone-micro-exercises.create'
+            ? {
+                meta: {
+                  id: 'provider-micro-1',
+                  type: 'choose_from_list',
+                  ai_grading: 'AI feedback',
+                  difficulty: 'intermediate',
+                  topic: 'education',
+                  instruction: 'Choose the right word.',
+                  number_of_questions: 1,
+                  rationale_for_exercise: null,
+                  error_code: 'GRA01',
+                },
+                exercise: [
+                  {
+                    questions_no: 1,
+                    question_text: 'Choose the correct answer.',
+                    question_image: null,
+                    explanation: 'Use the matching word.',
+                    options: ['A', 'B'],
+                    correct: 'A',
+                  },
+                ],
+              }
+            : operation.startsWith('writing.')
+              ? writingData
+              : speakingData,
         downstreamMs: 23,
       };
     },
