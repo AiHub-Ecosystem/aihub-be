@@ -135,13 +135,14 @@ be recreated.
 
 The local daily snapshot was observed on the Production VPS and its file
 permissions were restricted to the host account. The live R2 rules for
-`vault/` now have 400-day lock and lifecycle retention. The Vault uploader code
-is not deployed and its cron entry is intentionally not enabled. The owner
-workstation's Cloudflare CLI read the bucket rules and confirmed the `vault/`
-prefix is empty; no object download has been tested. The
-Vault-specific age recipients, the Cloudflare account recovery path, the
-current Shamir share-to-holder mapping, the private access register entry, and
-the isolated restore rehearsal remain unverified. The owner-approved target
-share distribution is not evidence of current custody. Keep
+`vault/` have 400-day lock and lifecycle retention. The uploader was deployed
+to Production and Sandbox at revision `93a3bc4` on 2027-01-01; its 03:20 cron
+entry remains commented. No Vault snapshot has been uploaded, and no object
+download has been tested. The owner's Cloudflare CLI last confirmed that the
+`vault/` prefix was empty. The approved Vault age recipients and private-key
+custody, Cloudflare account recovery path and secondary retrieval operator,
+current Shamir share-to-holder mapping, restricted register entry, and isolated
+restore rehearsal remain unverified. The owner-approved target share
+distribution is not evidence of current custody. Keep
 `PRIVACY_ERASURE_HMAC_KEY` unprovisioned and the Speaking deletion endpoint
 disabled until the rehearsal proves the recovery path.
