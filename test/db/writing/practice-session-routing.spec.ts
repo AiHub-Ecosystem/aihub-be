@@ -52,7 +52,6 @@ function slot(
       { 'ai-writing': production, 'ai-writing-practice-preview': dev },
       agent,
     ),
-    { mint: async () => 'standard' },
     [createPracticeSessionExerciseAdapter],
     breakers,
     undefined,

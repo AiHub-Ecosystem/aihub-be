@@ -7,7 +7,6 @@ import type {
 } from '@/contracts/writing/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
-import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
@@ -73,10 +72,6 @@ const adapter: DownstreamAdapter<GradeTask1Request, GradeResponse> = {
   parseResponse: () => gradeResponse,
 };
 
-const issuer: InternalTokenIssuerPort = {
-  mint: async () => 'internal-token',
-};
-
 describe('HttpOperationDispatcher telemetry', () => {
   let agent: MockAgent;
 
@@ -99,7 +94,6 @@ describe('HttpOperationDispatcher telemetry', () => {
 
     const dispatcher = createHttpOperationDispatcher(
       new DownstreamHttpClient('https://ai-writing.test', agent),
-      issuer,
       [adapter],
       noOpDispatchAttemptRecord,
     );

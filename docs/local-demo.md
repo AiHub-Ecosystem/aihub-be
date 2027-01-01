@@ -20,7 +20,9 @@ flow. There is no customer app or customer backend in this repository. The
 - Node.js 22.22.3 or newer (the NestJS 12 build tooling needs it; see ADR-0047)
 - Bun 1.5 as the package manager (the repository pins `bun@1.5.0`, installed with `npm install --global bun@1.5.0`; see ADR-0230); Node.js stays the runtime
 - Docker Desktop or another Docker Compose implementation
-- A valid AI Writing bearer token from the AI Writing team (for Writing calls)
+- A machine on a trusted AIHUB address for Writing calls: AI Writing accepts
+  AIHUB's identity headers only from those addresses and needs no token
+  (ADR-0289), so calls from a workstation get `403`
 - AI Speaking Dev URL and server-side `x-client-id`/`x-secret-key` values (for
   Speaking calls; obtain them from the provider/WISPACE owner)
 - Ports `3000`, `5432`, and `6379` available locally
@@ -57,9 +59,9 @@ AIHUB_ALLOW_UNAUTHENTICATED_DEV=true
 
 Then start AIHUB and call a grading endpoint without an API key.
 This bypass is accepted only when `NODE_ENV=development` or `test`; it must
-never be enabled in a deployed environment. It does not replace
-`DOWNSTREAM_AI_WRITING_TOKEN`, which is still required for a successful call to
-AI Writing. It also does not test API-key or user-assertion verification.
+never be enabled in a deployed environment. It does not make AI Writing accept
+the call, which needs a trusted AIHUB address (ADR-0289). It also does not
+test API-key or user-assertion verification.
 
 ## 1. Install and configure the repository
 
@@ -83,11 +85,10 @@ macOS/Linux:
 cp .env.example .env
 ```
 
-Open `.env` and set the downstream token:
+Open `.env` and select the local secret source:
 
 ```dotenv
 AIHUB_RUNTIME_SECRET_SOURCE=env
-DOWNSTREAM_AI_WRITING_TOKEN=<token supplied by the AI Writing team>
 ```
 
 Then generate the Email outbox payload key. Queued verification, password-reset,
@@ -542,7 +543,7 @@ Confirm that `DATABASE_URL` in `.env` matches the Compose configuration.
 
 The most common cause is missing runtime-secret configuration. For local
 development, set `AIHUB_RUNTIME_SECRET_SOURCE=env` plus
-`DOWNSTREAM_AI_WRITING_TOKEN`, `DOWNSTREAM_AI_SPEAKING_CLIENT_ID`,
+`DOWNSTREAM_AI_SPEAKING_CLIENT_ID`,
 `DOWNSTREAM_AI_SPEAKING_SECRET_KEY`, `EMAIL_OUTBOX_CURRENT_KEY_ID`, and
 `EMAIL_OUTBOX_KEYS` in `.env`, then restart `bun run dev`. For a
 Vault Agent deployment, check the rendered file path and required bundle keys;

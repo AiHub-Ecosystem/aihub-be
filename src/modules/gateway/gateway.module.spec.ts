@@ -170,9 +170,13 @@ describe('Gateway runtime-secret wiring', () => {
     );
     expect(writingRequest).toBeDefined();
     expect(speakingRequest).toBeDefined();
-    expect(header(writingRequest?.headers ?? {}, 'authorization')).toBe(
-      `Bearer ${snapshot.aiWriting.token}`,
-    );
+    // ADR-0289: Writing authenticates AIHUB by the identity headers alone.
+    expect(
+      header(writingRequest?.headers ?? {}, 'authorization'),
+    ).toBeUndefined();
+    expect(
+      header(writingRequest?.headers ?? {}, 'x-aihub-organization-id'),
+    ).toBeDefined();
     expect(header(speakingRequest?.headers ?? {}, 'x-client-id')).toBe(
       snapshot.aiSpeaking.clientId,
     );

@@ -128,7 +128,9 @@ export function interceptWritingTask1(
         essay: task1Request.essay,
         url: task1Request.url,
       }),
-      headers: { authorization: 'Bearer writing-token' },
+      // ADR-0289: the configured legacy token is never sent to AI Writing.
+      headers: (headers: Record<string, string>) =>
+        headers['authorization'] === undefined,
     })
     .reply(200, reply)
     .persist();

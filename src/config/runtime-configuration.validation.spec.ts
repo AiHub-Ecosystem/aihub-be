@@ -232,9 +232,11 @@ describe('runtime configuration', () => {
         'DOWNSTREAM_AI_SPEAKING_URL',
         'RESEND_FROM',
         'CUSTOMER_WEB_BASE_URL',
-        'DOWNSTREAM_AI_WRITING_TOKEN',
+        'DOWNSTREAM_AI_SPEAKING_CLIENT_ID',
       ]),
     );
+    // ADR-0289: AIHUB no longer sends the legacy Writing token.
+    expect(error.variableNames).not.toContain('DOWNSTREAM_AI_WRITING_TOKEN');
     expect(error.message).not.toContain('secret-that-must-not-appear');
   });
 

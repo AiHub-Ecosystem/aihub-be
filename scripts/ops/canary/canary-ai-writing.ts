@@ -20,7 +20,6 @@ import { loadEnvFile } from 'node:process';
 
 import { ulid } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { task1GradeAdapter } from '@/downstream/writing/task1-grade.adapter';
@@ -69,8 +68,6 @@ export type ExitCode = 0 | 1 | 2 | 3;
 export interface CanaryRunDeps {
   /** A DownstreamHttpClient pointed at DOWNSTREAM_AI_WRITING_URL. */
   readonly httpClient: DownstreamHttpClient;
-  /** Authorization header value, e.g. `Bearer <token>`. */
-  readonly authorization: string;
   /**
    * Optional in-process webhook sink. When provided, failures are POSTed here.
    * Unset => the caller logs the payload; the canary outcome is unchanged.
@@ -107,9 +104,10 @@ const CANARY_TIMEOUT_MS = 30_000;
 // ---------------------------------------------------------------------------
 // Synthetic RequestContext for canary probes
 //
-// Both /v1 grading adapters send the three X-AIHUB-* identity headers. The
-// canary calls the provider directly with the bearer token, so it supplies its
-// own synthetic Organization and End-User pair.
+// Both /v1 grading adapters send the three X-AIHUB-* identity headers. AI
+// Writing authenticates AIHUB by those headers from a trusted address
+// (ADR-0289), so the canary supplies its own synthetic Organization and
+// End-User pair and sends no bearer credential.
 // ---------------------------------------------------------------------------
 
 const CANARY_ORGANIZATION_ID = 'org_aihub_canary';
@@ -185,7 +183,6 @@ function safeDetail(error: unknown): string {
 
 interface ProbeOptions {
   readonly httpClient: DownstreamHttpClient;
-  readonly authorization: string;
 }
 
 async function probeOperation<TInput, TOutput>(
@@ -213,7 +210,6 @@ async function probeOperation<TInput, TOutput>(
   const context = makeStubContext(signal);
 
   const httpOptions: DownstreamHttpRequestOptions = {
-    authorization: options.authorization,
     requestId: context.requestId,
     deadlineMs: CANARY_TIMEOUT_MS,
     signal,
@@ -280,7 +276,7 @@ function loadFixture<T>(relativePath: string): T {
  * canary failure (exit 1/2) and a delivery failure (exit 3) intact.
  */
 export async function runCanary(deps: CanaryRunDeps): Promise<CanaryResult> {
-  const { httpClient, authorization, webhookSink } = deps;
+  const { httpClient, webhookSink } = deps;
   const runId = ulid();
   const checkedAt = new Date().toISOString();
 
@@ -310,7 +306,7 @@ export async function runCanary(deps: CanaryRunDeps): Promise<CanaryResult> {
     essay: task2GradeRaw.essay,
   };
 
-  const probeOpts: ProbeOptions = { httpClient, authorization };
+  const probeOpts: ProbeOptions = { httpClient };
 
   // Run both sequentially — collect every result even if one fails.
   const rawResults = [
@@ -437,20 +433,6 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  let writingToken: string;
-  try {
-    writingToken =
-      createCliRuntimeSecretProvider().getSnapshot().aiWriting.token;
-  } catch {
-    console.error(
-      JSON.stringify({
-        event: 'canary_ai_writing_startup_failed',
-        reason: 'runtime secret source is not configured',
-      }),
-    );
-    process.exit(2);
-  }
-
   const httpClient = new DownstreamHttpClient(writingUrl.trim());
   const webhookSink =
     resolvedWebhookUrl !== undefined
@@ -463,7 +445,6 @@ async function main(): Promise<void> {
   try {
     result = await runCanary({
       httpClient,
-      authorization: `Bearer ${writingToken}`,
       ...(webhookSink !== undefined ? { webhookSink } : {}),
     });
   } catch (error) {

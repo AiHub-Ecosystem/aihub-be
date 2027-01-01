@@ -51,12 +51,18 @@ const task2Fixture = rawFixture('grade-v3-task2.request.json') as {
   essay: string;
 };
 
-const providerHeaders = {
-  authorization: 'Bearer writing-token',
+const providerIdentity = {
   'x-aihub-organization-id': providerOrganizationId(ORGANIZATION_ID),
   'x-aihub-user-id': USER_ID,
   'x-aihub-user-identity-mode': 'declared_id',
 };
+
+// ADR-0289: the identity headers authenticate AIHUB; no bearer token is sent.
+const providerHeaders = (headers: Record<string, string>): boolean =>
+  headers['authorization'] === undefined &&
+  Object.entries(providerIdentity).every(
+    ([name, value]) => headers[name] === value,
+  );
 
 const GradingResponseSchema = Type.Object({
   data: WritingV2GradeResponseSchema,

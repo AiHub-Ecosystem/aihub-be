@@ -35,7 +35,6 @@ function dispatchVia(
   };
   const sent = createHttpOperationDispatcher(
     client,
-    { mint: async () => 'internal-token' },
     [adapter],
     attempts,
   ).dispatch(

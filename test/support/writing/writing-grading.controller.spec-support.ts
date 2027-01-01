@@ -156,7 +156,9 @@ export class WritingGradingHarness {
           topic: task2Request.topic,
           essay: task2Request.essay,
         }),
-        headers: { authorization: 'Bearer writing-token' },
+        // ADR-0289: the configured legacy token is never sent.
+        headers: (headers: Record<string, string>) =>
+          headers['authorization'] === undefined,
       })
       .reply(200, () => {
         this.task2DownstreamCalls += 1;

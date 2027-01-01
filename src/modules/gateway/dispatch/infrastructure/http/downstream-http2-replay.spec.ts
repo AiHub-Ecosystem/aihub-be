@@ -28,7 +28,6 @@ describe('Undici HTTP/2 protocol replays', () => {
       const breakerExecute = jest.spyOn(breakers, 'execute');
       const dispatcher = createHttpOperationDispatcher(
         harness.client,
-        { mint: async () => 'internal-token' },
         [adapter],
         noOpDispatchAttemptRecord,
         undefined,

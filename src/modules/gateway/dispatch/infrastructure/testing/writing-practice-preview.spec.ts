@@ -80,7 +80,6 @@ describe('Writing practice session preview upstream', () => {
         );
         const transport = new HttpOperationTransport(
           http,
-          { mint: async () => 'default-fixture' },
           [createPracticeSessionExerciseAdapter, createMicroExerciseAdapter],
           breakers,
           undefined,
@@ -107,12 +106,11 @@ describe('Writing practice session preview upstream', () => {
           .intercept({
             method: 'POST',
             path,
-            headers: {
-              authorization:
-                origin === dev
-                  ? 'Bearer preview-fixture'
-                  : 'Bearer default-fixture',
-            },
+            // ADR-0289: only Writing Dev receives a bearer credential.
+            headers: (headers: Record<string, string>) =>
+              origin === dev
+                ? headers['authorization'] === 'Bearer preview-fixture'
+                : headers['authorization'] === undefined,
           })
           .reply(200, response);
         const context = createRequestContext({

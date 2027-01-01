@@ -661,7 +661,6 @@ describe('DownstreamHttpClient recovery ramp and outcome boundaries', () => {
     const breakers = new DownstreamCircuitBreakers(() => 0, gate);
     const dispatcher = createHttpOperationDispatcher(
       client,
-      { mint: async () => 'internal-token' },
       [task1GradeAdapter, speakingGradingAdapter],
       fakeDispatchAttempts().recorder,
       fakeSandboxBudget(),
@@ -727,7 +726,6 @@ describe('DownstreamHttpClient recovery ramp and outcome boundaries', () => {
     );
     const dispatcher = createHttpOperationDispatcher(
       client,
-      { mint: async () => 'internal-token' },
       [task1GradeAdapter],
       fakeDispatchAttempts().recorder,
       fakeSandboxBudget(),

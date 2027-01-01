@@ -28,7 +28,6 @@ const G1_RESPONSE = loadFixture('grade-task1.response.json');
 const G2_RESPONSE = loadFixture('grade-task2.response.json');
 
 const BASE_URL = 'https://ai-writing.test';
-const AUTH = 'Bearer test-token';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -40,14 +39,34 @@ function buildMockAgent(): MockAgent {
   return agent;
 }
 
+// ADR-0289: the canary authenticates by the identity headers alone.
+function identityWithoutBearer(headers: Record<string, string>): boolean {
+  const lower = Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]),
+  );
+  return (
+    lower['authorization'] === undefined &&
+    lower['x-aihub-organization-id'] === 'org_aihub_canary' &&
+    lower['x-aihub-user-id'] === 'canary-ai-writing'
+  );
+}
+
 function registerAll(agent: MockAgent): void {
   agent
     .get(BASE_URL)
-    .intercept({ method: 'POST', path: '/v1/grading-feedback-task1' })
+    .intercept({
+      method: 'POST',
+      path: '/v1/grading-feedback-task1',
+      headers: identityWithoutBearer,
+    })
     .reply(200, G1_RESPONSE);
   agent
     .get(BASE_URL)
-    .intercept({ method: 'POST', path: '/v1/grading-feedback-task2' })
+    .intercept({
+      method: 'POST',
+      path: '/v1/grading-feedback-task2',
+      headers: identityWithoutBearer,
+    })
     .reply(200, G2_RESPONSE);
 }
 
@@ -77,7 +96,6 @@ describe('runCanary', () => {
 
     const result = await runCanary({
       httpClient,
-      authorization: AUTH,
       webhookSink,
     });
 
@@ -124,7 +142,6 @@ describe('runCanary', () => {
     const httpClient = new DownstreamHttpClient(BASE_URL, mockAgent);
     const result = await runCanary({
       httpClient,
-      authorization: AUTH,
       webhookSink,
     });
 
@@ -170,7 +187,6 @@ describe('runCanary', () => {
     const httpClient = new DownstreamHttpClient(BASE_URL, mockAgent);
     const result = await runCanary({
       httpClient,
-      authorization: AUTH,
       webhookSink,
     });
 

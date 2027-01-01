@@ -38,9 +38,9 @@ approved operation definition.
   address. A request from any other address, or one without any identity header,
   is rejected with HTTP `403`. A request with an incomplete or invalid set of
   identity headers is rejected with HTTP `400`.
-- AIHUB continues to send the provider authentication token through the private
-  downstream HTTP client. Clients never receive or choose that token, the
-  identity headers, or the provider host.
+- AIHUB sends no provider bearer token (ADR-0289): the identity headers from a
+  trusted AIHUB address are the authentication. Clients never choose the
+  identity headers or the provider host.
 - Provider credentials, essays, assertions, and raw provider bodies must not be
   logged or returned in errors.
 

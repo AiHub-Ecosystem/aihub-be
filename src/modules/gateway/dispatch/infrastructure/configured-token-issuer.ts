@@ -4,8 +4,9 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 
 /**
- * Phase 1 credential provider. Phase 2 can replace this implementation with
- * an AIHUB-signed short-lived JWT without changing the dispatcher port.
+ * Static credential for the Sandbox Writing Dev preview. Production AI Writing
+ * takes no bearer credential from AIHUB (ADR-0289); an AIHUB-signed
+ * short-lived JWT (ADR-0005) would replace this behind the same port.
  */
 export class ConfiguredTokenIssuer implements InternalTokenIssuerPort {
   constructor(private readonly token: string) {}

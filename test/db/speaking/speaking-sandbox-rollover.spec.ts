@@ -108,7 +108,6 @@ beforeEach(async () => {
   breakers = new DownstreamCircuitBreakers();
   const dispatcher = createHttpOperationDispatcher(
     httpClient,
-    { mint: async () => 'unused' },
     [speakingV2QuestionGradingAdapter],
     { beginAttempt, recordOutcome: async () => undefined },
     budget,

@@ -661,7 +661,9 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
           essay: task1.essay,
           url: imageUrl,
         }),
-        headers: { authorization: 'Bearer writing-token' },
+        // ADR-0289: the configured legacy token is never sent.
+        headers: (headers: Record<string, string>) =>
+          headers['authorization'] === undefined,
       })
       .reply(200, rawResponseFixture);
     const grade = await app.inject({

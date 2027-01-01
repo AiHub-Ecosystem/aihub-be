@@ -97,7 +97,6 @@ beforeEach(() => {
   breakers = new DownstreamCircuitBreakers();
   dispatcher = createHttpOperationDispatcher(
     httpClient,
-    { mint: async () => 'internal-token' },
     [task2GradeAdapter],
     {
       beginAttempt: async () => `attempt_${randomUUID()}`,

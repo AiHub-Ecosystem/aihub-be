@@ -142,7 +142,6 @@ function speakingDispatcher(
   );
   const dispatcher = createHttpOperationDispatcher(
     httpClient,
-    { mint: async () => 'unused' },
     [speakingGradingAdapter, speakingGradingJsonAdapter],
     attempts,
     sandboxBudget,

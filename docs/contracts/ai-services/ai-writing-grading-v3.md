@@ -70,7 +70,7 @@ invalid_request` naming the header. The provider states that it never falls
 - The provider identifies the caller by the three headers. It states that with
   all three present nothing else is required: the `Authorization` bearer token
   is optional and not evaluated, and no client id or secret is needed (#1457
-  question 2). AIHUB still sends the existing bearer token, as for `/v1`. A
+  question 2). AIHUB sends no bearer token, as for `/v1` (ADR-0289). A
   request with neither the three headers nor a valid bearer token answers `401
 unauthorized`.
 - Provider credentials, essays and raw provider bodies must not be logged or

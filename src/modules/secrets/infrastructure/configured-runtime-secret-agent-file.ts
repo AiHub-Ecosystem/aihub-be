@@ -90,9 +90,9 @@ export function loadFromAgentFile(
       'ai-speaking secret key',
     ),
   };
-  const aiWriting: AiWritingRuntimeSecrets = {
-    token: requiredRecordString(aiWritingRecord, 'token', 'ai-writing token'),
-  };
+  const aiWritingToken = optionalAiWritingToken(aiWritingRecord['token']);
+  const aiWriting: AiWritingRuntimeSecrets =
+    aiWritingToken === undefined ? {} : { token: aiWritingToken };
   const resend = readResendSecrets(root['resend'], configurationError);
 
   const userAccessJwtRecord = asRecord(
@@ -224,4 +224,18 @@ function loadSeaweedFsRecord(
       'SeaweedFS secret access key',
     ),
   };
+}
+
+/**
+ * ADR-0289: AIHUB no longer sends this token to AI Writing, so the field may be
+ * absent, rendered as null, or empty while it is retired from Vault.
+ */
+function optionalAiWritingToken(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    throw configurationError(
+      'optional runtime secret is invalid: ai-writing token',
+    );
+  }
+  return value.trim().length === 0 ? undefined : value;
 }

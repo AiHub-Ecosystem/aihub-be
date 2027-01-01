@@ -1,4 +1,6 @@
 import {
+  agentDocument,
+  bffClientSecret,
   emailOutboxAgent,
   options,
   resendApiKey,
@@ -201,5 +203,42 @@ describe('ConfiguredRuntimeSecretProvider', () => {
           }),
         ),
     ).toThrow('runtime secret file cannot be read');
+  });
+
+  // ADR-0289: the legacy Writing token is being retired from Vault.
+  function agentFileWithWriting(writing: Record<string, unknown>) {
+    const document = JSON.parse(
+      agentDocument({ 'web-session': { client_secret: bffClientSecret } }),
+    ) as Record<string, unknown>;
+    return new ConfiguredRuntimeSecretProvider(
+      options({
+        source: 'agent-file',
+        secretsFile: 'runtime-secrets.json',
+        readFile: () => JSON.stringify({ ...document, 'ai-writing': writing }),
+      }),
+    );
+  }
+
+  it.each([
+    ['absent', {}],
+    ['rendered as null', { token: null }],
+    ['empty', { token: '' }],
+  ])('starts without the Writing token when it is %s', (_label, writing) => {
+    expect(agentFileWithWriting(writing).getSnapshot().aiWriting).toEqual({});
+  });
+
+  it('rejects a Writing token that is not a string', () => {
+    expect(() => agentFileWithWriting({ token: 42 })).toThrow(
+      RuntimeSecretConfigurationError,
+    );
+  });
+
+  it('starts in env mode without DOWNSTREAM_AI_WRITING_TOKEN', () => {
+    const { DOWNSTREAM_AI_WRITING_TOKEN: _omitted, ...values } =
+      options().values;
+    expect(
+      new ConfiguredRuntimeSecretProvider(options({ values })).getSnapshot()
+        .aiWriting,
+    ).toEqual({});
   });
 });

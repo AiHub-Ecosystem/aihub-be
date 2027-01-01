@@ -45,7 +45,7 @@ export { MAX_RETRY_AFTER_MS } from './downstream-error-translation';
 export const DISPATCHER_LOG_CONTEXT = 'HttpOperationDispatcher';
 
 /**
- * Transport only: adapter lookup, the internal-token header, the HTTP call,
+ * Transport only: adapter lookup, the Writing Dev preview credential, the HTTP call,
  * the status mapping, and the `downstream_failed` log line. Admission, attempt
  * evidence, and the deadline belong to `GuardedOperationDispatcher`.
  */
@@ -68,7 +68,6 @@ export class HttpOperationTransport<
 
   constructor(
     private readonly httpClient: DownstreamHttpClient,
-    private readonly tokenIssuer: InternalTokenIssuerPort,
     adapters: readonly DownstreamAdapter<unknown, unknown>[],
     private readonly circuitBreakers: DownstreamCircuitBreakers,
     private readonly now: () => Date = () => new Date(),
@@ -120,10 +119,6 @@ export class HttpOperationTransport<
     const sandboxPractice =
       operation === 'writing.v2.practice-sessions.micro-exercises.create' &&
       context.environment === AIHUB_ENVIRONMENT.sandbox;
-    const standardAuthorization =
-      adapter.downstream === 'ai-writing' && !sandboxPractice
-        ? `Bearer ${await this.tokenIssuer.mint(context, operationId)}`
-        : undefined;
 
     // An operation whose adapter is registered before its catalog entry reads
     // with the client's default limit, so no response is ever read unbounded.
@@ -141,7 +136,10 @@ export class HttpOperationTransport<
         let responseStatus: number | undefined;
         let devAttempt: string | undefined;
         let downstream: DownstreamTarget = adapter.downstream;
-        let authorization = standardAuthorization;
+        // ADR-0289: AI Writing authenticates AIHUB by its identity headers
+        // from a trusted address, so only the Writing Dev preview carries a
+        // bearer credential.
+        let authorization: string | undefined;
         const requestState = { started: false };
         const beforeSend = call.onBeforeSend;
         try {
@@ -150,14 +148,12 @@ export class HttpOperationTransport<
               downstreamRequest.body,
               context,
             );
-            const issuer = useDev
-              ? this.writingPractice?.previewTokenIssuer
-              : this.tokenIssuer;
-            authorization =
-              issuer === undefined
-                ? undefined
-                : `Bearer ${await issuer.mint(context, operationId)}`;
             if (useDev) {
+              const issuer = this.writingPractice?.previewTokenIssuer;
+              authorization =
+                issuer === undefined
+                  ? undefined
+                  : `Bearer ${await issuer.mint(context, operationId)}`;
               downstream = 'ai-writing-practice-preview';
               await call.onAttemptAdmitted?.();
               devAttempt = await this.admitWritingDevAttempt();

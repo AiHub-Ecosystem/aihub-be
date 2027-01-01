@@ -43,7 +43,6 @@ import {
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
-import { INTERNAL_TOKEN_ISSUER } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import {
   AI_SERVICE_RECOVERY_GATE,
   type AiServiceRecoveryGatePort,
@@ -53,7 +52,6 @@ import {
   WRITING_PRACTICE_ROUTING,
   type WritingPracticeRoutingPort,
 } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
-import { ConfiguredTokenIssuer } from '@/modules/gateway/dispatch/infrastructure/configured-token-issuer';
 import { createGuardedOperationDispatcher } from '@/modules/gateway/dispatch/infrastructure/gateway-operation-dispatcher.provider';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
@@ -205,14 +203,6 @@ export const GATEWAY_PROVIDERS: Provider[] = [
     inject: [RUNTIME_SECRET_PROVIDER, appConfig.KEY, AI_SERVICE_RECOVERY_GATE],
   },
   {
-    provide: INTERNAL_TOKEN_ISSUER,
-    useFactory: (
-      secretProvider: RuntimeSecretProvider,
-    ): ConfiguredTokenIssuer =>
-      new ConfiguredTokenIssuer(secretProvider.getSnapshot().aiWriting.token),
-    inject: [RUNTIME_SECRET_PROVIDER],
-  },
-  {
     provide: RATE_LIMITER,
     useFactory: (client: RedisGatewayClient | undefined): RedisRateLimiter =>
       new RedisRateLimiter('', client),
@@ -318,7 +308,6 @@ export const GATEWAY_PROVIDERS: Provider[] = [
     useFactory: createGuardedOperationDispatcher,
     inject: [
       DownstreamHttpClient,
-      INTERNAL_TOKEN_ISSUER,
       DISPATCH_ATTEMPT_RECORD,
       SANDBOX_DISPATCH_BUDGET,
       DOWNSTREAM_RETRY_BUDGET,
