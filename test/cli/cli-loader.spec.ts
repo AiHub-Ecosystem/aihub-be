@@ -224,10 +224,13 @@ describe('loadCliRunner', () => {
     }));
     const script = `
       const { loadCliRunner } = require(${JSON.stringify(loaderPath)});
-      Promise.all(${JSON.stringify(descriptors)}.map((descriptor) => loadCliRunner(descriptor)))
-        .then((runners) => {
-          console.log(runners.every((runner) => typeof runner === 'function'));
-        });
+      (async () => {
+        const runners = [];
+        for (const descriptor of ${JSON.stringify(descriptors)}) {
+          runners.push(await loadCliRunner(descriptor));
+        }
+        console.log(runners.every((runner) => typeof runner === 'function'));
+      })();
     `;
 
     const { stdout } = await promisify(execFile)('node', ['-e', script]);
