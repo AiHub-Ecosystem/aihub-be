@@ -7,16 +7,21 @@ Vault custodians.
 
 ## Recovery arrangement
 
-- Vault runs with integrated Raft storage and Shamir sealing. Restore requires
-  the original cluster's unseal shares and the configured threshold. Store the
-  holder roles, threshold, and each holder's independent storage location in
-  the restricted access register (#381); do not record share values here.
+- Vault runs with integrated Raft storage and Shamir sealing. `vault status`
+  confirmed the current threshold is 3-of-5. The owner-approved target
+  distribution is two shares to the Vault owner and one each to three other
+  custodians. The current share-to-holder mapping is not verified; record the
+  holder roles, assigned share indices, and independent storage locations in
+  the restricted access register (#381). Do not record share values here or
+  rekey until current custody and quorum are verified.
 - The Vault owner approved the AI Speaking service maintainer role as the
-  second custodian. The role and its holder's independent key custody must be
-  recorded in the restricted access register. Confirm the first custodian role
-  there too. Each custodian holds their own `age` private key in their own
-  password manager. The R2 backup uses only the custodians' public recipients
-  through `VAULT_AGE_RECIPIENT`; it does not reuse the Postgres rehearsal key.
+  second custodian and identified two further custodians. Record the names and
+  independent key custody for all holders in the restricted access register.
+  The Vault owner and second custodian keep their corresponding `age` private
+  keys in separate password managers. The R2 backup uses their public
+  recipients through `VAULT_AGE_RECIPIENT`; either key can decrypt the backup,
+  so this provides alternate access, not joint approval. It does not reuse the
+  Postgres rehearsal key.
 - The expected R2 rules give `vault/` a 400-day object lock and lifecycle
   retention. Record the retrieval owner and an independent location for any
   replacement R2 access credential in the restricted access register; neither
@@ -83,8 +88,9 @@ The local daily snapshot was observed on the Production VPS and its file
 permissions were restricted to the host account. The code for the R2 uploader
 and expected rules is prepared, but those changes are not deployed and the
 cron entry is intentionally not enabled. The
-Vault-specific age recipient list, the retrieval owner, the Shamir threshold
-and holder roles, the private access register entry, and the isolated restore
-rehearsal remain unverified. Keep
+Vault-specific age recipients, the retrieval owner, the current Shamir
+share-to-holder mapping, the private access register entry, and the isolated
+restore rehearsal remain unverified. The owner-approved target share
+distribution is not evidence of current custody. Keep
 `PRIVACY_ERASURE_HMAC_KEY` unprovisioned and the Speaking deletion endpoint
 disabled until the rehearsal proves the recovery path.
