@@ -592,6 +592,9 @@ jobs:
       - name: Exercise the Postgres backup job with stubs
         run: bash scripts/ops/backups/backup-postgres.spec.sh
 
+      - name: Exercise the Vault snapshot backup job with stubs
+        run: bash scripts/ops/backups/backup-vault-snapshot.spec.sh
+
       - name: Exercise the Security journal shipper with stubs
         run: bash scripts/ops/backups/ship-security-journal.spec.sh
 
