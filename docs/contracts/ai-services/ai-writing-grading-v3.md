@@ -5,9 +5,9 @@ Writing team's integration document v3.1 (2026-10-30), two real captures
 (2026-11-01) and probes of the provider's Test and Production environments
 (2026-11-01). On 2026-12-21 Writing supplied a Dev deletion capture and updated
 storage and header statements in [issue #1456](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456).
-Those statements and the captured responses are recorded below. Provider
-cross-Organization behavior and telemetry scoping still conflict with or fail
-to prove the accepted pair-isolation contract.
+Those statements and the captured responses are recorded below. Writing's
+2027-01-01 reply on the same issue updates section 6, which lists what is proven
+for Production and what is still open.
 
 Owner: AI Writing service. Consumer: the AIHUB gateway, for Public API `/v2`
 (ADR-0143). `/v1` Writing keeps using the v1 contract
@@ -165,21 +165,42 @@ earlier provider description below. The capture is
 `test/fixtures/ai-writing/v3-privacy-erasure-dev.capture.json`; it contains
 synthetic identities and a redacted Authorization value.
 
-| Store                          | Provider-stated data and scope                                                                                                                                                                                                                                                 | Retention and deletion                                                                                                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Writing micro-session database | Session ID, writing task, criterion, error code and timestamps; exercise items, references and generated JSON child rows. Scoped by Organization and User headers.                                                                                                             | No TTL. Hard-delete by Organization/User pair; deletion returns `503` while a generation lease is active.                                         |
-| `ielts_writing_db`             | Essays, grading results, errors, weakness history and user profile, keyed by `(organization_id, user_id)`.                                                                                                                                                                     | No TTL. Hard-delete dependency-safe by the pair.                                                                                                  |
-| `llm_system_db.llm_usage_logs` | Endpoint, model, user ID, call ID, counts, cost, latency and status; provider says it contains no essay, exercise or reference content. The table has no `organization_id`; the provider says it is scoped by `user_id` plus Writing service-key `api_key_id`/`owner_user_id`. | The deletion flow anonymizes `user_id` as `erased` and retains aggregates. Retention and proof of Organization-level isolation were not supplied. |
-| Task 1 chart cache             | Image URL keyed cache; provider states it holds no personal data.                                                                                                                                                                                                              | No TTL was stated.                                                                                                                                |
+| Store                          | Provider-stated data and scope                                                                                                                                                                                                                    | Retention and deletion                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writing micro-session database | Session ID, writing task, criterion, error code and timestamps; exercise items, references and generated JSON child rows. Scoped by Organization and User headers.                                                                                | No TTL. Hard-delete by Organization/User pair; deletion returns `503` while a generation lease is active.                                                   |
+| `ielts_writing_db`             | Essays, grading results, errors, weakness history and user profile, keyed by `(organization_id, user_id)`.                                                                                                                                        | No TTL. Hard-delete dependency-safe by the pair.                                                                                                            |
+| `llm_system_db.llm_usage_logs` | Endpoint, model, user ID, call ID, counts, cost, latency and status; provider says it contains no essay, exercise or reference content. Since 2026-12-22 the table has a nullable `organization_id`, and new rows carry it. Older rows have none. | Deletion filters by the pair, sets `user_id` to `erased` and keeps aggregates, so it does not reach rows without an Organization. Retention was not stated. |
+| Task 1 chart cache             | Image URL keyed cache; provider states it holds no personal data.                                                                                                                                                                                 | No TTL was stated.                                                                                                                                          |
 
-The provider says other-Organization session lookups currently return `403
-forbidden`. This contradicts [ADR-0140 decision 3](../../adr/0140-tenant-identity-is-the-organization-and-end-user-id-pair.md),
-which requires a not-found result so the response does not confirm record
-existence. No raw cross-Organization `404` capture was supplied. The telemetry
-description also does not establish scoping by `(Organization, End-User ID)`;
-the provider must prove the service-key boundary is Organization-unique or
-change/prove the telemetry query and erasure scope. Do not treat either gap as
-verified tenant isolation.
+Writing's [2027-01-01 reply](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8286651029)
+reports the following. AIHUB compared it with the provider's source on
+2027-01-02 and sent no request of its own.
+
+Production, revision `a4d488665b66b7f3b0ac0b36a49e704c467b1a29`:
+
+- A practice-session request that reuses another Organization's `session_id`
+  answers `404 not_found`. The `403` recorded earlier is gone. The scrubbed
+  Production capture is in the reply.
+- Deletion covers practice sessions, exercises with their answer keys and
+  references, Long Writing replays, essays, grading results, errors, weakness
+  history and the user profile. It answers `200 deleted` or
+  `200 already_absent` only when every store is drained. Incomplete work
+  answers a retryable `503`: `generation_in_progress`, `erasure_incomplete` or
+  `service_unavailable`. The supplied captures hold no graded essay.
+- Deleting a pair in Production left the same synthetic pair's Dev practice
+  session intact. The reply names separate practice and telemetry databases for
+  each environment, but not the database that holds graded essays.
+
+Not in Production on 2027-01-02:
+
+- **Pair-scoped `session_id`** (on Dev).
+  The key becomes `(organization_id, user_identity, session_id)`, so the same
+  `session_id` under another pair starts an independent session instead of
+  answering `404`. ADR-0140 decision 3, as amended, allows this. The `404`
+  above then stops describing practice sessions.
+- **Telemetry rows without an Organization.** A one-time script sets their
+  `user_id` to `erased` instead of guessing an Organization. It ran on Sandbox
+  only.
 
 Writing reports `DELETE /v1/privacy/user-data` is deployed on Production in
 commit `b96d6d70ffd64223dec2a0f3746968d67e43ecee` (2026-12-20), and its separate

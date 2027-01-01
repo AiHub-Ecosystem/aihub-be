@@ -265,21 +265,21 @@ without TTL, and stores essays, grading results, error findings, weakness
 history and profiles in `ielts_writing_db` without TTL. Those records are
 scoped and hard-deleted by `(organization_id, user_id)`. The provider's
 `llm_system_db.llm_usage_logs` keeps endpoint/model/call identifiers, counts,
-cost, latency and status without essay, exercise or reference content. That
-table has no Organization ID; the provider describes scope as `user_id` plus
-Writing service-key IDs. Deletion anonymizes the user ID as `erased` and keeps
-aggregates. The service-key boundary and telemetry isolation by the pair are
-not proven, so this inventory does not mark provider telemetry as tenant-safe.
+cost, latency and status without essay, exercise or reference content. Rows
+written since 2026-12-22 carry the Organization ID, and deletion sets their user
+ID to `erased` by the pair and keeps aggregates. Older rows have no Organization
+ID, so a deletion request does not reach them and they keep the raw user ID. The
+provider anonymized them on Sandbox on 2027-01-01; Production is still open, so
+this inventory does not mark provider telemetry as fully erasable.
 
 Writing reports `DELETE /v1/privacy/user-data` deployed to Production on
 2026-12-20 and supplied a scrubbed Dev exchange on 2026-12-21: the first call
 deleted one session, three exercises and one telemetry record; the repeated
 call returned `already_absent`. It requires a dedicated erasure bearer token
 and the identity headers; the token value is private and is not recorded here.
-The provider says another Organization's existing session currently returns
-`403`, contrary to [ADR-0140 decision 3](../adr/0140-tenant-identity-is-the-organization-and-end-user-id-pair.md),
-which requires not-found. A matching `404` capture and telemetry pair-scope
-evidence are still outstanding. AIHUB's durable erasure workflow is tracked
+Cross-Organization behavior and the open provider items are recorded in section 6
+of the [Writing v3 contract](../contracts/ai-services/ai-writing-grading-v3.md).
+AIHUB's durable erasure workflow is tracked
 separately under #2259.
 
 ### Speaking grading jobs (A6)
