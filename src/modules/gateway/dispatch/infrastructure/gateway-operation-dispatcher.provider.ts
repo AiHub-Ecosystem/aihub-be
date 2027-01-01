@@ -94,7 +94,6 @@ export const PRODUCTION_ADAPTER_LIST: readonly DownstreamAdapterFor<OperationId>
 
 export function createGuardedOperationDispatcher(
   httpClient: DownstreamHttpClient,
-  tokenIssuer: ConfiguredTokenIssuer,
   dispatchAttempts: DispatchAttemptRecordPort,
   sandboxBudget: SandboxDispatchBudgetPort,
   retryBudget: DownstreamRetryBudgetPort,
@@ -131,7 +130,6 @@ export function createGuardedOperationDispatcher(
   }
   const transport = new HttpOperationTransport(
     httpClient,
-    tokenIssuer,
     PRODUCTION_ADAPTER_LIST,
     circuitBreakers,
     undefined,

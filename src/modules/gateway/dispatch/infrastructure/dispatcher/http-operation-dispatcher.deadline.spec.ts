@@ -12,7 +12,6 @@ import {
   registerHttpOperationDispatcherHooks,
 } from '../../../../../../test/support/gateway/http-operation-dispatcher.spec-hooks';
 import {
-  FakeTokenIssuer,
   context,
   createDispatchFixture,
   fakeDispatchAttempts,
@@ -117,7 +116,6 @@ describe('HttpOperationDispatcher', () => {
     };
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [adapter],
       attempts.recorder,
     );
@@ -148,7 +146,6 @@ describe('HttpOperationDispatcher', () => {
       );
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
     );
@@ -199,7 +196,6 @@ describe('HttpOperationDispatcher', () => {
       });
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
     );
@@ -235,7 +231,6 @@ describe('HttpOperationDispatcher', () => {
       });
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
     );
@@ -280,7 +275,6 @@ describe('HttpOperationDispatcher', () => {
     };
     const dispatcher = createHttpOperationDispatcher(
       new DownstreamHttpClient('https://ai-writing.test', mockAgent),
-      new FakeTokenIssuer(),
       [successfulAdapter],
       attempts.recorder,
     );
@@ -301,7 +295,6 @@ describe('HttpOperationDispatcher', () => {
     const httpClient = new DownstreamHttpClient('', mockAgent);
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
       budget,

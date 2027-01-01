@@ -382,7 +382,7 @@ interface Slot {
 function createSlot(
   origin: string,
   state: SharedRecoveryState,
-  adapters: Parameters<typeof createHttpOperationDispatcher>[2],
+  adapters: Parameters<typeof createHttpOperationDispatcher>[1],
   retryBudget?: ReturnType<typeof fakeDownstreamRetryBudget>['port'],
 ): Slot {
   const gate = new InMemoryRecoveryGate(state);
@@ -398,7 +398,6 @@ function createSlot(
   const attempts = fakeDispatchAttempts();
   const dispatcher = createHttpOperationDispatcher(
     client,
-    { mint: async () => 'internal-token' },
     adapters,
     attempts.recorder,
     fakeSandboxBudget(),

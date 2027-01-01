@@ -10,7 +10,6 @@ import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbo
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/dispatcher/guarded-operation-dispatcher';
 import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
-import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
 import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import {
@@ -30,7 +29,6 @@ export function createHttpOperationDispatcher<
   M extends OperationContractShape = OperationContractMap,
 >(
   httpClient: DownstreamHttpClient,
-  tokenIssuer: InternalTokenIssuerPort,
   adapters: readonly DownstreamAdapter<unknown, unknown>[],
   dispatchAttempts: DispatchAttemptRecordPort,
   sandboxBudget?: SandboxDispatchBudgetPort,
@@ -43,7 +41,6 @@ export function createHttpOperationDispatcher<
   const warn = (event: string): void => logger.warn({ event });
   const transport = new HttpOperationTransport<M>(
     httpClient,
-    tokenIssuer,
     adapters,
     circuitBreakers,
   );

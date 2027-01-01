@@ -42,9 +42,10 @@ export function loadFromEnvironment(
       'ai-speaking secret key',
     ),
   };
-  const aiWriting: AiWritingRuntimeSecrets = {
-    token: getRequired('DOWNSTREAM_AI_WRITING_TOKEN', 'ai-writing token'),
-  };
+  const aiWritingToken = options.values['DOWNSTREAM_AI_WRITING_TOKEN'];
+  const aiWriting: AiWritingRuntimeSecrets = hasValue(aiWritingToken)
+    ? { token: aiWritingToken }
+    : {};
   const resend: ResendRuntimeSecrets = {
     apiKey: getRequired('RESEND_API_KEY', 'Resend API key'),
     ...(hasValue(options.values['RESEND_WEBHOOK_SECRET'])

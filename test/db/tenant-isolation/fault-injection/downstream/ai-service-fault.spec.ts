@@ -156,15 +156,10 @@ beforeAll(async () => {
 beforeEach(() => {
   // A fresh dispatcher per test, so one test's failures never open the
   // circuit breaker another test reads.
-  dispatcher = createHttpOperationDispatcher(
-    httpClient,
-    { mint: async () => 'internal-token' },
-    [adapter],
-    {
-      beginAttempt: async () => `attempt_${randomUUID()}`,
-      recordOutcome: async () => undefined,
-    },
-  );
+  dispatcher = createHttpOperationDispatcher(httpClient, [adapter], {
+    beginAttempt: async () => `attempt_${randomUUID()}`,
+    recordOutcome: async () => undefined,
+  });
 });
 
 afterEach(async () => {

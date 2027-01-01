@@ -51,7 +51,6 @@ describe('HttpOperationDispatcher fifth-operation extensibility', () => {
     };
     const dispatcher = createHttpOperationDispatcher<EchoContracts>(
       httpClient,
-      { mint: async () => 'token-abc' },
       [fifthAdapter],
       noOpDispatchAttemptRecord,
     );

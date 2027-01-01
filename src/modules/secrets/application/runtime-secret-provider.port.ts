@@ -4,7 +4,8 @@ export interface AiSpeakingRuntimeSecrets {
 }
 
 export interface AiWritingRuntimeSecrets {
-  readonly token: string;
+  /** Retired by ADR-0289; read only for the Sandbox Writing Dev preview. */
+  readonly token?: string;
 }
 
 export interface SeaweedFsRuntimeSecrets {

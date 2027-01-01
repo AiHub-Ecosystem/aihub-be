@@ -7,7 +7,6 @@ import type {
 } from '@/contracts/writing/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
-import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import type { IdempotencyRepositoryPort } from '@/modules/idempotency/application/idempotency-repository.port';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
@@ -72,9 +71,6 @@ describe('idempotent Writing hard deadline', () => {
     };
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      {
-        mint: async () => 'internal-token',
-      } satisfies InternalTokenIssuerPort,
       [adapter],
       attempts,
     );

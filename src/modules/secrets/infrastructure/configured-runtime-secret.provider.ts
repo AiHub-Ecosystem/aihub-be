@@ -57,7 +57,7 @@ export class ConfiguredRuntimeSecretProvider implements RuntimeSecretProvider {
 function readWritingPracticePreviewToken(
   path: string,
   read: ReadFile,
-  standardToken: string,
+  standardToken: string | undefined,
 ): string {
   let token: string;
   try {
@@ -68,7 +68,7 @@ function readWritingPracticePreviewToken(
     );
   }
   if (
-    token === standardToken.trim() ||
+    token === standardToken?.trim() ||
     !HEADER_CREDENTIAL_PATTERN.test(token)
   ) {
     throw configurationError('Writing practice preview credential is invalid');

@@ -10,7 +10,6 @@ import {
   trackCircuitBreakers,
 } from '../../../../../../test/support/gateway/http-operation-dispatcher.spec-hooks';
 import {
-  FakeTokenIssuer,
   context,
   createDispatchFixture,
   fakeDispatchAttempts,
@@ -117,7 +116,6 @@ describe('HttpOperationDispatcher', () => {
     );
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
       undefined,
@@ -191,7 +189,6 @@ describe('HttpOperationDispatcher', () => {
     };
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
       undefined,
@@ -260,7 +257,6 @@ describe('HttpOperationDispatcher', () => {
       const retryBudget = fakeDownstreamRetryBudget();
       const dispatcher = createHttpOperationDispatcher(
         httpClient,
-        new FakeTokenIssuer(),
         [fakeGradeAdapter('/task-one')],
         noOpDispatchAttemptRecord,
         undefined,
@@ -308,7 +304,6 @@ describe('HttpOperationDispatcher', () => {
     const request = jest.spyOn(httpClient, 'request');
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
       undefined,
@@ -400,7 +395,6 @@ describe('HttpOperationDispatcher', () => {
     const request = jest.spyOn(httpClient, 'request');
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       attempts.recorder,
       undefined,

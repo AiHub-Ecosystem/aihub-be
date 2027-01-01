@@ -34,8 +34,8 @@ this contract and the sample metadata. Live failure captures are
 The base URL is `DOWNSTREAM_AI_WRITING_URL`. Production captures succeeded with
 `X-AIHUB-Organization-Id`, `X-AIHUB-User-Id`, and
 `X-AIHUB-User-Identity-Mode` using an `org_...` Organization ID. The probes sent
-these headers without a bearer token. The dispatcher also sends its configured
-bearer token. The AI Writing team confirmed that when any `X-AIHUB-*` identity
+these headers without a bearer token, and since ADR-0289 the dispatcher sends
+none either. The AI Writing team confirmed that when any `X-AIHUB-*` identity
 header is present, all three headers must be valid; the service authenticates
 from those headers and does not verify the bearer token. Missing or invalid
 identity headers fail with HTTP 400 and do not fall back to bearer

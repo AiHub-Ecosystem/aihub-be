@@ -8,7 +8,6 @@ import {
   registerHttpOperationDispatcherHooks,
 } from '../../../../../../test/support/gateway/http-operation-dispatcher.spec-hooks';
 import {
-  FakeTokenIssuer,
   context,
   createDispatchFixture,
   downstreamMs,
@@ -184,7 +183,6 @@ describe('HttpOperationDispatcher', () => {
     jest.spyOn(httpClient, 'request').mockRejectedValue(originalError);
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(),
       [fakeGradeAdapter('/task-one')],
       noOpDispatchAttemptRecord,
     );
@@ -276,9 +274,8 @@ describe('HttpOperationDispatcher', () => {
     });
   });
 
-  it('logs an adapter contract violation once without serializing request, token, or response content', async () => {
+  it('logs an adapter contract violation once without serializing request or response content', async () => {
     const essayMarker = 'private essay marker';
-    const tokenMarker = 'private internal token marker';
     const responseMarker = 'private raw response marker';
     const originalError = new AppError({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
@@ -298,7 +295,6 @@ describe('HttpOperationDispatcher', () => {
     );
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      new FakeTokenIssuer(tokenMarker),
       [fakeGradeAdapter('/grade', originalError)],
       noOpDispatchAttemptRecord,
     );
@@ -330,7 +326,6 @@ describe('HttpOperationDispatcher', () => {
       message: 'downstream response failed contract validation',
     });
     expect(JSON.stringify(logLine)).not.toContain(essayMarker);
-    expect(JSON.stringify(logLine)).not.toContain(tokenMarker);
     expect(JSON.stringify(logLine)).not.toContain(responseMarker);
     expect(downstreamMs(logLine)).toBeGreaterThanOrEqual(0);
   });
@@ -345,7 +340,6 @@ describe('HttpOperationDispatcher', () => {
         .reply(200, { unexpected: true });
       const dispatcher = createHttpOperationDispatcher(
         new DownstreamHttpClient('https://ai-writing.test', mockAgent),
-        new FakeTokenIssuer('token'),
         [fakeGradeAdapter('/grade', error)],
         noOpDispatchAttemptRecord,
       );

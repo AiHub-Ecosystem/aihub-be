@@ -419,10 +419,10 @@ const fields = {
     kind: 'string',
     secret: true,
   },
+  // Retired by ADR-0289: AIHUB no longer sends it to AI Writing.
   DOWNSTREAM_AI_WRITING_TOKEN: {
     kind: 'string',
     secret: true,
-    requiredWhenSecretSource: true,
   },
   DOWNSTREAM_AI_SPEAKING_CLIENT_ID: {
     kind: 'string',

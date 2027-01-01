@@ -147,7 +147,6 @@ function createRealSlot(origin: string, phases: AiServiceRecoveryPhases) {
   const breakers = new DownstreamCircuitBreakers(() => 0, gate);
   const dispatcher = createHttpOperationDispatcher(
     client,
-    { mint: async () => 'internal-token' },
     [task1GradeAdapter],
     fakeDispatchAttempts().recorder,
     fakeSandboxBudget(),
@@ -601,7 +600,6 @@ describe('Shared AI Service recovery ramp coordination in Redis', () => {
       const attempts = fakeDispatchAttempts();
       const dispatcher = createHttpOperationDispatcher(
         client,
-        { mint: async () => 'internal-token' },
         [task1GradeAdapter],
         attempts.recorder,
         fakeSandboxBudget(),
@@ -1068,7 +1066,6 @@ describe('Shared AI Service recovery ramp coordination in Redis', () => {
     const breakers = new DownstreamCircuitBreakers(() => 0, gate);
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
-      { mint: async () => 'internal-token' },
       [speakingV2QuestionGradingAdapter],
       fakeDispatchAttempts().recorder,
       fakeSandboxBudget(),

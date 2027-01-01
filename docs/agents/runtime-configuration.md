@@ -112,3 +112,14 @@ the process to a host with headroom. `best-effort` refusals are the designed
 first response and need no operator action beyond watching goodput and p99.
 A refusal is counted once per request, in the hook or the dispatcher, never
 both: the dispatcher's counter also covers background work with no HTTP call.
+
+## Legacy AI Writing token (ADR-0289, #313)
+
+AIHUB no longer sends `DOWNSTREAM_AI_WRITING_TOKEN` or the `token` field of the
+`ai-writing` Vault bundle to AI Writing. Both are optional: an absent, `null` or
+empty value starts the process. The field stays in the Vault template, which
+renders `null` once the field is deleted. The previous release still requires
+it, so delete it from Vault only after every Production and Sandbox slot runs
+this release. The Sandbox Writing Dev preview keeps its own
+`practice_preview_token`, and `AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN`
+fails at startup once the legacy token is gone.

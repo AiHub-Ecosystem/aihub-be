@@ -154,7 +154,6 @@ describe('Writing practice preview stays outside the shared recovery ramp', () =
       );
       const transport = new HttpOperationTransport(
         client,
-        { mint: async () => 'standard-token' },
         [createPracticeSessionExerciseAdapter],
         breakers,
         undefined,
@@ -256,7 +255,6 @@ describe('Writing practice preview stays outside the shared recovery ramp', () =
       );
       const previewTransport = new HttpOperationTransport(
         client,
-        { mint: async () => 'standard-token' },
         [createPracticeSessionExerciseAdapter],
         breakers,
         undefined,
@@ -285,7 +283,6 @@ describe('Writing practice preview stays outside the shared recovery ramp', () =
       };
       const dispatcher = createHttpOperationDispatcher(
         client,
-        { mint: async () => 'standard-token' },
         [task1GradeAdapter],
         noOpDispatchAttemptRecord,
         undefined,

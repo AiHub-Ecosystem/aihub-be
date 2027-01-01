@@ -80,7 +80,7 @@ function requestContext(
   });
 }
 
-type DispatcherAdapters = Parameters<typeof createHttpOperationDispatcher>[2];
+type DispatcherAdapters = Parameters<typeof createHttpOperationDispatcher>[1];
 type DownstreamHandler = (
   request: IncomingMessage,
   response: ServerResponse,
@@ -101,7 +101,6 @@ async function startDownstream(
   );
   const dispatcher = createHttpOperationDispatcher(
     client,
-    { mint: async () => 'internal-token' },
     adapters,
     noOpDispatchAttemptRecord,
     undefined,

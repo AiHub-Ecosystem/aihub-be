@@ -436,7 +436,6 @@ describe('RedisDownstreamRetryBudget service bucket Lua', () => {
         breakers.push(circuit);
         const dispatcher = createHttpOperationDispatcher(
           httpClient,
-          { mint: async () => 'internal-token' },
           [speakingV2ResponseGetAdapter],
           noOpDispatchAttemptRecord,
           {

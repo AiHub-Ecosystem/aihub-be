@@ -54,7 +54,9 @@ describe('Writing grading HTTP flow', () => {
           essay: task1Request.essay,
           url: imageUrl,
         }),
-        headers: { authorization: 'Bearer writing-token' },
+        // ADR-0289: the configured legacy token is never sent.
+        headers: (headers: Record<string, string>) =>
+          headers['authorization'] === undefined,
       })
       .reply(200, () => {
         harness.task1DownstreamCalls += 1;
@@ -82,7 +84,7 @@ describe('Writing grading HTTP flow', () => {
     ['declared_id', 'learner_v1'],
     ['signed_assertion', 'signed:learner_v1'],
   ] as const)(
-    'sends the unchanged Organization ID, End-User ID, %s mode, and bearer token to AI Writing',
+    'sends the unchanged Organization ID, End-User ID and %s mode, and no bearer token, to AI Writing',
     async (identityMode, identityHeader) => {
       const imageUrl = `https://charts.customer.example/identity-${identityMode}.png`;
       const previousQuota = harness.quotaCount;
@@ -99,12 +101,11 @@ describe('Writing grading HTTP flow', () => {
               essay: task1Request.essay,
               url: imageUrl,
             }),
-            headers: {
-              authorization: 'Bearer writing-token',
-              'x-aihub-organization-id': 'org_quota_replay',
-              'x-aihub-user-id': 'learner_v1',
-              'x-aihub-user-identity-mode': identityMode,
-            },
+            headers: (headers: Record<string, string>) =>
+              headers['authorization'] === undefined &&
+              headers['x-aihub-organization-id'] === 'org_quota_replay' &&
+              headers['x-aihub-user-id'] === 'learner_v1' &&
+              headers['x-aihub-user-identity-mode'] === identityMode,
           })
           .reply(200, () => {
             harness.task1DownstreamCalls += 1;

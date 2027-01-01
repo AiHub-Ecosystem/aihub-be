@@ -95,7 +95,6 @@ describe('operation suspension dispatch evidence', () => {
   function createDispatcher(port: number, suspended: boolean) {
     const transport = new HttpOperationTransport(
       new DownstreamHttpClient(`http://127.0.0.1:${port}`),
-      { mint: async () => 'token-abc' },
       [writingAdapter],
       new DownstreamCircuitBreakers(),
     );

@@ -13,7 +13,6 @@ import type {
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
-import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import type {
   DownstreamRetryBudgetDecision,
   DownstreamRetryBudgetPort,
@@ -83,14 +82,6 @@ export const gradeResponse: GradeResponse = {
   next_steps: [],
   annotations: [],
 };
-
-export class FakeTokenIssuer implements InternalTokenIssuerPort {
-  constructor(private readonly token = 'token-abc') {}
-
-  mint(): Promise<string> {
-    return Promise.resolve(this.token);
-  }
-}
 
 export function fakeDispatchAttempts() {
   const starts: DispatchAttemptStart[] = [];
@@ -267,7 +258,6 @@ export function createDispatchFixture(
   const request = jest.spyOn(httpClient, 'request');
   const dispatcher = createHttpOperationDispatcher(
     httpClient,
-    new FakeTokenIssuer(),
     [fakeGradeAdapter('/task-one')],
     dispatchAttempts,
     sandboxBudget,

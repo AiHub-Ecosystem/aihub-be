@@ -1,6 +1,6 @@
 # ADR-0289: AI Writing authenticates AIHUB by trusted ingress alone
 
-- Status: Accepted
+- Status: Accepted; step 3.1 implemented, release and Vault removal pending
 - Date: 2026-12-29
 - Approval: Approved by AIHUB owner @lengocanh2005it on 2026-12-31.
 - Amends: [ADR-0005](0005-internal-eddsa-jwt.md) for AI Writing grading and exercise dispatches; the separate privacy-erasure credential and Writing Dev Sandbox practice token remain unchanged.
