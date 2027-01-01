@@ -54,12 +54,12 @@ export async function resolveStoredExerciseGradeInput(
   exerciseId: string,
   body: StoredExerciseGradeBody,
 ): Promise<GradeMicroExerciseRequest> {
-  const snapshot = await snapshots.get(owner, exerciseId);
-  const exerciseType = snapshot.meta.type;
+  const snapshot = await snapshots.getForPractice(owner, exerciseId);
+  const exerciseType = snapshot.meta['type'];
   if (exerciseType !== 'short_writing' && exerciseType !== 'long_writing') {
     throw invalidRequest(
       undefined,
-      { exercise_type: snapshot.meta.type },
+      { exercise_type: snapshot.meta['type'] },
       'stored exercise is not supported for Writing grading',
     );
   }
@@ -86,7 +86,7 @@ export async function resolveStoredExerciseGradeInput(
       'user_answer',
     );
   }
-  const instruction = snapshot.meta.instruction;
+  const instruction = snapshot.meta['instruction'];
   if (typeof instruction !== 'string' || instruction.length === 0) {
     throw invalidRequest(
       undefined,

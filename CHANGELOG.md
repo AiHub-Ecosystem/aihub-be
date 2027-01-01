@@ -9,6 +9,15 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.43.0] - Unreleased
+
+### Added
+
+- Add an owner-scoped `GET /v2/ielts/writing/micro-exercises/{exercise_id}`
+  contract for retained standalone micro snapshots, including
+  `meta.exercise_id` and no `planned_types`, before a later release starts
+  writing those snapshots (Customer Web PR #166, ADR-0254).
+
 ## [2.42.0] - Unreleased
 
 ### Added

@@ -1250,6 +1250,7 @@ active identity verification. See
 | `/v2/ielts/writing/task1/grade`                                     | Optional at start                              | Required          |   256 KB |          125s |
 | `/v2/ielts/writing/task2/grade`                                     | Optional at start                              | Required          |   256 KB |          125s |
 | `/v2/ielts/writing/micro-exercises`                                 | Optional at start                              | Required          |   256 KB |           45s |
+| `/v2/ielts/writing/micro-exercises/{exercise_id}` (GET)             | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises`  | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           45s |
 | `/v2/ielts/writing/practice-exercises/{exercise_id}`                | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/writing/practice-exercises/{exercise_id}/attempts`       | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           10s |
@@ -1921,6 +1922,13 @@ completes creation, repeating the same owner, key, and body replays the same
 exercise. If a failure is ambiguous before AIHUB records completion, a retry
 may generate a different exercise until provider replay is enabled and
 verified.
+
+Standalone micro exercises that carry an AIHUB `exercise_id` are reopened with
+`GET /v2/ielts/writing/micro-exercises/{exercise_id}`. The owner-scoped response
+matches the standalone micro create shape and has no `planned_types`; a session
+exercise continues to use the practice-exercise route above. The reader ships
+before AIHUB begins retaining standalone micro creates so a rollback can read
+those snapshots.
 
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
