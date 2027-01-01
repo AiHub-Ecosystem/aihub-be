@@ -20,6 +20,7 @@ interface ErasureRow {
   readonly status: string;
   readonly expiresAt: Date;
   readonly publicationLeaseExpiresAt: Date | null;
+  readonly stagingCleanupPending: boolean;
 }
 
 export class PostgresSpeakingAudioErasureRepository
@@ -42,20 +43,21 @@ export class PostgresSpeakingAudioErasureRepository
                    WHERE r.asset_id = i.id
                      AND r.organization_id = i.organization_id
                      AND r.status = 'active') AS publication_lease_expires_at,
-                  i.created_at
+                  false AS staging_cleanup_pending, i.created_at
            FROM speaking_audio_upload_intents i
            WHERE i.organization_id = $1 AND i.end_user_id = $2
            UNION ALL
            SELECT 'asset'::text, a.id, a.organization_id, a.end_user_id,
                   a.environment, a.object_key, 'accepted', a.accepted_at,
-                  NULL::timestamptz, a.accepted_at
+                  NULL::timestamptz, a.staging_cleanup_pending, a.accepted_at
            FROM speaking_audio_assets a
            WHERE a.organization_id = $1 AND a.end_user_id = $2
          )
          SELECT kind, asset_id AS "assetId", organization_id AS "organizationId",
                 end_user_id AS "endUserId", environment, object_key AS "objectKey",
                 status, expires_at AS "expiresAt",
-                publication_lease_expires_at AS "publicationLeaseExpiresAt"
+                publication_lease_expires_at AS "publicationLeaseExpiresAt",
+                staging_cleanup_pending AS "stagingCleanupPending"
          FROM candidates
          ORDER BY created_at, asset_id
          LIMIT $3`,
@@ -69,6 +71,7 @@ export class PostgresSpeakingAudioErasureRepository
           objectKey: 'pg/text@1',
           status: 'pg/text@1',
           expiresAt: 'pg/timestamptz-date@1',
+          stagingCleanupPending: 'pg/bool@1',
           publicationLeaseExpiresAt: {
             codecId: 'pg/timestamptz-date@1',
             nullable: true,
@@ -117,6 +120,8 @@ export class PostgresSpeakingAudioErasureRepository
           endUserId: candidate.endUserId,
           environment: candidate.environment,
           objectKey: candidate.objectKey,
+          // Keep a staging obligation recorded after candidate selection.
+          stagingCleanupPending: candidate.stagingCleanupPending,
         }).deleteAndCount();
         return removed === 1;
       }

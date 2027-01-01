@@ -5,6 +5,7 @@ import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/app
 import {
   type SpeakingAudioUploadIntent,
   speakingAudioObjectKey,
+  speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
@@ -52,6 +53,7 @@ describe('Speaking audio erasure', () => {
   // resetIdentityTables' CASCADE cannot clear rows an earlier spec left
   // behind; the assertion below reads the whole table.
   beforeEach(async () => {
+    deleted.length = 0;
     await pool.query(
       'TRUNCATE TABLE speaking_audio_assets, speaking_audio_upload_intents',
     );
@@ -127,6 +129,11 @@ describe('Speaking audio erasure', () => {
       new Date(NOW.getTime() - 2 * 3_600_000),
     );
     const accepted = await asset(ORG, USER);
+    await uploads.markStagingCleanupPending({
+      assetId: accepted,
+      organizationId: ORG,
+      environment: 'production',
+    });
     const otherUser = await asset(ORG, 'learner-other');
     const otherOrg = await asset(OTHER_ORG, USER);
     const useCase = new EraseSpeakingAudio(
@@ -145,7 +152,47 @@ describe('Speaking audio erasure', () => {
     expect(ids.rows.map((row) => row.id).sort()).toEqual(
       [live, otherUser, otherOrg].sort(),
     );
-    expect(deleted).toHaveLength(2);
-    expect([expired, accepted]).toHaveLength(2);
+    expect(deleted).toHaveLength(3);
+    expect(deleted).toEqual(
+      expect.arrayContaining([
+        speakingAudioObjectKey(ORG, expired),
+        speakingAudioObjectKey(ORG, accepted),
+        speakingAudioStagingObjectKey(ORG, accepted),
+      ]),
+    );
+  });
+
+  it('keeps an obligation recorded after the asset was selected for erasure', async () => {
+    const accepted = await asset(ORG, USER);
+    const subject = { organizationId: ORG, endUserId: USER };
+    const [selected] = await repository.erasureCandidates(subject, 1);
+    if (selected === undefined) throw new Error('Missing erasure candidate');
+
+    await uploads.markStagingCleanupPending({
+      assetId: accepted,
+      organizationId: ORG,
+      environment: 'production',
+    });
+
+    await expect(repository.removeErasedAudio(selected, NOW)).resolves.toBe(
+      false,
+    );
+    await expect(repository.countByEndUser(subject)).resolves.toBe(1);
+
+    const useCase = new EraseSpeakingAudio(
+      repository,
+      storage,
+      async () => NOW,
+    );
+    await expect(useCase.execute(subject, 1)).resolves.toEqual({
+      erased: 1,
+      pending: 0,
+    });
+    expect(deleted).toEqual(
+      expect.arrayContaining([
+        speakingAudioObjectKey(ORG, accepted),
+        speakingAudioStagingObjectKey(ORG, accepted),
+      ]),
+    );
   });
 });
