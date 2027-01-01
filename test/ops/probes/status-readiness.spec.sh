@@ -9,6 +9,7 @@ trap 'rm -rf -- "$test_root"' EXIT
 bin_dir="$test_root/bin"
 config_dir="$test_root/nginx"
 app_log_dir="$test_root/app-logs"
+rsyslog_config_path="$test_root/30-aihub-app-logs.conf"
 mkdir -p "$bin_dir" "$config_dir" "$app_log_dir"
 
 fail() {
@@ -119,6 +120,7 @@ run_status() {
     FAKE_DOCKER_LOG_LINES="${FAKE_DOCKER_LOG_LINES:-}" \
     FAKE_DOCKER_STARTED_AT="$started_at" \
     AIHUB_APP_LOG_DIR="$app_log_dir" \
+    AIHUB_RSYSLOG_CONFIG_PATH="$rsyslog_config_path" \
     FAKE_READY_MODE="$mode" \
     FAKE_READY_STATUS="$http_status" \
     FAKE_READY_BODY="$body" \
@@ -222,6 +224,56 @@ assert_contains "$output" 'production ok   revision=0123456 state=running health
 assert_contains "$output" 'errors=1 since=2026-10-22T00:00:00Z'
 assert_contains "$output" 'sandbox    ok   revision=0123456 state=running health=healthy health_probe=200 readiness_probe=200'
 assert_contains "$output" 'errors=0 since=2026-10-22T00:00:00Z'
+
+timestamped_started_seconds="$(date -u -d "$level_log_started_at" +%s)"
+timestamped_started_ms="$(date -u -d "$level_log_started_at" +%s%3N)"
+cat >"$rsyslog_config_path" <<'CONFIG'
+template(name="AIHUBAppTimestamped" type="list") {
+  constant(value="AIHUBSYSLOG:")
+  property(name="timegenerated" dateFormat="unixtimestamp")
+  constant(value="|")
+  property(name="msg" droplastlf="on")
+  template="AIHUBAppTimestamped"
+  template="AIHUBAppTimestamped"
+}
+CONFIG
+touch -d "@$((timestamped_started_seconds - 1))" "$rsyslog_config_path"
+rm -f -- "$app_log_dir"/aihub-app-*.log*
+printf 'untimed prior-container error\n' >"$app_log_dir/aihub-app-production.log.1"
+printf 'AIHUBSYSLOG:%s|ERROR: current failure\n' \
+  "$((timestamped_started_seconds + 1))" >"$app_log_dir/aihub-app-production.log"
+printf 'AIHUBSYSLOG:%s|{\"level\":\"warn\",\"msg\":\"Exception was handled\"}\n' \
+  "$((timestamped_started_seconds + 2))" >>"$app_log_dir/aihub-app-production.log"
+printf 'AIHUBSYSLOG:%s|{\"level\":\"error\",\"time\":%s,\"msg\":\"old event\"}\n' \
+  "$((timestamped_started_seconds - 1))" "$((timestamped_started_ms - 1))" \
+  >>"$app_log_dir/aihub-app-production.log"
+printf 'AIHUBSYSLOG:%s|sandbox started\n' "$((timestamped_started_seconds - 1))" \
+  >"$app_log_dir/aihub-app-sandbox.log"
+run_status normal 200 "$all_up" syslog "$level_log_started_at"
+[[ "$exit_code" == 0 ]] || fail "timestamped syslog status exited $exit_code"
+assert_contains "$output" 'errors=1 since=2026-10-22T00:00:00Z'
+assert_contains "$output" 'sandbox    ok   revision=0123456 state=running health=healthy health_probe=200 readiness_probe=200'
+assert_contains "$output" 'errors=0 since=2026-10-22T00:00:00Z'
+
+printf 'AIHUBSYSLOG:%s|ERROR: boundary failure\n' "$timestamped_started_seconds" \
+  >"$app_log_dir/aihub-app-production.log"
+run_status normal 200 "$all_up" syslog "$level_log_started_at"
+[[ "$exit_code" == 0 ]] || fail "ambiguous timestamped syslog status exited $exit_code"
+assert_contains "$output" 'errors=unavailable since=2026-10-22T00:00:00Z'
+
+printf 'AIHUBSYSLOG:invalid|ERROR: malformed timestamp\n' \
+  >"$app_log_dir/aihub-app-production.log"
+touch -d "@$((timestamped_started_seconds - 1))" "$rsyslog_config_path"
+run_status normal 200 "$all_up" syslog "$level_log_started_at"
+[[ "$exit_code" == 0 ]] || fail "malformed timestamped syslog status exited $exit_code"
+assert_contains "$output" 'errors=unavailable since=2026-10-22T00:00:00Z'
+
+touch -d "@$((timestamped_started_seconds + 1))" "$rsyslog_config_path"
+printf '{\"level\":\"error\",\"msg\":\"unattributable failure\"}\n' \
+  >"$app_log_dir/aihub-app-production.log"
+run_status normal 200 "$all_up" syslog "$level_log_started_at"
+[[ "$exit_code" == 0 ]] || fail "pre-cutover untimed syslog status exited $exit_code"
+assert_contains "$output" 'errors=unavailable since=2026-10-22T00:00:00Z'
 
 FAKE_DOCKER_LOG_LINES="$(printf '%s\n%s\n%s' \
   '{"level":"warn","context":"HttpExceptionFilter","diagnostic":"Expected string length less or equal to 200"}' \

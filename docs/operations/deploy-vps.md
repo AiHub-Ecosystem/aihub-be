@@ -3413,7 +3413,7 @@ logrotate, rsyslog, and nginx, then restarts rsyslog only when its config
 changes and reloads nginx. It restores the previous config files if install,
 validation, or reload fails. With Sandbox disabled, it removes only
 `/etc/nginx/conf.d/sandbox.conf`. The deploy script requires the helper's
-`AIHUB_HOST_CONFIG_VERSION=4` marker before changing app containers; an older
+`AIHUB_HOST_CONFIG_VERSION=5` marker before changing app containers; an older
 installed helper stops the release before the logging-driver migration.
 Operators review and install helper updates; CD cannot replace its code. The
 helper verifies staged root-run rsyslog and logrotate configs against pinned
@@ -3452,8 +3452,9 @@ Production and Sandbox application records go to separate files,
 `/var/log/aihub-app-production.log` and `/var/log/aihub-app-sandbox.log`. Docker
 sends only those services to rsyslog over `tcp://127.0.0.1:1514`; the receiver
 binds to loopback and accepts only the fixed Production/Sandbox tags. Its
-output template writes the JSON message payload unchanged. Other Compose
-services retain `json-file` with `max-size: 10m` and `max-file: 3`. The app
+output template prefixes each message with the receiver's Unix timestamp and
+preserves the JSON message payload unchanged. Other Compose services retain
+`json-file` with `max-size: 10m` and `max-file: 3`. The app
 files rotate daily with a 10 MiB threshold, `maxage 28`, and two rotated files
 (three generations including the active file). Size and generation limits can
 expire records sooner; each 28-day rotated-file limit expires records within

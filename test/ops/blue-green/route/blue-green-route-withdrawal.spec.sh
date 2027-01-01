@@ -39,7 +39,7 @@ sudo() {
   [[ ! -e "$test_root/reject" ]] || { rm "$test_root/reject"; return 1; }
   cp "$NGINX_STAGING/aihub-api.conf" "$API_CONFIG"
   cp "$NGINX_STAGING/sandbox.conf" "$SANDBOX_CONFIG"
-  printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
+  printf 'AIHUB_HOST_CONFIG_VERSION=5\n'
 }
 curl() {
   printf '%s\n' "$*" >>"$test_root/curl-calls"

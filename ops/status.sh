@@ -22,6 +22,7 @@ sandbox_config=/etc/nginx/conf.d/sandbox.conf
 docker=(sudo -n docker)
 repository_url=https://github.com/AiHub-Ecosystem/aihub-be
 app_log_dir="${AIHUB_APP_LOG_DIR:-/var/log}"
+app_rsyslog_config="${AIHUB_RSYSLOG_CONFIG_PATH:-/etc/rsyslog.d/30-aihub-app-logs.conf}"
 status=0
 
 # nginx reaches a slot through its published port or, once the apps listen on a
@@ -111,11 +112,22 @@ error_rule_awk='
 
 app_error_count_since() {
   local tier="$1" started="$2" started_seconds started_nanos started_ms file
+  local timestamped_format_after_start=false config_updated
   local -a app_log_files=()
   started_seconds="$(date -u -d "$started" +%s 2>/dev/null)" || return 1
   started_nanos="$(date -u -d "$started" +%N 2>/dev/null)" || return 1
   [[ "$started_seconds" =~ ^[0-9]+$ && "$started_nanos" =~ ^[0-9]{9}$ ]] || return 1
   started_ms=$((started_seconds * 1000 + (10#$started_nanos + 999999) / 1000000))
+  if [[ -f "$app_rsyslog_config" && ! -L "$app_rsyslog_config" ]] &&
+    grep -Fq 'template(name="AIHUBAppTimestamped" type="list")' "$app_rsyslog_config" &&
+    grep -Fq 'constant(value="AIHUBSYSLOG:")' "$app_rsyslog_config" &&
+    grep -Fq 'property(name="timegenerated" dateFormat="unixtimestamp")' "$app_rsyslog_config" &&
+    [[ "$(grep -Fc 'template="AIHUBAppTimestamped"' "$app_rsyslog_config")" == 2 ]] &&
+    config_updated="$(stat -c %Y "$app_rsyslog_config" 2>/dev/null)" &&
+    [[ "$config_updated" =~ ^[0-9]+$ ]] &&
+    (( started_seconds > config_updated )); then
+    timestamped_format_after_start=true
+  fi
 
   shopt -s nullglob
   app_log_files=("$app_log_dir/aihub-app-$tier.log" "$app_log_dir/aihub-app-$tier.log".*)
@@ -125,14 +137,37 @@ app_error_count_since() {
     [[ -f "$file" && ! -L "$file" ]] || return 1
   done
 
-  zcat -f -- "${app_log_files[@]}" 2>/dev/null | awk -v since="$started_ms" "$error_rule_awk"'
+  zcat -f -- "${app_log_files[@]}" 2>/dev/null | awk \
+    -v since="$started_ms" \
+    -v since_seconds="$started_seconds" \
+    -v timestamped_format_after_start="$timestamped_format_after_start" \
+    "$error_rule_awk"'
     {
-      is_error = is_error_line($0)
-      if (!match($0, /"time"[[:space:]]*:[[:space:]]*[0-9]+/)) {
-        if (is_error) incomplete = 1
+      message = $0
+      syslog_time = ""
+      if (index(message, "AIHUBSYSLOG:") == 1) {
+        if (match(message, /^AIHUBSYSLOG:[0-9]+\|/)) {
+          syslog_time = substr(message, 13, RLENGTH - 13)
+          sub(/^AIHUBSYSLOG:[0-9]+\|/, "", message)
+        } else {
+          if (is_error_line(message)) incomplete = 1
+          next
+        }
+      }
+      is_error = is_error_line(message)
+      if (!match(message, /"time"[[:space:]]*:[[:space:]]*[0-9]+/)) {
+        if (syslog_time != "") {
+          timestamp = syslog_time * 1000
+          if (!have_time || timestamp < oldest) oldest = timestamp
+          have_time = 1
+          if (syslog_time == since_seconds && is_error) incomplete = 1
+          if (syslog_time > since_seconds && is_error) errors++
+        } else if (is_error && timestamped_format_after_start != "true") {
+          incomplete = 1
+        }
         next
       }
-      timestamp = substr($0, RSTART, RLENGTH)
+      timestamp = substr(message, RSTART, RLENGTH)
       sub(/^.*:[[:space:]]*/, "", timestamp)
       timestamp += 0
       if (!have_time || timestamp < oldest) oldest = timestamp

@@ -58,7 +58,7 @@ if [[ -f "$NGINX_STAGING/sandbox.conf" ]]; then
 else
   rm -f "$SANDBOX_CONFIG"
 fi
-printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
+printf 'AIHUB_HOST_CONFIG_VERSION=5\n'
 HELPER
 chmod +x "$NGINX_HELPER"
 sudo() { shift; "$@"; }

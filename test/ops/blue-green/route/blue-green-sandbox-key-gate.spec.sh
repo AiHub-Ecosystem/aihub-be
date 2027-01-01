@@ -50,7 +50,7 @@ sudo() {
   [[ "$2" == "$NGINX_HELPER" ]] || fail "unexpected sudo: $*"
   cp "$NGINX_STAGING/aihub-api.conf" "$API_CONFIG"
   if [[ -f "$NGINX_STAGING/sandbox.conf" ]]; then cp "$NGINX_STAGING/sandbox.conf" "$SANDBOX_CONFIG"; else rm -f "$SANDBOX_CONFIG"; fi
-  printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
+  printf 'AIHUB_HOST_CONFIG_VERSION=5\n'
 }
 # The public edge: answers from the live policy of the host that was asked, and
 # gates the Production host only for a Sandbox-key request.
