@@ -114,6 +114,27 @@ emitting `quota_reconcile_never_lower` with `outcome: preserved` or `raised`.
 A missing key reports `redis_count: null`, never zero. The default without the
 flag is unchanged for the daily job.
 
+## Invalid counters
+
+The normal nightly command and scrubber treat a nonnumeric, negative,
+noninteger, noncanonical, out-of-range, or wrong-type Redis counter as drift.
+They overwrite it from durable usage even when the numeric drift threshold
+would otherwise suppress a repair, including when the durable count is zero.
+The correction event carries `redis_count: null`, `redis_count_invalid: true`,
+and `drift_requests: null`. No raw invalid value is retained in the event or
+written to a log. Valid numeric corrections keep their existing output shape.
+
+An invalid counter counts toward `drifted_organizations`. The summary's
+`drift_requests` sums only known numeric differences; it does not estimate a
+difference for an invalid value. Such a repair still makes `status: attention`
+even when the numeric total is zero. A dry-run emits the corresponding
+`quota_reconciliation_drift_preview` without changing the invalid key.
+
+The restore-only `--never-lower true` mode cannot establish a surviving
+counter's lower bound from a corrupt value. It reports that Organization as
+failed, preserves its key, and continues with healthy Organizations rather
+than guessing a value that could lower surviving usage (ADR-0265, ADR-0275).
+
 ## Rerun and backfill
 
 The default target is the current UTC calendar month. An operator may rerun a
@@ -149,8 +170,8 @@ the following shape:
 ```
 
 The final summary reports how many organizations and request units differed
-before the overwrite. Any positive `drift_requests` value is the stated
-attention threshold; a missing Redis key is counted as zero before comparison.
+before the overwrite. Any repaired or previewed drift needs attention;
+a missing Redis key is counted as zero before comparison.
 The exact comparison happens before each overwrite, so a small difference can
 also include requests still in flight during the run.
 
@@ -172,9 +193,10 @@ An organization whose durable count has reached its quota is reported with
 boundary. An organization with no billable requests in the month is never over
 quota: a quota of 0 means it has no Production access yet
 ([ADR-0271](../adr/0271-a-zero-production-quota-means-no-production-access.md)).
-The summary's `status` is `attention` when `drift_requests > 0` or
-`over_quota > 0`, otherwise `healthy`. Any nonzero repaired difference or any
-over-quota organization needs operator attention; over-quota policy is never
+The summary's `status` is `attention` when any of `drifted_organizations`,
+`drift_requests`, `over_quota`, or `failed` is positive, otherwise `healthy`.
+Invalid-counter repairs and partial failures therefore cannot look healthy
+just because the numeric drift total is zero. Over-quota policy is never
 changed automatically.
 
 An over-quota organization is not necessarily over-billed. `billing:statement`
@@ -200,10 +222,19 @@ correction is an adjustment in the next open month if one is owed.
 
 The command validates its configuration and reads the complete Postgres
 snapshot before writing any Redis key. A database or configuration failure
-therefore causes no Redis mutation. Redis writes happen sequentially; if Redis
-fails after earlier keys were written, the run stops, exits `1`, and reports
-the organization at which it stopped. Do not roll back the keys already
-written. Fix the dependency and rerun the same month; the rerun is the repair.
+therefore causes no Redis mutation. Redis reads and writes happen sequentially.
+A key-specific failure emits `quota_reconcile_failed`, increments the final
+summary's `failed` count, and leaves later Organizations eligible for repair.
+After the pass the command emits its summary and exits `1` if any Organization
+failed, so scheduled-job alerts remain active. The scrubber uses the same
+repair loop and reports `quota_reconciliation_partial_failure` on failure.
+
+A connection failure, command timeout, unconfigured client, or server-wide
+Redis refusal (such as `LOADING`, `CLUSTERDOWN`, or `READONLY`) stops the pass
+at the first affected Organization, avoiding a timeout for every remaining
+Organization. The summary counts attempted failures; Organizations after an
+early stop were not attempted. Earlier repairs remain applied. Fix the
+dependency and rerun the same month; the rerun is the repair.
 
 Do not run overlapping cron owners. The host wrapper serializes all scheduled
 job types on this VPS with a local host-wide lock; direct CLI runs or runs from
@@ -311,5 +342,5 @@ Redis/Postgres errors.
 Run the focused CLI/reconciliation tests while iterating, then run:
 
 ```sh
-bun run verify
+bun run check:changed
 ```

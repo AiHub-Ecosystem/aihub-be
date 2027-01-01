@@ -5,11 +5,13 @@ import {
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
 import type { QuotaCounterRestorePort } from './quota-counter.port';
-import type {
-  QuotaCounterOverwritePort,
-  QuotaOrganizationSnapshot,
-  QuotaReconciliationSnapshotPort,
-  QuotaReconciliationTarget,
+import {
+  InvalidQuotaReconciliationCounterError,
+  type QuotaCounterOverwritePort,
+  type QuotaOrganizationSnapshot,
+  QuotaReconciliationCounterUnavailableError,
+  type QuotaReconciliationSnapshotPort,
+  type QuotaReconciliationTarget,
 } from './quota-reconciliation.port';
 
 export interface QuotaReconciledResult {
@@ -46,8 +48,9 @@ export type QuotaReconciliationEvent =
       readonly organizationId: string;
       readonly month: string;
       readonly postgresCount: number;
-      readonly redisCount: number;
-      readonly driftRequests: number;
+      readonly redisCount: number | null;
+      readonly redisCountInvalid?: true;
+      readonly driftRequests: number | null;
       readonly thresholdRequests: number;
     }
   | {
@@ -55,8 +58,9 @@ export type QuotaReconciliationEvent =
       readonly organizationId: string;
       readonly month: string;
       readonly postgresCount: number;
-      readonly redisCount: number;
-      readonly driftRequests: number;
+      readonly redisCount: number | null;
+      readonly redisCountInvalid?: true;
+      readonly driftRequests: number | null;
       readonly thresholdRequests: number;
     }
   | {
@@ -174,6 +178,13 @@ interface OrderedSnapshot {
   readonly excess: number;
 }
 
+interface QuotaReconciliationOptions {
+  readonly dryRun?: boolean;
+  readonly driftThresholdAbs?: number;
+  readonly driftThresholdFraction?: number;
+  readonly restoreCounter?: QuotaCounterRestorePort;
+}
+
 function orderedSnapshots(
   snapshots: readonly QuotaOrganizationSnapshot[],
 ): readonly OrderedSnapshot[] {
@@ -229,10 +240,6 @@ export class QuotaReconciliationService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /**
-   * An Organization that already failed stays failed: the pass counts a
-   * healthy peer instead of letting one unreadable counter abort all repair.
-   */
   async reconcileResilient(
     requestedMonth?: string,
     emit: (event: QuotaReconciliationEvent) => void = () => undefined,
@@ -241,71 +248,64 @@ export class QuotaReconciliationService {
       readonly driftThresholdFraction?: number;
     } = {},
   ): Promise<QuotaReconciliationSummary> {
-    const target = parseTargetMonth(requestedMonth, this.now());
-    const snapshots = orderedSnapshots(await this.snapshotPort.list(target));
-    let reconciled = 0;
-    let overQuota = 0;
-    let driftedCount = 0;
-    let driftRequests = 0;
-    let failed = 0;
-
-    for (const snapshot of snapshots) {
-      try {
-        const currentCount = await this.counterPort.read({
-          organizationId: snapshot.organizationId,
-          month: target.month,
-        });
-        const drift = Math.abs(currentCount - snapshot.billableCount);
-        const threshold = Math.max(
-          options.driftThresholdAbs ?? 0,
-          (options.driftThresholdFraction ?? 0) * snapshot.billableCount,
-        );
-        if (drift > threshold) {
-          await this.counterPort.overwrite({
-            organizationId: snapshot.organizationId,
-            month: target.month,
-            count: snapshot.billableCount,
-          });
-          driftedCount += 1;
-          driftRequests += drift;
-          emit({
-            type: 'drift_corrected',
-            organizationId: snapshot.organizationId,
-            month: target.month,
-            postgresCount: snapshot.billableCount,
-            redisCount: currentCount,
-            driftRequests: drift,
-            thresholdRequests: threshold,
-          });
-        }
-        if (snapshot.overQuota) overQuota += 1;
-        reconciled += 1;
-      } catch {
-        failed += 1;
-      }
-    }
-
-    const summary = {
-      reconciled,
-      overQuota,
-      driftedOrganizations: driftedCount,
-      driftRequests,
-      failed,
-    } as const;
-    emit({ type: 'summary', month: target.month, summary });
-    return summary;
+    return this.run(
+      requestedMonth,
+      emit,
+      { driftThresholdAbs: 0, ...options },
+      'report',
+    );
   }
 
   async reconcile(
     requestedMonth?: string,
     emit: (event: QuotaReconciliationEvent) => void = () => undefined,
-    options: {
-      readonly dryRun?: boolean;
-      readonly driftThresholdAbs?: number;
-      readonly driftThresholdFraction?: number;
-      /** The restore path's compare-and-set counter; required with neverLower. */
-      readonly restoreCounter?: QuotaCounterRestorePort;
-    } = {},
+    options: QuotaReconciliationOptions = {},
+  ): Promise<QuotaReconciliationSummary> {
+    return this.run(requestedMonth, emit, options, 'reject');
+  }
+
+  private async restoreOrganization(
+    snapshot: OrderedSnapshot,
+    month: string,
+    restore: QuotaCounterRestorePort,
+    dryRun: boolean,
+  ): Promise<Extract<QuotaReconciliationEvent, { type: 'never_lower' }>> {
+    // After a restore, durable usage may be older than the surviving counter.
+    // An invalid surviving value cannot establish a safe lower bound.
+    const redisCount = await restore.readNullable({
+      organizationId: snapshot.organizationId,
+      month,
+    });
+    let outcome: 'preserved' | 'raised' =
+      redisCount !== null && redisCount > snapshot.billableCount
+        ? 'preserved'
+        : 'raised';
+    if (
+      outcome === 'raised' &&
+      (redisCount === null || redisCount < snapshot.billableCount) &&
+      !dryRun
+    ) {
+      outcome = await restore.raiseOnly({
+        organizationId: snapshot.organizationId,
+        month,
+        count: snapshot.billableCount,
+      });
+    }
+    return {
+      type: 'never_lower',
+      organizationId: snapshot.organizationId,
+      month,
+      postgresCount: snapshot.billableCount,
+      redisCount,
+      outcome,
+    };
+  }
+
+  private async run(
+    requestedMonth: string | undefined,
+    emit: (event: QuotaReconciliationEvent) => void,
+    options: QuotaReconciliationOptions,
+    failurePolicy: 'report' | 'reject',
   ): Promise<QuotaReconciliationSummary> {
     const target = parseTargetMonth(requestedMonth, this.now());
     let sourceSnapshots: readonly QuotaOrganizationSnapshot[];
@@ -319,7 +319,11 @@ export class QuotaReconciliationService {
     let overQuota = 0;
     let driftedCount = 0;
     let driftRequests = 0;
-    function failRun(organizationId: string): never {
+    let failed = 0;
+    let firstFailure: string | undefined;
+    function failOrganization(organizationId: string, error: unknown): never {
+      failed += 1;
+      firstFailure ??= organizationId;
       emit({
         type: 'failed',
         organizationId,
@@ -330,116 +334,106 @@ export class QuotaReconciliationService {
         driftRequests,
         failed: 1,
       });
+      if (error instanceof QuotaReconciliationCounterUnavailableError) {
+        throw error;
+      }
       throw new QuotaReconciliationWriteError(organizationId);
     }
 
     for (const snapshot of snapshots) {
-      if (options.restoreCounter !== undefined) {
-        // A restore leaves the database older than Redis: only raise a
-        // counter, never lower a surviving one, and never read a missing key
-        // as zero usage (ADR-0265, ADR-0275).
-        const restore = options.restoreCounter;
-        let redisCount: number | null;
+      try {
+        if (options.restoreCounter !== undefined) {
+          let event: Extract<QuotaReconciliationEvent, { type: 'never_lower' }>;
+          try {
+            event = await this.restoreOrganization(
+              snapshot,
+              target.month,
+              options.restoreCounter,
+              options.dryRun === true,
+            );
+          } catch (error) {
+            failOrganization(snapshot.organizationId, error);
+          }
+          emit(event);
+          if (snapshot.overQuota) {
+            overQuota += 1;
+          }
+          reconciled += 1;
+          continue;
+        }
+        let currentCount: number | null;
         try {
-          redisCount = await restore.readNullable({
+          currentCount = await this.counterPort.read({
             organizationId: snapshot.organizationId,
             month: target.month,
           });
-        } catch {
-          failRun(snapshot.organizationId);
+        } catch (error) {
+          if (error instanceof InvalidQuotaReconciliationCounterError) {
+            currentCount = null;
+          } else {
+            failOrganization(snapshot.organizationId, error);
+          }
         }
-        let outcome: 'preserved' | 'raised' =
-          redisCount !== null && redisCount > snapshot.billableCount
-            ? 'preserved'
-            : 'raised';
-        if (
-          outcome === 'raised' &&
-          (redisCount === null || redisCount < snapshot.billableCount) &&
-          options.dryRun !== true
-        ) {
+
+        const drift =
+          currentCount === null
+            ? null
+            : Math.abs(currentCount - snapshot.billableCount);
+        const threshold = Math.max(
+          options.driftThresholdAbs ?? 0,
+          (options.driftThresholdFraction ?? 0) * snapshot.billableCount,
+        );
+        const needsCorrection = drift === null || drift > threshold;
+        // Without a threshold the run is the exact operator/nightly overwrite: it
+        // rewrites every key, which also materialises zero counters and renews TTL.
+        const exactOverwrite =
+          options.driftThresholdAbs === undefined &&
+          options.driftThresholdFraction === undefined;
+        if ((exactOverwrite || needsCorrection) && options.dryRun !== true) {
           try {
-            outcome = await restore.raiseOnly({
+            await this.counterPort.overwrite({
               organizationId: snapshot.organizationId,
               month: target.month,
               count: snapshot.billableCount,
             });
-          } catch {
-            failRun(snapshot.organizationId);
+          } catch (error) {
+            failOrganization(snapshot.organizationId, error);
           }
         }
-        emit({
-          type: 'never_lower',
-          organizationId: snapshot.organizationId,
-          month: target.month,
-          postgresCount: snapshot.billableCount,
-          redisCount,
-          outcome,
-        });
+
         if (snapshot.overQuota) {
           overQuota += 1;
         }
+        if (needsCorrection) {
+          driftedCount += 1;
+          driftRequests += drift ?? 0;
+        }
         reconciled += 1;
-        continue;
-      }
-      let currentCount: number;
-      try {
-        currentCount = await this.counterPort.read({
-          organizationId: snapshot.organizationId,
-          month: target.month,
+        emit({
+          type: options.dryRun === true ? 'preview' : 'reconciled',
+          result: { ...snapshot, month: target.month },
         });
-      } catch {
-        failRun(snapshot.organizationId);
-      }
-
-      const drift = Math.abs(currentCount - snapshot.billableCount);
-      const threshold = Math.max(
-        options.driftThresholdAbs ?? 0,
-        (options.driftThresholdFraction ?? 0) * snapshot.billableCount,
-      );
-      const needsCorrection = drift > threshold;
-      // Without a threshold the run is the exact operator/nightly overwrite: it
-      // rewrites every key, which also materialises zero counters and renews TTL.
-      const exactOverwrite =
-        options.driftThresholdAbs === undefined &&
-        options.driftThresholdFraction === undefined;
-      if ((exactOverwrite || needsCorrection) && options.dryRun !== true) {
-        try {
-          await this.counterPort.overwrite({
+        if (needsCorrection) {
+          const detail = {
             organizationId: snapshot.organizationId,
             month: target.month,
-            count: snapshot.billableCount,
-          });
-        } catch {
-          failRun(snapshot.organizationId);
+            postgresCount: snapshot.billableCount,
+            redisCount: currentCount,
+            ...(currentCount === null
+              ? { redisCountInvalid: true as const }
+              : {}),
+            driftRequests: drift,
+            thresholdRequests: threshold,
+          };
+          if (options.dryRun === true) {
+            emit({ type: 'drift_preview', ...detail });
+          } else {
+            emit({ type: 'drift_corrected', ...detail });
+          }
         }
-      }
-
-      if (snapshot.overQuota) {
-        overQuota += 1;
-      }
-      if (needsCorrection) {
-        driftedCount += 1;
-        driftRequests += drift;
-      }
-      reconciled += 1;
-      emit({
-        type: options.dryRun === true ? 'preview' : 'reconciled',
-        result: { ...snapshot, month: target.month },
-      });
-      if (needsCorrection) {
-        const detail = {
-          organizationId: snapshot.organizationId,
-          month: target.month,
-          postgresCount: snapshot.billableCount,
-          redisCount: currentCount,
-          driftRequests: drift,
-          thresholdRequests: threshold,
-        };
-        if (options.dryRun === true) {
-          emit({ type: 'drift_preview', ...detail });
-        } else {
-          emit({ type: 'drift_corrected', ...detail });
-        }
+      } catch (error) {
+        if (error instanceof QuotaReconciliationCounterUnavailableError) break;
+        if (!(error instanceof QuotaReconciliationWriteError)) throw error;
       }
     }
 
@@ -448,13 +442,16 @@ export class QuotaReconciliationService {
       overQuota,
       driftedOrganizations: driftedCount,
       driftRequests,
-      failed: 0,
+      failed,
     } as const;
     emit({
       type: options.dryRun === true ? 'preview_summary' : 'summary',
       month: target.month,
       summary,
     });
+    if (firstFailure !== undefined && failurePolicy === 'reject') {
+      throw new QuotaReconciliationWriteError(firstFailure);
+    }
     return summary;
   }
 }
