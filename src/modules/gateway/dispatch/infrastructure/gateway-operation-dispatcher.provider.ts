@@ -25,6 +25,7 @@ import {
   createLongWritingExerciseAdapter,
   createMicroExerciseAdapter,
   createPracticeSessionExerciseAdapter,
+  createRetainedStandaloneMicroExerciseAdapter,
   gradeMicroExerciseAdapter,
   gradeStoredExerciseAdapter,
 } from '@/downstream/writing/writing-micro-exercises.adapters';
@@ -73,6 +74,8 @@ export const PRODUCTION_ADAPTERS = {
   'writing.v2.task1.grade': writingV3Task1GradeAdapter,
   'writing.v2.task2.grade': writingV3Task2GradeAdapter,
   'writing.v2.micro-exercises.create': createMicroExerciseAdapter,
+  'writing.v2.standalone-micro-exercises.create':
+    createRetainedStandaloneMicroExerciseAdapter,
   'writing.v2.practice-sessions.micro-exercises.create':
     createPracticeSessionExerciseAdapter,
   'writing.v2.long-writing-exercises.create': createLongWritingExerciseAdapter,

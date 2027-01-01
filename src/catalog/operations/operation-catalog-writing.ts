@@ -24,6 +24,10 @@ import {
   StoredExerciseGradeRequestSchema,
   StoredPracticeGradeResponseSchema,
 } from '@/contracts/writing/v2/practice-grades';
+import {
+  CreateRetainedStandaloneMicroExerciseRequestSchema,
+  CreateRetainedStandaloneMicroExerciseResponseSchema,
+} from '@/contracts/writing/v2/standalone-micro-exercise';
 // The most response body AIHUB reads from an AI Service for one operation. An
 // AI Service answer is untrusted input and the container is small, so a body
 // past the limit is cancelled and refused as AI_SERVICE_CONTRACT_VIOLATION
@@ -145,6 +149,31 @@ export const WRITING_OPERATIONS = {
     downstreamPath: '/v2/create-micro-exercise',
     requestSchema: CreateMicroExerciseRequestSchema,
     responseContract: MicroExerciseResponseSchema,
+    namedDownstreamErrors: ['INVALID_REQUEST'],
+  },
+  'writing.v2.standalone-micro-exercises.create': {
+    openApi: {
+      summary: 'Create and retain a standalone Writing micro exercise',
+    },
+    method: 'POST',
+    path: '/v2/ielts/writing/micro-exercises/retained',
+    graded: true,
+    retryBudget: true,
+    completedReplaySkipsQuota: true,
+    requiredScope: 'writing.exercise',
+    identityScope: 'user',
+    execution: 'sync',
+    contentType: 'application/json',
+    idempotency: 'required',
+    family: 'writing',
+    meteringMode: 'model',
+    maxBodyBytes: 256 * 1024,
+    timeoutMs: 45_000,
+    maxResponseBytes: WRITING_RESPONSE_MAX_BYTES,
+    downstream: 'ai-writing',
+    downstreamPath: '/v2/create-micro-exercise',
+    requestSchema: CreateRetainedStandaloneMicroExerciseRequestSchema,
+    responseContract: CreateRetainedStandaloneMicroExerciseResponseSchema,
     namedDownstreamErrors: ['INVALID_REQUEST'],
   },
   'writing.v2.practice-sessions.micro-exercises.create': {

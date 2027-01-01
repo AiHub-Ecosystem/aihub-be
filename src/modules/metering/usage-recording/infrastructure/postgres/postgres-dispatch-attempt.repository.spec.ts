@@ -121,6 +121,7 @@ describe('PostgresDispatchAttemptRepository', () => {
       { operation: 'writing.v2.task1.grade', count: 0 },
       { operation: 'writing.v2.task2.grade', count: 0 },
       { operation: 'writing.v2.micro-exercises.create', count: 0 },
+      { operation: 'writing.v2.standalone-micro-exercises.create', count: 0 },
       {
         operation: 'writing.v2.practice-sessions.micro-exercises.create',
         count: 0,

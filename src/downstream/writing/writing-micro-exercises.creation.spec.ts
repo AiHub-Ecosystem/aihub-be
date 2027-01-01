@@ -21,6 +21,7 @@ import {
 import {
   createLongWritingExerciseAdapter,
   createMicroExerciseAdapter,
+  createRetainedStandaloneMicroExerciseAdapter,
 } from './writing-micro-exercises.adapters';
 
 describe('createMicroExerciseAdapter', () => {
@@ -256,6 +257,34 @@ describe('createMicroExerciseAdapter', () => {
         fixture('micro-invalid-error-code.response.json'),
       ),
     ).toMatchObject({ code: 'INVALID_REQUEST', retryable: false });
+  });
+});
+
+describe('createRetainedStandaloneMicroExerciseAdapter', () => {
+  const input = {
+    ...microInput('micro-short_writing.request.json'),
+    exercise_type: 'short_writing' as const,
+  };
+
+  it('uses the typed retained route and the existing provider request', () => {
+    expect(
+      createRetainedStandaloneMicroExerciseAdapter.buildRequest(input, context),
+    ).toEqual({
+      method: 'POST',
+      path: '/v2/create-micro-exercise',
+      headers: IDENTITY_HEADERS,
+      body: fixtureRecord('micro-short_writing.request.json'),
+      contentType: 'application/json',
+    });
+  });
+
+  it('validates the explicitly selected provider response', () => {
+    const response = createRetainedStandaloneMicroExerciseAdapter.parseResponse(
+      providerResponse('micro-short_writing.response.json'),
+      input,
+    );
+    expect(response.meta.type).toBe('short_writing');
+    expect(response).not.toHaveProperty('planned_types');
   });
 });
 

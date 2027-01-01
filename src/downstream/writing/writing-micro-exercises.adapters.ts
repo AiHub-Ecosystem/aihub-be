@@ -254,6 +254,22 @@ export const createMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-
     parseError: parseWritingExerciseError,
   };
 
+export const createRetainedStandaloneMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.standalone-micro-exercises.create'> =
+  {
+    operation: 'writing.v2.standalone-micro-exercises.create',
+    downstream: 'ai-writing',
+    buildRequest(input, context): DownstreamRequest {
+      return {
+        ...createMicroExerciseAdapter.buildRequest(input, context),
+        path: OPERATION_CATALOG['writing.v2.standalone-micro-exercises.create']
+          .downstreamPath,
+      };
+    },
+    parseResponse: (response, input) =>
+      createMicroExerciseAdapter.parseResponse(response, input),
+    parseError: parseWritingExerciseError,
+  };
+
 const SESSION_EXERCISE_CREATE =
   'writing.v2.practice-sessions.micro-exercises.create';
 

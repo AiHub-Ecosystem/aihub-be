@@ -2262,6 +2262,20 @@
   },
   {
     "major": 2,
+    "routeId": "writing.v2.standalone-micro-exercises.create",
+    "method": "POST",
+    "path": "/v2/ielts/writing/micro-exercises/retained",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "api-key",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#3d-writing-task-1-chart-uploads",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": null,
+    "flowDependencies": []
+  },
+  {
+    "major": 2,
     "routeId": "writing.v2.practice-sessions.micro-exercises.create",
     "method": "POST",
     "path": "/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises",

@@ -40,6 +40,10 @@ import type {
   StoredExerciseGradeDispatchInput,
   StoredPracticeGradeResponse,
 } from '@/contracts/writing/v2/practice-grades';
+import type {
+  CreateRetainedStandaloneMicroExerciseRequest,
+  CreateRetainedStandaloneMicroExerciseResponse,
+} from '@/contracts/writing/v2/standalone-micro-exercise';
 
 import type { OperationId } from './operation-id';
 
@@ -89,6 +93,10 @@ export type OperationContractMap = {
   readonly 'writing.v2.micro-exercises.create': {
     readonly input: CreateMicroExerciseRequest;
     readonly output: Static<typeof MicroExerciseResponseSchema>;
+  };
+  readonly 'writing.v2.standalone-micro-exercises.create': {
+    readonly input: CreateRetainedStandaloneMicroExerciseRequest;
+    readonly output: CreateRetainedStandaloneMicroExerciseResponse;
   };
   readonly 'writing.v2.practice-sessions.micro-exercises.create': {
     readonly input: CreatePracticeSessionExerciseInput;
