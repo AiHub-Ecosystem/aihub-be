@@ -1,6 +1,7 @@
 # ADR-0140: Tenant identity is the pair (Organization, End-User ID), carried as headers
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-10-31 in [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70). Decision 2 amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md): Writing receives the identity headers.
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-10-31 in [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70). Decision 2 amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md): Writing receives the identity headers. Decision 3 amended 2027-01-02 (#1456): aggregates and caller-chosen keys.
+- Amended 2027-01-02 ([#1456](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456)), approved by the AIHUB owner: decision 3 separates a lookup by a provider-issued record ID, which answers not-found, from an aggregate read or a caller-chosen key, which answers as if the pair had no data.
 - Date: 2026-10-31
 - Related: [ADR-0053](0053-optional-user-identity-verification.md), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0109](0109-adopt-postgres-row-level-security-as-tenant-backstop.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70), [#71](https://github.com/AiHub-Ecosystem/aihub-be/issues/71), [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72), [#73](https://github.com/AiHub-Ecosystem/aihub-be/issues/73), [#74](https://github.com/AiHub-Ecosystem/aihub-be/issues/74)
 
@@ -16,7 +17,13 @@ AIHUB authenticates the Organization from the API key and resolves the End-User 
 
 1. **Identity is the pair `(Organization, End-User ID)`.** The Organization comes from the API key. The End-User ID, and whether it was verified (`signed_assertion`) or declared (`declared_id`), come from the resolved User Identity. A customer request cannot supply or override any of the three; identically named customer headers and `organization_id` or `user_id` fields are rejected or ignored, never forwarded.
 2. **AIHUB sends the pair as headers, not as a qualified identifier.** Every AI Speaking request carries `X-AIHUB-Organization-Id` (the opaque `org_...` value unchanged), `X-AIHUB-User-Id` (unchanged, visible ASCII, at most 256 characters) and `X-AIHUB-User-Identity-Mode`. No composite or hashed identifier is built. AI Writing receives none today because it takes no user identifier; if a Writing API needs one it uses the same headers.
-3. **The provider owns partitioning, and AIHUB cannot prove it from outside.** A provider scopes every stored record, read, aggregation and cache by the pair. A record belonging to another Organization or user answers not-found, not forbidden, so the response does not confirm it exists. #70 closes only on written provider evidence about the version AIHUB production calls, recorded in the provider contract documents; evidence for a version that is not deployed does not count.
+3. **The provider owns partitioning, and AIHUB cannot prove it from outside.** A provider scopes every stored record, read, aggregation and cache by the pair. What the response may reveal is the same in every case: nothing about another pair's data. How that looks depends on what the request names:
+   - **A provider-issued record ID** (a stored exercise, result or response ID): a record belonging to another Organization or user answers not-found, not forbidden.
+   - **An aggregate over the pair's own data** (Writing `GET /progress-insights`): the provider answers exactly as it does for a pair with no data, for example `200` with `NO_DATA`. Not-found is not required, because the request names no record. A failed read is still an error, never an empty result.
+   - **A caller-chosen key** (a Writing practice `session_id`): the key is a name inside the pair's own namespace. Another pair using the same key gets its own independent record, never the other pair's record, and no response says that the key exists elsewhere.
+
+   #70 closes only on written provider evidence about the version AIHUB production calls, recorded in the provider contract documents; evidence for a version that is not deployed does not count.
+
 4. **AIHUB-owned records include the Organization wherever they mention an End-User ID.** Idempotency, usage, upload and replay records qualify their keys and filters by Organization, and tests pin it ([#1441](https://github.com/AiHub-Ecosystem/aihub-be/issues/1441), [#1442](https://github.com/AiHub-Ecosystem/aihub-be/issues/1442)). PostgreSQL row-level security stays an accepted backstop for AIHUB's own database ([ADR-0109](0109-adopt-postgres-row-level-security-as-tenant-backstop.md)); it does not reach the providers' storage.
 5. **Retrieval by an identifier needs an AIHUB-side ownership check.** When AIHUB exposes an operation that returns a stored Speaking result by response, part or test identifier, AIHUB checks the pair itself before forwarding rather than relying only on the provider's not-found. No such operation exists today; the requirement belongs to the Public API v2 design ([ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#1374](https://github.com/AiHub-Ecosystem/aihub-be/issues/1374)).
 6. **The trust boundary is the Organization.** AIHUB guarantees isolation between Organizations. It does not guarantee isolation between users inside one Organization: the customer's backend decides which learner a `sub` names. Whether that is the final model is [#74](https://github.com/AiHub-Ecosystem/aihub-be/issues/74).
@@ -44,3 +51,13 @@ to not-found and supply a scrubbed live capture. Its `llm_usage_logs` table has
 no `organization_id` and the described `user_id` plus service-key scope does
 not yet prove pair isolation or deletion. These gaps keep provider isolation
 unverified; the accepted decision above is unchanged.
+
+## Writing evidence update (2027-01-02)
+
+Writing's [2027-01-01 reply](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8286651029) closes the `403` gap and supplies the
+evidence behind the amendment to decision 3. The current record of what is
+proven, and for which revision, is section 6 of the
+[Writing v3 contract](../contracts/ai-services/ai-writing-grading-v3.md). The
+pair-scoped `session_id` and the 60-second Progress deadline were not in
+Production on that date, and evidence for a version that is not deployed does
+not count, so #1456 stays open. The Speaking evidence is also still open there.
