@@ -23,10 +23,12 @@ Vault custodians.
   so this provides alternate access, not joint approval. It does not reuse the
   Postgres rehearsal key.
 - Live R2 rules now give `vault/` a 400-day object lock and lifecycle
-  retention. The prefix was empty after the rules were applied. Record the
-  retrieval owner and an independent location for any
-  replacement R2 access credential in the restricted access register; neither
-  may depend on the Production VPS or Vault.
+  retention. The prefix was empty after the rules were applied. The Vault
+  owner is the primary retrieval owner, using the authenticated Cloudflare CLI
+  on the owner workstation, independent of the Production VPS and Vault.
+  Record the Cloudflare account recovery path and any replacement credential
+  custody in the restricted access register; a secondary retrieval operator
+  is not yet identified.
 - Targets from the #798 recovery decision are detection within 15 minutes and
   unseal within four hours when enough share holders are reachable. These
   targets are not proven until the access register and a timed rehearsal exist.
@@ -88,10 +90,12 @@ be recreated.
 The local daily snapshot was observed on the Production VPS and its file
 permissions were restricted to the host account. The live R2 rules for
 `vault/` now have 400-day lock and lifecycle retention. The Vault uploader code
-is not deployed and its cron entry is intentionally not enabled. The
-Vault-specific age recipients, the retrieval owner, the current Shamir
-share-to-holder mapping, the private access register entry, and the isolated
-restore rehearsal remain unverified. The owner-approved target share
-distribution is not evidence of current custody. Keep
+is not deployed and its cron entry is intentionally not enabled. The owner
+workstation's Cloudflare CLI read the bucket rules and confirmed the `vault/`
+prefix is empty; no object download has been tested. The
+Vault-specific age recipients, the Cloudflare account recovery path, the
+current Shamir share-to-holder mapping, the private access register entry, and
+the isolated restore rehearsal remain unverified. The owner-approved target
+share distribution is not evidence of current custody. Keep
 `PRIVACY_ERASURE_HMAC_KEY` unprovisioned and the Speaking deletion endpoint
 disabled until the rehearsal proves the recovery path.
