@@ -66,6 +66,8 @@ assert_no_shared_start_minute() {
 }
 
 assert_no_shared_start_minute "$repository_root/ops/host-jobs/aihub.crontab"
+assert_contains "$repository_root/ops/host-jobs/aihub.crontab" \
+  "# 20 3 * * * '@AIHUB_APP_DIR@/scripts/ops/backups/backup-vault-snapshot.sh' --scheduled"
 printf '30 2 * * * x prune\n*/15 * * * * x chart-upload-sweep\n' \
   >"$test_root/colliding.crontab"
 if assert_no_shared_start_minute "$test_root/colliding.crontab" \
@@ -523,7 +525,8 @@ cat >"$bin_dir/pgrep" <<'STUB'
 printf '%s\n' "$2" >"$FAKE_PGREP_PATTERN_FILE"
 [[ ${FAKE_PGREP_ERROR:-false} != true ]] || exit 2
 if [[ -e "${FAKE_BACKUP_ACTIVE_FILE:-}" ]]; then
-  [[ "$2" == *backup-postgres* ]] && exit 0
+  active_script=${FAKE_BACKUP_ACTIVE_SCRIPT:-backup-postgres}
+  [[ "$2" == *"$active_script"* ]] && exit 0
   exit 1
 fi
 remaining="$(cat "$FAKE_PGREP_REMAINING_FILE")"
@@ -636,6 +639,8 @@ assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' notification-sweep"
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' registration-sweep"
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' idempotency-cleanup"
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' end-user-erase-sweep"
+assert_contains "$FAKE_CRONTAB_FILE" \
+  "# 20 3 * * * '$app_dir/scripts/ops/backups/backup-vault-snapshot.sh' --scheduled"
 assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-ops-job.sh'
 assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-avatar-sweep.sh'
 [[ "$(grep -c '^# BEGIN AIHUB MANAGED JOBS$' "$FAKE_CRONTAB_FILE")" == 1 ]]
@@ -648,6 +653,17 @@ assert_not_contains "$FAKE_BACKUP_CALLS" 'catch-up 1'
 expected_metrics="$home_dir/.aihub-host-job-metrics/host-jobs-expected.prom"
 assert_contains "$expected_metrics" 'aihub_host_job_expected_since_timestamp_seconds{task="quota"} '
 assert_contains "$expected_metrics" 'aihub_host_job_expected_max_age_seconds{task="quota"} 90000'
+assert_not_contains "$expected_metrics" 'task="vault-snapshot"'
+sed -i '/^# 20 3 \* \* \* .*backup-vault-snapshot\.sh/s/^# //' \
+  "$app_dir/ops/host-jobs/aihub.crontab"
+assert_no_shared_start_minute "$app_dir/ops/host-jobs/aihub.crontab"
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
+assert_contains "$FAKE_CRONTAB_FILE" \
+  "20 3 * * * '$app_dir/scripts/ops/backups/backup-vault-snapshot.sh' --scheduled"
+assert_contains "$expected_metrics" \
+  'aihub_host_job_expected_since_timestamp_seconds{task="vault-snapshot"} '
+assert_contains "$expected_metrics" \
+  'aihub_host_job_expected_max_age_seconds{task="vault-snapshot"} 90000'
 sed -i 's/aihub_host_job_expected_since_timestamp_seconds{task="quota"} .*/aihub_host_job_expected_since_timestamp_seconds{task="quota"} 1234567890/' "$expected_metrics"
 cp "$FAKE_DOCKER_CALLS" "$test_root/docker-calls-before-expectation-reinstall"
 cp "$FAKE_BACKUP_CALLS" "$test_root/backup-calls-before-expectation-reinstall"
@@ -683,6 +699,8 @@ assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/host-scheduled-job\.sh'
 assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/backups/backup-postgres\.sh'
+assert_contains "$FAKE_PGREP_PATTERN_FILE" \
+  '/scripts/ops/backups/backup-vault-snapshot\.sh'
 assert_contains "$FAKE_PGREP_PATTERN_FILE" \
   '/scripts/ops/backups/ship-security-journal\.sh'
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend \
@@ -911,10 +929,11 @@ AIHUB_BACKUP_POST_RESTORE=1 APP_DIR="$app_dir" \
   bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
 [[ "$(grep -c '^catch-up $' "$FAKE_BACKUP_CALLS")" == 1 ]]
 
-# A backup already running at pause time must finish before suspend returns.
+# A Vault snapshot upload already running at pause time must finish before suspend returns.
 backup_active="$test_root/backup-active"
 backup_finished="$test_root/backup-finished"
 export FAKE_BACKUP_ACTIVE_FILE="$backup_active"
+export FAKE_BACKUP_ACTIVE_SCRIPT=backup-vault-snapshot
 : >"$backup_active"
 : >"$FAKE_PGREP_REMAINING_FILE"
 backup_started_at=$(date +%s)
@@ -930,6 +949,7 @@ backup_elapsed=$(( $(date +%s) - backup_started_at ))
 [[ -e "$backup_finished" && "$backup_elapsed" -ge 1 ]]
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
 unset FAKE_BACKUP_ACTIVE_FILE
+unset FAKE_BACKUP_ACTIVE_SCRIPT
 
 # An incomplete backup must preserve the live crontab and explain recovery.
 mkdir "$app_dir/.aihub-host-jobs-state"

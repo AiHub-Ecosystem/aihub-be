@@ -17,6 +17,13 @@ readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 tmp_path=
 age_bin=
 rclone_env=
+scheduled=false
+if (( $# == 1 )) && [[ "$1" == --scheduled ]]; then
+  scheduled=true
+elif (( $# != 0 )); then
+  printf 'usage: %s [--scheduled]\n' "$0" >&2
+  exit 2
+fi
 
 log_line() {
   printf '%s %s\n' "$(date -u +%FT%TZ)" "$1" >>"$LOG_FILE"
@@ -24,6 +31,7 @@ log_line() {
 
 record_job_result() {
   local outcome=$1
+  [[ "$scheduled" == true ]] || return 0
   {
     printf 'aihub_host_job_last_%s_timestamp_seconds{task="vault-snapshot"} %s\n' \
       "$outcome" "$(date +%s)"

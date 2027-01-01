@@ -80,14 +80,16 @@ FLOCK
 }
 
 run_backup() {
-  local home=$1 fake_r2=$2 now=$3
+  local home=$1 fake_r2=$2 now=$3 scheduled=${4:-true}
+  local -a schedule_args=()
+  [[ "$scheduled" != true ]] || schedule_args=(--scheduled)
   env HOME="$home" PATH="$home/bin:$PATH" \
     AIHUB_BACKUP_CONFIG="$home/.aihub-backup.env" \
     AIHUB_BACKUP_AGE_BIN="$home/tools/age" \
     AIHUB_BACKUP_TOOLS_DIR="$home/tools" \
     AIHUB_HOST_JOB_METRICS_DIR="$home/metrics" \
     AIHUB_BACKUP_NOW="$now" FAKE_R2_DIR="$fake_r2" \
-    bash "$script" || {
+    bash "$script" "${schedule_args[@]}" || {
       local status=$?
       cat "$home/aihub-vault-backup.log" >&2 2>/dev/null || true
       return "$status"
@@ -108,6 +110,16 @@ grep -q 'task="vault-snapshot"' "$assert_success_metric" || fail_test 'wrong suc
 grep -q 'aihub_host_job_max_age_seconds{task="vault-snapshot"} 90000' "$assert_success_metric" ||
   fail_test 'success metric max age'
 [[ $(head -n 1 "${uploaded[0]}") == 'fake-age-ciphertext' ]] || fail_test 'snapshot was not encrypted before upload'
+
+manual_home="$test_root/home-manual"
+manual_r2="$test_root/r2-manual"
+make_home "$manual_home"
+printf 'manual rehearsal snapshot\n' | gzip >"$manual_home/wispace-vault/snapshots/vault-snapshot-20270101-030001.snap"
+run_backup "$manual_home" "$manual_r2" '2027-01-01T03:20:00Z' false
+mapfile -t manual_uploaded < <(find "$manual_r2/test-bucket/vault" -type f -name '*.snap.age')
+[[ ${#manual_uploaded[@]} == 1 ]] || fail_test 'manual rehearsal snapshot was not uploaded'
+[[ ! -e "$manual_home/metrics/vault-snapshot-success.prom" ]] ||
+  fail_test 'manual rehearsal upload polluted scheduled-job metrics'
 
 invalid_home="$test_root/home-invalid"
 invalid_r2="$test_root/r2-invalid"

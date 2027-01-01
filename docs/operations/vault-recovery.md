@@ -17,11 +17,12 @@ Vault custodians.
 - The Vault owner approved the AI Speaking service maintainer role as the
   second custodian and identified two further custodians. Record the names and
   independent key custody for all holders in the restricted access register.
-  The Vault owner and second custodian keep their corresponding `age` private
-  keys in separate password managers. The R2 backup uses their public
-  recipients through `VAULT_AGE_RECIPIENT`; either key can decrypt the backup,
-  so this provides alternate access, not joint approval. It does not reuse the
-  Postgres rehearsal key.
+  The Vault-specific public recipients and private-key custody are not yet
+  established. Once configured, each custodian should keep the matching
+  private key in their own password manager. The R2 backup uses both public
+  recipients through `VAULT_AGE_RECIPIENT`; either key can decrypt it, so this
+  provides alternate access, not joint approval. It does not reuse the Postgres
+  rehearsal key.
 - Live R2 rules now give `vault/` a 400-day object lock and lifecycle
   retention. The prefix was empty after the rules were applied. The Vault
   owner is the primary retrieval owner, using the authenticated Cloudflare CLI
@@ -41,14 +42,58 @@ The existing host snapshot job runs daily at 03:00 UTC and writes under
 custodian and Shamir prerequisites below are met. It selects a snapshot no more than one hour old,
 checks its gzip stream, encrypts it with the Vault custodian recipients, uploads
 it under `vault/`, and compares the R2 ciphertext SHA-256 with the local file.
-After deployment, the `vault-snapshot` host-job metric alerts on a failed or
-missing daily run.
+Once the scheduled entry is enabled, the `vault-snapshot` host-job metric
+alerts on a failed or missing daily run.
+
+The 03:20 entry in `ops/host-jobs/aihub.crontab` remains commented until
+custodian recipients and Shamir custody are recorded and an isolated restore
+rehearsal passes. After recipient setup, an operator can run the uploader once
+manually to create the off-host object for that rehearsal; omit `--scheduled`
+so the one-off run does not publish scheduled-job metrics. The cron entry passes
+`--scheduled`. Enabling it in a later release also registers its expected
+90,000-second maximum age with the host-job installer, so monitoring can alert
+before the first scheduled success.
 
 The backup configuration file remains mode `0600`. `VAULT_AGE_RECIPIENT` is a
 space-separated list of public `age1...` recipients; private keys never go on
 the VPS, into R2 credentials, source control, issue comments, or chat. Do not
 enable the cron job until the owner and second custodian have supplied their
-public recipients and the restricted access register records Shamir custody.
+public recipients, the restricted access register records Shamir custody, and
+the isolated restore rehearsal has passed.
+
+## AIHUB bundle recovery
+
+Bundle names and environment scopes match the [Vault bootstrap inventory](../../ops/vault/README.md#kv-paths).
+Reissue credentials into the affected realm through its owner; do not copy a
+Production value into Sandbox except for the named exceptions in
+[ADR-0244](../adr/0244-sandbox-is-its-own-deployment-secret-realm.md). Keep
+credential values and contact details out of this runbook. A missing owner
+route or unverified recovery step remains an operator action, not a reason to
+assume a bundle can be recreated.
+
+| Bundle                             | Re-create or recover                                                                                                                                                                                                                   | Loss if it is unavailable                                                                                                                                                                                                              |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai-speaking`                      | Request a replacement from the AI Speaking service owner and provision it to the same realm. Sandbox copies remain a named exception in ADR-0244.                                                                                      | Speaking grading is unavailable until the credential is restored.                                                                                                                                                                      |
+| `ai-writing`                       | Request a replacement from the AI Writing service owner and provision it to the same realm. Restore the optional Production erasure token from its provider owner separately.                                                          | Writing grading is unavailable; erasure stays disabled while its optional token is missing.                                                                                                                                            |
+| `legacy-content-backend`           | Request a replacement from the backend owner and provision it to the same realm. Sandbox copies remain a named exception in ADR-0244.                                                                                                  | Legacy-backend calls are unavailable. The app feature is optional, but the KV record must exist for the Agent template to render.                                                                                                      |
+| `seaweedfs`                        | Ask the object-storage operator to issue a replacement access key and secret for that realm.                                                                                                                                           | Uploads and reads are unavailable until access returns. Losing this credential does not delete the stored objects; object-data recovery is tracked separately by [#386](https://github.com/AiHub-Ecosystem/aihub-be/issues/386).       |
+| `resend`                           | Request a replacement API key from Resend and provision it to the same realm.                                                                                                                                                          | Email dispatch is unavailable; durable queued requests remain in PostgreSQL.                                                                                                                                                           |
+| `user-access-jwt`                  | Generate and provision a replacement signing key pair with a new key ID.                                                                                                                                                               | Existing access tokens stop verifying, so users must sign in again; account data remains in PostgreSQL.                                                                                                                                |
+| `database`                         | Ask the PostgreSQL owner to reissue the required login credentials, then update the realm's connection URLs.                                                                                                                           | Database-backed requests stop until the login works; database contents are stored outside Vault.                                                                                                                                       |
+| `database-migration`               | Ask the PostgreSQL owner to reissue the migration login and update its realm-specific URL.                                                                                                                                             | Migrations cannot run until the login is restored; existing database contents are unaffected.                                                                                                                                          |
+| `database-pooler`                  | Ask the database and PgBouncer owners to reissue their respective credentials and rebuild the record, then rerender its config and user list together.                                                                                 | Pooler connections fail until PgBouncer and PostgreSQL agree on the credentials; database contents are unaffected.                                                                                                                     |
+| `redis`                            | Ask the Redis owner to reissue connection credentials. Regenerate identity-cache HMAC keys only through the reader-first procedure in [Vault runtime secrets](vault-runtime-secrets.md#migration-sequence).                            | Redis state remains outside Vault; until credentials return, its behavior follows the existing outage policy. Replacing an HMAC key makes old signed cache entries misses that rebuild; durable identity records remain in PostgreSQL. |
+| `shared/email-limits`              | Reissue its PostgreSQL budget and Redis rate-limit URLs with the respective service owners.                                                                                                                                            | Email budget and send-rate checks cannot reach their backing stores; their counters remain in those stores.                                                                                                                            |
+| `sandbox-assertion` (Sandbox only) | Generate a new pair with a new key ID and follow [the overlap procedure](sandbox-provisioning.md#6-rotating-the-sandbox-signing-key): publish both public keys, switch the signer, wait 3,600 seconds, then remove the old public key. | Removing the old public key early invalidates still-live Sandbox assertions; this does not delete durable account data.                                                                                                                |
+| `email-outbox`                     | The keyring cannot be recreated. Recover the old keyring from an off-host encrypted Vault snapshot using its `age` custodian key and the matching Shamir material.                                                                     | Queued payloads encrypted under a missing key version cannot be decrypted or delivered. If no usable snapshot exists, the affected payloads are lost.                                                                                  |
+| `web-session`                      | Generate a new high-entropy secret and rotate it with the Customer Web BFF using the current/previous overlap in [ADR-0282](../adr/0282-bound-web-session-client-secret-attempts-and-rotate-within-a-tier.md).                         | BFF session calls fail while the secrets do not match; durable session rows remain in PostgreSQL.                                                                                                                                      |
+| `auth-mfa`                         | Existing key material cannot be recreated. Recover the prior keyring from the off-host encrypted Vault snapshot; follow the [MFA keyring procedure](vault-runtime-secrets.md#mfa-keyring-rotation) for later rotations.                | TOTP seeds encrypted under a missing key become unreadable. Recovery Codes remain usable; otherwise, users can remove the factor with their password and enroll again.                                                                 |
+
+The `database`, `database-migration`, and `database-pooler` records contain
+access material, not database contents. `email-outbox` and `auth-mfa` are the
+keyrings whose historical values protect durable data; a newly generated key
+does not decrypt old ciphertext. The current snapshot copy has not been
+uploaded or restore-tested, so these recovery routes are not yet proven.
 
 ## Isolated restore rehearsal
 

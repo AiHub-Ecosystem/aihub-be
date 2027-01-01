@@ -37,6 +37,9 @@ expected_jobs=(
   'registration-sweep 90000' 'idempotency-cleanup 90000'
   'postgres-backup 8400' 'security-journal 300' 'container-watchdog 300'
 )
+if awk '$1 !~ /^#/ && /backup-vault-snapshot\.sh/ { found = 1 } END { exit !found }' "$template"; then
+  expected_jobs+=('vault-snapshot 90000')
+fi
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf -- "$tmp_dir"' EXIT
 current="$tmp_dir/current"
@@ -194,7 +197,7 @@ drain_host_jobs() {
     return 1
   }
   local app_dir_pattern="${APP_DIR//./\\.}"
-  local job_pattern="$app_dir_pattern/scripts/ops/host-jobs/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-jobs/container-watchdog\\.sh|$app_dir_pattern/scripts/ops/backups/backup-postgres\\.sh([[:space:]]|$)|$app_dir_pattern/scripts/ops/backups/ship-security-journal\\.sh([[:space:]]|$)|(^|/)aihub-ops-job\\.sh([[:space:]]|$)|(^|/)aihub-avatar-sweep\\.sh([[:space:]]|$)"
+  local job_pattern="$app_dir_pattern/scripts/ops/host-jobs/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-scheduled-job\\.sh|$app_dir_pattern/scripts/ops/host-jobs/container-watchdog\\.sh|$app_dir_pattern/scripts/ops/backups/backup-postgres\\.sh([[:space:]]|$)|$app_dir_pattern/scripts/ops/backups/backup-vault-snapshot\\.sh([[:space:]]|$)|$app_dir_pattern/scripts/ops/backups/ship-security-journal\\.sh([[:space:]]|$)|(^|/)aihub-ops-job\\.sh([[:space:]]|$)|(^|/)aihub-avatar-sweep\\.sh([[:space:]]|$)"
   local drain_deadline=$((SECONDS + 900))
   local code
   while true; do
