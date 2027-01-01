@@ -1,12 +1,12 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import type { RetainedWritingExerciseResponse } from '@/contracts/writing/v2/exercises';
 import type {
   WritingEmbedChartImageObject,
   WritingEmbedChartImageStoragePort,
   WritingEmbedChartRevocationPort,
 } from '@/modules/writing/grading/application/embed-session/writing-embed-image.port';
 import type { WritingEmbedSession } from '@/modules/writing/grading/application/embed-session/writing-embed-session.port';
+import type { WritingPracticeExerciseSnapshot } from '@/modules/writing/grading/application/writing-practice-exercise.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 
 export class WritingEmbedChartImage {
@@ -26,9 +26,9 @@ export class WritingEmbedChartImage {
       organizationId: session.organizationId,
       endUserId: session.endUserId,
     };
-    let stored: RetainedWritingExerciseResponse;
+    let stored: Pick<WritingPracticeExerciseSnapshot, 'meta' | 'exercise'>;
     try {
-      stored = await this.snapshots.get(owner, session.exerciseId);
+      stored = await this.snapshots.getForPractice(owner, session.exerciseId);
     } catch (error) {
       if (error instanceof AppError && error.code === 'NOT_FOUND') {
         throw new AppError({
