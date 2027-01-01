@@ -87,6 +87,9 @@ export class QuotaReconciliationScheduler
               month: event.month,
               postgres_count: event.postgresCount,
               redis_count: event.redisCount,
+              ...(event.redisCountInvalid === true
+                ? { redis_count_invalid: true }
+                : {}),
               drift_requests: event.driftRequests,
               threshold_requests: event.thresholdRequests,
             });

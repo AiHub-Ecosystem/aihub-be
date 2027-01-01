@@ -190,6 +190,13 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
         quotaCount,
       );
 
+    if (result === 4) {
+      this.health.reportDegraded();
+      throw redisUnavailable(
+        internalError('Redis graded admission result is invalid'),
+        this.random,
+      );
+    }
     this.health.reportRecovered();
     const rate = rateLimitStanding(request.rateLimitRpm, rateCount, {
       resetInMs,
@@ -217,7 +224,6 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
         };
       case 3:
         return { stage: 'quota', quota: quota ?? 0, rate };
-      case 4:
       default:
         this.health.reportDegraded();
         throw redisUnavailable(
