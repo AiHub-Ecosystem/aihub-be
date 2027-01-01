@@ -90,6 +90,17 @@ TTL. It is protection state, never billing evidence, and does not replace this
 reconciliation: a crash between the increment and the usage insert is still
 repaired from `usage_records` on the next pass.
 
+The set accepts at most 16,384 members per Organization and month. A new
+request at capacity does not add a claim or change the quota counter; finalizing
+it stores the successful usage as `quota_unverified`. The metric
+`aihub_quota_spend_idempotency_capacity_reached_total` counts these refusals
+without Organization or request labels. Existing claims remain so a retry
+cannot be counted twice. Rebuilding or reconciling the counter from PostgreSQL
+restores the durable count, but does not clear a full spend set: distinct IDs
+remain `quota_unverified` for that month until the set expires. The next month
+uses a separate set. Existing sets already above the cap are left intact to
+preserve their claims and stop growing; their TTL drains them.
+
 The background scrubber uses the configured drift threshold before writing.
 The manual `quota:reconcile` command has no threshold: it rewrites every key,
 including zero counters and the 40-day TTL, making it the operator path for

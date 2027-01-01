@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
 import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { Counter } from '@prometheus-io/client';
 
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
+import { registry } from '@/common/observability/metrics/metrics';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
 import type {
   QuotaCounterPort,
@@ -18,6 +20,14 @@ import { quotaPeriod } from '@/modules/metering/quota/application/quota-period';
 import type { RedisMeteringClient } from './redis-metering.client';
 
 export const QUOTA_TTL_SECONDS = 40 * 24 * 60 * 60;
+// shortcut: 16,384 claims per Organization/month; revisit with measured Redis member memory.
+export const QUOTA_SPEND_MAX_MEMBERS = 16_384;
+
+const spendCapacityReached = new Counter({
+  name: 'aihub_quota_spend_idempotency_capacity_reached_total',
+  help: 'Quota spend increments refused because an Organization/month idempotency set reached its member limit.',
+  registers: [registry],
+});
 
 export type RedisQuotaCounterClient = Pick<
   RedisMeteringClient,
@@ -45,12 +55,12 @@ function unavailable(): Error {
   return internalError('Redis quota counter is unavailable');
 }
 
-// The spend set makes the counter projection idempotent per request (#918).
-// A claim is kept when the counter is missing or seeding fails, so a retry
-// cannot add a second unit; release is the only path that removes a claim.
+// A full set stays full until its TTL expires so existing request claims keep
+// their retry protection while later usage is reconciled from PostgreSQL.
 const INCREMENT_ONCE_SCRIPT = `
-local member = redis.call('SADD', KEYS[2], ARGV[1])
-if member == 0 then return 0 end
+if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then return 0 end
+if redis.call('SCARD', KEYS[2]) >= tonumber(ARGV[3]) then return -2 end
+redis.call('SADD', KEYS[2], ARGV[1])
 redis.call('EXPIRE', KEYS[2], ARGV[2])
 if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
 return redis.call('INCR', KEYS[1])
@@ -148,7 +158,12 @@ export class RedisQuotaCounter
         spend,
         digest,
         String(QUOTA_TTL_SECONDS),
+        String(QUOTA_SPEND_MAX_MEMBERS),
       );
+      if (result === -2) {
+        spendCapacityReached.inc();
+        throw internalError('Redis quota spend idempotency capacity reached');
+      }
       if (result === -1) {
         if (this.seeder === undefined) {
           throw internalError('Redis quota counter is missing');
