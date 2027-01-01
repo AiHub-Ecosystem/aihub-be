@@ -12,11 +12,9 @@ import type {
   DownstreamMultipartBody,
   DownstreamRequest,
 } from '@/downstream/downstream.types';
-import {
-  requiredDownstreamIdentityHeaders,
-  requiredEndUserId,
-} from '@/downstream/identity-headers';
+import { requiredEndUserId } from '@/downstream/identity-headers';
 import { parseSpeakingGradeResponse } from './speaking-grading-response.adapter';
+import { speakingIdentityHeaders } from './speaking-identity-headers';
 
 /**
  * The provider answers audio it cannot decode with a 500 whose FastAPI
@@ -106,7 +104,7 @@ export const speakingGradingAdapter: DownstreamAdapterFor<'speaking.grading'> =
       return {
         method: 'POST',
         path: OPERATION_CATALOG['speaking.grading'].downstreamPath,
-        headers: requiredDownstreamIdentityHeaders(context),
+        headers: speakingIdentityHeaders(context),
         body,
       };
     },

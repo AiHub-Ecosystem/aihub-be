@@ -3,8 +3,8 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import { toProviderSpeakingTestType } from '@/contracts/speaking/v2/test-type';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
-import { requiredDownstreamIdentityHeaders } from '@/downstream/identity-headers';
 import { audioMultipartBody } from './speaking-grading.adapter';
+import { speakingIdentityHeaders } from './speaking-identity-headers';
 import { parseSpeakingV2ProviderError } from './speaking-v2-error.adapter';
 import { parseSpeakingV2PartResult } from './speaking-v2-part-response.adapter';
 import { parseSpeakingV2QuestionResult } from './speaking-v2-question-response.adapter';
@@ -21,7 +21,7 @@ function readRequest(path: string, context: RequestContext): DownstreamRequest {
   return {
     method: 'GET',
     path,
-    headers: requiredDownstreamIdentityHeaders(context),
+    headers: speakingIdentityHeaders(context),
   };
 }
 
@@ -33,7 +33,7 @@ function jsonRequest(
   return {
     method: 'POST',
     path,
-    headers: requiredDownstreamIdentityHeaders(context),
+    headers: speakingIdentityHeaders(context),
     body,
   };
 }
@@ -73,7 +73,7 @@ export const speakingV2QuestionGradingAdapter: DownstreamAdapterFor<'speaking.v2
       return {
         method: 'POST',
         path: OPERATION_CATALOG['speaking.v2.question-grading'].downstreamPath,
-        headers: requiredDownstreamIdentityHeaders(context),
+        headers: speakingIdentityHeaders(context),
         body,
       };
     },

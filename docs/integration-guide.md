@@ -1103,6 +1103,10 @@ Environment with the scopes needed for the routes being tested, such as
 `writing.grade`, `writing.exercise`, or `speaking.grade`. A Sandbox key works
 only in Sandbox.
 
+Speaking results are separate in Sandbox and Production, even when you use the
+same End-User ID in both. A Sandbox result graded before this separation was
+released can no longer be read or aggregated; grade it again.
+
 Use the same base URL as Production, `https://api.aihubproduction.com`; the
 `aihub_sandbox_...` key [selects Sandbox](#one-base-url-for-sandbox-and-production).
 The request uses the same Organization Identity
