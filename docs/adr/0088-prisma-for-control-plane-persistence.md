@@ -64,8 +64,16 @@ probe even when the general pool uses the same URL; readiness warms both.
 
 The setting has no default. Until #560 approves each tier's explicit role caps
 and reservation, leave it unset: the admission binding aliases the existing
-Identity client. The implementation and direct-PostgreSQL row-lock proof do
-not authorize activation or close #588. Apply #560's required remeasurement
+Identity client. On 2027-01-01, `@lengocanh2005it` approved the initial
+baseline caps for the dedicated `aihub-postgres` instance (ADR-0246; full table
+and overlap calculations in `docs/operations/deploy-vps.md`): Production
+`runtime=12`, `control-plane=6` (including `admission=2`),
+`control-plane-read=2`, `email-daily-budget=1`, `email-wal=1`; Sandbox
+`runtime=10`, `control-plane=2`, `control-plane-read=2` (including
+`admission=1`), `email-daily-budget=1`, `email-wal=1`. Activation stays gated
+on live rollout and staging 50 RPS verification. The implementation and
+direct-PostgreSQL row-lock proof do not authorize activation or close #588.
+Apply #560's required remeasurement
 to the dedicated instance established by
 [ADR-0246](0246-aihub-runs-its-own-postgresql-with-owner-and-runtime-roles.md).
 Two application pools using the same PgBouncer alias still share that alias's
