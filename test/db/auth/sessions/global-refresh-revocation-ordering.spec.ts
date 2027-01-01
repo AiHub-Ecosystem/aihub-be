@@ -31,7 +31,7 @@ import { issueRefreshToken } from '../refresh-token-fixture';
  * its lock is covered, successors included.
  */
 
-const NOW = new Date('2026-12-02T00:00:00.000Z');
+const NOW = new Date();
 const LATER = new Date(NOW.getTime() + 1);
 const DAY = 24 * 60 * 60 * 1000;
 const OPERATOR = 'operator_alice';
