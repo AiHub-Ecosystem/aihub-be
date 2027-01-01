@@ -8,6 +8,7 @@ const PROBE_TIMEOUT_MS = 3_000;
 const REQUIRED_READINESS_CHECKS = ['runtime-postgres'];
 const READINESS_CHECKS = [
   ...REQUIRED_READINESS_CHECKS,
+  'admission-postgres',
   'control-plane-write-postgres',
   'control-plane-read-postgres',
   'redis',

@@ -480,7 +480,7 @@ container_probe_path() {
 
 # The slot's Runtime tier comes from its Compose service name, not from the
 # container's own declaration, so a container declared with the wrong tier
-# cannot vouch for itself (ADR-0243). Images older than the check ignore it.
+# cannot vouch for itself (ADR-0243).
 container_expected_tier() {
   local id="$1" service
   service="$(sudo -n docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$id")" || return 1
@@ -492,13 +492,10 @@ container_expected_tier() {
 }
 
 container_ready() {
-  local id="$1" status="$2" probe_path tier
+  local id="$1" status="$2" probe_path tier probe_command
   [[ "$status" == healthy ]] || return 1
-  probe_path="$(container_probe_path "$id" true)" || return 1
   tier="$(container_expected_tier "$id")" || return 1
-  # Runs while the candidate waits to become ready, before apply_slots moves
-  # traffic, so a tier mismatch never receives a request.
-  sudo -n docker exec -e "AIHUB_EXPECTED_RUNTIME_TIER=$tier" "$id" node -e '
+  probe_command='
     require(process.argv[1]).probeReadiness(undefined, process.env.AIHUB_EXPECTED_RUNTIME_TIER)
       .then((result) => {
         console.log(result.name + ": " + (result.ok ? "PASS" : "FAIL") + " (" + result.result + ")");
@@ -508,7 +505,17 @@ container_ready() {
         console.error("readiness probe failed unexpectedly");
         process.exitCode = 1;
       });
-  ' "$probe_path"
+  '
+  if [[ -n "${AIHUB_IMAGE:-}" ]]; then
+    # Use the release image's probe against older slots before cutover.
+    sudo -n docker run --rm --network "container:$id" \
+      -e "AIHUB_EXPECTED_RUNTIME_TIER=$tier" --entrypoint node "$AIHUB_IMAGE" \
+      -e "$probe_command" /app/scripts/ops/monitoring/probe-runtime-dependencies.cjs
+  else
+    probe_path="$(container_probe_path "$id" true)" || return 1
+    sudo -n docker exec -e "AIHUB_EXPECTED_RUNTIME_TIER=$tier" "$id" \
+      node -e "$probe_command" "$probe_path"
+  fi
 }
 
 candidate_state_safe() {
@@ -1012,7 +1019,7 @@ apply_slots() {
     ops/logs/aihub-app-logrotate "$NGINX_STAGING/aihub-app-logrotate"
   rm -f "$api_tmp" "$sandbox_tmp"
   helper_status="$(sudo -n "$NGINX_HELPER" | tail -n 1)"
-  if [[ "$helper_status" != AIHUB_HOST_CONFIG_VERSION=4 ]]; then
+  if [[ "$helper_status" != AIHUB_HOST_CONFIG_VERSION=6 ]]; then
     printf 'The installed AIHUB host helper does not support the managed app-log sink.\n' >&2
     return 1
   fi

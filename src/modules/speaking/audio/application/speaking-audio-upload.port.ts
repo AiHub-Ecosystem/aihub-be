@@ -225,6 +225,7 @@ export interface SpeakingAudioErasureCandidate {
   readonly status: 'open' | 'rejected' | 'accepted';
   readonly expiresAt: Date;
   readonly publicationLeaseExpiresAt: Date | null;
+  readonly stagingCleanupPending: boolean;
 }
 
 /** Subject-scoped audio erasure over one connected runtime database. */

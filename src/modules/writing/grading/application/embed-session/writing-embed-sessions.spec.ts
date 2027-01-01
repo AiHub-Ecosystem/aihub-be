@@ -50,7 +50,7 @@ function createService(
     execute: jest.fn(),
   };
   const snapshots = {
-    get: jest.fn(
+    getForPractice: jest.fn(
       async () =>
         options.exercise ?? dataFixture('micro-gap_filling.response.json'),
     ),
@@ -154,7 +154,7 @@ describe('Writing embed session creation and learner view', () => {
 
   it('returns 404 for an exercise that the owner cannot read', async () => {
     const { service, snapshots } = createService();
-    snapshots.get.mockRejectedValue(
+    snapshots.getForPractice.mockRejectedValue(
       new AppError({ code: 'NOT_FOUND', message: 'missing', retryable: false }),
     );
     await expect(
@@ -164,7 +164,7 @@ describe('Writing embed session creation and learner view', () => {
 
   it('hides an exercise erased after session creation behind the session 401', async () => {
     const { service, snapshots } = createService();
-    snapshots.get.mockRejectedValue(
+    snapshots.getForPractice.mockRejectedValue(
       new AppError({ code: 'NOT_FOUND', message: 'missing', retryable: false }),
     );
     await expect(
@@ -298,10 +298,10 @@ describe('Writing embed session creation and learner view', () => {
     const attemptRepository = {
       listForExercise,
     } as unknown as WritingPracticeAttemptRepositoryPort;
-    const get = jest.fn(async () => dataFixture(filename));
+    const getForPractice = jest.fn(async () => dataFixture(filename));
     const serviceWithAttempts = new WritingEmbedSessions(
       { findByEmbedId: jest.fn() } as never,
-      { get } as never,
+      { getForPractice } as never,
       { insert: jest.fn(), find: jest.fn() } as never,
       attemptRepository,
       { enabled: true },
@@ -378,7 +378,7 @@ describe('Writing embed session creation and learner view', () => {
       expect(attempt).not.toHaveProperty('answers');
       expect(attempt).not.toHaveProperty('questions');
     }
-    expect(get).toHaveBeenCalledWith(owner, exerciseId);
+    expect(getForPractice).toHaveBeenCalledWith(owner, exerciseId);
     expect(listForExercise).toHaveBeenCalledWith(
       owner,
       exerciseId,
@@ -439,7 +439,7 @@ describe('Writing embed session creation and learner view', () => {
       };
       const serviceWithWriting = new WritingEmbedSessions(
         { findByEmbedId: jest.fn() } as never,
-        { get: jest.fn(async () => withImage) } as never,
+        { getForPractice: jest.fn(async () => withImage) } as never,
         { insert: jest.fn(), find: jest.fn() } as never,
         { listForExercise: jest.fn(async () => attemptRows) } as never,
         { enabled: true },
@@ -524,7 +524,7 @@ describe('Writing embed session creation and learner view', () => {
     };
     const serviceWithImage = new WritingEmbedSessions(
       { findByEmbedId: jest.fn() } as never,
-      { get: jest.fn(async () => adjusted) } as never,
+      { getForPractice: jest.fn(async () => adjusted) } as never,
       { insert: jest.fn(), find: jest.fn() } as never,
       { listForExercise: jest.fn(async () => []) } as never,
       { enabled: true },

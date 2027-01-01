@@ -93,6 +93,48 @@ export class EmailDeliveryRequestQueue {
     );
   }
 
+  async lockQueuedPayloadCiphertexts(
+    transaction: EmailDeliveryTransaction,
+    input: {
+      readonly kind: EmailDeliveryKind;
+      readonly ids: readonly string[];
+    },
+  ): Promise<
+    readonly { readonly id: string; readonly payloadCiphertext: string }[]
+  > {
+    if (input.ids.length === 0) return [];
+    const client = emailDeliveryTransactionClient(transaction);
+    const locked: { id: string; payloadCiphertext: string }[] = [];
+    // One row at a time in id order: concurrent withdrawals of overlapping
+    // sets then wait on the same predecessor instead of deadlocking.
+    for (const id of [...new Set(input.ids)].sort()) {
+      const rows = await authQueryRows<{
+        id: string;
+        payloadCiphertext: string;
+      }>(
+        client,
+        `SELECT id, payload_ciphertext AS "payloadCiphertext"
+         FROM email_delivery_requests
+         WHERE kind = $1
+           AND id = $2
+           AND status = 'queued'
+           AND lease_owner IS NULL
+           AND payload_ciphertext IS NOT NULL
+         FOR UPDATE`,
+        [input.kind, id],
+        { id: 'pg/text@1', payloadCiphertext: 'pg/text@1' },
+      );
+      const row = rows[0];
+      if (row !== undefined) {
+        locked.push({
+          id: row.id,
+          payloadCiphertext: row.payloadCiphertext,
+        });
+      }
+    }
+    return locked;
+  }
+
   async reserveAttempt(
     client: AuthSqlClient,
     input: Parameters<EmailDispatchAttemptOutcomePort['reserveAttempt']>[0],

@@ -9,6 +9,7 @@ import {
   SubmitPracticeAttemptRequestSchema,
 } from '@/contracts/writing/v2/exercises';
 import { PracticeAttemptListResponseEnvelopeSchema } from '@/contracts/writing/v2/practice-attempt-history';
+import { StandaloneMicroExerciseResponseEnvelopeSchema } from '@/contracts/writing/v2/standalone-micro-exercise';
 import {
   CreateWritingEmbedSessionRequestSchema,
   WritingEmbedSessionResponseEnvelopeSchema,
@@ -152,6 +153,45 @@ export const WRITING_PUBLIC_ROUTES = {
 } as const;
 
 export const WRITING_PRACTICE_PUBLIC_ROUTES = {
+  'writing.practiceExercises.standaloneMicro.get': {
+    cacheControl: {
+      value: 'no-store',
+      description:
+        'Retained practice exercises contain answer keys and must not be cached.',
+    },
+    openApi: {
+      summary: 'Read a retained standalone Writing micro exercise',
+      description:
+        'Returns an owner-scoped standalone micro-exercise snapshot without a practice-session plan. Only the same Organization, Environment and End-User ID that created the exercise can read it; any other owner receives 404. Reading spends no provider quota.',
+      parameters: [
+        {
+          name: 'exercise_id',
+          in: 'path',
+          required: true,
+          description:
+            'The AIHUB exercise_id returned when the standalone exercise was created.',
+          schema: {
+            type: 'string',
+            pattern:
+              '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+          },
+        },
+      ],
+      successDescription: 'The retained standalone micro-exercise snapshot.',
+    },
+    method: 'GET',
+    timeoutMs: 30_000,
+    path: '/v2/ielts/writing/micro-exercises/:exerciseId',
+    callerAuth: 'api-key',
+    requiredScope: 'writing.exercise',
+    organizationResolution: 'caller',
+    successStatus: 200,
+    publishedIdentityScope: 'user',
+    idempotency: 'none',
+    requestSchema: null,
+    responseSchema: StandaloneMicroExerciseResponseEnvelopeSchema,
+    errorStatuses: [400, 401, 403, 404, 429, 500, 503],
+  },
   'writing.practiceExercises.get': {
     cacheControl: {
       value: 'no-store',

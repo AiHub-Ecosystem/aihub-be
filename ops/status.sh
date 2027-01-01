@@ -22,6 +22,7 @@ sandbox_config=/etc/nginx/conf.d/sandbox.conf
 docker=(sudo -n docker)
 repository_url=https://github.com/AiHub-Ecosystem/aihub-be
 app_log_dir="${AIHUB_APP_LOG_DIR:-/var/log}"
+app_rsyslog_config="${AIHUB_RSYSLOG_CONFIG_PATH:-/etc/rsyslog.d/30-aihub-app-logs.conf}"
 status=0
 
 # nginx reaches a slot through its published port or, once the apps listen on a
@@ -110,12 +111,28 @@ error_rule_awk='
 '
 
 app_error_count_since() {
-  local tier="$1" started="$2" started_seconds started_nanos started_ms file
+  local tier="$1" started="$2" started_seconds started_nanos started_microseconds started_ms started_us started_ns file
+  local timestamped_format_after_start=false config_updated config_updated_ns
   local -a app_log_files=()
   started_seconds="$(date -u -d "$started" +%s 2>/dev/null)" || return 1
   started_nanos="$(date -u -d "$started" +%N 2>/dev/null)" || return 1
   [[ "$started_seconds" =~ ^[0-9]+$ && "$started_nanos" =~ ^[0-9]{9}$ ]] || return 1
+  started_microseconds=$((10#$started_nanos / 1000))
   started_ms=$((started_seconds * 1000 + (10#$started_nanos + 999999) / 1000000))
+  started_us=$((started_seconds * 1000000 + started_microseconds))
+  started_ns=$((started_seconds * 1000000000 + 10#$started_nanos))
+  if [[ -f "$app_rsyslog_config" && ! -L "$app_rsyslog_config" ]] &&
+    grep -Fq 'template(name="AIHUBAppTimestamped" type="list")' "$app_rsyslog_config" &&
+    grep -Fq 'constant(value="AIHUBSYSLOG:")' "$app_rsyslog_config" &&
+    grep -Fq 'property(name="timegenerated" dateFormat="unixtimestamp")' "$app_rsyslog_config" &&
+    grep -Fq 'property(name="timegenerated" dateFormat="subseconds")' "$app_rsyslog_config" &&
+    [[ "$(grep -Fc 'template="AIHUBAppTimestamped"' "$app_rsyslog_config")" == 2 ]] &&
+    config_updated="$(stat -c %y "$app_rsyslog_config" 2>/dev/null)" &&
+    config_updated_ns="$(date -u -d "$config_updated" +%s%N 2>/dev/null)" &&
+    [[ "$config_updated_ns" =~ ^[0-9]{19}$ ]] &&
+    (( started_ns > config_updated_ns )); then
+    timestamped_format_after_start=true
+  fi
 
   shopt -s nullglob
   app_log_files=("$app_log_dir/aihub-app-$tier.log" "$app_log_dir/aihub-app-$tier.log".*)
@@ -125,14 +142,60 @@ app_error_count_since() {
     [[ -f "$file" && ! -L "$file" ]] || return 1
   done
 
-  zcat -f -- "${app_log_files[@]}" 2>/dev/null | awk -v since="$started_ms" "$error_rule_awk"'
+  zcat -f -- "${app_log_files[@]}" 2>/dev/null | awk \
+    -v since="$started_ms" \
+    -v since_seconds="$started_seconds" \
+    -v since_us="$started_us" \
+    -v timestamped_format_after_start="$timestamped_format_after_start" \
+    "$error_rule_awk"'
     {
-      is_error = is_error_line($0)
-      if (!match($0, /"time"[[:space:]]*:[[:space:]]*[0-9]+/)) {
-        if (is_error) incomplete = 1
+      message = $0
+      syslog_time = ""
+      syslog_precision = ""
+      syslog_seconds = ""
+      syslog_microseconds = ""
+      if (index(message, "AIHUBSYSLOG:") == 1) {
+        if (match(message, /^AIHUBSYSLOG:[0-9]+\.[0-9]+\|/)) {
+          syslog_time = substr(message, 13, RLENGTH - 13)
+          separator = index(syslog_time, ".")
+          syslog_seconds = substr(syslog_time, 1, separator - 1)
+          syslog_microseconds = substr(syslog_time, separator + 1)
+          syslog_precision = "microseconds"
+          sub(/^AIHUBSYSLOG:[0-9]+\.[0-9]+\|/, "", message)
+          if (length(syslog_microseconds) != 6) {
+            if (is_error_line(message)) incomplete = 1
+            next
+          }
+        } else if (match(message, /^AIHUBSYSLOG:[0-9]+\|/)) {
+          syslog_seconds = substr(message, 13, RLENGTH - 13)
+          syslog_precision = "seconds"
+          sub(/^AIHUBSYSLOG:[0-9]+\|/, "", message)
+        } else {
+          if (is_error_line(message)) incomplete = 1
+          next
+        }
+      }
+      is_error = is_error_line(message)
+      if (!match(message, /"time"[[:space:]]*:[[:space:]]*[0-9]+/)) {
+        if (syslog_precision == "microseconds") {
+          timestamp = syslog_seconds * 1000 + int(syslog_microseconds / 1000)
+          if (!have_time || timestamp < oldest) oldest = timestamp
+          have_time = 1
+          timestamp_us = syslog_seconds * 1000000 + syslog_microseconds
+          if (timestamp_us == since_us && is_error) incomplete = 1
+          if (timestamp_us > since_us && is_error) errors++
+        } else if (syslog_precision == "seconds") {
+          timestamp = syslog_seconds * 1000
+          if (!have_time || timestamp < oldest) oldest = timestamp
+          have_time = 1
+          if (syslog_seconds == since_seconds && is_error) incomplete = 1
+          if (syslog_seconds > since_seconds && is_error) errors++
+        } else if (is_error && timestamped_format_after_start != "true") {
+          incomplete = 1
+        }
         next
       }
-      timestamp = substr($0, RSTART, RLENGTH)
+      timestamp = substr(message, RSTART, RLENGTH)
       sub(/^.*:[[:space:]]*/, "", timestamp)
       timestamp += 0
       if (!have_time || timestamp < oldest) oldest = timestamp

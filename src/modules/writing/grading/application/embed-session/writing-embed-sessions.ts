@@ -5,7 +5,6 @@ import { opaqueTokenIssuer } from '@/common/security/opaque-token-issuer';
 import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import type {
   PracticeAttemptResponseData,
-  RetainedWritingExerciseResponse,
   SubmitPracticeAttemptRequest,
 } from '@/contracts/writing/v2/exercises';
 import type {
@@ -20,6 +19,7 @@ import type {
 import { type WritingEmbedConfigRepositoryPort } from '@/modules/writing/grading/application/writing-embed-config.port';
 import type { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import type { WritingPracticeExerciseSnapshot } from '@/modules/writing/grading/application/writing-practice-exercise.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { isWritingEmbedEnvironment } from '@/modules/writing/grading/domain/writing-embed-config';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
@@ -59,7 +59,7 @@ export class WritingEmbedSessions {
     readonly parentOrigin?: string;
   }): Promise<WritingEmbedSessionCreated> {
     this.requireEnabled();
-    await this.snapshots.get(input.owner, input.exerciseId);
+    await this.snapshots.getForPractice(input.owner, input.exerciseId);
     const target = await this.prepareCreate(input.owner, input.parentOrigin);
     return await this.issueSession({
       owner: input.owner,
@@ -170,9 +170,9 @@ export class WritingEmbedSessions {
       organizationId: session.organizationId,
       endUserId: session.endUserId,
     };
-    let stored: RetainedWritingExerciseResponse;
+    let stored: Pick<WritingPracticeExerciseSnapshot, 'meta' | 'exercise'>;
     try {
-      stored = await this.snapshots.get(owner, session.exerciseId);
+      stored = await this.snapshots.getForPractice(owner, session.exerciseId);
     } catch (error) {
       if (error instanceof AppError && error.code === 'NOT_FOUND') {
         throw this.unauthorizedSession();
@@ -181,6 +181,7 @@ export class WritingEmbedSessions {
     }
     if (typeof stored.meta['type'] !== 'string')
       throw internalError('stored Writing exercise type is malformed');
+    const numberOfQuestions = stored.meta['number_of_questions'];
     const meta = {
       type: stored.meta['type'],
       exercise_id: session.exerciseId,
@@ -196,8 +197,9 @@ export class WritingEmbedSessions {
       ...(typeof stored.meta['difficulty'] === 'string'
         ? { difficulty: stored.meta['difficulty'] }
         : {}),
-      ...(Number.isInteger(stored.meta['number_of_questions'])
-        ? { number_of_questions: stored.meta['number_of_questions'] }
+      ...(typeof numberOfQuestions === 'number' &&
+      Number.isInteger(numberOfQuestions)
+        ? { number_of_questions: numberOfQuestions }
         : {}),
     };
     const exercise = stored.exercise.map((value: unknown) => {

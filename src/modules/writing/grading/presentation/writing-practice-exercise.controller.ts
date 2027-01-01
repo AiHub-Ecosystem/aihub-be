@@ -26,6 +26,7 @@ import {
   PracticeAttemptListQuerySchema,
   type PracticeAttemptListResponseEnvelope,
 } from '@/contracts/writing/v2/practice-attempt-history';
+import type { StandaloneMicroExerciseResponseEnvelope } from '@/contracts/writing/v2/standalone-micro-exercise';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
@@ -50,6 +51,27 @@ export class WritingPracticeExerciseController {
     @Inject(ListWritingPracticeAttempts)
     private readonly listAttempts: ListWritingPracticeAttempts,
   ) {}
+
+  @Get(compatibleRoutePaths('writing.practiceExercises.standaloneMicro.get'))
+  @RequireOperation('writing.v2.practice-sessions.micro-exercises.create')
+  @UseGuards(RateLimitGuard)
+  @HttpCode(
+    PUBLIC_ROUTES['writing.practiceExercises.standaloneMicro.get']
+      .successStatus,
+  )
+  async getStandaloneMicro(
+    @Req() request: AuthenticatedRequest,
+    @Param('exerciseId') exerciseId: string,
+  ): Promise<StandaloneMicroExerciseResponseEnvelope> {
+    const data = await this.practiceSnapshots.getStandaloneMicro(
+      ownerOf(request),
+      exerciseId,
+    );
+    return {
+      data,
+      meta: { request_id: String(request.id) },
+    };
+  }
 
   @Get(compatibleRoutePaths('writing.practiceExercises.get'))
   // The GET is a public route, not a catalog operation; the scope check rides

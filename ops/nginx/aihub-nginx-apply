@@ -9,7 +9,7 @@ readonly LOGROTATE_SOURCE="$STAGING_DIR/aihub-access-logrotate"
 readonly APP_LOGS_SOURCE="$STAGING_DIR/30-aihub-app-logs.conf"
 readonly APP_LOGROTATE_SOURCE="$STAGING_DIR/aihub-app-logrotate"
 readonly LOGROTATE_SHA256=fa44816b1cebdb9111b478e842bf8e953bf89f84a57272dfa1536fb05d0e513a
-readonly APP_LOGS_SHA256=3f89c55f0367eafa19e40adcb23773144a84634735be2a58f414d86c720646d3
+readonly APP_LOGS_SHA256=87c72711238b7635937a83c864f9c71bac3e68169716e78714fc1bb50cf1393b
 readonly APP_LOGROTATE_SHA256=d52185c56d12e15f9dcd521117ba72a87c314fdf66f2345053a4401ff5bad0ef
 readonly API_DEST=/etc/nginx/conf.d/aihub-api.conf
 readonly SANDBOX_DEST=/etc/nginx/conf.d/sandbox.conf
@@ -186,7 +186,12 @@ else
 fi
 install -o root -g root -m 0644 "$LOG_FORMAT_SOURCE" "$LOG_FORMAT_DEST"
 install -o root -g root -m 0644 "$approved_logrotate" "$LOGROTATE_DEST"
-install -o root -g root -m 0644 "$approved_app_logs" "$APP_LOGS_DEST"
+if [[ "$rsyslog_config_changed" == true ]]; then
+  install -o root -g root -m 0644 "$approved_app_logs" "$APP_LOGS_DEST"
+else
+  chown root:root "$APP_LOGS_DEST"
+  chmod 0644 "$APP_LOGS_DEST"
+fi
 install -o root -g root -m 0644 "$approved_app_logrotate" "$APP_LOGROTATE_DEST"
 
 for destination in "$APP_PRODUCTION_LOG_DEST" "$APP_SANDBOX_LOG_DEST"; do
@@ -221,4 +226,4 @@ nginx -t
 systemctl reload nginx
 trap - ERR INT TERM
 rm -rf "$backup_dir"
-printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
+printf 'AIHUB_HOST_CONFIG_VERSION=6\n'

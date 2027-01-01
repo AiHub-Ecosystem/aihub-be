@@ -76,6 +76,9 @@ export class EmailOutbox implements EmailOutboxPort {
     input: {
       readonly kind: K;
       readonly matches: (payload: EmailDeliveryPayloadByKind[K]) => boolean;
+      readonly replacement?: (
+        payload: EmailDeliveryPayloadByKind[K],
+      ) => EmailDeliveryPayloadByKind[K] | undefined;
       readonly reason: EmailDeliveryCancelReason;
       readonly cancelledAt: Date;
     },
@@ -104,8 +107,64 @@ export class EmailOutbox implements EmailOutboxPort {
         ids.push(request.id);
       }
     }
+    if (input.replacement === undefined) {
+      await this.requests.cancelQueued(transaction, {
+        ids,
+        reason: input.reason,
+        cancelledAt: input.cancelledAt,
+      });
+      return;
+    }
+
+    // Re-read the selected rows under lock before rewriting: a concurrent
+    // withdrawal may have narrowed the same grouped notice first, and a
+    // claimed row must be left to its dispatch.
+    const locked = await this.requests.lockQueuedPayloadCiphertexts(
+      transaction,
+      { kind: input.kind, ids },
+    );
+    const replacements: {
+      id: string;
+      payloadCiphertext: string;
+    }[] = [];
+    const cancelled: string[] = [];
+    for (const request of locked) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(
+          this.cipher.decrypt(request.payloadCiphertext, {
+            id: request.id,
+            kind: input.kind,
+          }),
+        );
+      } catch {
+        continue;
+      }
+      if (
+        !handler.isPayload(payload) ||
+        !input.matches(payload as EmailDeliveryPayloadByKind[K])
+      ) {
+        continue;
+      }
+      const replacement = input.replacement(
+        payload as EmailDeliveryPayloadByKind[K],
+      );
+      if (replacement === undefined) {
+        cancelled.push(request.id);
+        continue;
+      }
+      if (JSON.stringify(replacement) === JSON.stringify(payload)) continue;
+      replacements.push({
+        id: request.id,
+        payloadCiphertext: this.cipher.encrypt(JSON.stringify(replacement), {
+          id: request.id,
+          kind: input.kind,
+        }),
+      });
+    }
+    await this.requests.replaceQueuedPayloads(transaction, { replacements });
     await this.requests.cancelQueued(transaction, {
-      ids,
+      ids: cancelled,
       reason: input.reason,
       cancelledAt: input.cancelledAt,
     });

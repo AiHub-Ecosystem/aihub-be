@@ -1,8 +1,22 @@
+import { getMetrics } from '@/common/observability/metrics/metrics';
 import { FakeLogger } from '../../../../../test/support/redis/fake-logger.spec-support';
 import {
+  QUOTA_SPEND_MAX_MEMBERS,
   RedisQuotaCounter,
   type RedisQuotaCounterClient,
 } from './redis-quota-counter';
+
+const SPEND_CAPACITY_METRIC =
+  'aihub_quota_spend_idempotency_capacity_reached_total';
+
+async function spendCapacityReached(): Promise<number> {
+  const sample = (await getMetrics())
+    .split('\n')
+    .find((line) => line.startsWith(`${SPEND_CAPACITY_METRIC} `));
+  return sample === undefined
+    ? 0
+    : Number(sample.slice(SPEND_CAPACITY_METRIC.length + 1));
+}
 
 class FakeRedis implements RedisQuotaCounterClient {
   readonly values = new Map<string, string>();
@@ -29,9 +43,11 @@ class FakeRedis implements RedisQuotaCounterClient {
     const spend = String(args[1]);
     const digest = String(args[2]);
     const ttl = String(args[3]);
+    const maxMembers = Number(args[4]);
     const members = this.sets.get(spend) ?? new Set<string>();
     if (script.includes('SADD')) {
       if (members.has(digest)) return 0;
+      if (members.size >= maxMembers) return -2;
       members.add(digest);
       this.sets.set(spend, members);
       this.expiries.set(spend, Number(ttl));
@@ -322,6 +338,59 @@ describe('RedisQuotaCounter', () => {
     expect(redis.sets.get('aihub:v1:quota-spent:org_lost:2026-09')?.size).toBe(
       1,
     );
+  });
+
+  it('bounds failed-seed claims and keeps the set saturated through durable recovery', async () => {
+    const redis = new FakeRedis();
+    const spendKey = 'aihub:v1:quota-spent:org_lost:2026-09';
+    redis.sets.set(
+      spendKey,
+      new Set(
+        Array.from(
+          { length: QUOTA_SPEND_MAX_MEMBERS - 2 },
+          (_, index) => `existing-${index}`,
+        ),
+      ),
+    );
+    let seedingAvailable = false;
+    const seeder = {
+      seed: jest.fn(async (organizationId: string, at: Date) => {
+        if (!seedingAvailable) throw new Error('db down');
+        const month = at.toISOString().slice(0, 7);
+        redis.values.set(
+          `aihub:v1:quota:${organizationId}:${month}`,
+          String(QUOTA_SPEND_MAX_MEMBERS + 2),
+        );
+      }),
+    };
+    const counter = new RedisQuotaCounter(redis, now, undefined, seeder);
+    const first = { organizationId: 'org_lost', requestId: 'req_1' };
+    const second = { organizationId: 'org_lost', requestId: 'req_2' };
+    const overflow = { organizationId: 'org_lost', requestId: 'req_overflow' };
+    const capacityBefore = await spendCapacityReached();
+
+    await expect(counter.increment(first)).rejects.toThrow('db down');
+    await expect(counter.increment(second)).rejects.toThrow('db down');
+    await expect(counter.increment(second)).resolves.toBe('already');
+    expect(redis.sets.get(spendKey)?.size).toBe(QUOTA_SPEND_MAX_MEMBERS);
+    await expect(counter.increment(overflow)).rejects.toThrow(
+      'Redis quota spend idempotency capacity reached',
+    );
+    expect(redis.sets.get(spendKey)?.size).toBe(QUOTA_SPEND_MAX_MEMBERS);
+
+    seedingAvailable = true;
+    await expect(counter.read({ organizationId: 'org_lost' })).resolves.toBe(
+      QUOTA_SPEND_MAX_MEMBERS + 2,
+    );
+    await expect(counter.increment(second)).resolves.toBe('already');
+    await expect(counter.increment(overflow)).rejects.toThrow(
+      'Redis quota spend idempotency capacity reached',
+    );
+    expect(redis.values.get('aihub:v1:quota:org_lost:2026-09')).toBe(
+      String(QUOTA_SPEND_MAX_MEMBERS + 2),
+    );
+    expect(redis.sets.get(spendKey)?.size).toBe(QUOTA_SPEND_MAX_MEMBERS);
+    expect(await spendCapacityReached()).toBe(capacityBefore + 2);
   });
 
   it('releases only a claimed request and never drops below zero', async () => {

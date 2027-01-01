@@ -6,7 +6,6 @@ import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import {
   type PracticeAttemptResponseData,
   PracticeAttemptResponseDataSchema,
-  type RetainedWritingExerciseResponse,
   type SubmitPracticeAttemptRequest,
 } from '@/contracts/writing/v2/exercises';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
@@ -23,6 +22,7 @@ import {
   practiceAttemptRecord,
 } from '@/modules/writing/grading/application/writing-practice-attempt-mapping';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import type { WritingPracticeExerciseSnapshot } from '@/modules/writing/grading/application/writing-practice-exercise.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
@@ -38,6 +38,11 @@ import { Value } from '@sinclair/typebox/value';
 
 export const EMBED_SESSION_ATTEMPT_LIMIT = 20;
 export const EMBED_SESSION_ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1_000;
+
+type StoredPracticeExercise = Pick<
+  WritingPracticeExerciseSnapshot,
+  'meta' | 'exercise'
+>;
 
 export interface SubmitPracticeAttemptInput {
   readonly owner: WritingPracticeExerciseOwner;
@@ -117,7 +122,7 @@ export class WritingPracticeAttemptRecorder {
       embedSession && rawIdempotencyKey !== undefined
         ? scopeEmbedSessionIdempotencyKey(exerciseId, rawIdempotencyKey)
         : rawIdempotencyKey;
-    const snapshot = await this.snapshots.get(owner, exerciseId);
+    const snapshot = await this.snapshots.getForPractice(owner, exerciseId);
     const execution =
       await this.idempotency.execute<PracticeAttemptResponseDraft>(
         {
@@ -187,7 +192,7 @@ export class WritingPracticeAttemptRecorder {
 
   /** The work branch: score what the snapshot allows, before completion. */
   private async work(
-    snapshot: RetainedWritingExerciseResponse,
+    snapshot: StoredPracticeExercise,
     body: SubmitPracticeAttemptRequest,
     exerciseId: string,
   ): Promise<PracticeAttemptResponseDraft> {
@@ -311,17 +316,14 @@ export class WritingPracticeAttemptRecorder {
   /** Writing verification against grades visible to the transaction. */
   private async verify(
     attempt: PracticeAttemptResponseDraft,
-    snapshot: RetainedWritingExerciseResponse,
+    snapshot: StoredPracticeExercise,
     body: SubmitPracticeAttemptRequest,
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
     transaction: unknown,
   ): Promise<PracticeAttemptResponseDraft> {
-    if (
-      snapshot.meta.type !== 'short_writing' &&
-      snapshot.meta.type !== 'long_writing'
-    )
-      return attempt;
+    const type = snapshot.meta['type'];
+    if (type !== 'short_writing' && type !== 'long_writing') return attempt;
     const questionNumbers = snapshot.exercise
       .filter(isWritingQuestion)
       .map((question) => question.questions_no);

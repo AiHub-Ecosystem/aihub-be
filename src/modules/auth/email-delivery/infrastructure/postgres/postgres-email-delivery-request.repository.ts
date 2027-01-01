@@ -64,6 +64,30 @@ export class PostgresEmailDeliveryRequestRepository
     return this.queue.queuedPayloadCiphertexts(transaction, input);
   }
 
+  async lockQueuedPayloadCiphertexts(
+    transaction: EmailDeliveryTransaction,
+    input: {
+      readonly kind: EmailDeliveryKind;
+      readonly ids: readonly string[];
+    },
+  ): Promise<
+    readonly { readonly id: string; readonly payloadCiphertext: string }[]
+  > {
+    return this.queue.lockQueuedPayloadCiphertexts(transaction, input);
+  }
+
+  async replaceQueuedPayloads(
+    transaction: EmailDeliveryTransaction,
+    input: {
+      readonly replacements: readonly {
+        readonly id: string;
+        readonly payloadCiphertext: string;
+      }[];
+    },
+  ): Promise<void> {
+    return this.mutations.replaceQueuedPayloads(transaction, input);
+  }
+
   async cancelQueued(
     transaction: EmailDeliveryTransaction,
     input: {

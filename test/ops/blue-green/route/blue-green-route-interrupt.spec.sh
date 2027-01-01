@@ -65,7 +65,7 @@ if [[ -e "$state/pause-$point" ]]; then
   done
 fi
 cp "$FIXTURE/staging/aihub-api.conf" "$FIXTURE/api.conf"
-printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
+printf 'AIHUB_HOST_CONFIG_VERSION=6\n'
 HELPER
   cat >"$test_root/bin/sudo" <<'STUB'
 #!/usr/bin/env bash

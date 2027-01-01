@@ -1,6 +1,9 @@
 import { storageUnavailable } from '@/common/errors/upload-errors';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import {
+  SPEAKING_AUDIO_UPLOAD_URL_TTL_MS,
+  speakingAudioStagingObjectKey,
+} from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureCandidate,
@@ -52,6 +55,15 @@ export class EraseSpeakingAudio {
         environment: candidate.environment,
         objectKey: candidate.objectKey,
       });
+      if (candidate.kind === 'asset' && candidate.stagingCleanupPending) {
+        await this.storage.deleteObject({
+          environment: candidate.environment,
+          objectKey: speakingAudioStagingObjectKey(
+            candidate.organizationId,
+            candidate.assetId,
+          ),
+        });
+      }
       return true;
     } catch (error) {
       // A storage outage is not a pending upload: surface it so the step

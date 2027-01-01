@@ -5281,6 +5281,45 @@
           ]
         },
         {
+          "name": "Read a retained standalone micro exercise",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "X-User-Identity",
+                "value": "{{declaredUserId}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v2/ielts/writing/micro-exercises/{{$guid}}",
+            "description": "Reads a retained standalone micro snapshot by its AIHUB exercise_id. Only the same Organization, Environment and End-User ID can read it; the response has no planned_types."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('response is a standalone micro exercise', function () {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.meta.exercise_id).to.be.a('string');",
+                  "  pm.expect(data.exercise.length).to.be.above(0);",
+                  "  pm.expect(data).not.to.have.property('planned_types');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "4. List Writing Task 1 templates",
           "request": {
             "method": "GET",
