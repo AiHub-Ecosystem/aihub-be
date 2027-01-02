@@ -805,9 +805,9 @@ describe('Shared AI Service recovery ramp coordination in Redis', () => {
         code: 'AI_SERVICE_UNAVAILABLE',
         retryable: true,
       });
-      expect(
-        (oldRefusal as { diagnostic?: unknown }).diagnostic,
-      ).toBeUndefined();
+      expect((oldRefusal as { diagnostic?: unknown }).diagnostic).toBe(
+        'ai_service:breaker_open',
+      );
       expect(receipts).toBe(receiptsBeforeOldRefusal);
 
       // The cutover slot starts fresh while the provider still fails; its
@@ -835,9 +835,9 @@ describe('Shared AI Service recovery ramp coordination in Redis', () => {
           code: 'AI_SERVICE_UNAVAILABLE',
           retryable: true,
         });
-        expect(
-          (refusal as { diagnostic?: unknown }).diagnostic,
-        ).toBeUndefined();
+        expect((refusal as { diagnostic?: unknown }).diagnostic).toBe(
+          'ai_service:breaker_open',
+        );
       }
       expect(receipts).toBe(receiptsBeforeOverlap);
 
