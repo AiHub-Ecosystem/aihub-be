@@ -62,7 +62,12 @@ export function createSpeakingTestApp(
       genReqId: () => generateRequestId(),
     }),
   );
-  registerTestHttpApplication(app, tracer === undefined ? {} : { tracer });
+  // The /v1 grading handlers answer 410 in production (ADR-0292). Their specs
+  // run until the handlers are removed.
+  registerTestHttpApplication(app, {
+    retiredOperations: new Map(),
+    ...(tracer === undefined ? {} : { tracer }),
+  });
   return app;
 }
 

@@ -2,7 +2,7 @@
 
 Technical Specification Document (TSD)
 
-- Status: Approved
+- Status: Retired on 2027-01-02 by [ADR-0292](../../adr/0292-retire-v1-speaking-grading-early.md); approved on 2026-09-14 and kept as history
 - Version: v1.0
 - Date: 2026-09-14
 - Scope owner: AIHUB Tech Lead

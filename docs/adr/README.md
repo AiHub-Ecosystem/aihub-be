@@ -312,4 +312,5 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0291](0291-speaking-micro-exercises-public-contract.md) | Serve AI Speaking micro-exercises through Public API v2 | Accepted — approved by the AIHUB owner @lengocanh2005it on 2027-01-02; not implemented yet (#2779), and the evidence listed at the end is still required before release. |
 
 1Accepted2
+| [0292](0292-retire-v1-speaking-grading-early.md) | Retire the two `/v1` Speaking grading routes before `/v1` | Accepted — approved by the AIHUB owner @lengocanh2005it on 2027-01-02. |
 | [0293](0293-meter-a-read-that-calls-a-model.md) | Meter a GET that calls a model | Proposed — the AIHUB owner chose GET and metering on every call on 2027-01-02; the details below wait for owner approval, and nothing is implemented (#2739). |

@@ -8,7 +8,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicApiMajorV1 } from '../../support/catalog/public-api-major-v1';
 
 import { isRecord } from '@/common/is-record';
 import { ALLOWED_EXTENSIONS } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
@@ -32,7 +31,7 @@ import {
 // writes for curl, so a contract change that the helper does not follow fails
 // CI instead of failing an operator's rollback check.
 
-const OPERATION_ID = 'speaking.grading';
+const OPERATION_ID = 'speaking.v2.question-grading';
 const repositoryRoot = join(__dirname, '..', '..', '..');
 const helper = join(
   repositoryRoot,
@@ -120,16 +119,12 @@ function items(value: unknown, key: string): unknown[] {
 
 /** A copy of the generated document with the operation changed. */
 function changedDocument(change: (operation: Json) => void): unknown {
-  const document: unknown = JSON.parse(
-    JSON.stringify(buildOpenApiDocument(publicApiMajorV1())),
-  );
+  const document: unknown = JSON.parse(JSON.stringify(buildOpenApiDocument()));
   change(child(child(child(document, 'paths'), expected().path), 'post'));
   return document;
 }
 
-function expected(
-  document: unknown = buildOpenApiDocument(publicApiMajorV1()),
-): ExpectedRequest {
+function expected(document: unknown = buildOpenApiDocument()): ExpectedRequest {
   return expectedRequestFrom(document, OPERATION_ID);
 }
 

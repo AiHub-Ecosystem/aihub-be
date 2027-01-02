@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import {
+  OPERATION_CATALOG,
+  type OperationDef,
+} from '@/catalog/operations/operation-catalog';
 
 // The endpoint table in the integration guide is what a customer sets client
 // timeouts and upload sizes from. The catalog is the source; a change to a
@@ -38,13 +41,25 @@ describe('integration guide endpoint table', () => {
     );
   });
 
-  it.each(Object.values(OPERATION_CATALOG).map((op) => [op.path, op]))(
-    'states the catalog body limit and budget for %s',
-    (path, op) => {
-      expect(documentedLimits(path)).toEqual({
-        bytes: op.maxBodyBytes,
-        ms: op.timeoutMs,
-      });
-    },
-  );
+  const operations: readonly OperationDef[] = Object.values(OPERATION_CATALOG);
+
+  it('has no limits row for a retired operation', () => {
+    for (const { path } of operations.filter(
+      (op) => op.retiredAt !== undefined,
+    )) {
+      expect(GUIDE).not.toContain(`| \`${path}\``);
+      expect(GUIDE).toContain(`\`POST ${path}\``);
+    }
+  });
+
+  it.each(
+    operations
+      .filter((op) => op.retiredAt === undefined)
+      .map((op) => [op.path, op] as const),
+  )('states the catalog body limit and budget for %s', (path, op) => {
+    expect(documentedLimits(path)).toEqual({
+      bytes: op.maxBodyBytes,
+      ms: op.timeoutMs,
+    });
+  });
 });

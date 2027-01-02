@@ -80,6 +80,12 @@ interface OperationDefBase {
    * dispatch or charge. Set where replaying a stored result is safe.
    */
   readonly completedReplaySkipsQuota?: true;
+  /**
+   * ISO 8601 instant this operation stopped being served, ahead of its major
+   * (ADR-0292). Every request answers `410`; the record stays as retirement
+   * metadata.
+   */
+  readonly retiredAt?: string;
 }
 
 export type OperationDef = OperationDefBase &

@@ -1,5 +1,9 @@
 # AI Speaking grading service contract v1
 
+> Withdrawn on 2027-01-02: the provider removed both operations and will not
+> restore them (section 11). The text below is the historical contract. Use the
+> provider's v2 grading operations.
+
 Status: Core grading contract approved; redacted live capture and normalized
 contract approved by the AI Speaking service owner and WISPACE on 2026-09-14.
 Provider telemetry fields appeared in its live OpenAPI document and a direct
@@ -245,8 +249,10 @@ WISPACE stops using it, the provider will notify AIHUB and then turn it off.
 The provider gave no fixed notice interval. The AIHUB `/v2` routes do not depend
 on provider `/v1`. [Source: provider answer on #1450](https://github.com/AiHub-Ecosystem/aihub-be/issues/1450#issuecomment-6581680100).
 
-On 2027-01-02 both provider v1 grading operations answered `404` and were no
-longer in the provider's published OpenAPI document. AIHUB's two `/v1` Speaking
-grading routes still call them.
-[#2783](https://github.com/AiHub-Ecosystem/aihub-be/issues/2783) asks the provider
-about the removal and owns the decision on those routes.
+That support has ended. The provider removed `POST /api/v1/speaking/grading` and
+`POST /api/v1/speaking/grading-json` from Production on 2027-01-02 at 03:28 UTC,
+and will not restore them, because v1 depended on a scoring licence that is no
+longer active. It gave no separate notice of the date.
+[Source: provider answer on #2783](https://github.com/AiHub-Ecosystem/aihub-be/issues/2783#issuecomment-8303999748).
+AIHUB retired its two `/v1` Speaking grading routes for the same instant
+([ADR-0292](../../adr/0292-retire-v1-speaking-grading-early.md)).

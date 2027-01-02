@@ -47,7 +47,6 @@ export const WEB_SESSION_LOGOUT_PATH = '/v1/auth/web-sessions/logout';
 
 export const TASK1_GRADE_PATH = '/v1/ielts/writing/task1/grade';
 export const TASK2_GRADE_PATH = '/v1/ielts/writing/task2/grade';
-export const SPEAKING_GRADE_JSON_PATH = '/v1/ielts/speaking/grading-json';
 export const ORGANIZATION_INVITATION_PATH =
   '/v1/organizations/{{organizationId}}/invitations';
 

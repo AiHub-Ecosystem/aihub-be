@@ -1,16 +1,19 @@
 import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
 import type { OperationDef } from '@/catalog/operations/operation-catalog';
+import { isOperationId } from '@/catalog/operations/operation-id';
 import {
   PUBLIC_ROUTES,
   type PublicRouteDef,
   type PublicRouteId,
 } from '@/catalog/public-routes';
+import { clientImpactForRoute } from '@/catalog/route-compatibility';
 import type { ErrorCode } from '@/common/errors/error-code';
 import type { HttpStatus } from '@/common/errors/error-registry';
 import { isRecord } from '@/common/is-record';
 import {
   WRITING_SESSION_CONFLICT_CODES,
   buildStatusErrorResponse,
+  errorResponse,
 } from '@/openapi/schemas/openapi-error-responses';
 
 import {
@@ -121,13 +124,24 @@ export function operationToPathItem(
         : { $ref: `#/components/responses/Error${status}` };
   }
 
+  const retirement = operation.retiredAt;
+  if (retirement !== undefined) {
+    responses['410'] = errorResponse(
+      'Retired: every request gets this answer. `details` names the successor or the client impact.',
+      ['API_VERSION_RETIRED'],
+    );
+  }
+  const description =
+    retirement === undefined
+      ? operation.openApi.description
+      : `Retired on ${retirement.slice(0, 10)}. Every request answers \`410 API_VERSION_RETIRED\`. ${(isOperationId(operationId) ? clientImpactForRoute(operationId) : undefined) ?? ''}`.trimEnd();
+
   return {
     [operation.method.toLowerCase()]: {
       operationId,
       summary: operation.openApi.summary,
-      ...(operation.openApi.description === undefined
-        ? {}
-        : { description: operation.openApi.description }),
+      ...(description === undefined ? {} : { description }),
+      ...(retirement === undefined ? {} : { deprecated: true }),
       'x-required-scope': operation.requiredScope,
       'x-identity-scope': operation.identityScope,
       'x-idempotency': operation.idempotency,

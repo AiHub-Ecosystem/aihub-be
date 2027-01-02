@@ -237,7 +237,8 @@ unavailability. A rejected response may also increment `aihub_requests_total`
 once in that separate metric family as specified by #240.
 
 `aihub_speaking_audio_url_rejected_total{reason}` counts `grading-json`
-`audio_url` policy refusals at request validation. Its fixed reasons are
+`audio_url` policy refusals at request validation; the route is retired
+(ADR-0292). Its fixed reasons are
 `malformed`, `traversal`, `foreign_tenant`, and `unapproved_bucket`. It is a
 separate metric family and does not add validation refusals to
 `aihub_rejected_total`.

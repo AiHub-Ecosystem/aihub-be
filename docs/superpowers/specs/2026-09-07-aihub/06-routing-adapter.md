@@ -7,6 +7,8 @@
 > **Scope update 2026-10-26:** The public catalog has four operations:
 > `writing.task1.grade`, `writing.task2.grade`, `speaking.grading`, and
 > `speaking.grading-json` ([operation catalog](../../../../src/catalog/operations/operation-catalog.ts)).
+> Both `speaking.grading` operations were retired on 2027-01-02
+> ([ADR-0292](../../../adr/0292-retire-v1-speaking-grading-early.md)).
 > The two-row table below describes only the Writing grading slice;
 > question-generation entries and later adapter examples remain historical.
 

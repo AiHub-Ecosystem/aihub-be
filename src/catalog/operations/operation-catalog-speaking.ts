@@ -22,12 +22,16 @@ import { SpeakingV2TestResultSchema } from '@/contracts/speaking/v2/test-result'
 // fixtures, and raising a limit means re-measuring there first.
 const SPEAKING_RESPONSE_MAX_BYTES = 1024 * 1024;
 
+// AI Speaking removed both v1 operations from Production at this time (#2783).
+const V1_GRADING_RETIRED_AT = '2027-01-02T03:28:00Z';
+
 export const SPEAKING_OPERATIONS = {
   'speaking.grading': {
     openApi: { summary: 'Grade a Speaking response from an audio upload' },
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading',
+    retiredAt: V1_GRADING_RETIRED_AT,
     graded: true,
     requiredScope: 'speaking.grade',
     identityScope: 'user',
@@ -59,6 +63,7 @@ export const SPEAKING_OPERATIONS = {
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading-json',
+    retiredAt: V1_GRADING_RETIRED_AT,
     graded: true,
     requiredScope: 'speaking.grade',
     identityScope: 'user',

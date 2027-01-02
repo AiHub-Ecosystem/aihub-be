@@ -36,7 +36,8 @@ per-stage increments; later stages include earlier qualifying samples, and an
 AIHUB restart resets the counters.
 
 The stub returns the checked-in AI Writing Task 1 and Task 2 response fixtures
-and the checked-in AI Speaking response fixture for both Speaking transports.
+and the checked-in AI Speaking v2 response fixtures for question and Part grading
+(`speaking_multipart` and `speaking_json` in the results).
 Its fixed delay and deterministic error rate are configurable. It serves AI
 Writing on port 8080 and AI Speaking on port 8081, because Production reaches
 the two services at separate origins and the gateway keeps one 10-connection
@@ -62,8 +63,9 @@ rate. The auth-and-grading schedule gives each grading route 3/16 of the
 offered rate. Auth-only stages keep the configured base duration.
 The auth-and-grading schedule places one auth request in every four-request
 block. k6 allows each load iteration up to 65 seconds after the arrival window
-to finish, matching the longest 60-second operation deadline plus a five-second
-margin.
+to finish. That covers the 60-second Writing deadline plus a five-second margin,
+and is far above the stub delay; a Speaking request that is still running then is
+cut before its own 300-second or 120-second deadline.
 After those measurements, the runner selects one mixed grading overload stage
 above the highest configured rate. It then holds the mixed profile at the
 highest measured passing rate long enough to collect the minimum samples and
@@ -175,7 +177,7 @@ and its recorded runner; it is not an exact capacity claim for the shared
 
 `BENCHMARK_PROFILE=isolation bun run capacity:benchmark`, or the workflow's `isolation` profile, runs the ADR-0255 section 11 scenario on the same disposable stack. It never targets Production or Sandbox. It measures relative isolation on one runner and is never quoted as host capacity.
 
-One victim Organization sends 3 requests per second in every stage, split evenly over Writing Task 2, Speaking JSON, and Speaking v2 Part grading. A stage has a 20-second warm-up, 120 seconds of contention, and 30 seconds of recovery. Only the offender changes between stages:
+One victim Organization sends 3 requests per second in every stage, split evenly over Writing Task 2 and Speaking v2 Part grading. Results recorded before 2027-01-02 also split it over the retired `/v1` Speaking JSON route (ADR-0292), so the older tolerances do not apply to new runs. A stage has a 20-second warm-up, 120 seconds of contention, and 30 seconds of recovery. Only the offender changes between stages:
 
 | Arm               | Offender during contention                                                      |
 | ----------------- | ------------------------------------------------------------------------------- |

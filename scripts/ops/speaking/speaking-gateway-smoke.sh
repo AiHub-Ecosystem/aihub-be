@@ -55,7 +55,7 @@ curl_config_escape() {
   printf '%s' "$value"
 }
 
-printf 'url = "%s/v1/ielts/speaking/grading"\n' "${base_url%/}" > "$curl_config"
+printf 'url = "%s/v2/ielts/speaking/questions/grade"\n' "${base_url%/}" > "$curl_config"
 printf 'request = "POST"\n' >> "$curl_config"
 printf 'header = "X-API-Key: %s"\n' "$api_key" >> "$curl_config"
 printf 'header = "X-User-Identity: %s"\n' "$(curl_config_escape "$user_identity")" >> "$curl_config"

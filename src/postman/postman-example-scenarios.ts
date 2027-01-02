@@ -1,11 +1,9 @@
-import { SPEAKING_SAMPLE_ANSWER } from '@/modules/speaking/public/question-catalog';
 import {
   BFF_CLIENT_SECRET_HEADER,
   IDEMPOTENCY_HEADER,
   JSON_HEADER,
   ORGANIZATION_INVITATION_BODY,
   ORGANIZATION_INVITATION_PATH,
-  SPEAKING_GRADE_JSON_PATH,
   type Scenario,
   TASK1_GRADE_BODY,
   TASK1_GRADE_PATH,
@@ -21,14 +19,6 @@ import {
   assertErrorCode,
   assertStatus,
 } from './postman-scenarios';
-
-const SPEAKING_SAMPLE_ANSWER_BODY = {
-  audio_url: SPEAKING_SAMPLE_ANSWER.audioUrl,
-  part: SPEAKING_SAMPLE_ANSWER.part,
-  question_id: SPEAKING_SAMPLE_ANSWER.questionId,
-  prompt_text: SPEAKING_SAMPLE_ANSWER.promptText,
-  test_type: 'Practice',
-};
 
 export const IDEMPOTENCY_SCENARIOS: readonly Scenario[] = [
   {
@@ -132,26 +122,6 @@ export const INVITATION_SCENARIOS: readonly Scenario[] = [
       "pm.test('rate limit includes a retry hint', function () {",
       '  const body = pm.response.json();',
       '  pm.expect(body.error.retry_after_ms).to.be.at.least(0);',
-      '});',
-    ],
-  },
-];
-
-export const SPEAKING_SAMPLE_ANSWER_SCENARIOS: readonly Scenario[] = [
-  {
-    name: 'Grade the published Speaking sample answer',
-    description:
-      'Grades the public Part 1 candidate-answer recording with its matching question metadata. The audio URL is stable, unsigned, and publicly readable.',
-    path: SPEAKING_GRADE_JSON_PATH,
-    headers: [JSON_HEADER, VALID_KEY_HEADER, USER_IDENTITY_HEADER],
-    body: SPEAKING_SAMPLE_ANSWER_BODY,
-    testScript: [
-      assertStatus(200),
-      "pm.test('success envelope identifies the Speaking JSON operation and question', function () {",
-      '  const body = pm.response.json();',
-      "  pm.expect(body.meta.operation).to.eql('speaking.grading-json');",
-      "  pm.expect(body.meta.service).to.eql('speaking');",
-      `  pm.expect(body.data.question_id).to.eql('${SPEAKING_SAMPLE_ANSWER.questionId}');`,
       '});',
     ],
   },

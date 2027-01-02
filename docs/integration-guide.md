@@ -1076,11 +1076,11 @@ Sandbox key:
 ```bash
 ASSERTION=$(curl -sS -X POST 'https://api.aihubproduction.com/v1/sandbox/assertions'   -H "X-API-Key: $SANDBOX_API_KEY" -H 'Content-Type: application/json'   -d '{"user_id":"student_456"}' | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["assertion"])')
 
-curl -sS -X POST 'https://api.aihubproduction.com/v1/ielts/speaking/grading'   -H "X-API-Key: $SANDBOX_API_KEY"   -H "X-User-Identity: $ASSERTION"   -F 'audio=@/path/to/sample.wav'   -F 'part=1'   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown'   -F 'prompt_text=Do you enjoy living in your city or hometown?'   -F 'test_type=Practice'
+curl -sS -X POST 'https://api.aihubproduction.com/v2/ielts/speaking/questions/grade'   -H "X-API-Key: $SANDBOX_API_KEY"   -H "X-User-Identity: $ASSERTION"   -F 'audio=@/path/to/sample.wav'   -F 'part=1'   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown'   -F 'prompt_text=Do you enjoy living in your city or hometown?'   -F 'test_type=practice'
 ```
 
-Note the path. Grading operations live under `/v1/ielts/...`, not `/v1/...`;
-`/v1/speaking/grading` is a 404 and is a common first mistake. A method the route does not accept is a 404 too, with no `Allow` header; check the method against OpenAPI.
+Note the path. Grading operations live under `/v2/ielts/...`, not `/v2/...`;
+`/v2/speaking/questions/grade` is a 404 and is a common first mistake. A method the route does not accept is a 404 too, with no `Allow` header; check the method against OpenAPI.
 
 ### Shared sandbox allowance
 
@@ -1251,8 +1251,6 @@ active identity verification. See
 | ------------------------------------------------------------------- | ---------------------------------------------- | ----------------- | -------: | ------------: |
 | `/v1/ielts/writing/task1/grade`                                     | Optional at start                              | Required          |   256 KB |           60s |
 | `/v1/ielts/writing/task2/grade`                                     | Optional at start                              | Required          |   256 KB |           60s |
-| `/v1/ielts/speaking/grading`                                        | Optional at start                              | None              |   26 MiB |           60s |
-| `/v1/ielts/speaking/grading-json`                                   | Optional at start for catalogue samples        | None              |   256 KB |           60s |
 | `/v2/ielts/writing/task1/grade`                                     | Optional at start                              | Required          |   256 KB |          125s |
 | `/v2/ielts/writing/task2/grade`                                     | Optional at start                              | Required          |   256 KB |          125s |
 | `/v2/ielts/writing/micro-exercises`                                 | Optional at start                              | Required          |   256 KB |           45s |
@@ -1426,53 +1424,19 @@ Each entry also carries a signed `audio_url` for the sample answer, and
 `question_id` and the `prompt_text` from the same entry. Omit `part` to list
 all parts at once.
 
-`POST /v1/ielts/speaking/grading` accepts one audio file and the fields below. The
-route is synchronous, user-scoped, and does not provide an idempotent replay.
-A client retry can therefore start another grading run and another charge; see
-[Retrying Speaking safely](#retrying-speaking-safely).
+Grade a recording with `POST /v2/ielts/speaking/questions/grade`, or upload it
+and submit an [async grading job](#async-speaking-grading-jobs).
 
-| Field         | Required | Rule                                                                                  |
-| ------------- | -------- | ------------------------------------------------------------------------------------- |
-| `audio`       | Yes      | One `wav`, `mp3`, `m4a`, `webm`, or `ogg` file; at least 100 bytes and at most 25 MiB |
-| `part`        | Yes      | Integer `1`, `2`, or `3`                                                              |
-| `question_id` | Yes      | Non-empty id copied from `GET /v1/ielts/speaking/questions`                           |
-| `prompt_text` | No       | Prompt used for relevance analysis                                                    |
-| `test_type`   | No       | `Practice` or `Full-test`                                                             |
-| `test_code`   | No       | Identifier shared by questions in one full test                                       |
-| `transcript`  | No       | Existing transcript when the provider supports skipping STT                           |
+AIHUB checks that the audio bytes match the filename extension on the multipart
+grading route. The caller-supplied `Content-Type` is not proof of the file
+format.
 
-The multipart request itself is capped at 26 MiB, so a full 25 MiB audio file
-fits together with its multipart framing. The 25 MiB file cap mirrors the AI
-Speaking service's own limit.
-
-AIHUB checks that the audio bytes match the filename extension on both
-multipart grading routes. The caller-supplied `Content-Type` is not proof of
-the file format.
-
-Use `X-User-Identity` for any supplied learner identity. AIHUB identifies
-the learner by the verified `sub` claim, a Declared User ID, or an ID it
-assigns at an eligible Production start. The response uses the common
-`{ "data", "meta" }` envelope. See
-`/docs/reference` for the complete Speaking response schema.
-
-`POST /v1/ielts/speaking/grading-json` is the URL fallback. It accepts the same
-Speaking metadata but replaces `audio` with `audio_url`. The URL must be HTTPS
-on the exact host `s3.wispace.app`, and may be at most 2,048 characters. AIHUB
-accepts the caller's own uploaded audio only at
-`/<configured audio asset bucket>/orgs/<your organization ID>/speaking/aud_<ULID>/original`,
-with optional presigned query parameters. It also accepts signed catalog sample
-URLs from the configured sample bucket only when their key begins
-`speaking-samples/`, and the stable public sample URL shown below. Other buckets,
-key shapes, and another Organization's recordings are rejected. A recording URL
-must also belong to the same End User who sends the grading request: AIHUB looks
-the `aud_<ULID>` up as an accepted Audio asset of that Organization, End-User ID,
-and API-key environment, and answers `NOT_FOUND` for an unknown asset, one owned
-by another End User, an upload that was rejected or never completed, or a
-recording past its 30-day retention. Paths cannot
-contain percent-encoding, backslashes, dot segments, or empty segments. AIHUB
-also rejects embedded credentials, fragments, other hosts/schemes/ports, and
-unknown fields before dispatch. AIHUB validates but does not download the URL;
-the provider owns retrieval and does not follow redirects.
+`POST /v1/ielts/speaking/grading` and `POST /v1/ielts/speaking/grading-json` are
+retired since 2027-01-02T03:28:00Z, before the `/v1` sunset, because the AI
+Speaking service stopped serving the operations behind them. Both always answer
+`410 API_VERSION_RETIRED` and never grade or bill a request. The rest of `/v1`,
+including the Speaking question catalog and the audio upload routes, keeps its
+published sunset date.
 
 ### Moving Speaking from `/v1` to `/v2`
 
@@ -1626,8 +1590,8 @@ results. Do not infer one stable meaning from a code alone.
 Compared with `/v1`, v2 does not return `scorability`, `relevance`,
 `pause_count`, `duration_seconds`, `grammar_errors`, `vocabulary_upgrades`,
 `strong_point_vi`, `action_plan_vi`, or the `/v1` `pronunciation_detail`
-structure. `ielts/speaking/grading-json` has no v2 counterpart and stays on
-`/v1`. Writing has its own `/v2` routes, described below. `/v1` stays available alongside `/v2`; its `Deprecation` and `Sunset` headers carry its retirement dates.
+structure. `/v1/ielts/speaking/grading-json` has no v2 counterpart: upload the
+recording and use a grading job instead. Writing has its own `/v2` routes, described below. `/v1` stays available alongside `/v2`; its `Deprecation` and `Sunset` headers carry its retirement dates.
 
 Only the three POST routes are billed. A GET never adds a charge. The POSTs do not accept an
 `Idempotency-Key`; retrying the question grading POST after a network failure
@@ -1642,7 +1606,7 @@ grade despite a failed result write, later reads return `NOT_FOUND`; re-grade
 the question because retrying the read will not help. An unknown or foreign
 result ID also returns `NOT_FOUND`. Aggregation failures use the existing
 `AI_SERVICE_ERROR` family. `429 AI_SERVICE_THROTTLED` responses carry
-`Retry-After` on `/v1` and `/v2`.
+`Retry-After`.
 
 ### Retaining a Speaking recording
 
@@ -1716,24 +1680,6 @@ Recordings are accepted for 30 days, and until scheduled deletion of expired
 recordings ships ([#209](https://github.com/AiHub-Ecosystem/aihub-be/issues/209))
 their bytes keep counting toward the 5 GiB ceiling. The values are recorded in
 ADR-0070.
-
-This public sample is a candidate's answer to the matching Part 1 question,
-not audio of the examiner reading the prompt. Its URL has no signature or
-credentials and can be fetched without authentication.
-
-```bash
-curl -sS -X POST "$AIHUB_BASE_URL/v1/ielts/speaking/grading-json" \
-  -H "X-API-Key: $AIHUB_API_KEY" \
-  -H "X-User-Identity: $AIHUB_USER_IDENTITY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "audio_url": "https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm",
-    "part": 1,
-    "question_id": "p1_do-you-enjoy-living-in-your-city-or-hometown",
-    "prompt_text": "Do you enjoy living in your city or hometown?",
-    "test_type": "Practice"
-  }'
-```
 
 ### Moving Writing from `/v1` to `/v2`
 
@@ -2556,8 +2502,6 @@ the work. Never assume a retry leaves the AI Service untouched.
 | `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`                                                    |
 | `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                                                                         |
 | `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                                                                        |
-| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                                                             |
-| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                                                                           |
 
 Look a Part or Test result up only after your first request has ended: your
 client timed out or closed the connection. A `GET` is never billed.
@@ -2580,9 +2524,7 @@ end of the response is short, and AIHUB counts every such response.
 
 Writing grading on `/v1` has a 60-second AIHUB budget. **Set your client timeout
 to at least 90 seconds** for `/v1` Writing `/grade` calls. `/v2` Writing grading
-has a 125-second budget; set at least 160 seconds there. Speaking `/v1` grading
-has a 60-second budget; set at least 90 seconds for
-`/v1/ielts/speaking/grading` and `/v1/ielts/speaking/grading-json`.
+has a 125-second budget; set at least 160 seconds there.
 
 Speaking `/v2` question grading has a 300-second budget; set at least 330 seconds
 for `/v2/ielts/speaking/questions/grade`. Part and Test grading each have a
@@ -2740,38 +2682,38 @@ try to list every error from account, Organization, or other control-plane
 routes. Signed identity configuration has additional setup errors in the
 separate table below.
 
-| HTTP | Code                               | What happened                                                                                                                                                                                                | What to do                                                                                                         |
-| ---: | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-|  400 | `INVALID_REQUEST`                  | Body failed validation, or carried an unknown field                                                                                                                                                          | Fix the request. Retrying is pointless                                                                             |
-|  401 | `UNAUTHORIZED`                     | Missing, unknown, revoked, or expired API key                                                                                                                                                                | Check the credential                                                                                               |
-|  401 | `USER_IDENTITY_REQUIRED`           | A request omitted `X-User-Identity` where the header is required                                                                                                                                             | Send `X-User-Identity`                                                                                             |
-|  401 | `INVALID_USER_IDENTITY`            | Declared User ID breaks the rule, or the Signed User Assertion failed verification or was already used                                                                                                       | Declared: fix the value. Signed: mint a fresh assertion; check issuer, `kid`, and JWKS                             |
-|  403 | `FORBIDDEN`                        | Key lacks the scope for this operation                                                                                                                                                                       | Ask your Organization owner or AIHUB support to enable the scope and issue an appropriate key                      |
-|  403 | `ENVIRONMENT_NOT_ALLOWED`          | Key is not valid for this environment                                                                                                                                                                        | Use the key issued for that environment                                                                            |
-|  403 | `PRODUCTION_ACCESS_REQUIRED`       | The Organization has no Production access (its monthly request quota is `0`; a new Self-serve Organization starts this way, `retryable: false`)                                                              | Grade in Sandbox, or contact AIHUB to enable Production access                                                     |
-|  404 | `NOT_FOUND`                        | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                                                                                        | Check path and method; for v2 reads, verify the ID and User Identity                                               |
-|  409 | `IDEMPOTENCY_CONFLICT`             | Writing reused a key with a different body, or an identical Writing request is still running                                                                                                                 | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
-|  409 | `WRITING_SESSION_CONFLICT`         | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                                                                                           | Use the session's original task and error code and request an index within the plan or the next index              |
-|  409 | `WRITING_GENERATION_IN_PROGRESS`   | Writing is generating the requested practice-session exercise (`retryable: true`)                                                                                                                            | Honor `Retry-After` when present, then retry the same session, key and body                                        |
-|  409 | `WRITING_SESSION_RESTART_REQUIRED` | A Sandbox practice session is assigned to Writing Dev while Dev dispatch is paused                                                                                                                           | Start a new session with a new UUID and idempotency key                                                            |
-|  410 | `API_VERSION_RETIRED`              | The URI names a retired Public API major (`retryable: false`); a known route names `details.successor` or a null successor with `client_impact`, and an unknown method or path names the major documentation | Follow the published successor or client impact                                                                    |
-|  413 | `PAYLOAD_TOO_LARGE`                | Request body exceeded the operation's limit                                                                                                                                                                  | Reduce the essay or audio size to fit the route limit                                                              |
-|  422 | `AUDIO_UNREADABLE`                 | The Speaking audio could not be decoded (`retryable: false`)                                                                                                                                                 | Check the file is a real recording in a supported format, then send a new one; resending the same file fails again |
-|  429 | `RATE_LIMITED`                     | Organization request rate, Sandbox API-key rate, Organization same-key retry budget, or API-key authentication failures exceeded (20 failed key attempts from one address in 5 minutes)                      | Wait for `Retry-After` (the same wait as `retry_after_ms`) before retrying                                         |
-|  429 | `CONCURRENCY_LIMIT`                | Too many requests in flight at once                                                                                                                                                                          | Reduce parallelism; retry after `Retry-After` (500–999 ms)                                                         |
-|  429 | `QUOTA_EXCEEDED`                   | Monthly quota exhausted                                                                                                                                                                                      | Wait for the reset or contact AIHUB about your quota                                                               |
-|  502 | `AI_SERVICE_ERROR`                 | AI service returned an error, including a request timeout it asks you to repeat                                                                                                                              | Retry later if `retryable` is true                                                                                 |
-|  502 | `AI_SERVICE_CONTRACT_VIOLATION`    | AI service returned an unexpected shape                                                                                                                                                                      | Do not retry. Report it with the `request_id`                                                                      |
-|  503 | `AI_SERVICE_THROTTLED`             | AI service is throttling                                                                                                                                                                                     | Wait for `Retry-After` when present, otherwise back off and retry                                                  |
-|  503 | `AI_SERVICE_UNAVAILABLE`           | AI service unreachable or not accepting requests                                                                                                                                                             | Retry with backoff                                                                                                 |
-|  503 | `EMAIL_DELIVERY_BACKLOGGED`        | The email queue is too far behind to deliver a link before it expires (registration, resend, password recovery, invitation)                                                                                  | Retry after `retry_after_ms`; the refused request created nothing and used no rate limit                           |
-|  503 | `DATABASE_UNAVAILABLE`             | AIHUB's database could not be reached, did not answer in time, or timed out a statement                                                                                                                      | Retry with backoff; observe `retry_after_ms` and `Retry-After` when present                                        |
-|  503 | `IDENTITY_PROVIDER_UNAVAILABLE`    | AIHUB could not read identity configuration, load public keys, or confirm the single-use assertion marker in Redis                                                                                           | Follow the identity mode; signed mode needs a fresh assertion. Check JWKS reachability. The API key is fine        |
-|  503 | `REDIS_UNAVAILABLE`                | AIHUB could not safely enforce a rate limit, check graded admission, or acquire/release its concurrency permit                                                                                               | Retry after `retry_after_ms`; AIHUB does not admit using local rate-limit counters                                 |
-|  503 | `SERVICE_OVERLOADED`               | The AI Services were saturated, so AIHUB refused a low-priority request before reading its body                                                                                                              | Retry after `Retry-After`; a `critical` route such as sign-in still answers                                        |
-|  503 | `RETRY_BUDGET_UNAVAILABLE`         | Reserved: AIHUB no longer returns this code; a Redis failure while checking graded admission is `REDIS_UNAVAILABLE`                                                                                          | If you handle it, treat it as `REDIS_UNAVAILABLE`: retry after `retry_after_ms`                                    |
-|  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                  | Writing: same `Idempotency-Key`; Speaking: see [Retrying Speaking safely](#retrying-speaking-safely)               |
-|  500 | `INTERNAL_ERROR`                   | Fault on our side; always `retryable: false`                                                                                                                                                                 | Do not retry automatically. Report it with the `request_id`                                                        |
+| HTTP | Code                               | What happened                                                                                                                                                                                                                         | What to do                                                                                                         |
+| ---: | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+|  400 | `INVALID_REQUEST`                  | Body failed validation, or carried an unknown field                                                                                                                                                                                   | Fix the request. Retrying is pointless                                                                             |
+|  401 | `UNAUTHORIZED`                     | Missing, unknown, revoked, or expired API key                                                                                                                                                                                         | Check the credential                                                                                               |
+|  401 | `USER_IDENTITY_REQUIRED`           | A request omitted `X-User-Identity` where the header is required                                                                                                                                                                      | Send `X-User-Identity`                                                                                             |
+|  401 | `INVALID_USER_IDENTITY`            | Declared User ID breaks the rule, or the Signed User Assertion failed verification or was already used                                                                                                                                | Declared: fix the value. Signed: mint a fresh assertion; check issuer, `kid`, and JWKS                             |
+|  403 | `FORBIDDEN`                        | Key lacks the scope for this operation                                                                                                                                                                                                | Ask your Organization owner or AIHUB support to enable the scope and issue an appropriate key                      |
+|  403 | `ENVIRONMENT_NOT_ALLOWED`          | Key is not valid for this environment                                                                                                                                                                                                 | Use the key issued for that environment                                                                            |
+|  403 | `PRODUCTION_ACCESS_REQUIRED`       | The Organization has no Production access (its monthly request quota is `0`; a new Self-serve Organization starts this way, `retryable: false`)                                                                                       | Grade in Sandbox, or contact AIHUB to enable Production access                                                     |
+|  404 | `NOT_FOUND`                        | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                                                                                                                 | Check path and method; for v2 reads, verify the ID and User Identity                                               |
+|  409 | `IDEMPOTENCY_CONFLICT`             | Writing reused a key with a different body, or an identical Writing request is still running                                                                                                                                          | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
+|  409 | `WRITING_SESSION_CONFLICT`         | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                                                                                                                    | Use the session's original task and error code and request an index within the plan or the next index              |
+|  409 | `WRITING_GENERATION_IN_PROGRESS`   | Writing is generating the requested practice-session exercise (`retryable: true`)                                                                                                                                                     | Honor `Retry-After` when present, then retry the same session, key and body                                        |
+|  409 | `WRITING_SESSION_RESTART_REQUIRED` | A Sandbox practice session is assigned to Writing Dev while Dev dispatch is paused                                                                                                                                                    | Start a new session with a new UUID and idempotency key                                                            |
+|  410 | `API_VERSION_RETIRED`              | The URI names a retired Public API major or a route retired early (`retryable: false`); a known route names `details.successor` or a null successor with `client_impact`, and an unknown method or path names the major documentation | Follow the published successor or client impact                                                                    |
+|  413 | `PAYLOAD_TOO_LARGE`                | Request body exceeded the operation's limit                                                                                                                                                                                           | Reduce the essay or audio size to fit the route limit                                                              |
+|  422 | `AUDIO_UNREADABLE`                 | The Speaking audio could not be decoded (`retryable: false`)                                                                                                                                                                          | Check the file is a real recording in a supported format, then send a new one; resending the same file fails again |
+|  429 | `RATE_LIMITED`                     | Organization request rate, Sandbox API-key rate, Organization same-key retry budget, or API-key authentication failures exceeded (20 failed key attempts from one address in 5 minutes)                                               | Wait for `Retry-After` (the same wait as `retry_after_ms`) before retrying                                         |
+|  429 | `CONCURRENCY_LIMIT`                | Too many requests in flight at once                                                                                                                                                                                                   | Reduce parallelism; retry after `Retry-After` (500–999 ms)                                                         |
+|  429 | `QUOTA_EXCEEDED`                   | Monthly quota exhausted                                                                                                                                                                                                               | Wait for the reset or contact AIHUB about your quota                                                               |
+|  502 | `AI_SERVICE_ERROR`                 | AI service returned an error, including a request timeout it asks you to repeat                                                                                                                                                       | Retry later if `retryable` is true                                                                                 |
+|  502 | `AI_SERVICE_CONTRACT_VIOLATION`    | AI service returned an unexpected shape                                                                                                                                                                                               | Do not retry. Report it with the `request_id`                                                                      |
+|  503 | `AI_SERVICE_THROTTLED`             | AI service is throttling                                                                                                                                                                                                              | Wait for `Retry-After` when present, otherwise back off and retry                                                  |
+|  503 | `AI_SERVICE_UNAVAILABLE`           | AI service unreachable or not accepting requests                                                                                                                                                                                      | Retry with backoff                                                                                                 |
+|  503 | `EMAIL_DELIVERY_BACKLOGGED`        | The email queue is too far behind to deliver a link before it expires (registration, resend, password recovery, invitation)                                                                                                           | Retry after `retry_after_ms`; the refused request created nothing and used no rate limit                           |
+|  503 | `DATABASE_UNAVAILABLE`             | AIHUB's database could not be reached, did not answer in time, or timed out a statement                                                                                                                                               | Retry with backoff; observe `retry_after_ms` and `Retry-After` when present                                        |
+|  503 | `IDENTITY_PROVIDER_UNAVAILABLE`    | AIHUB could not read identity configuration, load public keys, or confirm the single-use assertion marker in Redis                                                                                                                    | Follow the identity mode; signed mode needs a fresh assertion. Check JWKS reachability. The API key is fine        |
+|  503 | `REDIS_UNAVAILABLE`                | AIHUB could not safely enforce a rate limit, check graded admission, or acquire/release its concurrency permit                                                                                                                        | Retry after `retry_after_ms`; AIHUB does not admit using local rate-limit counters                                 |
+|  503 | `SERVICE_OVERLOADED`               | The AI Services were saturated, so AIHUB refused a low-priority request before reading its body                                                                                                                                       | Retry after `Retry-After`; a `critical` route such as sign-in still answers                                        |
+|  503 | `RETRY_BUDGET_UNAVAILABLE`         | Reserved: AIHUB no longer returns this code; a Redis failure while checking graded admission is `REDIS_UNAVAILABLE`                                                                                                                   | If you handle it, treat it as `REDIS_UNAVAILABLE`: retry after `retry_after_ms`                                    |
+|  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                                           | Writing: same `Idempotency-Key`; Speaking: see [Retrying Speaking safely](#retrying-speaking-safely)               |
+|  500 | `INTERNAL_ERROR`                   | Fault on our side; always `retryable: false`                                                                                                                                                                                          | Do not retry automatically. Report it with the `request_id`                                                        |
 
 When an authenticated request fails body validation, `error.details` maps the
 JSON Pointer of each invalid field to a reason, for example
@@ -3005,9 +2947,11 @@ Compatible control-plane and upload routes are served under both `/v1` and
 method, credentials, request and response, and error behavior. The Speaking and
 Writing grading contracts have their own migration instructions above.
 
-`/v1/ielts/speaking/grading-json` has no direct successor and retires with `/v1`.
-Move that flow to audio upload and asynchronous v2 grading jobs, whose request
-and response contracts differ. `/v1` remains available during migration and
+The two `/v1` Speaking grading routes are already retired and answer
+`410 API_VERSION_RETIRED`. Move `/v1/ielts/speaking/grading` to
+`/v2/ielts/speaking/questions/grade`. `/v1/ielts/speaking/grading-json` has no
+direct successor: move that flow to audio upload and asynchronous v2 grading
+jobs. Their request and response contracts differ. The rest of `/v1` remains available during migration and
 rollback. Its current sunset is 2027-11-02T00:00:00Z. The backend publishes the
 route compatibility inventory in `openapi/route-compatibility.json`. Customer
 Web migration evidence is owned by its repository and is required before the
@@ -3032,6 +2976,11 @@ earlier deprecation date independently. AIHUB keeps a superseded major
 available for at least 12 months after its successor's release. If a supported
 flow still needs the old major at the 90-day or 30-day review, the owner
 publishes an approved extension and restarts the review.
+
+One operation can retire before its major, as the two `/v1` Speaking grading
+routes did. Its `Sunset` header then carries the earlier date, and it answers the
+`410` described below. `details` has no `retired_major`, because the rest of the
+major is still served.
 
 A retired known route returns `410 Gone` with `API_VERSION_RETIRED` and
 `details` containing `retired_major`, `route_id`, and either a `successor`

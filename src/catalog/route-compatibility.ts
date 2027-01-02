@@ -271,13 +271,13 @@ const ROUTE_SUCCESSORS: Readonly<
     kind: 'operation',
     operationId: 'speaking.v2.question-grading',
     impact:
-      'Migrate multipart grading to the Speaking v2.4 question contract in ADR-0138.',
+      'Send the same audio upload to `POST /v2/ielts/speaking/questions/grade`, which has a different response contract (ADR-0292).',
   },
   'speaking.grading-json': {
     kind: 'operation',
     operationId: null,
     impact:
-      'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
+      'Upload audio and use the v2 grading-job flow, which has a different request and response contract (ADR-0292).',
   },
 };
 
@@ -356,6 +356,40 @@ export function routeDocumentation(id: RouteId): RouteSuccessor | undefined {
 
 export function successorLink(target: RouteSuccessor): string {
   return `<${target.docs}>; rel="successor-version"; title="${target.id}"`;
+}
+
+/** What a retired known route tells its caller (ADR-0250 decision 5). */
+export function retiredRouteNotice(id: RouteId): {
+  readonly message: string;
+  readonly details: Readonly<Record<string, unknown>>;
+  /** Present only when the route has a successor. */
+  readonly link?: string;
+} {
+  const successor = routeSuccessor(id);
+  const clientImpact = clientImpactForRoute(id);
+  if (successor === undefined) {
+    return {
+      message: `API route ${id} is retired without a successor: ${clientImpact ?? 'See the published client impact.'}`,
+      details: {
+        route_id: id,
+        successor: null,
+        ...(clientImpact === undefined ? {} : { client_impact: clientImpact }),
+      },
+    };
+  }
+  return {
+    message: `API route ${id} is retired; use ${successor.id}`,
+    details: {
+      route_id: id,
+      successor: {
+        id: successor.id,
+        method: successor.method,
+        path: successor.path,
+        docs: successor.docs,
+      },
+    },
+    link: successorLink(successor),
+  };
 }
 
 /** The earlier sunset chooses the successor; deprecation is independently earliest. */

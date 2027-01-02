@@ -195,7 +195,10 @@ describe('Speaking user identity HTTP flow', () => {
     const moduleRef =
       await allowAllConcurrencyAndAdmission(moduleBuilder).compile();
 
-    app = await bootTestHttpApplication(moduleRef);
+    // The /v1 handlers answer 410 in production (ADR-0292).
+    app = await bootTestHttpApplication(moduleRef, {
+      retiredOperations: new Map(),
+    });
   });
 
   afterAll(async () => {

@@ -3370,7 +3370,7 @@ files, perform this one-time migration during a supervised change window:
    ```sh
    response_file="$(mktemp)"
    status="$(curl -sS -o "$response_file" -w '%{http_code}' -X POST \
-     https://api.aihubproduction.com/v1/ielts/speaking/grading)"
+     https://api.aihubproduction.com/v2/ielts/speaking/questions/grade)"
    test "$status" = 401
    jq -e 'has("error")' "$response_file" >/dev/null
    rm -f "$response_file"
@@ -3909,7 +3909,7 @@ Organization's private key, issuer, published key ID, user ID, and the active
 container explicitly; redirect its output directly to a mode-`600` identity
 file. Expected output is `HTTP_STATUS=200`; the helper keeps both headers and
 the response body out of output and removes its temporary curl files. The
-request goes to `https://api.aihubproduction.com/v1/ielts/speaking/grading` by
+request goes to `https://api.aihubproduction.com/v2/ielts/speaking/questions/grade` by
 default, reaches the AI Speaking provider, and can incur provider cost. Use an
 explicit `AIHUB_BASE_URL` and a matching API key and identity file for another
 tier. Never send a Sandbox key to Production.
@@ -4255,7 +4255,7 @@ probe_auth() {
 
 : "${AIHUB_PRODUCTION_API_KEY_FILE:?set to the Production-scoped API key file}"
 probe_auth "$AIHUB_PRODUCTION_HOST" "$AIHUB_PRODUCTION_API_KEY_FILE" \
-  /v1/ielts/speaking/grading-json 400 '{}' rollback-probe
+  /v2/ielts/speaking/parts/grade 400 '{}' rollback-probe
 AIHUB_SANDBOX_HOST="$(sed -n 's/^AIHUB_SANDBOX_HOST=//p' .env.production | tail -n 1)"
 AIHUB_SANDBOX_ENABLED="$(sed -n 's/^AIHUB_SANDBOX_ENABLED=//p' .env.production | tail -n 1)"
 if [ "$AIHUB_SANDBOX_ENABLED" = true ]; then
@@ -4341,7 +4341,7 @@ AIHUB_SANDBOX_HOST="$(sed -n 's/^AIHUB_SANDBOX_HOST=//p' .env.production | tail 
 curl --fail --silent --show-error "https://$AIHUB_PRODUCTION_HOST/health" >/dev/null
 curl --fail --silent --show-error "https://$AIHUB_SANDBOX_HOST/health" >/dev/null
 probe_auth "$AIHUB_PRODUCTION_HOST" "$AIHUB_PRODUCTION_API_KEY_FILE" \
-  /v1/ielts/speaking/grading-json 400 '{}' rollback-probe
+  /v2/ielts/speaking/parts/grade 400 '{}' rollback-probe
 probe_auth "$AIHUB_SANDBOX_HOST" "$AIHUB_SANDBOX_API_KEY_FILE" \
   /v1/sandbox/assertions 200 '{"user_id":"rollback-probe"}'
 recovery_seconds="$(($(date +%s) - recovery_started))"

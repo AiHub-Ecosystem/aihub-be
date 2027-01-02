@@ -148,7 +148,7 @@ describe('public route registry groups', () => {
     expect(
       v1.find((entry) => entry.routeId === 'speaking.grading-json')
         ?.clientImpact,
-    ).toContain('ADR-0138');
+    ).toContain('ADR-0292');
     for (const target of v1.flatMap((entry) =>
       entry.successor === null ? [] : [entry.successor],
     )) {

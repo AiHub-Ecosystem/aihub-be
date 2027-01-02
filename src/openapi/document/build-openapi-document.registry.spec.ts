@@ -226,8 +226,22 @@ describe('buildOpenApiDocument', () => {
       in: 'header',
       required: true,
     });
-    expect(
-      v1.paths['/v1/ielts/speaking/grading-json']?.post?.description,
-    ).toContain('catalogue sample');
+  });
+
+  it('keeps a route retired before its major in the document as a deprecated 410', () => {
+    const v1 = build();
+
+    for (const path of [
+      '/v1/ielts/speaking/grading',
+      '/v1/ielts/speaking/grading-json',
+    ]) {
+      const operation = v1.paths[path]?.post;
+      expect(operation).toMatchObject({ deprecated: true });
+      expect(operation?.description).toContain('API_VERSION_RETIRED');
+      expect(operation?.responses).toHaveProperty('410');
+    }
+    expect(v1.paths['/v1/ielts/writing/task1/grade']?.post).not.toHaveProperty(
+      'deprecated',
+    );
   });
 });

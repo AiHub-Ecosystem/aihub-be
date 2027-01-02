@@ -395,7 +395,7 @@ describe('HttpExceptionFilter for a retired Public API major', () => {
           route_id: 'speaking.grading-json',
           successor: null,
           client_impact:
-            'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
+            'Upload audio and use the v2 grading-job flow, which has a different request and response contract (ADR-0292).',
         },
       },
     });

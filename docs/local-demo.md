@@ -362,12 +362,12 @@ $form = @{
   part = '1'
   question_id = 'p1_do-you-enjoy-living-in-your-city-or-hometown'
   prompt_text = 'Do you enjoy living in your city or hometown?'
-  test_type = 'Practice'
+  test_type = 'practice'
 }
 
 Invoke-RestMethod `
   -Method Post `
-  -Uri "$env:AIHUB_BASE_URL/v1/ielts/speaking/grading" `
+  -Uri "$env:AIHUB_BASE_URL/v2/ielts/speaking/questions/grade" `
   -Headers $headers `
   -Form $form |
   ConvertTo-Json -Depth 30
@@ -376,71 +376,21 @@ Invoke-RestMethod `
 macOS/Linux:
 
 ```bash
-curl -sS -X POST "$AIHUB_BASE_URL/v1/ielts/speaking/grading" \
+curl -sS -X POST "$AIHUB_BASE_URL/v2/ielts/speaking/questions/grade" \
   -H "X-API-Key: $AIHUB_API_KEY" \
   -H "X-User-Identity: $AIHUB_ASSERTION" \
   -F "audio=@sample.wav;type=audio/wav" \
   -F 'part=1' \
   -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown' \
   -F 'prompt_text=Do you enjoy living in your city or hometown?' \
-  -F 'test_type=Practice'
+  -F 'test_type=practice'
 ```
 
 The response uses the common `{ "data", "meta" }` envelope and has
-`meta.operation` equal to `speaking.grading`. The normalized data contains the
-scorability, estimated band, transcript, relevance, fluency, pronunciation,
-language-analysis, and feedback groups. Provider `performance_timing` is
-intentionally omitted; gateway timing remains in `meta.timing`. The current
-automated fixture is contract-based; run an authenticated Dev smoke test before
-treating the provider response shape as live-compatible.
-
-### 6.4 Speaking grading by approved audio URL
-
-The JSON fallback uses the same headers and metadata but sends an approved
-object URL instead of an uploaded file. AIHUB accepts only HTTPS URLs on
-`s3.wispace.app`, allows query parameters for signed URLs, and does not
-download the object itself. Do not send `user_id`; it is derived from the
-assertion.
-
-PowerShell 7:
-
-```powershell
-$json = @{
-  audio_url = 'https://s3.wispace.app/audio/sample.mp3?signature=demo'
-  part = 1
-  question_id = 'p1_do-you-enjoy-living-in-your-city-or-hometown'
-  prompt_text = 'Do you enjoy living in your city or hometown?'
-  test_type = 'Practice'
-} | ConvertTo-Json
-
-Invoke-RestMethod `
-  -Method Post `
-  -Uri "$env:AIHUB_BASE_URL/v1/ielts/speaking/grading-json" `
-  -Headers $headers `
-  -ContentType 'application/json' `
-  -Body $json |
-  ConvertTo-Json -Depth 30
-```
-
-macOS/Linux:
-
-```bash
-curl -sS -X POST "$AIHUB_BASE_URL/v1/ielts/speaking/grading-json" \
-  -H "X-API-Key: $AIHUB_API_KEY" \
-  -H "X-User-Identity: $AIHUB_ASSERTION" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "audio_url": "https://s3.wispace.app/audio/sample.mp3?signature=demo",
-    "part": 1,
-    "question_id": "p1_do-you-enjoy-living-in-your-city-or-hometown",
-    "prompt_text": "Do you enjoy living in your city or hometown?",
-    "test_type": "Practice"
-  }'
-```
-
-The response uses the same normalized envelope with
-`meta.operation` equal to `speaking.grading-json`. The 30-second Speaking
-deadline and no-idempotency behavior are unchanged.
+`meta.operation` equal to `speaking.v2.question-grading`. The normalized data
+contains the scores, overall feedback, criteria, priority errors, and transcript.
+Provider timing and token usage are intentionally omitted; gateway timing remains
+in `meta.timing`.
 
 ## 7. Verify idempotency
 

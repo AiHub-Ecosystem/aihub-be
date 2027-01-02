@@ -89,18 +89,17 @@ MVP cập nhật trang `/docs` đang có. Trang hiện dùng một cột nội d
 - §2: Onboarding; đánh dấu rõ phần áp dụng cho mọi Organization và phần chỉ dành cho Signed mode.
 - §3: Signed User Assertion, là phần nâng cao/tùy chọn.
 - §§3a–3b: Hai sandbox riêng biệt, có heading/callout riêng.
-- §4: Bảng bốn grading endpoint; liên kết tới route web tương ứng trong API Reference.
+- §4: Bảng các grading endpoint; liên kết tới route web tương ứng trong API Reference.
 - §§5–8: Response, idempotency, timeout, lỗi, retry.
 - §§9–10: Checklist và hỗ trợ.
 
 ### Route API Reference tương ứng trên AIHub Web
 
-| Operation            | Route trong AIHub Web                         |
-| -------------------- | --------------------------------------------- |
-| Writing Task 1       | `/product/scoring/api/grade-task1`            |
-| Writing Task 2       | `/product/scoring/api/grade-task2`            |
-| Speaking multipart   | `/product/speaking/api/speaking-grading`      |
-| Speaking JSON-by-URL | `/product/speaking/api/speaking-grading-json` |
+| Operation         | Route trong AIHub Web                    |
+| ----------------- | ---------------------------------------- |
+| Writing Task 1    | `/product/scoring/api/grade-task1`       |
+| Writing Task 2    | `/product/scoring/api/grade-task2`       |
+| Speaking question | `/product/speaking/api/speaking-grading` |
 
 Trước khi publish link Speaking, xác nhận route detail đang có trong build/nhánh FE được triển khai; danh mục FE có product/endpoint, nhưng route detail chỉ được sinh cho endpoint có dữ liệu trong `PRODUCT_DOCS`.
 
@@ -134,20 +133,19 @@ Hiển thị bảng so sánh hai mode đầy đủ ở đầu trang. Theo patter
 
 ### Endpoint reference
 
-Hiển thị bốn grading operation hiện tại:
+Hiển thị ba grading operation (hai route Speaking `/v1` đã ngừng từ 2027-01-02, ADR-0292):
 
-| Operation            | Method/path                            | Idempotency                | Body limit | AIHUB timeout |
-| -------------------- | -------------------------------------- | -------------------------- | ---------- | ------------- |
-| Writing Task 1       | `POST /v1/ielts/writing/task1/grade`   | `Idempotency-Key` bắt buộc | 256 KB     | 60 giây       |
-| Writing Task 2       | `POST /v1/ielts/writing/task2/grade`   | `Idempotency-Key` bắt buộc | 256 KB     | 60 giây       |
-| Speaking multipart   | `POST /v1/ielts/speaking/grading`      | Không hỗ trợ               | 26 MiB     | 60 giây       |
-| Speaking JSON-by-URL | `POST /v1/ielts/speaking/grading-json` | Không hỗ trợ               | 256 KB     | 30 giây       |
+| Operation         | Method/path                               | Idempotency                | Body limit | AIHUB timeout |
+| ----------------- | ----------------------------------------- | -------------------------- | ---------- | ------------- |
+| Writing Task 1    | `POST /v1/ielts/writing/task1/grade`      | `Idempotency-Key` bắt buộc | 256 KB     | 60 giây       |
+| Writing Task 2    | `POST /v1/ielts/writing/task2/grade`      | `Idempotency-Key` bắt buộc | 256 KB     | 60 giây       |
+| Speaking question | `POST /v2/ielts/speaking/questions/grade` | Không hỗ trợ               | 26 MiB     | 300 giây      |
 
 Các giá trị trên hiện được ghi trong integration guide/operation catalog. Không suy ra `timeout` hoặc `body limit` từ JSON schema nếu OpenAPI chưa xuất chúng.
 
 Mỗi endpoint item nên cho biết method, path, scope, auth headers, content type, identity header, idempotency, body/timeout limits, request schema, response schema và lỗi liên quan. Schema đầy đủ thuộc API Reference; trang hướng dẫn chỉ tóm tắt và liên kết tới đúng operation. `X-User-Identity` luôn required nhưng format tùy identity mode.
 
-`PUT /v1/organizations/{organization_id}/identity-config` là control-plane route dùng Bearer User Access JWT và owner authorization. Đặt nó trong phần Signed mode, không trộn vào danh sách bốn grading endpoints.
+`PUT /v1/organizations/{organization_id}/identity-config` là control-plane route dùng Bearer User Access JWT và owner authorization. Đặt nó trong phần Signed mode, không trộn vào danh sách grading endpoints.
 
 ## 7. Sandbox: phân biệt hai luồng
 
