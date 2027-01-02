@@ -229,34 +229,38 @@ export class UserAccessJwtGuard implements CanActivate {
     const ticket = admitVerification(this.admission, request);
     let verified: VerifiedUserAccessToken;
     try {
-      verified = await this.verifier.verify(token);
-    } catch {
-      challenge(context, failure);
-      throw invalidUserAccessToken();
+      try {
+        verified = await this.verifier.verify(token);
+      } catch {
+        challenge(context, failure);
+        throw invalidUserAccessToken();
+      }
+
+      // Counted before any refusal below, so Bearer use that `enforce` turns away
+      // still shows up as traffic that has not migrated.
+      this.dpop.recordUse?.({
+        scheme: dpopScheme ? 'dpop' : 'bearer',
+        session: verified.session?.kind ?? 'none',
+      });
+
+      if (dpopScheme) {
+        await this.verifyProof(context, request, token, verified, () =>
+          ticket.verificationFinished(),
+        );
+      } else if (
+        this.dpop.mode === 'enforce' &&
+        verified.session?.kind === 'web'
+      ) {
+        // A web-session token must prove possession of its key; Bearer no longer qualifies.
+        challenge(context, DPOP_CHALLENGE);
+        throw invalidUserAccessToken();
+      }
+      // ADR-0253: an accepted credential owes the address nothing; only refused
+      // verification work stays charged.
+      ticket.accepted();
     } finally {
       ticket.verificationFinished();
     }
-
-    // Counted before any refusal below, so Bearer use that `enforce` turns away
-    // still shows up as traffic that has not migrated.
-    this.dpop.recordUse?.({
-      scheme: dpopScheme ? 'dpop' : 'bearer',
-      session: verified.session?.kind ?? 'none',
-    });
-
-    if (dpopScheme) {
-      await this.verifyProof(context, request, token, verified);
-    } else if (
-      this.dpop.mode === 'enforce' &&
-      verified.session?.kind === 'web'
-    ) {
-      // A web-session token must prove possession of its key; Bearer no longer qualifies.
-      challenge(context, DPOP_CHALLENGE);
-      throw invalidUserAccessToken();
-    }
-    // ADR-0253: an accepted credential owes the address nothing; only refused
-    // verification work stays charged.
-    ticket.accepted();
 
     if (
       this.revokedTokenCache.has({
@@ -325,6 +329,7 @@ export class UserAccessJwtGuard implements CanActivate {
     request: FastifyRequest,
     accessToken: string,
     verified: VerifiedUserAccessToken,
+    onCryptoFinished: () => void,
   ): Promise<void> {
     const proof = request.headers['dpop'];
     if (typeof proof !== 'string' || verified.jkt === undefined) {
@@ -332,14 +337,17 @@ export class UserAccessJwtGuard implements CanActivate {
       throw invalidUserAccessToken();
     }
     try {
-      await this.dpop.verifier.verify({
-        proof,
-        method: request.method,
-        url: proofTargetUrl(request),
-        accessToken,
-        expectedJkt: verified.jkt,
-        issuer: verified.issuer,
-      });
+      await this.dpop.verifier.verify(
+        {
+          proof,
+          method: request.method,
+          url: proofTargetUrl(request),
+          accessToken,
+          expectedJkt: verified.jkt,
+          issuer: verified.issuer,
+        },
+        onCryptoFinished,
+      );
     } catch (error) {
       if (error instanceof AppError) {
         challenge(context, DPOP_CHALLENGE);
