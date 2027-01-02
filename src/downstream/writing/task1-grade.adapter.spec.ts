@@ -72,4 +72,30 @@ describe('task1GradeAdapter', () => {
     expect(result.overall_band).toBe(7);
     expect(result.criteria[0]?.id).toBe('task_achievement');
   });
+
+  it('maps an unreadable image to INVALID_REQUEST without the provider text', () => {
+    const { response } = fixtureJson(
+      'ai-writing',
+      'assistant_t1_422_image_unreadable.capture.json',
+    ) as { response: { status_code: number; body: Record<string, unknown> } };
+
+    expect(
+      task1GradeAdapter.parseError?.(response.status_code, response.body),
+    ).toEqual({
+      code: 'INVALID_REQUEST',
+      message: 'Writing request was refused by the AI service',
+      retryable: false,
+    });
+  });
+
+  it.each([
+    [422, { error_code: 'unprocessable_entity' }],
+    [422, null],
+    [500, { error_code: 'image_unreadable' }],
+  ])(
+    'leaves other provider failures to the status mapping: %s %j',
+    (status, body) => {
+      expect(task1GradeAdapter.parseError?.(status, body)).toBeUndefined();
+    },
+  );
 });

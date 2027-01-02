@@ -4,6 +4,7 @@ import {
   type GradeMicroExerciseRequest,
   MicroExerciseGradeResponseSchema,
 } from '@/contracts/writing/v2/exercises';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import {
   IDENTITY_HEADERS,
   context,
@@ -15,7 +16,10 @@ import {
 import {
   createLongWritingExerciseAdapter,
   createMicroExerciseAdapter,
+  createPracticeSessionExerciseAdapter,
+  createRetainedStandaloneMicroExerciseAdapter,
   gradeMicroExerciseAdapter,
+  gradeStoredExerciseAdapter,
 } from './writing-micro-exercises.adapters';
 
 describe('gradeMicroExerciseAdapter', () => {
@@ -65,6 +69,38 @@ describe('provider-confirmed Writing exercise failures', () => {
         message: 'AI service request timed out',
         retryable: true,
       });
+    },
+  );
+
+  // The stored-grade adapter declared INVALID_REQUEST but had no parser (#376).
+  it.each([
+    createMicroExerciseAdapter,
+    createRetainedStandaloneMicroExerciseAdapter,
+    createPracticeSessionExerciseAdapter,
+    createLongWritingExerciseAdapter,
+    gradeMicroExerciseAdapter,
+    gradeStoredExerciseAdapter,
+  ])(
+    'maps an unreadable Task 1 image to INVALID_REQUEST for $operation',
+    (adapter) => {
+      const { response } = fixtureJson(
+        'ai-writing',
+        'assistant_t1_422_image_unreadable.capture.json',
+      ) as { response: { status_code: number; body: Record<string, unknown> } };
+
+      expect(adapter.parseError?.(response.status_code, response.body)).toEqual(
+        {
+          code: 'INVALID_REQUEST',
+          message: 'Writing exercise request was refused by the AI service',
+          retryable: false,
+        },
+      );
+      expect(
+        adapter.parseError?.(422, {
+          ...response.body,
+          error_code: 'unprocessable_entity',
+        }),
+      ).toBeUndefined();
     },
   );
 
