@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { recordJwksRotationReload } from '@/common/observability/metrics/metrics';
 import { isEndUserId } from '@/common/security/end-user-id';
 import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import {
@@ -202,11 +203,13 @@ export class UserAssertionVerifier {
 
     let forcedRefresh = false;
     if (key === undefined && header.kid !== undefined) {
-      jwks = await this.loadKeys(input.organizationId, config, {
-        forceRefresh: true,
-      });
+      const rotationReload = await this.reloadRotationKeys(
+        input.organizationId,
+        config,
+      );
+      jwks = rotationReload.jwks;
       key = selectKey(jwks.keys, header.algorithm, header.kid);
-      forcedRefresh = true;
+      forcedRefresh = rotationReload.forced;
     }
 
     if (key === undefined) {
@@ -229,26 +232,15 @@ export class UserAssertionVerifier {
       }
       // Re-read the cache even while the cooldown blocks a forced reload: a
       // concurrent request may already have refreshed it.
-      const reservation = this.reserveRotationReload(
+      const refreshed = await this.reloadRotationKeys(
         input.organizationId,
-        this.now(),
+        config,
       );
-      const canReload = reservation !== undefined;
-      let refreshed: PublicJsonWebKeySet;
-      try {
-        refreshed = await this.loadKeys(input.organizationId, config, {
-          forceRefresh: canReload,
-          rejectOnRefreshFailure: canReload,
-        });
-      } catch (reloadError) {
-        // Keep the outage retryable: a failed reload must not hold the
-        // cooldown that would block the next attempt.
-        if (reservation !== undefined) {
-          this.releaseRotationReload(input.organizationId, reservation);
-        }
-        throw reloadError;
-      }
-      const rotated = selectKey(refreshed.keys, header.algorithm, header.kid);
+      const rotated = selectKey(
+        refreshed.jwks.keys,
+        header.algorithm,
+        header.kid,
+      );
       if (rotated === undefined) {
         throw invalidSignedUserAssertion(error);
       }
@@ -336,6 +328,30 @@ export class UserAssertionVerifier {
       }
 
       throw identityProviderUnavailable(error);
+    }
+  }
+
+  private async reloadRotationKeys(
+    organizationId: string,
+    config: OrganizationIdentityConfig,
+  ): Promise<{ readonly jwks: PublicJsonWebKeySet; readonly forced: boolean }> {
+    const reservation = this.reserveRotationReload(organizationId, this.now());
+    const forced = reservation !== undefined;
+    recordJwksRotationReload(forced ? 'forced' : 'cooldown');
+    try {
+      return {
+        jwks: await this.loadKeys(organizationId, config, {
+          forceRefresh: forced,
+          rejectOnRefreshFailure: forced,
+        }),
+        forced,
+      };
+    } catch (error) {
+      // A failed reload must not hold the cooldown and block the next attempt.
+      if (reservation !== undefined) {
+        this.releaseRotationReload(organizationId, reservation);
+      }
+      throw error;
     }
   }
 

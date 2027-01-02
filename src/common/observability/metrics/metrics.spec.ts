@@ -10,6 +10,7 @@ import {
   recordIdentityCacheCoalescedWait,
   recordJwksRefreshFailure,
   recordJwksResolverFull,
+  recordJwksRotationReload,
   recordMetricsCollectorRun,
   setPostgresPoolStatsSource,
 } from './metrics';
@@ -258,6 +259,38 @@ describe('identity cache metrics', () => {
     ).toBeGreaterThanOrEqual(1);
     expect(await getMetrics()).not.toMatch(
       /aihub_(?:jwks_refresh_failures|identity_cache_coalesced_waits)[^\n]*\b(?:org|key|user)_id=/,
+    );
+  });
+
+  it('counts forced JWKS rotation reloads and cooldown refusals with bounded labels', async () => {
+    const beforeForced = Number(
+      await sample('aihub_jwks_rotation_reloads_total', { outcome: 'forced' }),
+    );
+    const beforeCooldown = Number(
+      await sample('aihub_jwks_rotation_reloads_total', {
+        outcome: 'cooldown',
+      }),
+    );
+
+    recordJwksRotationReload('forced');
+    recordJwksRotationReload('cooldown');
+
+    expect(
+      Number(
+        await sample('aihub_jwks_rotation_reloads_total', {
+          outcome: 'forced',
+        }),
+      ),
+    ).toBe(beforeForced + 1);
+    expect(
+      Number(
+        await sample('aihub_jwks_rotation_reloads_total', {
+          outcome: 'cooldown',
+        }),
+      ),
+    ).toBe(beforeCooldown + 1);
+    expect(await getMetrics()).not.toMatch(
+      /aihub_jwks_rotation_reloads_total\{[^}]*\b(?:org|key|user)_id=/,
     );
   });
 

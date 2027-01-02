@@ -10,6 +10,7 @@ import {
   token,
   verifier,
 } from '../../../../../test/support/identity/user-assertion-verifier.spec-support';
+import { sample } from '../../../../../test/support/metrics/metric-sample';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
 import { UserAssertionVerifier } from './user-assertion-verifier';
 
@@ -48,6 +49,72 @@ describe('UserAssertionVerifier', () => {
       }),
     ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
     expect(provider.calls).toEqual([false, true]);
+  });
+
+  it('limits sequential unknown-kid reloads and accepts a rotated key from cache', async () => {
+    const oldFixture = await rsaFixture('old');
+    const newFixture = await rsaFixture('new');
+    let cached = oldFixture.jwks;
+    const calls: boolean[] = [];
+    const provider: JwksKeyProviderPort = {
+      resolve: (input) => {
+        const forced = input.forceRefresh === true;
+        calls.push(forced);
+        if (forced) cached = newFixture.jwks;
+        return Promise.resolve(cached);
+      },
+      validateRemote: () => Promise.resolve({ keys: [] }),
+    };
+    const subject = verifier(provider);
+    const beforeForced = Number(
+      (await sample('aihub_jwks_rotation_reloads_total', {
+        outcome: 'forced',
+      })) ?? 0,
+    );
+    const beforeCooldown = Number(
+      (await sample('aihub_jwks_rotation_reloads_total', {
+        outcome: 'cooldown',
+      })) ?? 0,
+    );
+
+    for (const kid of ['unknown-a', 'unknown-b']) {
+      await expect(
+        subject.verify({
+          signedAssertion: await token(oldFixture.privateKey, {
+            kid,
+            jti: `jti-${kid}`,
+          }),
+          organizationId: 'org_acme',
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+    }
+
+    expect(calls).toEqual([false, true, false, false]);
+    expect(
+      Number(
+        await sample('aihub_jwks_rotation_reloads_total', {
+          outcome: 'forced',
+        }),
+      ),
+    ).toBe(beforeForced + 1);
+    expect(
+      Number(
+        await sample('aihub_jwks_rotation_reloads_total', {
+          outcome: 'cooldown',
+        }),
+      ),
+    ).toBe(beforeCooldown + 1);
+
+    await expect(
+      subject.verify({
+        signedAssertion: await token(newFixture.privateKey, {
+          kid: 'new',
+          jti: 'jti-rotated-key-from-cache',
+        }),
+        organizationId: 'org_acme',
+      }),
+    ).resolves.toMatchObject({ userId: 'user_123' });
+    expect(calls).toEqual([false, true, false, false, false]);
   });
 
   it('refreshes once when the key material rotated under the same kid', async () => {
