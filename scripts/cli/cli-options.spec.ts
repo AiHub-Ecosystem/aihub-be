@@ -502,6 +502,19 @@ describe('operator CLI unknown options', () => {
   });
 
   it.each([
+    'constructor',
+    'toString',
+    'valueOf',
+    'hasOwnProperty',
+    '__proto__',
+  ])('rejects Object.prototype command name %s as unknown', async (command) => {
+    const result = await runCli([command]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('Command failed');
+  });
+
+  it.each([
     ['operation:suspend', '--reason', 'incident response', '--dry-run', 'true'],
     ['operation:suspend', '--reason', 'incident response'],
     ['operation:resume', '--reason', 'provider recovered'],
