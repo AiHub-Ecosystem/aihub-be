@@ -23,6 +23,7 @@ Part, and test results; it did not represent a complete three-Part IELTS test.
 | `grading-v2-missing-header.400.json`       | Missing User ID header                                                   |  400 |
 | `grading-v2-not-found.404.json`            | Read for an unknown response ID                                          |  404 |
 | `grading-v2-other-user.404.json`           | Read a response owned by another User                                    |  404 |
+| `grading-v2-cross-org.capture.json`        | Four steps: another Organization reads the same End-User's response      |  404 |
 | `grading-v2-wrong-secret.401.json`         | Invalid service secret                                                   |  401 |
 | `grading-v2-validation-post.400.json`      | Earlier probe: invalid `part`                                            |  400 |
 | `grading-v2-exam-question-p1-a.200.json`   | Exam: Part 1 question 1                                                  |  200 |
@@ -57,9 +58,16 @@ The provider's v2.4 request and tenant contract, including the required
 [`ai-speaking-grading-v2.4.md`](../../../docs/contracts/ai-services/ai-speaking-grading-v2.4.md).
 The captures are evidence of provider behavior, not an approved AIHUB public
 `/v2` response baseline. The provider's 2026-10-31 release accepts AIHUB's
-`org_...` Organization IDs directly; cross-Organization isolation still needs
-its separate evidence under #1456. A `429 rate_limited` response was not
+`org_...` Organization IDs directly. A `429 rate_limited` response was not
 captured.
+
+`grading-v2-cross-org.capture.json` transcribes the four-step
+Production capture AI Speaking posted on
+[#1456](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8287435987).
+The identities are synthetic and the recording was machine-generated, so the
+IDs are kept: they show that the steps concern one record. The provider shortened the `200` bodies, so
+only `response_id` is recorded for them, and it did not show the
+`X-AIHUB-User-Identity-Mode` value it sent.
 
 Every non-allowlisted string was replaced with `[redacted]`; only the root
 `status`, `error.code`, and `data.meta.schema_version`, `result_type`, and

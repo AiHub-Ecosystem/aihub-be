@@ -183,6 +183,36 @@ In the rare case that the question result write fails, the provider may still
 return the grade and later reads return 404; the caller should re-grade the
 question, since retrying the read will not help.
 
+### Cross-Organization evidence (#1456)
+
+AI Speaking [confirmed on 2027-01-01](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8287435987)
+that stored results, readback, and Part and Test aggregation are scoped by the
+pair on Production commit `560925802eeea9e9cf3470ee5f90710ad2f46872`, running
+since 2027-01-01 14:57 UTC. Its Production capture uses one End-User ID under
+two Organizations: Organization A grades and reads a response, Organization B
+gets `404 not_found` for that `response_id`, and Organization A still reads it
+afterwards
+(`test/fixtures/ai-speaking/grading-v2-cross-org.capture.json`).
+
+AIHUB saw the same behavior from its own side on 2027-01-02. A Sandbox result
+stored under the plain Organization ID was readable before the release of #2766
+and answered `404` after it, when Sandbox began to send a different
+Organization value for the same End-User. A new grade under that value was
+stored and read back with `200`.
+
+Limits of this evidence:
+
+- It covers the commit above. On 2027-01-02 the Production OpenAPI document
+  listed micro-exercise routes that this commit does not have, so Production
+  has moved to a later revision. The provider has not yet said that its
+  statement applies to that revision.
+- The captures prove readback. Scoping of Part and Test aggregation rests on
+  the provider's written statement; no cross-Organization aggregation capture
+  exists.
+- The statement does not mention caches or analytics queries. AIHUB's source
+  review of that commit found cached state used by v2 grading scoped the same
+  way; the provider's written answer for both is still open.
+
 ## 6. AIHUB integration status
 
 AIHUB's Integration Guide documents customer Organization IDs as opaque
@@ -196,13 +226,12 @@ Production keep separate stored results, aggregation, history and deletion for
 the same Organization and End-User. Sandbox results stored before this change
 stay under the plain Organization ID.
 
-The
-Production POST and GET smoke above verifies one synthetic Organization/User
-pair only; cross-Organization isolation still needs its separate evidence in
-#1456. Existing v1 records are not migrated.
+The Production POST and GET smoke above verifies one synthetic
+Organization/User pair only; section 5 records the cross-Organization evidence.
+Existing v1 records are not migrated.
 
 The captures demonstrate two question results in one Part 1 flow, Part/Test
 aggregation, reads, header/auth failures, unreadable audio, a cross-User 404,
-and a complete three-Part exam (#1478). They do not constitute AIHUB approval
+a cross-Organization 404, and a complete three-Part exam (#1478). They do not constitute AIHUB approval
 of the public `/v2` response schema. WISPACE and AIHUB review remain required
 under [ADR-0138](../../adr/0138-batch-ai-service-breaking-changes-into-public-v2.md).
