@@ -306,6 +306,20 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       },
     ],
   },
+  'Redis / Redis is reachable (PING answers) but refuses writes (noeviction OOM)':
+    {
+      tests: [
+        {
+          file: 'test/ops/degraded-mode/redis-write-refusal.spec.ts',
+          titles: [
+            'fails Signed User Assertion at replay-marker reservation with retryable 503 IDENTITY_PROVIDER_UNAVAILABLE while /ready stays healthy, then recovers in the same process',
+            'fails Declared User ID at graded admission with retryable 503 REDIS_UNAVAILABLE and zero provider dispatch, records degraded signals, and recovers in the same process',
+            'fails uncached API-key lookup budget closed with 429 RATE_LIMITED on OOM write refusal, then allows lookups again after memory is freed',
+          ],
+        },
+      ],
+      gaps: 'Replay-marker reserve() emits no seam counter or redis_degraded warning, and RedisGradedAdmission logs redis_degraded without a reason field. /ready intentionally stays PING-only (#372 comment 8298440405, #2773).',
+    },
   'PostgreSQL / Request-path read/write is unreachable, unanswered, or blocked on a lock/statement':
     {
       tests: [
