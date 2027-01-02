@@ -1,6 +1,6 @@
 # ADR-0291: Serve AI Speaking micro-exercises through Public API v2
 
-- Status: Proposed — the AIHUB owner @lengocanh2005it approved decisions 4 and 5 and the timeouts in decision 6 on 2027-01-02; the other decisions await the owner's review.
+- Status: Accepted — approved by the AIHUB owner @lengocanh2005it on 2027-01-02; not implemented yet (#2779), and the evidence listed at the end is still required before release.
 - Date: 2027-01-02
 - Amends: [ADR-0065](0065-aihub-owns-audio-asset-catalog-and-playback-urls.md), for provider-generated reference audio only
 - Related: [ADR-0129](0129-public-route-and-response-convention.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0146](0146-ai-writing-micro-exercises-public-contract.md), [#2778](https://github.com/AiHub-Ecosystem/aihub-be/issues/2778), [#2779](https://github.com/AiHub-Ecosystem/aihub-be/issues/2779), [#2781](https://github.com/AiHub-Ecosystem/aihub-be/issues/2781)
