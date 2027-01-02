@@ -199,8 +199,13 @@ Released to Production on 2027-01-02, revision
 - **Pair-scoped `session_id`.** The key is `(organization_id, user_identity, session_id)`, so the same
   `session_id` under another pair starts an independent session instead of
   answering `404`. ADR-0140 decision 3, as amended, allows this. The `404`
-  above no longer describes practice sessions. The provider has not supplied a
-  Production capture of this check yet, so #1456 stays open.
+  above no longer describes practice sessions. The provider
+  [checked this on Production](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8309617263)
+  on 2027-01-02 with revision `b5507a29de0f6c09548e30297d96143bd198507a` and
+  `POST /v3/create-micro-exercise`. Organization B reused Organization A's
+  `session_id` and End-User ID and got a different exercise. Organization A then
+  got its first exercise again, and erasing Organization A left Organization B's
+  session in place. The reply gives a summary of each answer, not the full body.
 - **Telemetry rows without an Organization.** A one-time script set their
   `user_id` to `erased` instead of guessing an Organization. The provider reports
   that it ran on Production and that no such row with a raw user ID is left.
