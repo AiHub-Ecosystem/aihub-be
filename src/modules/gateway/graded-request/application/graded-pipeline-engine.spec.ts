@@ -636,6 +636,25 @@ describe('GradedPipelineEngine', () => {
     expect(await rejectedQuotaCount()).toBe(quotaBefore + 1);
   });
 
+  it.each([
+    ['Speaking without a replay operation', 'speaking.v2.question-grading'],
+    ['Writing without an idempotency key', operation],
+  ] as const)(
+    'does not prepare the body for a quota refusal when %s',
+    async (_label, operationId) => {
+      const { engine } = engineWith({
+        admission: { consume: async () => ({ stage: 'quota', quota: 10 }) },
+      });
+      const baseContext = pipelineContext({ operation: operationId });
+      const { idempotencyKey: _idempotencyKey, ...context } = baseContext;
+
+      await expect(engine.execute(context)).rejects.toMatchObject({
+        code: 'QUOTA_EXCEEDED',
+      });
+      expect(context.prepareInput).not.toHaveBeenCalled();
+    },
+  );
+
   it('serves a confirmed completed Writing replay through an exhausted or zero quota', async () => {
     const replay = {
       responseStatus: 200,

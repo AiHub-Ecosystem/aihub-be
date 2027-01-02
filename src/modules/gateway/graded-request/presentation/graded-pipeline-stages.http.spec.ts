@@ -1,5 +1,13 @@
 import { isRecord } from '@/common/is-record';
 import {
+  GRADED_ADMISSION,
+  type GradedAdmissionPort,
+} from '@/modules/gateway/admission/application/graded-admission.port';
+import {
+  SPEAKING_MULTIPART_PARSER,
+  type SpeakingMultipartParserPort,
+} from '@/modules/speaking/grading/application/speaking-multipart-parser.port';
+import {
   GradedRequestChainHarness,
   fixture,
   task1Request,
@@ -137,4 +145,51 @@ describe('graded pipeline stage spans', () => {
       expect(span.spanContext().traceId).toBe(root?.spanContext().traceId);
     }
   });
+
+  it.each([
+    ['an exhausted monthly quota', 10, 'quota', 429],
+    ['a zero Production quota', 0, 'production_access', 403],
+  ] as const)(
+    'refuses Speaking question grading at %s before reading multipart input',
+    async (_label, monthlyRequestQuota, refusal, statusCode) => {
+      harness.authenticatedApiKey = {
+        organizationId: 'org_quota',
+        apiKeyId: 'ak_quota',
+        environment: 'production',
+        scopes: ['speaking.grade'],
+        rateLimitRpm: 60,
+        maxConcurrent: 2,
+        monthlyRequestQuota,
+        hardStopOnQuota: true,
+        allowedEnvironments: ['production'],
+      };
+      const admission = harness.app.get<GradedAdmissionPort>(GRADED_ADMISSION);
+      const consume = jest.spyOn(admission, 'consume');
+      if (refusal === 'quota') {
+        consume.mockResolvedValue({
+          stage: 'quota',
+          quota: monthlyRequestQuota,
+        });
+      }
+      const parser = harness.app.get<SpeakingMultipartParserPort>(
+        SPEAKING_MULTIPART_PARSER,
+      );
+      const parseQuestion = jest.spyOn(parser, 'parseQuestionV2');
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/speaking/questions/grade',
+        headers: {
+          host: 'api.test',
+          'x-api-key': 'test-production-key',
+          'x-user-identity': 'student_quota',
+          'content-type': 'multipart/form-data; boundary=quota-boundary',
+        },
+        payload: '--quota-boundary--\r\n',
+      });
+
+      expect(response.statusCode).toBe(statusCode);
+      expect(parseQuestion).not.toHaveBeenCalled();
+    },
+  );
 });

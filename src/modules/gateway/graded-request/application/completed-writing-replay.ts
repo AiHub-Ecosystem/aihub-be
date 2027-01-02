@@ -15,6 +15,15 @@ const WRITING_REPLAY_OPERATIONS: ReadonlySet<OperationId> = new Set(
   completedReplayOperations(),
 );
 
+export function isCompletedWritingReplayEligible(
+  operation: OperationId,
+  idempotencyKey: string | undefined,
+): idempotencyKey is string {
+  return (
+    idempotencyKey !== undefined && WRITING_REPLAY_OPERATIONS.has(operation)
+  );
+}
+
 export interface CompletedWritingReplayAttempt {
   readonly organizationId: string;
   readonly operation: OperationId;
@@ -39,8 +48,7 @@ export async function findCompletedWritingReplay(
   } = attempt;
   if (
     idempotency?.findCompletedReplay === undefined ||
-    idempotencyKey === undefined ||
-    !WRITING_REPLAY_OPERATIONS.has(operation)
+    !isCompletedWritingReplayEligible(operation, idempotencyKey)
   ) {
     return undefined;
   }

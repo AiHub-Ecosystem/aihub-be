@@ -37,6 +37,10 @@ import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limit
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
+import {
+  API_KEY_AUTHENTICATOR,
+  type AuthenticatedApiKey,
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
@@ -221,6 +225,7 @@ export class GradedRequestChainHarness {
   app!: NestFastifyApplication;
   mockAgent!: MockAgent;
   authState!: InMemoryAuthState;
+  authenticatedApiKey: AuthenticatedApiKey | undefined;
   readonly executed: string[] = [];
   readonly retryBudgetCounts = new Map<
     string,
@@ -238,6 +243,7 @@ export class GradedRequestChainHarness {
   async init(options: { readonly tracer?: Tracer } = {}): Promise<void> {
     useTestRuntimeConfiguration({
       AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
+      AIHUB_PRODUCTION_HOST: 'api.test',
       DOWNSTREAM_AI_WRITING_TOKEN: 'writing-token',
       DOWNSTREAM_AI_WRITING_URL: 'https://ai-writing.test',
       DOWNSTREAM_AI_SPEAKING_TOKEN: 'speaking-token',
@@ -333,6 +339,21 @@ export class GradedRequestChainHarness {
           mode: 'declared_id',
         }),
       })
+      .overrideProvider(API_KEY_AUTHENTICATOR)
+      .useValue({
+        authenticate: async () => {
+          if (this.authenticatedApiKey === undefined) {
+            throw new Error('No authenticated API key was configured');
+          }
+          return this.authenticatedApiKey;
+        },
+        authenticateByHash: async () => {
+          if (this.authenticatedApiKey === undefined) {
+            throw new Error('No authenticated API key was configured');
+          }
+          return this.authenticatedApiKey;
+        },
+      })
       .overrideProvider(GRADED_ADMISSION)
       .useValue({
         consume: async (
@@ -385,6 +406,7 @@ export class GradedRequestChainHarness {
     this.practiceGrades.clear();
     this.embedConfigs.clear();
     this.embedBundle.clear();
+    this.authenticatedApiKey = undefined;
     this.fenced = false;
   }
 }

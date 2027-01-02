@@ -34,7 +34,10 @@ import {
   gradedAdmissionRefusal,
   productionAccessRequired,
 } from './admit-graded-request';
-import { findCompletedWritingReplay } from './completed-writing-replay';
+import {
+  findCompletedWritingReplay,
+  isCompletedWritingReplayEligible,
+} from './completed-writing-replay';
 import { dispatchResultEvidence } from './dispatch-result-evidence';
 import {
   GRADED_PIPELINE_COMPLETION,
@@ -218,6 +221,14 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
               maxConcurrent: authenticated.maxConcurrent,
             },
             async () => {
+              if (
+                !isCompletedWritingReplayEligible(
+                  operation,
+                  requestedInput.idempotencyKey,
+                )
+              ) {
+                return false;
+              }
               let candidate: PreparedGradedInput<RequestFor<K>>;
               try {
                 candidate = await prepare();
