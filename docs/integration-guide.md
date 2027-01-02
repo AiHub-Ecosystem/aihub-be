@@ -1227,8 +1227,7 @@ quota or create grading or billing records.
 
 The shared chart delivery origin is `https://s3.wispace.app`; URLs include the
 environment-specific public bucket path. The upload service remains unavailable
-until the matching chart buckets are configured. Public rollout also waits for
-the abuse contact and the provider URL-fetch security gate tracked in #376.
+until the matching chart buckets are configured.
 
 To report a chart hosted by AIHUB, email
 [lengocanhpyne363@gmail.com](mailto:lengocanhpyne363@gmail.com) with its public
@@ -1380,14 +1379,16 @@ dispatch: it rejects non-HTTPS URLs, embedded credentials, non-default ports,
 IP addresses used as the host, and host names reserved for private or local
 use. AIHUB does not resolve DNS or fetch the chart.
 
-For Task 1 grading, AIHUB passes the image URL to AI Writing; the current
-grading implementation passes it to its configured vision provider for image
-retrieval. As of 2026-12-31, a controlled fetcher had been added to Writing's
-Task 1 Assistant and Vocabulary routes, but its use on the `/v1`, `/v2`, and
-`/v3` grading routes and its Production promotion were not verified. Do not
-assume DNS-answer validation, address pinning, redirect refusal, a 10 MiB
-response cap, or a 10-second total fetch deadline for this grading request.
-Use an image URL that is safe for the configured vision provider to retrieve.
+AIHUB passes the image URL to AI Writing, which fetches the image itself. The
+fetch succeeds only when all of these are true:
+
+- The host name resolves to public addresses only.
+- The server answers `200` directly. Redirects are not followed.
+- The file is a PNG, JPEG, GIF or WebP image of at most 10 MiB.
+- The whole fetch, including DNS, finishes within 10 seconds.
+
+If the image cannot be fetched or read, the request fails with
+`INVALID_REQUEST` and there is no grade.
 
 The `image_url` above points at a sample chart AIHUB hosts, showing UK
 telephone call minutes from 1995 to 2002, and the question and essay in that

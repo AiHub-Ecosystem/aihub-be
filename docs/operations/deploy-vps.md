@@ -1253,8 +1253,8 @@ On 2026-10-19, `ops/status.sh` reported both environments running
 revision `92f5d9d5d1e42b921a4c15f51d8d24ef9973ec7e` with healthy containers,
 `/health` and `/ready` returning 200, and zero restarts or errors.
 Use `ops/status.sh <commit-sha>` to verify the current deployed revision.
-Public chart rollout remains subject to the separate provider URL-fetch
-security gate in #376.
+The provider URL-fetch security gate for public chart rollout (#376) was met on
+2027-01-02 (ADR-0084).
 
 1. Receive reports through the published AIHUB-controlled contact at
    [lengocanhpyne363@gmail.com](mailto:lengocanhpyne363@gmail.com). Triage and

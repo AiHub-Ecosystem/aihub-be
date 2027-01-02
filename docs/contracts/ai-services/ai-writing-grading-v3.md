@@ -186,21 +186,26 @@ Production, revision `a4d488665b66b7f3b0ac0b36a49e704c467b1a29`:
   history and the user profile. It answers `200 deleted` or
   `200 already_absent` only when every store is drained. Incomplete work
   answers a retryable `503`: `generation_in_progress`, `erasure_incomplete` or
-  `service_unavailable`. The supplied captures hold no graded essay.
+  `service_unavailable`. The captures supplied for this revision hold no graded
+  essay.
 - Deleting a pair in Production left the same synthetic pair's Dev practice
   session intact. The reply names separate practice and telemetry databases for
   each environment, but not the database that holds graded essays.
 
-Not in Production on 2027-01-02:
+Released to Production on 2027-01-02, revision
+`cf82d1570beb91bee4aece07576ad13ecff48bf8`
+([provider reply](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8304906215)):
 
-- **Pair-scoped `session_id`** (on Dev).
-  The key becomes `(organization_id, user_identity, session_id)`, so the same
+- **Pair-scoped `session_id`.** The key is `(organization_id, user_identity, session_id)`, so the same
   `session_id` under another pair starts an independent session instead of
   answering `404`. ADR-0140 decision 3, as amended, allows this. The `404`
-  above then stops describing practice sessions.
-- **Telemetry rows without an Organization.** A one-time script sets their
-  `user_id` to `erased` instead of guessing an Organization. It ran on Sandbox
-  only.
+  above no longer describes practice sessions. The provider has not supplied a
+  Production capture of this check yet, so #1456 stays open.
+- **Telemetry rows without an Organization.** A one-time script set their
+  `user_id` to `erased` instead of guessing an Organization. The provider reports
+  that it ran on Production and that no such row with a raw user ID is left.
+- **Graded essays.** The cleanup after the capture deleted one graded essay with
+  its result for the synthetic pair.
 
 Writing reports `DELETE /v1/privacy/user-data` is deployed on Production in
 commit `b96d6d70ffd64223dec2a0f3746968d67e43ecee` (2026-12-20), and its separate

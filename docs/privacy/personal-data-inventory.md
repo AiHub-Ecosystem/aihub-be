@@ -297,9 +297,10 @@ scoped and hard-deleted by `(organization_id, user_id)`. The provider's
 cost, latency and status without essay, exercise or reference content. Rows
 written since 2026-12-22 carry the Organization ID, and deletion sets their user
 ID to `erased` by the pair and keeps aggregates. Older rows have no Organization
-ID, so a deletion request does not reach them and they keep the raw user ID. The
-provider anonymized them on Sandbox on 2027-01-01; Production is still open, so
-this inventory does not mark provider telemetry as fully erasable.
+ID, so a deletion request does not reach them. The provider reports that it set
+their user ID to `erased` on Sandbox on 2027-01-01 and on Production on
+2027-01-02. AIHUB has not verified this itself, and how long the provider keeps
+these logs and their backups is still not stated.
 
 Writing reports `DELETE /v1/privacy/user-data` deployed to Production on
 2026-12-20 and supplied a scrubbed Dev exchange on 2026-12-21: the first call
