@@ -32,8 +32,8 @@ describe('catalog membership flags', () => {
   });
 
   it('keeps GET operations out of the retry budget and replay bypass', () => {
-    // GET reads run the graded chain but carry no key and charge nothing, so
-    // they never join the keyed budgets.
+    // GET reads run the graded chain without an Idempotency-Key, so they never
+    // join the keyed budgets (even when model-metered, per ADR-0293).
     const isGet = (operation: string): boolean =>
       OPERATION_CATALOG[operation as keyof typeof OPERATION_CATALOG].method ===
       'GET';

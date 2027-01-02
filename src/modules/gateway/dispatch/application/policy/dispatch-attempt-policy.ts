@@ -121,10 +121,7 @@ export class DispatchAttemptPolicy {
       operation,
     ) => {
       const definition = OPERATION_CATALOG[operation];
-      return (
-        'retryAfter503Safe' in definition &&
-        definition.retryAfter503Safe === true
-      );
+      return 'retryAfter503Safe' in definition && definition.retryAfter503Safe;
     },
   ) {}
 
@@ -205,6 +202,7 @@ export class DispatchAttemptPolicy {
     const serverErrorFailure =
       state.serverErrorRetries < 1 &&
       OPERATION_CATALOG[operation].method === 'GET' &&
+      OPERATION_CATALOG[operation].meteringMode === 'none' &&
       error instanceof AppError &&
       (error.downstreamStatus === 500 || error.downstreamStatus === 502);
     if (

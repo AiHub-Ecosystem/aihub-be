@@ -48,7 +48,7 @@ describe('requestTierOf', () => {
     expect(requestTierOf('GET', '/metrics')).toBe('critical');
   });
 
-  it('gives an implicit HEAD the tier of the GET it runs', () => {
+  it('gives an implicit HEAD the tier of the GET it runs, except refused metered GETs', () => {
     expect(requestTierOf('HEAD', '/v1/ielts/speaking/questions')).toBe(
       'standard',
     );
@@ -56,6 +56,12 @@ describe('requestTierOf', () => {
       'standard',
     );
     expect(requestTierOf('HEAD', '/v1/auth/login')).toBe('critical');
+    expect(requestTierOf('GET', '/v2/ielts/writing/progress-insights')).toBe(
+      'best-effort',
+    );
+    expect(requestTierOf('HEAD', '/v2/ielts/writing/progress-insights')).toBe(
+      'critical',
+    );
   });
 
   it('covers every public route exactly once', () => {

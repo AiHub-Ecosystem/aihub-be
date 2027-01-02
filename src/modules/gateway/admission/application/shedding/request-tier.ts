@@ -1,3 +1,4 @@
+import { meteredGetPaths } from '@/catalog/operations/operation-catalog';
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { compilePathTemplate } from '@/catalog/operations/path-template';
 import {
@@ -59,6 +60,18 @@ const TEMPLATED_TIERS: readonly {
   }),
 );
 
+const METERED_GET_PATHS: ReadonlySet<string> = meteredGetPaths();
+const METERED_GET_TEMPLATES: readonly RegExp[] = [...METERED_GET_PATHS]
+  .filter((path) => /[{}:]/.test(path))
+  .map(compilePathTemplate);
+
+function isMeteredGetPath(path: string): boolean {
+  return (
+    METERED_GET_PATHS.has(path) ||
+    METERED_GET_TEMPLATES.some((pattern) => pattern.test(path))
+  );
+}
+
 /**
  * The tier of a request, from its method and path alone.
  *
@@ -73,8 +86,10 @@ export function requestTierOf(method: string, url: string): RequestTier {
   // instance is dead, which is worse than the capacity it saves.
   if (isHealthProbe(url) || path === METRICS_ROUTE_PATH) return 'critical';
 
-  // Fastify answers a `HEAD` from the registered `GET` handler, so a `HEAD`
-  // costs exactly the work the equivalent `GET` does and takes its tier.
+  // Fastify answers a `HEAD` from the registered `GET` handler, except for
+  // model-metered `GET` operations, which refuse `HEAD` with `404` before
+  // dispatch (ADR-0293) and must not be shed into `503`.
+  if (method === 'HEAD' && isMeteredGetPath(path)) return 'critical';
   const routeMethod = method === 'HEAD' ? 'GET' : method;
 
   const exact = EXACT_TIERS.get(`${routeMethod} ${path}`);

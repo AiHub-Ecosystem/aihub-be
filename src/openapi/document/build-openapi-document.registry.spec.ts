@@ -60,7 +60,7 @@ describe('buildOpenApiDocument', () => {
     expect(major).toBeDefined();
     const doc = buildOpenApiDocument(major) as OpenApiDocument;
 
-    expect(V2_OPERATION_IDS).toHaveLength(14);
+    expect(V2_OPERATION_IDS).toHaveLength(15);
     for (const operationId of V2_OPERATION_IDS) {
       const catalogued: OperationDef = OPERATION_CATALOG[operationId];
       const pathItem = doc.paths[catalogued.path];
@@ -71,7 +71,7 @@ describe('buildOpenApiDocument', () => {
       expect(
         operation?.parameters.map((parameter) => parameter['$ref']),
       ).toContain('#/components/parameters/CorrelationId');
-      // A GET reads by path parameter and carries no body; a POST must.
+      // A GET carries no body; a POST must.
       expect(operation?.requestBody === undefined).toBe(
         catalogued.method === 'GET',
       );
@@ -243,5 +243,48 @@ describe('buildOpenApiDocument', () => {
     expect(v1.paths['/v1/ielts/writing/task1/grade']?.post).not.toHaveProperty(
       'deprecated',
     );
+  });
+
+  it('documents Progress Insights query parameters, required user identity, no-store, and omits HEAD', () => {
+    const v2 = buildOpenApiDocument(findPublicApiMajor(2)) as OpenApiDocument;
+    const pathItem = v2.paths['/v2/ielts/writing/progress-insights'];
+    const operation = pathItem?.get;
+
+    const serialized = JSON.parse(
+      JSON.stringify(operation),
+    ) as OpenApiOperation;
+    expect(pathItem?.head).toBeUndefined();
+    expect(serialized['x-required-scope']).toBe('writing.progress');
+    expect(serialized['x-idempotency']).toBe('none');
+    expect(serialized.parameters).toContainEqual({
+      $ref: '#/components/parameters/UserIdentity',
+    });
+    expect(serialized.parameters).toContainEqual({
+      name: 'task_type',
+      in: 'query',
+      required: false,
+      schema: {
+        anyOf: [
+          { const: 'task_1', type: 'string' },
+          { const: 'task_2', type: 'string' },
+        ],
+      },
+    });
+    expect(serialized.parameters).toContainEqual({
+      name: 'limit',
+      in: 'query',
+      required: false,
+      schema: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 50,
+        default: 20,
+        description:
+          'Maximum number of graded essays included in the timeline (1 to 50).',
+      },
+    });
+    expect(
+      serialized.responses['200']?.headers?.['Cache-Control']?.schema,
+    ).toEqual({ type: 'string', enum: ['no-store'] });
   });
 });

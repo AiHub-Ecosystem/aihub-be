@@ -15,6 +15,7 @@ import {
   latestPublicApiMajor,
   supportedPublicApiMajors,
 } from './catalog/majors/public-api-majors';
+import { meteredGetPaths } from './catalog/operations/operation-catalog';
 import { operationEntries } from './catalog/operations/operation-id';
 import { publicRouteEntries } from './catalog/public-routes';
 import { compatibleRoutePaths } from './catalog/route-compatibility';
@@ -101,10 +102,16 @@ function missingPublicRoutes(
     }
   }
 
+  // Model-metered GET routes keep Fastify's implicit HEAD registration, but
+  // registerMeteredGetHeadGuard refuses it with 404 and OpenAPI omits it
+  // (ADR-0293).
+  const refusedHeads = new Set(
+    [...meteredGetPaths()].map((path) => `HEAD ${routeShape(path)}`),
+  );
   return registeredRoutes
     .filter(({ url }) => publicApiMajorOf(url) === major)
     .map(({ method, url }) => `${method.toUpperCase()} ${routeShape(url)}`)
-    .filter((route) => !documentedRoutes.has(route))
+    .filter((route) => !refusedHeads.has(route) && !documentedRoutes.has(route))
     .sort();
 }
 

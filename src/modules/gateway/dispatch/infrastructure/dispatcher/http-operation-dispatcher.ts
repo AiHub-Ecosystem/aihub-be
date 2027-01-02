@@ -110,8 +110,12 @@ export class HttpOperationTransport<
     const operationId = String(operation) as OperationId;
 
     const builtRequest = adapter.buildRequest(input, context);
+    const definition = Object.hasOwn(OPERATION_CATALOG, operationId)
+      ? OPERATION_CATALOG[operationId]
+      : undefined;
     const downstreamRequest =
-      builtRequest.method === 'GET'
+      builtRequest.method === 'GET' &&
+      (definition === undefined || 'pathParamsSchema' in definition)
         ? {
             ...builtRequest,
             path: resolvePathParameters(builtRequest.path, input),

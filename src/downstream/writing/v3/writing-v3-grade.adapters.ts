@@ -15,7 +15,7 @@ import { parseWritingV3Response } from './writing-v3-response.adapter';
  * except that v3 accepts only a UUID Organization ID, so it carries the derived
  * one (ADR-0143 decision 13). Presence and mode checks are shared with Speaking.
  */
-function writingV3IdentityHeaders(
+export function writingV3IdentityHeaders(
   context: RequestContext,
 ): DownstreamIdentityHeaders {
   const headers = requiredDownstreamIdentityHeaders(context);

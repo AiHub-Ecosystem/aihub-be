@@ -88,6 +88,7 @@ const WRITING_INPUTS: Readonly<Record<string, unknown>> = {
   ),
   'writing.v2.micro-exercises.grade': EXERCISE_GRADE,
   'writing.practiceExercises.grades.create': { grade_request: EXERCISE_GRADE },
+  'writing.v2.progress-insights.get': { limit: 20 },
 };
 
 function writingAdapterOrganizationIds(): string[] {

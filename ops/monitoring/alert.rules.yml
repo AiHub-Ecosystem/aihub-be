@@ -392,7 +392,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "64abf81dd95bcee690bf67f4380fb82fa7286bac2c8f966abca32db5e8575e94"
+          rules_sha256: "d698a1ff2f56f6ace79b455edc45c40ac12e67728f90364fc023bcd28c79b63f"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -1174,33 +1174,33 @@ groups:
         expr: |
           aihub:ai_service:latency_requests:rate5m
           - (
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[5m]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[5m]))
             or
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[5m]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[5m]))
           )
       - record: aihub:ai_service:slow_requests:rate1h
         expr: |
           aihub:ai_service:latency_requests:rate1h
           - (
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[1h]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[1h]))
             or
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[1h]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[1h]))
           )
       - record: aihub:ai_service:slow_requests:rate30m
         expr: |
           aihub:ai_service:latency_requests:rate30m
           - (
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[30m]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[30m]))
             or
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[30m]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[30m]))
           )
       - record: aihub:ai_service:slow_requests:rate6h
         expr: |
           aihub:ai_service:latency_requests:rate6h
           - (
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[6h]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\..+|speaking\\..+",operation!~"speaking\\.gradingJobs\\..+",operation!~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="30.0"}[6h]))
             or
-            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[6h]))
+            sum by (operation) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",transport!="worker",operation=~"writing\\.v2\\.task1\\.grade|writing\\.v2\\.task2\\.grade|writing\\.v2\\.progress-insights\\.get|speaking\\.v2\\.question-grading|speaking\\.v2\\.part-grading|speaking\\.v2\\.test-grading",le="90.0"}[6h]))
           )
 
       - alert: AIHUBGatewayAvailabilityFastBurn

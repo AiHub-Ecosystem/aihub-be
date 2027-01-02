@@ -91,10 +91,9 @@ describe('committed aihub.postman_collection.json', () => {
     const urls = folders
       .flatMap((folder) => folder.item ?? [])
       .map((entry) => {
-        const withoutBase = (entry.request?.url ?? '').replace(
-          '{{baseUrl}}',
-          '',
-        );
+        const withoutBase = (entry.request?.url ?? '')
+          .replace('{{baseUrl}}', '')
+          .replace(/\?.*$/, '');
         return `{{baseUrl}}${withoutBase
           .replace(/\{\{[^}]+\}\}/g, '{id}')
           .replace(/\{[^{}]*\}/g, '{id}')}`;

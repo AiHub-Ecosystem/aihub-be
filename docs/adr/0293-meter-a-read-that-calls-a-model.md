@@ -1,6 +1,6 @@
 # ADR-0293: Meter a GET that calls a model
 
-- Status: Proposed — the AIHUB owner chose GET and metering on every call on 2027-01-02; the details below wait for owner approval, and nothing is implemented (#2739).
+- Status: Accepted — approved by the AIHUB owner on 2027-01-02 and implemented for `GET /v2/ielts/writing/progress-insights` (#2739).
 - Date: 2027-01-02
 - Related: [ADR-0018](0018-monthly-quota-enforcement.md), [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0259](0259-speaking-retries-use-the-grading-job-or-look-up-before-reposting.md), [#2739](https://github.com/AiHub-Ecosystem/aihub-be/issues/2739)
 
@@ -49,8 +49,19 @@ Admission, quota, concurrency, kill switch and usage recording already follow
    offers no replay.
 8. **Identity and scope.** `X-User-Identity` is required, and AIHUB does not assign one,
    because a new learner has no history. The route needs the new scope
-   `writing.progress`, released reader-first (ADR-0128).
+   `writing.progress`; no API key may receive it until the release that teaches
+   readers the scope is in Production on both slots (ADR-0128).
 9. **Timeout.** 85 seconds at AIHUB. The provider stops at 60.
+
+Implementation notes (2027-01-02):
+
+- `parseWritingV3ProviderError` and the dispatcher's status mapping leave
+  provider `503` (and AIHUB-side provider `400`) as `AI_SERVICE_ERROR`
+  (preserving `Retry-After` on `503` for the single `retryAfter503Safe` repeat),
+  matching Writing v3 grading. Provider `503` never becomes `NO_DATA`.
+- Because `weaknesses[]` with entries was never captured from the provider, a
+  live capture is still required before customers receive `writing.progress`
+  keys.
 
 ## Alternatives
 
@@ -83,6 +94,7 @@ Admission, quota, concurrency, kill switch and usage recording already follow
 
 ## Required before release
 
-- Owner approval of this record.
-- The release that teaches readers the scope `writing.progress` is in Production before
-  any key receives it.
+- The release that teaches readers the scope `writing.progress` is in Production
+  on both slots before any key receives it.
+- Capture a non-empty `weaknesses[]` response from the provider before issuing
+  keys to customers.

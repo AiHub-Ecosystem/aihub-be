@@ -14,6 +14,7 @@ import type {
 
 const OPERATION = 'writing.task1.grade' as const;
 const READ_OPERATION = 'speaking.v2.response-get' as const;
+const METERED_GET_OPERATION = 'writing.v2.progress-insights.get' as const;
 const REQUEST_ID = 'req_01J8QK3M7XW2P5NRTVA9BCDEFG';
 
 function call(
@@ -249,6 +250,68 @@ describe('DispatchAttemptPolicy', () => {
       );
     },
   );
+
+  it.each([500, 502])(
+    'does not retry %i for a model-metered GET',
+    async (status) => {
+      const retryBudget = budget();
+      const failure = new AppError({
+        code: 'AI_SERVICE_ERROR',
+        message: 'downstream error',
+        retryable: true,
+        downstreamStatus: status,
+      });
+      const send = jest.fn(async (next: TransportCall) => {
+        await admittedSend(next);
+        throw failure;
+      });
+
+      await expect(
+        policy(retryBudget.port).execute(
+          METERED_GET_OPERATION,
+          REQUEST_ID,
+          call(),
+          send,
+        ),
+      ).rejects.toBe(failure);
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(retryBudget.reserveRetry).not.toHaveBeenCalled();
+    },
+  );
+
+  it('retries a 503 with Retry-After at most once for Progress Insights', async () => {
+    const retryBudget = budget();
+    const wait = jest.fn(async () => true);
+    const observeRetryEvent = jest.fn();
+    const unavailable = new AppError({
+      code: 'AI_SERVICE_ERROR',
+      message: 'downstream error',
+      retryable: true,
+      downstreamStatus: 503,
+      retryAfterMs: 300,
+    });
+    const send = jest.fn(async (next: TransportCall) => {
+      await admittedSend(next);
+      throw unavailable;
+    });
+
+    await expect(
+      policy(retryBudget.port, {
+        random: () => 0,
+        wait,
+        observeRetryEvent,
+      }).execute(METERED_GET_OPERATION, REQUEST_ID, call(), send),
+    ).rejects.toBe(unavailable);
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(wait).toHaveBeenCalledWith(300, expect.any(AbortSignal));
+    expect(observeRetryEvent).toHaveBeenCalledWith(
+      METERED_GET_OPERATION,
+      'retry_after',
+    );
+  });
 
   it.each([400, 500, 502])('does not retry POST status %i', async (status) => {
     const retryBudget = budget();

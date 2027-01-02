@@ -124,6 +124,7 @@ import { WritingExerciseController } from './grading/presentation/writing-exerci
 import { WritingGradingController } from './grading/presentation/writing-grading.controller';
 import { WritingPracticeExerciseController } from './grading/presentation/writing-practice-exercise.controller';
 import { WritingV2GradingController } from './grading/presentation/writing-v2-grading.controller';
+import { WritingProgressInsightsController } from './progress-insights/presentation/writing-progress-insights.controller';
 
 @Module({
   imports: [
@@ -149,6 +150,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingEmbedSessionGradeController,
     WritingEmbedSessionImageController,
     WritingChartUploadController,
+    WritingProgressInsightsController,
   ],
   providers: [
     {

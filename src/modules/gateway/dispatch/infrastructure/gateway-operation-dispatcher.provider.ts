@@ -15,6 +15,7 @@ import {
   speakingV2TestGetAdapter,
   speakingV2TestGradingAdapter,
 } from '@/downstream/speaking/speaking-v2.adapters';
+import { writingProgressInsightsAdapter } from '@/downstream/writing/progress-insights.adapter';
 import { task1GradeAdapter } from '@/downstream/writing/task1-grade.adapter';
 import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
 import {
@@ -81,6 +82,7 @@ export const PRODUCTION_ADAPTERS = {
   'writing.v2.long-writing-exercises.create': createLongWritingExerciseAdapter,
   'writing.v2.micro-exercises.grade': gradeMicroExerciseAdapter,
   'writing.practiceExercises.grades.create': gradeStoredExerciseAdapter,
+  'writing.v2.progress-insights.get': writingProgressInsightsAdapter,
   'speaking.grading': speakingGradingAdapter,
   'speaking.grading-json': speakingGradingJsonAdapter,
   'speaking.v2.question-grading': speakingV2QuestionGradingAdapter,

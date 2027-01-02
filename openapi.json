@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.44.1"
+    "version": "2.45.0"
   },
   "servers": [
     {
@@ -6554,6 +6554,1385 @@
           },
           "409": {
             "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
+    "/v2/ielts/writing/progress-insights": {
+      "get": {
+        "operationId": "writing.v2.progress-insights.get",
+        "summary": "Get Writing progress insights for an End-User",
+        "description": "Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats (ADR-0293).",
+        "x-required-scope": "writing.progress",
+        "x-identity-scope": "user",
+        "x-idempotency": "none",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Ignored. This operation never stores or replays an idempotency record."
+          },
+          {
+            "name": "task_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "task_1",
+                  "type": "string"
+                },
+                {
+                  "const": "task_2",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "description": "Maximum number of graded essays included in the timeline (1 to 50).",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "description": "Progress insights are not cached; each call may invoke the model and is billed.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "current_essay",
+                            "analysis_scope",
+                            "score_summary",
+                            "historical_comparison",
+                            "timeline",
+                            "trend_details",
+                            "weaknesses",
+                            "progress_summary"
+                          ],
+                          "properties": {
+                            "current_essay": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "essay_id",
+                                "question",
+                                "task_type",
+                                "graded_at",
+                                "sequence_number"
+                              ],
+                              "properties": {
+                                "essay_id": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                },
+                                "question": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 20000,
+                                  "type": "string"
+                                },
+                                "task_type": {
+                                  "anyOf": [
+                                    {
+                                      "const": "task_1",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "task_2",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "graded_at": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                },
+                                "sequence_number": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              }
+                            },
+                            "analysis_scope": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "total_graded_essays",
+                                "baseline_window",
+                                "baseline_sample_size",
+                                "trend_min_sample",
+                                "weakness_window"
+                              ],
+                              "properties": {
+                                "total_graded_essays": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "baseline_window": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "baseline_sample_size": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "trend_min_sample": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "weakness_window": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              }
+                            },
+                            "score_summary": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "current_overall",
+                                "baseline_overall",
+                                "delta_overall",
+                                "change",
+                                "trend",
+                                "trend_basis"
+                              ],
+                              "properties": {
+                                "current_overall": {
+                                  "type": "number"
+                                },
+                                "baseline_overall": {
+                                  "type": "number"
+                                },
+                                "delta_overall": {
+                                  "type": "number"
+                                },
+                                "change": {
+                                  "anyOf": [
+                                    {
+                                      "const": "INCREASE",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "DECREASE",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "STABLE",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "trend": {
+                                  "anyOf": [
+                                    {
+                                      "const": "IMPROVING",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "DECLINING",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "STABLE",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "INSUFFICIENT_DATA",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "trend_basis": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "historical_comparison": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "criterion",
+                                  "display_name",
+                                  "current_score",
+                                  "baseline_score",
+                                  "delta",
+                                  "change",
+                                  "trend"
+                                ],
+                                "properties": {
+                                  "criterion": {
+                                    "anyOf": [
+                                      {
+                                        "const": "TR_TA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "CC",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "LR",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "GRA",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "display_name": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "current_score": {
+                                    "type": "number"
+                                  },
+                                  "baseline_score": {
+                                    "type": "number"
+                                  },
+                                  "delta": {
+                                    "type": "number"
+                                  },
+                                  "change": {
+                                    "anyOf": [
+                                      {
+                                        "const": "INCREASE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DECREASE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "STABLE",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "trend": {
+                                    "anyOf": [
+                                      {
+                                        "const": "IMPROVING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DECLINING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "STABLE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "INSUFFICIENT_DATA",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            },
+                            "timeline": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "essay_id",
+                                  "graded_at",
+                                  "scores",
+                                  "is_current",
+                                  "is_outlier"
+                                ],
+                                "properties": {
+                                  "essay_id": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "graded_at": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "scores": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "OVERALL",
+                                      "TR_TA",
+                                      "CC",
+                                      "LR",
+                                      "GRA"
+                                    ],
+                                    "properties": {
+                                      "OVERALL": {
+                                        "type": "number"
+                                      },
+                                      "TR_TA": {
+                                        "type": "number"
+                                      },
+                                      "CC": {
+                                        "type": "number"
+                                      },
+                                      "LR": {
+                                        "type": "number"
+                                      },
+                                      "GRA": {
+                                        "type": "number"
+                                      }
+                                    }
+                                  },
+                                  "is_current": {
+                                    "type": "boolean"
+                                  },
+                                  "is_outlier": {
+                                    "type": "boolean"
+                                  }
+                                }
+                              }
+                            },
+                            "trend_details": {
+                              "maxItems": 5,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "criterion",
+                                  "sample_size",
+                                  "classification",
+                                  "excluded_essay_ids"
+                                ],
+                                "properties": {
+                                  "criterion": {
+                                    "anyOf": [
+                                      {
+                                        "const": "TR_TA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "CC",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "LR",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "GRA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "OVERALL",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "sample_size": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "classification": {
+                                    "anyOf": [
+                                      {
+                                        "const": "IMPROVING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DECLINING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "STABLE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "INSUFFICIENT_DATA",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "excluded_essay_ids": {
+                                    "maxItems": 50,
+                                    "type": "array",
+                                    "items": {
+                                      "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                      "maxLength": 4000,
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "weaknesses": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "weakness_id",
+                                  "title",
+                                  "criterion",
+                                  "lifecycle",
+                                  "academic_priority",
+                                  "rank",
+                                  "occurrence_count",
+                                  "window_size",
+                                  "frequency",
+                                  "consecutive_absent_count",
+                                  "evidence"
+                                ],
+                                "properties": {
+                                  "weakness_id": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "criterion": {
+                                    "anyOf": [
+                                      {
+                                        "const": "TR_TA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "CC",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "LR",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "GRA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "OVERALL",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "lifecycle": {
+                                    "anyOf": [
+                                      {
+                                        "const": "NEW",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "RECURRING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "IMPROVING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "RESOLVED",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "academic_priority": {
+                                    "anyOf": [
+                                      {
+                                        "const": "P1",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P2",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P3",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P4",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P5",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "rank": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "occurrence_count": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "window_size": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "frequency": {
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  "consecutive_absent_count": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "evidence": {
+                                    "maxItems": 10,
+                                    "type": "array",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "type": "object",
+                                      "required": [
+                                        "type",
+                                        "text",
+                                        "source_essay_ids"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "anyOf": [
+                                            {
+                                              "const": "FREQUENCY",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "IMPACT",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "text": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
+                                          "type": "string"
+                                        },
+                                        "source_essay_ids": {
+                                          "maxItems": 50,
+                                          "type": "array",
+                                          "items": {
+                                            "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                            "maxLength": 4000,
+                                            "type": "string"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "progress_summary": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "headline",
+                                "insights",
+                                "grounding_note"
+                              ],
+                              "properties": {
+                                "headline": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                },
+                                "insights": {
+                                  "maxItems": 20,
+                                  "type": "array",
+                                  "items": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "title",
+                                      "body",
+                                      "criterion",
+                                      "evidence_refs"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "anyOf": [
+                                          {
+                                            "const": "HIGHLIGHT_IMPROVEMENT",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "STAGNATION_OR_DECLINE",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "TOP_WEAKNESS",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      "title": {
+                                        "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                        "maxLength": 4000,
+                                        "type": "string"
+                                      },
+                                      "body": {
+                                        "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                        "maxLength": 4000,
+                                        "type": "string"
+                                      },
+                                      "criterion": {
+                                        "anyOf": [
+                                          {
+                                            "const": "TR_TA",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "CC",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "LR",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "GRA",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "OVERALL",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_refs": {
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "grounding_note": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "user_id",
+                            "task_type",
+                            "total_graded_essays",
+                            "current_essay",
+                            "analysis_scope",
+                            "score_summary",
+                            "historical_comparison",
+                            "timeline",
+                            "trend_details",
+                            "weaknesses",
+                            "progress_summary"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "NO_DATA",
+                              "type": "string"
+                            },
+                            "user_id": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
+                              "type": "string"
+                            },
+                            "task_type": {
+                              "anyOf": [
+                                {
+                                  "const": "task_1",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "task_2",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "all",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "total_graded_essays": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "current_essay": {
+                              "type": "null"
+                            },
+                            "analysis_scope": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "total_graded_essays",
+                                "baseline_window",
+                                "baseline_sample_size",
+                                "trend_min_sample",
+                                "weakness_window"
+                              ],
+                              "properties": {
+                                "total_graded_essays": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "baseline_window": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "baseline_sample_size": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "trend_min_sample": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "weakness_window": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              }
+                            },
+                            "score_summary": {
+                              "type": "null"
+                            },
+                            "historical_comparison": {
+                              "maxItems": 0,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "criterion",
+                                  "display_name",
+                                  "current_score",
+                                  "baseline_score",
+                                  "delta",
+                                  "change",
+                                  "trend"
+                                ],
+                                "properties": {
+                                  "criterion": {
+                                    "anyOf": [
+                                      {
+                                        "const": "TR_TA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "CC",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "LR",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "GRA",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "display_name": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "current_score": {
+                                    "type": "number"
+                                  },
+                                  "baseline_score": {
+                                    "type": "number"
+                                  },
+                                  "delta": {
+                                    "type": "number"
+                                  },
+                                  "change": {
+                                    "anyOf": [
+                                      {
+                                        "const": "INCREASE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DECREASE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "STABLE",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "trend": {
+                                    "anyOf": [
+                                      {
+                                        "const": "IMPROVING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DECLINING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "STABLE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "INSUFFICIENT_DATA",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            },
+                            "timeline": {
+                              "maxItems": 0,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "essay_id",
+                                  "graded_at",
+                                  "scores",
+                                  "is_current",
+                                  "is_outlier"
+                                ],
+                                "properties": {
+                                  "essay_id": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "graded_at": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "scores": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "OVERALL",
+                                      "TR_TA",
+                                      "CC",
+                                      "LR",
+                                      "GRA"
+                                    ],
+                                    "properties": {
+                                      "OVERALL": {
+                                        "type": "number"
+                                      },
+                                      "TR_TA": {
+                                        "type": "number"
+                                      },
+                                      "CC": {
+                                        "type": "number"
+                                      },
+                                      "LR": {
+                                        "type": "number"
+                                      },
+                                      "GRA": {
+                                        "type": "number"
+                                      }
+                                    }
+                                  },
+                                  "is_current": {
+                                    "type": "boolean"
+                                  },
+                                  "is_outlier": {
+                                    "type": "boolean"
+                                  }
+                                }
+                              }
+                            },
+                            "trend_details": {
+                              "maxItems": 0,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "criterion",
+                                  "sample_size",
+                                  "classification",
+                                  "excluded_essay_ids"
+                                ],
+                                "properties": {
+                                  "criterion": {
+                                    "anyOf": [
+                                      {
+                                        "const": "TR_TA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "CC",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "LR",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "GRA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "OVERALL",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "sample_size": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "classification": {
+                                    "anyOf": [
+                                      {
+                                        "const": "IMPROVING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "DECLINING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "STABLE",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "INSUFFICIENT_DATA",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "excluded_essay_ids": {
+                                    "maxItems": 50,
+                                    "type": "array",
+                                    "items": {
+                                      "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                      "maxLength": 4000,
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "weaknesses": {
+                              "maxItems": 0,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "weakness_id",
+                                  "title",
+                                  "criterion",
+                                  "lifecycle",
+                                  "academic_priority",
+                                  "rank",
+                                  "occurrence_count",
+                                  "window_size",
+                                  "frequency",
+                                  "consecutive_absent_count",
+                                  "evidence"
+                                ],
+                                "properties": {
+                                  "weakness_id": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
+                                    "type": "string"
+                                  },
+                                  "criterion": {
+                                    "anyOf": [
+                                      {
+                                        "const": "TR_TA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "CC",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "LR",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "GRA",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "OVERALL",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "lifecycle": {
+                                    "anyOf": [
+                                      {
+                                        "const": "NEW",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "RECURRING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "IMPROVING",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "RESOLVED",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "academic_priority": {
+                                    "anyOf": [
+                                      {
+                                        "const": "P1",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P2",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P3",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P4",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "P5",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "rank": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "occurrence_count": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "window_size": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "frequency": {
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  "consecutive_absent_count": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "evidence": {
+                                    "maxItems": 10,
+                                    "type": "array",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "type": "object",
+                                      "required": [
+                                        "type",
+                                        "text",
+                                        "source_essay_ids"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "anyOf": [
+                                            {
+                                              "const": "FREQUENCY",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "IMPACT",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "text": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
+                                          "type": "string"
+                                        },
+                                        "source_essay_ids": {
+                                          "maxItems": 50,
+                                          "type": "array",
+                                          "items": {
+                                            "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                            "maxLength": 4000,
+                                            "type": "string"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "progress_summary": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "headline",
+                                "insights",
+                                "grounding_note"
+                              ],
+                              "properties": {
+                                "headline": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                },
+                                "insights": {
+                                  "maxItems": 20,
+                                  "type": "array",
+                                  "items": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "title",
+                                      "body",
+                                      "criterion",
+                                      "evidence_refs"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "anyOf": [
+                                          {
+                                            "const": "HIGHLIGHT_IMPROVEMENT",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "STAGNATION_OR_DECLINE",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "TOP_WEAKNESS",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      "title": {
+                                        "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                        "maxLength": 4000,
+                                        "type": "string"
+                                      },
+                                      "body": {
+                                        "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                        "maxLength": 4000,
+                                        "type": "string"
+                                      },
+                                      "criterion": {
+                                        "anyOf": [
+                                          {
+                                            "const": "TR_TA",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "CC",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "LR",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "GRA",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "OVERALL",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_refs": {
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "grounding_note": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "request_id",
+                        "service",
+                        "operation",
+                        "timing"
+                      ],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "correlation_id": {
+                          "type": "string"
+                        },
+                        "service": {
+                          "type": "string"
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "timing": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "downstream_ms",
+                            "gateway_overhead_ms",
+                            "total_ms"
+                          ],
+                          "properties": {
+                            "downstream_ms": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "gateway_overhead_ms": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "total_ms": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "413": {
             "$ref": "#/components/responses/Error413"
