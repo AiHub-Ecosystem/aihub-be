@@ -9,6 +9,14 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.45.1] - Unreleased
+
+### Changed
+
+- Customers can now request the `writing.progress` scope for a Production or
+  Sandbox API key, so `GET /v2/ielts/writing/progress-insights` is open to them.
+  An existing key does not gain the scope: create a new key (#2739, ADR-0293).
+
 ## [2.45.0] - Unreleased
 
 ### Added

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.45.0"
+    "version": "2.45.1"
   },
   "servers": [
     {
@@ -6580,7 +6580,7 @@
       "get": {
         "operationId": "writing.v2.progress-insights.get",
         "summary": "Get Writing progress insights for an End-User",
-        "description": "Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats. The route is published, and customers cannot request the `writing.progress` scope yet.",
+        "description": "Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats.",
         "x-required-scope": "writing.progress",
         "x-identity-scope": "user",
         "x-idempotency": "none",

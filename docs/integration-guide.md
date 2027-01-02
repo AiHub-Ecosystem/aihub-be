@@ -650,7 +650,7 @@ user-scoped request.
 AIHUB and your team complete these steps in order:
 
 1. **Choose the capabilities and environment.** Decide which operations you
-   need (`writing.grade`, `writing.exercise`, `speaking.grade`, or a combination) and whether you are setting
+   need (`writing.grade`, `writing.exercise`, `writing.progress`, `speaking.grade`, or a combination) and whether you are setting
    up staging, production, or the separate Customer Sandbox in section 3b. Use a
    key authorized for that environment and scope.
 2. **Create your Organization and API key.** Register an AIHUB account, then
@@ -1103,8 +1103,8 @@ Customer Sandbox supports live Writing and Speaking calls without using the
 Organization's production quota or billing the customer. An active
 Organization owner or admin creates a separate key restricted to the `sandbox`
 Environment with the scopes needed for the routes being tested, such as
-`writing.grade`, `writing.exercise`, or `speaking.grade`. A Sandbox key works
-only in Sandbox.
+`writing.grade`, `writing.exercise`, `writing.progress`, or `speaking.grade`. A
+Sandbox key works only in Sandbox.
 
 Speaking results are separate in Sandbox and Production, even when you use the
 same End-User ID in both. A Sandbox result graded before this separation was
@@ -1314,8 +1314,9 @@ and bind the recording to the same End-User ID. Refresh and complete require
 ### Writing progress insights
 
 `GET /v2/ielts/writing/progress-insights` reads an End-User's graded Writing
-history and returns a progress summary. The route is published, and customers
-cannot request the `writing.progress` scope yet.
+history and returns a progress summary. The API key needs the
+`writing.progress` scope. An existing key does not gain it; create a new key
+with that scope.
 
 Send `X-User-Identity`. AIHUB does not generate an ID for this route.
 

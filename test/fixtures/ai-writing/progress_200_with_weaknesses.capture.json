@@ -1,0 +1,444 @@
+{
+  "case_id": "progress_200_with_weaknesses",
+  "captured_at": "2027-01-02T15:11:40Z",
+  "environment": "production",
+  "provider_revision": "not reported by the response",
+  "source": "https://github.com/AiHub-Ecosystem/aihub-be/issues/2739",
+  "request": {
+    "method": "GET",
+    "url": "https://api-ielts-writing.aihubproduction.com/progress-insights?task_type=task_2&limit=20",
+    "headers": [
+      [
+        "Content-Type",
+        "application/json"
+      ],
+      [
+        "X-AIHUB-Organization-Id",
+        "08c4c5db-b3ba-5ff0-b794-7cfcc360a7aa"
+      ],
+      [
+        "X-AIHUB-User-Id",
+        "synthetic_progress_20270102150834"
+      ],
+      [
+        "X-AIHUB-User-Identity-Mode",
+        "declared_id"
+      ]
+    ],
+    "body": null
+  },
+  "response": {
+    "status_code": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "1e9c447e1acc43cfa953b2de6e3a7f71"
+    },
+    "body": {
+      "success": true,
+      "message": "Phân tích tiến độ thành công từ cơ sở dữ liệu",
+      "data": {
+        "current_essay": {
+          "essay_id": "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66",
+          "question": "Some people think that museums should be free to visit. To what extent do you agree or disagree?",
+          "task_type": "Task 2",
+          "graded_at": "2027-01-02T15:11:12.164Z",
+          "sequence_number": 3
+        },
+        "analysis_scope": {
+          "total_graded_essays": 3,
+          "baseline_window": 5,
+          "baseline_sample_size": 2,
+          "trend_min_sample": 1,
+          "weakness_window": 3
+        },
+        "score_summary": {
+          "current_overall": 7.5,
+          "baseline_overall": 5.75,
+          "delta_overall": 1.75,
+          "change": "INCREASE",
+          "trend": "IMPROVING",
+          "trend_basis": "3 bài trong window phân tích"
+        },
+        "historical_comparison": [
+          {
+            "criterion": "TR_TA",
+            "display_name": "Task Response / Task Achievement",
+            "current_score": 7,
+            "baseline_score": 6,
+            "delta": 1,
+            "change": "INCREASE",
+            "trend": "IMPROVING"
+          },
+          {
+            "criterion": "CC",
+            "display_name": "Coherence & Cohesion",
+            "current_score": 8,
+            "baseline_score": 6.5,
+            "delta": 1.5,
+            "change": "INCREASE",
+            "trend": "IMPROVING"
+          },
+          {
+            "criterion": "LR",
+            "display_name": "Lexical Resource",
+            "current_score": 7,
+            "baseline_score": 5.5,
+            "delta": 1.5,
+            "change": "INCREASE",
+            "trend": "IMPROVING"
+          },
+          {
+            "criterion": "GRA",
+            "display_name": "Grammatical Range & Accuracy",
+            "current_score": 7,
+            "baseline_score": 5,
+            "delta": 2,
+            "change": "INCREASE",
+            "trend": "IMPROVING"
+          }
+        ],
+        "timeline": [
+          {
+            "essay_id": "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf",
+            "graded_at": "2027-01-02T15:09:29.273Z",
+            "scores": {
+              "OVERALL": 5.5,
+              "TR_TA": 6,
+              "CC": 6,
+              "LR": 5,
+              "GRA": 5
+            },
+            "is_current": false,
+            "is_outlier": false
+          },
+          {
+            "essay_id": "c26ae5f3-cbf3-4f5c-bd70-e0c186f59da5",
+            "graded_at": "2027-01-02T15:10:31.450Z",
+            "scores": {
+              "OVERALL": 6,
+              "TR_TA": 6,
+              "CC": 7,
+              "LR": 6,
+              "GRA": 5
+            },
+            "is_current": false,
+            "is_outlier": false
+          },
+          {
+            "essay_id": "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66",
+            "graded_at": "2027-01-02T15:11:12.164Z",
+            "scores": {
+              "OVERALL": 7.5,
+              "TR_TA": 7,
+              "CC": 8,
+              "LR": 7,
+              "GRA": 7
+            },
+            "is_current": true,
+            "is_outlier": false
+          }
+        ],
+        "trend_details": [
+          {
+            "criterion": "OVERALL",
+            "sample_size": 3,
+            "classification": "IMPROVING",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "TR_TA",
+            "sample_size": 3,
+            "classification": "IMPROVING",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "CC",
+            "sample_size": 3,
+            "classification": "IMPROVING",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "LR",
+            "sample_size": 3,
+            "classification": "IMPROVING",
+            "excluded_essay_ids": []
+          },
+          {
+            "criterion": "GRA",
+            "sample_size": 3,
+            "classification": "IMPROVING",
+            "excluded_essay_ids": []
+          }
+        ],
+        "weaknesses": [
+          {
+            "weakness_id": "GRA07",
+            "title": "Lỗi ở số và tính đếm được của danh từ: sai số của danh từ (thiếu/thừa -s), dùng danh từ không đếm được ở dạng số nhiều (informations, equipments, a research), chọn sai lượng từ (many/much, few/little, amount of/number of).",
+            "criterion": "GRA",
+            "lifecycle": "IMPROVING",
+            "academic_priority": "P3",
+            "rank": 1,
+            "occurrence_count": 9,
+            "window_size": 3,
+            "frequency": 3,
+            "consecutive_absent_count": 1,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Không còn xuất hiện trong bài hiện tại sau khi từng xuất hiện ở 2/2 bài trước (bao gồm bài liền trước).",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf",
+                  "c26ae5f3-cbf3-4f5c-bd70-e0c186f59da5"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "GRA tăng 2.0 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "LR01",
+            "title": "Viết sai chính tả từ vựng: sai chữ cái, thiếu/thừa chữ cái, sai quy tắc nhân đôi phụ âm hoặc biến đổi gốc từ khi thêm hậu tố (goverment, benificial, enviromental).",
+            "criterion": "LR",
+            "lifecycle": "RESOLVED",
+            "academic_priority": "P3",
+            "rank": 2,
+            "occurrence_count": 9,
+            "window_size": 3,
+            "frequency": 3,
+            "consecutive_absent_count": 2,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Đã vắng mặt 2 bài liên tiếp gần nhất sau khi từng xuất hiện ở 1/2 bài trước đó.",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "LR tăng 1.5 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "GRA02",
+            "title": "Động từ không hòa hợp với chủ ngữ về số hoặc ngôi: chủ ngữ là cụm danh từ dài, danh từ tập thể, đại từ bất định (everyone, each), cấu trúc there is/are, hoặc chủ ngữ bị tách xa động từ.",
+            "criterion": "GRA",
+            "lifecycle": "IMPROVING",
+            "academic_priority": "P3",
+            "rank": 3,
+            "occurrence_count": 8,
+            "window_size": 3,
+            "frequency": 2.6667,
+            "consecutive_absent_count": 1,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Không còn xuất hiện trong bài hiện tại sau khi từng xuất hiện ở 2/2 bài trước (bao gồm bài liền trước).",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf",
+                  "c26ae5f3-cbf3-4f5c-bd70-e0c186f59da5"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "GRA tăng 2.0 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "GRA06",
+            "title": "Dùng sai mạo từ: thiếu a/an/the trước danh từ cần có, thừa the trước danh từ chung mang nghĩa tổng quát, nhầm a/an theo âm đầu, dùng sai the với so sánh nhất và số thứ tự.",
+            "criterion": "GRA",
+            "lifecycle": "RECURRING",
+            "academic_priority": "P3",
+            "rank": 4,
+            "occurrence_count": 7,
+            "window_size": 3,
+            "frequency": 2.3333,
+            "consecutive_absent_count": 0,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Có trong bài hiện tại (2 lần); xuất hiện ở 2/2 bài trước (trung bình 2.5 lần/bài).",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf",
+                  "c26ae5f3-cbf3-4f5c-bd70-e0c186f59da5",
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "GRA03",
+            "title": "Sai dạng động từ không chia: sau động từ khiếm khuyết không dùng nguyên mẫu, sai lựa chọn to V / V-ing sau động từ/giới từ, sai dạng phân từ quá khứ (has rose → has risen).",
+            "criterion": "GRA",
+            "lifecycle": "IMPROVING",
+            "academic_priority": "P3",
+            "rank": 5,
+            "occurrence_count": 3,
+            "window_size": 3,
+            "frequency": 1,
+            "consecutive_absent_count": 1,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Không còn xuất hiện trong bài hiện tại sau khi từng xuất hiện ở 2/2 bài trước (bao gồm bài liền trước).",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf",
+                  "c26ae5f3-cbf3-4f5c-bd70-e0c186f59da5"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "GRA tăng 2.0 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "CC04",
+            "title": "Trật tự thông tin không hợp lý: câu đặt sai vị trí làm đứt mạch lập luận, quay lại ý đã kết thúc.",
+            "criterion": "CC",
+            "lifecycle": "RESOLVED",
+            "academic_priority": "P3",
+            "rank": 6,
+            "occurrence_count": 1,
+            "window_size": 3,
+            "frequency": 0.3333,
+            "consecutive_absent_count": 2,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Đã vắng mặt 2 bài liên tiếp gần nhất sau khi từng xuất hiện ở 1/2 bài trước đó.",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "CC tăng 1.5 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "CC02",
+            "title": "Đoạn thân bài không có câu chủ đề, hoặc câu chủ đề không khái quát được nội dung đoạn (quá hẹp, quá rộng, hoặc chỉ là một ví dụ/số liệu).",
+            "criterion": "CC",
+            "lifecycle": "RESOLVED",
+            "academic_priority": "P3",
+            "rank": 7,
+            "occurrence_count": 1,
+            "window_size": 3,
+            "frequency": 0.3333,
+            "consecutive_absent_count": 2,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Đã vắng mặt 2 bài liên tiếp gần nhất sau khi từng xuất hiện ở 1/2 bài trước đó.",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "CC tăng 1.5 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          },
+          {
+            "weakness_id": "CC08",
+            "title": "Dòng thông tin giữa các câu bị đứt: câu sau không kế thừa thông tin cũ của câu trước mà mở đầu bằng thông tin hoàn toàn mới; hoặc liên tục đổi chủ đề khiến người đọc mất mạch.",
+            "criterion": "CC",
+            "lifecycle": "RESOLVED",
+            "academic_priority": "P3",
+            "rank": 8,
+            "occurrence_count": 1,
+            "window_size": 3,
+            "frequency": 0.3333,
+            "consecutive_absent_count": 2,
+            "evidence": [
+              {
+                "type": "FREQUENCY",
+                "text": "Đã vắng mặt 2 bài liên tiếp gần nhất sau khi từng xuất hiện ở 1/2 bài trước đó.",
+                "source_essay_ids": [
+                  "ccb19cdc-5e70-4f6a-9556-fcaa48b439cf"
+                ]
+              },
+              {
+                "type": "IMPACT",
+                "text": "CC tăng 1.5 so với baseline, khớp với xu hướng cải thiện của lỗi này.",
+                "source_essay_ids": [
+                  "f2fda8e6-0cd0-4249-b59f-c3de8b6cac66"
+                ]
+              }
+            ]
+          }
+        ],
+        "progress_summary": {
+          "headline": "Overall Band đang cải thiện tốt, nhưng GRA là điểm nghẽn lớn nhất cần khắc phục.",
+          "insights": [
+            {
+              "type": "HIGHLIGHT_IMPROVEMENT",
+              "title": "Coherence & Cohesion tăng mạnh nhất: 6.5 → 8.0",
+              "body": "Coherence & Cohesion đã có sự cải thiện đáng kể, tăng 1.5 điểm từ baseline, cho thấy khả năng tổ chức và liên kết ý tưởng trong bài viết đã được nâng cao. Điều này góp phần tích cực vào Overall Band, giúp học viên có được sự mạch lạc và dễ hiểu hơn trong bài viết.",
+              "criterion": "CC",
+              "evidence_refs": [
+                "/historical_comparison/1",
+                "/trend_details/2"
+              ]
+            },
+            {
+              "type": "STAGNATION_OR_DECLINE",
+              "title": "Task Response chững lại ở mức 7.0",
+              "body": "Mặc dù Task Response đã tăng 1.0 điểm so với baseline, nhưng hiện tại điểm số này không có sự cải thiện thêm, cho thấy học viên cần chú ý hơn đến việc phát triển ý tưởng và đáp ứng đầy đủ yêu cầu của đề bài để không bị tụt lại phía sau.",
+              "criterion": "TR_TA",
+              "evidence_refs": [
+                "/historical_comparison/0",
+                "/trend_details/1"
+              ]
+            },
+            {
+              "type": "TOP_WEAKNESS",
+              "title": "Lỗi dùng sai mạo từ: 2 lần xuất hiện trong bài hiện tại",
+              "body": "Lỗi dùng sai mạo từ vẫn là một điểm yếu lặp lại trong bài viết, với 2 lần xuất hiện trong bài hiện tại. Điều này cần được khắc phục để cải thiện điểm GRA, vì đây là một yếu tố quan trọng ảnh hưởng đến độ chính xác ngữ pháp của bài viết.",
+              "criterion": "GRA",
+              "evidence_refs": [
+                "/weaknesses/3"
+              ]
+            }
+          ],
+          "grounding_note": "Tổng hợp từ các bài viết hợp lệ gần nhất."
+        }
+      },
+      "usage": {
+        "input_tokens": 3899,
+        "output_tokens": 469,
+        "total_tokens": 4368,
+        "cost": 0.00057825
+      },
+      "metrics": {
+        "ai_processing_ms": 6769
+      }
+    }
+  }
+}
