@@ -63,7 +63,7 @@ printf 'form = "audio=@%s;type=audio/wav"\n' "$audio_file" >> "$curl_config"
 printf 'form = "part=1"\n' >> "$curl_config"
 printf 'form = "question_id=%s"\n' "$question_id" >> "$curl_config"
 printf 'form = "prompt_text=%s"\n' "$prompt_text" >> "$curl_config"
-printf 'form = "test_type=Practice"\n' >> "$curl_config"
+printf 'form = "test_type=practice"\n' >> "$curl_config"
 
 http_status="$(curl --silent --show-error --config "$curl_config" --output "$response_file" --write-out '%{http_code}')"
 printf 'HTTP_STATUS=%s\n' "$http_status"

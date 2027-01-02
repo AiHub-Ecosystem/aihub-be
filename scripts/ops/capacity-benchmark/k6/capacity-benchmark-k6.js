@@ -6,6 +6,7 @@ import { Counter, Gauge, Trend } from 'k6/metrics';
 import {
   CAPACITY_RESPONSE_ID,
   K6_GRACEFUL_STOP_SECONDS,
+  SPEAKING_QUESTION_FIELDS,
   authAndGradingWorkload,
   gradingRouteDeadlinesMs,
   hasOneUserPerVu,
@@ -124,10 +125,7 @@ const refreshCookieName = '__Host-aihub_refresh';
 const speakingAudio = new Uint8Array(1024);
 const speakingMultipart = {
   audio: http.file(speakingAudio, 'benchmark.wav', 'audio/wav'),
-  part: '1',
-  question_id: 'capacity_benchmark_p1',
-  prompt_text: 'Describe a familiar place.',
-  test_type: 'Practice',
+  ...SPEAKING_QUESTION_FIELDS,
 };
 
 const workload =

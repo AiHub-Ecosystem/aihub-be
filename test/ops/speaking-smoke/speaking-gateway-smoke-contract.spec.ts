@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { isRecord } from '@/common/is-record';
+import { isSpeakingV2TestType } from '@/contracts/speaking/v2/test-type';
 import { ALLOWED_EXTENSIONS } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 
@@ -272,6 +273,12 @@ describe('Speaking smoke request against the public contract', () => {
       const emitted = emittedRequestFrom(runHelper());
 
       expect(driftBetween(expected(), emitted, DELIBERATE)).toEqual([]);
+    });
+
+    it('sends a test type the contract accepts', () => {
+      const sent = /test_type=([^"]*)/u.exec(runHelper())?.[1] ?? '';
+
+      expect(isSpeakingV2TestType(sent)).toBe(true);
     });
 
     it('fails when the contract gains a required header the helper does not send', () => {

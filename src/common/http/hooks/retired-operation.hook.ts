@@ -7,7 +7,6 @@ import {
 import { retiredRouteNotice } from '@/catalog/route-compatibility';
 import { createErrorEnvelope } from '@/common/errors/error-envelope';
 import { recordRequestFailure } from '@/common/http/request-failure.recorder';
-import { requestPathname } from '@/common/http/request-path';
 import { isRequestId } from '@/common/request-context/request-id';
 import { markRequestAdmission } from './request-timing.hook';
 
@@ -33,7 +32,8 @@ const RETIRED_OPERATIONS: RetiredOperations = new Map(
  * Answers `410` for an operation retired ahead of its major (ADR-0292). It runs
  * before the body is read and before authentication, so a retired upload costs
  * nothing and every caller gets the same answer, as under a retired major.
- * Paths match literally: no retired operation has a path parameter.
+ * It matches the route the router resolved, not the raw path: a percent-encoded
+ * spelling reaches the same handler.
  */
 export function registerRetiredOperationGuard(
   instance: FastifyInstance,
@@ -41,7 +41,7 @@ export function registerRetiredOperationGuard(
 ): void {
   instance.addHook('onRequest', (request, reply, done) => {
     const retired = retiredOperations.get(
-      `${request.method} ${requestPathname(request)}`,
+      `${request.method} ${request.routeOptions.url ?? ''}`,
     );
     if (retired === undefined) {
       done();

@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { AppError } from '@/common/errors/app-error';
 import { parseSpeakingV2PartResult } from '@/downstream/speaking/speaking-v2-part-response.adapter';
 import { parseSpeakingV2QuestionResult } from '@/downstream/speaking/speaking-v2-question-response.adapter';
+import { parseQuestionFieldsV2 } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.support';
 
-import { CAPACITY_RESPONSE_ID } from './support/capacity-benchmark-utils.mjs';
+import {
+  CAPACITY_RESPONSE_ID,
+  SPEAKING_QUESTION_FIELDS,
+} from './support/capacity-benchmark-utils.mjs';
 import {
   partGradingResponse,
   questionGradingResponse,
@@ -26,6 +31,20 @@ describe('capacity benchmark Speaking payloads', () => {
     );
 
     expect(seed).toContain(`'${CAPACITY_RESPONSE_ID}'`);
+  });
+
+  it('sends question fields the gateway accepts', () => {
+    expect(() =>
+      parseQuestionFieldsV2(
+        new Map(Object.entries(SPEAKING_QUESTION_FIELDS)),
+        (reason) =>
+          new AppError({
+            code: 'INVALID_REQUEST',
+            message: reason,
+            retryable: false,
+          }),
+      ),
+    ).not.toThrow();
   });
 
   it('answers a question grading with a result the gateway accepts', () => {

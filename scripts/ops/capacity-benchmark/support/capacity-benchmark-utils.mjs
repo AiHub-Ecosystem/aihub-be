@@ -923,3 +923,11 @@ function parseBytes(value) {
 
 /** The Speaking response each seeded End-User owns: Part grading refuses any other. */
 export const CAPACITY_RESPONSE_ID = 'rsp_capacity_benchmark';
+
+/** The text fields of the question grading the load generator sends. */
+export const SPEAKING_QUESTION_FIELDS = {
+  part: '1',
+  question_id: 'capacity_benchmark_p1',
+  prompt_text: 'Describe a familiar place.',
+  test_type: 'practice',
+};

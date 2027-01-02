@@ -77,6 +77,16 @@ describe('registerRetiredOperationGuard', () => {
     expect(handled).not.toHaveBeenCalled();
   });
 
+  it('refuses a percent-encoded spelling of the path', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ielts/speaking/%67rading',
+    });
+
+    expect(response.statusCode).toBe(410);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
   it.each([
     '/v1/ielts/writing/task1/grade',
     '/v2/ielts/speaking/questions/grade',
