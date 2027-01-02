@@ -150,21 +150,21 @@ describe('CreateOrganizationApiKey', () => {
   });
 
   it.each(['production', 'sandbox'] as const)(
-    'withholds writing.progress from customer %s key creation',
+    'allows writing.progress on a customer %s key',
     async (environment) => {
       const { useCase, apiKeys } = createUseCase();
 
-      await expect(
-        useCase.create({
-          context: CONTEXT,
-          userId: 'usr_owner',
-          organizationId: 'org_acme',
-          name: 'Progress insights',
-          scopes: ['writing.progress'],
-          allowedEnvironments: [environment],
-        }),
-      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
-      expect(apiKeys.created).toHaveLength(0);
+      const created = await useCase.create({
+        context: CONTEXT,
+        userId: 'usr_owner',
+        organizationId: 'org_acme',
+        name: 'Progress insights',
+        scopes: ['writing.progress'],
+        allowedEnvironments: [environment],
+      });
+
+      expect(created.scopes).toEqual(['writing.progress']);
+      expect(apiKeys.created[0]?.scopes).toEqual(['writing.progress']);
     },
   );
 

@@ -20,8 +20,8 @@ function loadCapture(name: string): Record<string, unknown> {
   return structuredClone(file.response.body);
 }
 
-// No checked-in capture contains non-empty weaknesses[]; this entry is
-// synthetic and lives only in this spec (not as a capture fixture).
+// Synthetic: covers what progress_200_with_weaknesses.capture.json does not
+// show (an open weakness_id, priority P2) and the refusals below.
 function syntheticWeakness() {
   return {
     weakness_id: 'synthetic_custom_weakness_code',
@@ -176,6 +176,26 @@ describe('writingProgressInsightsAdapter', () => {
       }
     },
   );
+
+  it('maps every weakness of the Production capture unchanged', () => {
+    const body = loadCapture('progress_200_with_weaknesses.capture.json');
+    const captured = (body['data'] as { weaknesses: unknown[] }).weaknesses;
+
+    const parsed = parseProgressInsightsResponse(body);
+    if ('status' in parsed) throw new Error('expected with-history response');
+    expect(parsed.weaknesses).toHaveLength(8);
+    expect(parsed.weaknesses).toEqual(captured);
+    expect(parsed.weaknesses[0]).toMatchObject({
+      weakness_id: 'GRA07',
+      lifecycle: 'IMPROVING',
+      academic_priority: 'P3',
+      occurrence_count: 9,
+      frequency: 3,
+    });
+    expect(new Set(parsed.weaknesses.map((entry) => entry.lifecycle))).toEqual(
+      new Set(['IMPROVING', 'RESOLVED', 'RECURRING']),
+    );
+  });
 
   it('accepts a synthetic weakness entry with both evidence types and frequency > 1', () => {
     const body = loadCapture('progress_200_with_history.capture.json');

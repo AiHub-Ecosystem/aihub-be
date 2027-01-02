@@ -48,10 +48,10 @@ Admission, quota, concurrency, kill switch and usage recording already follow
 7. **Caching.** The response carries `Cache-Control: no-store`. AIHUB keeps no copy and
    offers no replay.
 8. **Identity and scope.** `X-User-Identity` is required, and AIHUB does not assign one,
-   because a new learner has no history. The route is published under the new
-   scope `writing.progress`, which is withheld from customer API-key creation
-   until this release is in Production on both slots and the provider supplies a
-   non-empty `weaknesses[]` capture (ADR-0128).
+   because a new learner has no history. The route uses the new scope
+   `writing.progress`. Customer key creation withheld it until both conditions
+   under "Required before release" were met (ADR-0128). They were met on
+   2027-01-02, so customers can request it.
 9. **Timeout.** 85 seconds at AIHUB. The provider stops at 60.
 
 Implementation notes (2027-01-02):
@@ -60,10 +60,9 @@ Implementation notes (2027-01-02):
   provider `503` (and AIHUB-side provider `400`) as `AI_SERVICE_ERROR`
   (preserving `Retry-After` on `503` for the single `retryAfter503Safe` repeat),
   matching Writing v3 grading. Provider `503` never becomes `NO_DATA`.
-- Because `weaknesses[]` with entries was never captured from the provider, a
-  live capture is still required before customers receive `writing.progress`
-  keys. Self-service key creation rejects `writing.progress` as
-  `INVALID_REQUEST` via `WITHHELD_SCOPES` until both gates clear.
+- The first release rejected `writing.progress` in self-service key creation. The
+  next one removed that check, after the two conditions below were met. Roll back
+  from it only to a release that reads the scope.
 
 ## Alternatives
 
@@ -96,7 +95,10 @@ Implementation notes (2027-01-02):
 
 ## Required before release
 
+Both conditions were met on 2027-01-02:
+
 - The release that teaches readers the scope `writing.progress` is in Production
-  on both slots before any key receives it.
-- Capture a non-empty `weaknesses[]` response from the provider before issuing
-  keys to customers.
+  on both slots before any customer key receives it (`1b095e791`).
+- A non-empty `weaknesses[]` response from the provider is captured before customers
+  get keys: `test/fixtures/ai-writing/progress_200_with_weaknesses.capture.json`, with
+  eight entries for a synthetic learner.
