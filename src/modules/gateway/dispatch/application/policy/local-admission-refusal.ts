@@ -4,12 +4,16 @@ import { AppError } from '@/common/errors/app-error';
 export const RECOVERY_RAMP_REFUSAL_DIAGNOSTIC =
   'ai_service:recovery_ramp_refused';
 
+/** A call refused locally because the operation's circuit breaker is open. */
+export const BREAKER_OPEN_REFUSAL_DIAGNOSTIC = 'ai_service:breaker_open';
+
 // Refusals made by AIHUB before a request reaches the wire. They say nothing
 // about the AI Service, so the circuit breaker treats them as neutral.
 const LOCAL_REFUSAL_DIAGNOSTICS = new Set([
   'ai_service:bulkhead_exhausted',
   'dispatch:fair_share_exceeded',
   RECOVERY_RAMP_REFUSAL_DIAGNOSTIC,
+  BREAKER_OPEN_REFUSAL_DIAGNOSTIC,
 ]);
 
 export function isLocalAdmissionRefusal(error: unknown): boolean {

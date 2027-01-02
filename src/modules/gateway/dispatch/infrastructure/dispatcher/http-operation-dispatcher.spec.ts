@@ -8,6 +8,7 @@ import {
   DownstreamHttpClient,
   markNotDispatched,
 } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import {
   loggerError,
@@ -166,6 +167,78 @@ describe('HttpOperationDispatcher', () => {
     expect(attempts.outcomes).toEqual([
       { attemptId: 'attempt-1', outcome: 'not_dispatched' },
     ]);
+  });
+
+  it('records an open-breaker refusal as not_dispatched, releases the Sandbox reservation, and logs a local refusal', async () => {
+    const breakers = new DownstreamCircuitBreakers();
+    try {
+      const outage = new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'unavailable',
+        retryable: true,
+      });
+      for (let index = 0; index < 20; index += 1) {
+        await breakers
+          .execute('writing.task1.grade', async () => {
+            throw outage;
+          })
+          .catch(() => undefined);
+      }
+
+      const attempts = fakeDispatchAttempts();
+      const sandboxBudget = fakeSandboxBudget();
+      const httpClient = new DownstreamHttpClient(
+        'https://ai-writing.test',
+        mockAgent,
+      );
+      const request = jest.spyOn(httpClient, 'request');
+      const dispatcher = createHttpOperationDispatcher(
+        httpClient,
+        [fakeGradeAdapter('/task-one')],
+        attempts.recorder,
+        sandboxBudget,
+        undefined,
+        () => 0.5,
+        breakers,
+      );
+
+      await expect(
+        dispatcher.dispatch(
+          'writing.task1.grade',
+          gradeInput,
+          sandboxContext(),
+        ),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        httpStatus: 503,
+        retryable: true,
+        diagnostic: 'ai_service:breaker_open',
+      });
+
+      expect(request).not.toHaveBeenCalled();
+      expect(attempts.outcomes).toEqual([
+        { attemptId: 'attempt-1', outcome: 'not_dispatched' },
+      ]);
+      expect(sandboxBudget.releaseCalls).toEqual([
+        ['org_sandbox', 'req_01J8QK3M7XW2P5NRTVA9BCDEFG'],
+      ]);
+      const logLine = readLogLine(loggerError);
+      expectFailureLogLine(logLine, {
+        event: 'downstream_failed',
+        request_id: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
+        operation: 'writing.task1.grade',
+        ai_service: 'ai-writing',
+        private_endpoint: '/task-one',
+        downstream_status: null,
+        downstream_error_code: null,
+        downstream_message: null,
+        error_code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'circuit breaker open; request not dispatched',
+        reason: 'ai_service:breaker_open',
+      });
+    } finally {
+      breakers.onApplicationShutdown();
+    }
   });
 
   it('registers each proven pre-send retry as a separate attempt', async () => {

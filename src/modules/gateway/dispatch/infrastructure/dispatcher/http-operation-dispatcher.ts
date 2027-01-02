@@ -21,6 +21,7 @@ import type {
   OperationTransportPort,
   PreparedDispatch,
 } from '@/modules/gateway/dispatch/application/operation-transport.port';
+import { BREAKER_OPEN_REFUSAL_DIAGNOSTIC } from '@/modules/gateway/dispatch/application/policy/local-admission-refusal';
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import {
   type DownstreamHttpClient,
@@ -349,7 +350,12 @@ export class HttpOperationTransport<
     if (errorCode === undefined) {
       return;
     }
-    const reason = contractViolationReason(error);
+    const breakerOpen =
+      error instanceof AppError &&
+      error.diagnostic === BREAKER_OPEN_REFUSAL_DIAGNOSTIC;
+    const reason = breakerOpen
+      ? error.diagnostic
+      : contractViolationReason(error);
     const credentialRejected =
       failure.status !== null &&
       isDownstreamCredentialRejection(failure.status);
@@ -375,7 +381,9 @@ export class HttpOperationTransport<
       error_code: errorCode,
       message: credentialRejected
         ? `downstream status ${failure.status}`
-        : downstreamFailureMessage(errorCode, failure.status),
+        : breakerOpen
+          ? 'circuit breaker open; request not dispatched'
+          : downstreamFailureMessage(errorCode, failure.status),
       ...(reason === undefined ? {} : { reason }),
     });
   }

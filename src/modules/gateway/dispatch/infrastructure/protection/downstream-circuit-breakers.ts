@@ -19,10 +19,14 @@ import type {
   AiServiceRecoveryGatePort,
   AiServiceRecoveryPool,
 } from '@/modules/gateway/dispatch/application/policy/ai-service-recovery-gate.port';
-import { isLocalAdmissionRefusal } from '@/modules/gateway/dispatch/application/policy/local-admission-refusal';
+import {
+  BREAKER_OPEN_REFUSAL_DIAGNOSTIC,
+  isLocalAdmissionRefusal,
+} from '@/modules/gateway/dispatch/application/policy/local-admission-refusal';
 import {
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure,
+  markNotDispatched,
 } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http-errors';
 import type { DownstreamTarget } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import {
@@ -107,7 +111,7 @@ function isCircuitFailure(error: unknown, operation: OperationId): boolean {
   );
 }
 
-function isOpenBreakerError(error: unknown): boolean {
+function isOpenBreakerError(error: unknown): error is Error {
   return (
     error instanceof Error && 'code' in error && error.code === 'EOPENBREAKER'
   );
@@ -194,7 +198,7 @@ export class DownstreamCircuitBreakers implements OnApplicationShutdown {
           call.fireBucket.fires -= 1;
         }
         if (call.isProbe && entry.probe === call) entry.probe = undefined;
-        throw this.admissionRefusal(entry) ?? error;
+        throw this.admissionRefusal(entry) ?? markNotDispatched(error);
       }
       if (call.isProbe && entry.probe === call) entry.probe = undefined;
       throw error;
@@ -412,12 +416,15 @@ export class DownstreamCircuitBreakers implements OnApplicationShutdown {
       openedAt === undefined
         ? OUTAGE_RETRY_AFTER_MS
         : Math.max(1, RESET_TIMEOUT_MS - (Date.now() - openedAt));
-    return new AppError({
-      code: 'AI_SERVICE_UNAVAILABLE',
-      message: 'AI service is temporarily unavailable',
-      retryable: true,
-      retryAfterMs: jitteredRetryAfterMs(baseWait, this.random),
-    });
+    return markNotDispatched(
+      new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'AI service is temporarily unavailable',
+        retryable: true,
+        retryAfterMs: jitteredRetryAfterMs(baseWait, this.random),
+        diagnostic: BREAKER_OPEN_REFUSAL_DIAGNOSTIC,
+      }),
+    );
   }
 
   private queueGateWork(

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import { isDefinitelyNotDispatched } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http-errors';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { setDownstreamBreakerState } from './downstream-breaker-metrics';
 import { DownstreamCircuitBreakers } from './downstream-circuit-breakers';
@@ -119,6 +120,70 @@ describe('DownstreamCircuitBreakers', () => {
       }),
     );
     await Promise.all(refusals);
+  });
+
+  it('marks open-breaker refusals not dispatched before fire and on EOPENBREAKER', async () => {
+    const instance = (breakers = new DownstreamCircuitBreakers());
+    const failure = new AppError({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      message: 'unavailable',
+      retryable: true,
+    });
+    for (let index = 0; index < 20; index += 1) {
+      await ignoreFailure(instance, 'writing.task1.grade', failure);
+    }
+
+    let beforeFireError: unknown;
+    try {
+      await instance.execute('writing.task1.grade', async () => OK);
+    } catch (error) {
+      beforeFireError = error;
+    }
+    expect(beforeFireError).toMatchObject({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      retryable: true,
+      diagnostic: 'ai_service:breaker_open',
+    });
+    expect(beforeFireError).toBeInstanceOf(AppError);
+    expect(
+      beforeFireError instanceof AppError
+        ? beforeFireError.localRefusal
+        : undefined,
+    ).toBeUndefined();
+    expect(isDefinitelyNotDispatched(beforeFireError)).toBe(true);
+
+    // Simulate the race where Opossum opens between admissionRefusal() and fire().
+    const originalAdmissionRefusal = Reflect.get(
+      instance,
+      'admissionRefusal',
+    ) as (entry: unknown) => AppError | undefined;
+    let calls = 0;
+    jest
+      .spyOn(
+        instance as unknown as {
+          admissionRefusal: (entry: unknown) => AppError | undefined;
+        },
+        'admissionRefusal',
+      )
+      .mockImplementation((entry) => {
+        calls += 1;
+        return calls === 1
+          ? undefined
+          : originalAdmissionRefusal.call(instance, entry);
+      });
+
+    let catchError: unknown;
+    try {
+      await instance.execute('writing.task1.grade', async () => OK);
+    } catch (error) {
+      catchError = error;
+    }
+    expect(catchError).toMatchObject({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      retryable: true,
+      diagnostic: 'ai_service:breaker_open',
+    });
+    expect(isDefinitelyNotDispatched(catchError)).toBe(true);
   });
 
   // A rejected AIHUB credential fails every request, so the breaker opens; a
