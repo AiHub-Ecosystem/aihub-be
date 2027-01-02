@@ -315,7 +315,12 @@ function failureReason(
 }
 
 export function objectStorageUnavailable(
-  code: ObjectStorageErrorCode,
+  code: Extract<
+    ErrorCode,
+    | 'AVATAR_STORAGE_UNAVAILABLE'
+    | 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE'
+    | 'WRITING_CHART_STORAGE_UNAVAILABLE'
+  >,
   message: string,
   cause?: unknown,
   signal?: AbortSignal,
