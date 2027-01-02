@@ -63,6 +63,13 @@ pair-scoped `session_id` and the 60-second Progress deadline were not in
 Production on that date, and evidence for a version that is not deployed does
 not count, so #1456 stays open.
 
+Later the same day the provider released both and
+[supplied](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8304906215) a
+Production capture for `GET /progress-insights`: a second Organization with the
+same End-User ID gets `200 NO_DATA`, as decision 3 allows for an aggregate. The
+Production check of one `session_id` used by two Organizations is still missing,
+so #1456 stays open for Writing.
+
 ## Speaking evidence update (2027-01-02)
 
 AI Speaking's [2027-01-01 reply](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8287435987) names the Production commit its
