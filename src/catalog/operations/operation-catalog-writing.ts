@@ -293,7 +293,7 @@ export const WRITING_OPERATIONS = {
     openApi: {
       summary: 'Get Writing progress insights for an End-User',
       description:
-        'Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats (ADR-0293).',
+        'Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats. The route is published, and customers cannot request the `writing.progress` scope yet.',
     },
     cacheControl: {
       value: 'no-store',

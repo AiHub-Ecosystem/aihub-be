@@ -17,7 +17,9 @@ out.
   Writing history under the new `writing.progress` scope (optional `task_type`
   and `limit` query parameters, default `20`, max `50`). Every successful call
   is billed as one unit, including `NO_DATA`; responses carry
-  `Cache-Control: no-store`, and `HEAD` answers `404` (#2739, ADR-0293).
+  `Cache-Control: no-store`, and `HEAD` answers `404`. The route is published,
+  and customers cannot request the `writing.progress` scope yet (#2739,
+  ADR-0293).
 
 ## [2.44.1] - Unreleased
 

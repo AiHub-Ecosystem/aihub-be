@@ -149,6 +149,25 @@ describe('CreateOrganizationApiKey', () => {
     expect(apiKeys.created[0]?.scopes).toEqual(['writing.exercise']);
   });
 
+  it.each(['production', 'sandbox'] as const)(
+    'withholds writing.progress from customer %s key creation',
+    async (environment) => {
+      const { useCase, apiKeys } = createUseCase();
+
+      await expect(
+        useCase.create({
+          context: CONTEXT,
+          userId: 'usr_owner',
+          organizationId: 'org_acme',
+          name: 'Progress insights',
+          scopes: ['writing.progress'],
+          allowedEnvironments: [environment],
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(apiKeys.created).toHaveLength(0);
+    },
+  );
+
   it('binds a new key to exactly one environment', async () => {
     const { useCase } = createUseCase();
 

@@ -54,13 +54,20 @@ function validatedName(name: string): string {
   return name;
 }
 
+// Held back from customer key creation until this release runs on both
+// Production slots and the provider supplies a capture with a non-empty
+// weaknesses[] array (ADR-0128, ADR-0293). Remove the entry to open the scope.
+const WITHHELD_SCOPES: ReadonlySet<string> = new Set(['writing.progress']);
+
 function validatedScopes(scopes: readonly string[]): readonly string[] {
   const published = new Set(publishedScopes());
   const requested = [...new Set(scopes)];
 
   if (
     requested.length === 0 ||
-    requested.some((scope) => !published.has(scope))
+    requested.some(
+      (scope) => !published.has(scope) || WITHHELD_SCOPES.has(scope),
+    )
   ) {
     throw invalidRequest();
   }

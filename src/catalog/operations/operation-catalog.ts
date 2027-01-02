@@ -179,7 +179,11 @@ export function isMeteredGetOperation(operation: OperationDef): boolean {
   return operation.method === 'GET' && operation.meteringMode === 'model';
 }
 
-/** Public paths of metered GET operations, which do not accept HEAD (ADR-0293). */
+/**
+ * Public paths of metered GET operations, which do not accept HEAD (ADR-0293).
+ * Metered GET operations carry no path parameters, so callers match exact paths
+ * directly; `operation-catalog.spec.ts` enforces this invariant.
+ */
 export function meteredGetPaths(
   catalog: Readonly<Record<string, OperationDef>> = OPERATION_CATALOG,
 ): ReadonlySet<string> {

@@ -247,6 +247,12 @@ describe('writingProgressInsightsAdapter', () => {
       },
     ],
     [
+      'OVERALL criterion on a weakness entry',
+      (data: Record<string, unknown>) => {
+        data['weaknesses'] = [{ ...syntheticWeakness(), criterion: 'OVERALL' }];
+      },
+    ],
+    [
       'invalid weakness evidence type enum',
       (data: Record<string, unknown>) => {
         data['weaknesses'] = [

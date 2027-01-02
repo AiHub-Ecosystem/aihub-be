@@ -48,9 +48,10 @@ Admission, quota, concurrency, kill switch and usage recording already follow
 7. **Caching.** The response carries `Cache-Control: no-store`. AIHUB keeps no copy and
    offers no replay.
 8. **Identity and scope.** `X-User-Identity` is required, and AIHUB does not assign one,
-   because a new learner has no history. The route needs the new scope
-   `writing.progress`; no API key may receive it until the release that teaches
-   readers the scope is in Production on both slots (ADR-0128).
+   because a new learner has no history. The route is published under the new
+   scope `writing.progress`, which is withheld from customer API-key creation
+   until this release is in Production on both slots and the provider supplies a
+   non-empty `weaknesses[]` capture (ADR-0128).
 9. **Timeout.** 85 seconds at AIHUB. The provider stops at 60.
 
 Implementation notes (2027-01-02):
@@ -61,7 +62,8 @@ Implementation notes (2027-01-02):
   matching Writing v3 grading. Provider `503` never becomes `NO_DATA`.
 - Because `weaknesses[]` with entries was never captured from the provider, a
   live capture is still required before customers receive `writing.progress`
-  keys.
+  keys. Self-service key creation rejects `writing.progress` as
+  `INVALID_REQUEST` via `WITHHELD_SCOPES` until both gates clear.
 
 ## Alternatives
 

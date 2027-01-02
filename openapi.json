@@ -6580,7 +6580,7 @@
       "get": {
         "operationId": "writing.v2.progress-insights.get",
         "summary": "Get Writing progress insights for an End-User",
-        "description": "Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats (ADR-0293).",
+        "description": "Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats. The route is published, and customers cannot request the `writing.progress` scope yet.",
         "x-required-scope": "writing.progress",
         "x-identity-scope": "user",
         "x-idempotency": "none",
@@ -7082,10 +7082,6 @@
                                       },
                                       {
                                         "const": "GRA",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "OVERALL",
                                         "type": "string"
                                       }
                                     ]
@@ -7652,10 +7648,6 @@
                                       },
                                       {
                                         "const": "GRA",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "OVERALL",
                                         "type": "string"
                                       }
                                     ]

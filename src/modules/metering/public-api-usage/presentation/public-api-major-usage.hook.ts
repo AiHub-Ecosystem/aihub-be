@@ -1,10 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
-import {
-  isMeteredGetOperation,
-  meteredGetPaths,
-} from '@/catalog/operations/operation-catalog';
+import { meteredGetPaths } from '@/catalog/operations/operation-catalog';
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { publicRouteEntries } from '@/catalog/public-routes';
@@ -35,19 +32,10 @@ const CALLER_KINDS = new Map<string, PublicApiCallerKind>([
 
 const METERED_GET_OPERATION_PATHS = meteredGetPaths();
 
-function isMeteredGetTemplate(template: string): boolean {
-  return (
-    METERED_GET_OPERATION_PATHS.has(template) ||
-    operationEntries().some(
-      ([, operation]) =>
-        isMeteredGetOperation(operation) &&
-        matchesPathTemplate(operation.path, template),
-    )
-  );
-}
-
 function callerKindOf(method: string, template: string): PublicApiCallerKind {
-  if (method === 'HEAD' && isMeteredGetTemplate(template)) return 'undeclared';
+  if (method === 'HEAD' && METERED_GET_OPERATION_PATHS.has(template)) {
+    return 'undeclared';
+  }
   const routeMethod = method === 'HEAD' ? 'GET' : method;
   const exact = CALLER_KINDS.get(`${routeMethod} ${template}`);
   if (exact !== undefined) return exact;

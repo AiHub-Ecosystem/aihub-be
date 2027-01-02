@@ -1,6 +1,6 @@
 import { Value } from '@sinclair/typebox/value';
 
-import { OPERATION_CATALOG } from './operation-catalog';
+import { OPERATION_CATALOG, isMeteredGetOperation } from './operation-catalog';
 import { OPERATION_IDS } from './operation-id';
 
 describe('operation catalog', () => {
@@ -39,6 +39,11 @@ describe('operation catalog', () => {
       entries
         .filter((operation) => operation.meteringMode === 'none')
         .every((operation) => operation.method === 'GET'),
+    ).toBe(true);
+    expect(
+      entries
+        .filter(isMeteredGetOperation)
+        .every((operation) => !('pathParamsSchema' in operation)),
     ).toBe(true);
     expect(entries.every((operation) => operation.timeoutMs > 0)).toBe(true);
   });

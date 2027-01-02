@@ -221,7 +221,7 @@ export const ProgressWeaknessSchema = Type.Object(
   {
     weakness_id: ModelText(),
     title: ModelText(),
-    criterion: ProgressScopeCriterionSchema,
+    criterion: ProgressCriterionSchema,
     lifecycle: ProgressWeaknessLifecycleSchema,
     academic_priority: ProgressAcademicPrioritySchema,
     rank: Type.Integer({ minimum: 0 }),
