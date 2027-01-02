@@ -68,8 +68,8 @@ export interface PracticeUpstreamsPage {
 /**
  * Every store and probe the workflow's steps are bound to. Each erase member
  * has the same shape, so the workflow has one completion rule; the three
- * probes read state without erasing it, and `writingProvider` is an external
- * call rather than a store.
+ * probes read state without erasing it, and `writingProvider` and
+ * `speakingProvider` are external calls rather than stores.
  */
 export interface EndUserErasureStoreSteps {
   readonly writingChartUploads: ErasureStoreStep;
@@ -93,6 +93,9 @@ export interface EndUserErasureStoreSteps {
   }) => Promise<PracticeUpstreamsPage>;
   readonly writingProvider: (input: {
     readonly useDev: boolean;
+    readonly subject: ErasureSubject;
+  }) => Promise<StepOutcome>;
+  readonly speakingProvider: (input: {
     readonly subject: ErasureSubject;
   }) => Promise<StepOutcome>;
   /** Postgres clock for fence age and retry deadlines (D3). */
@@ -287,10 +290,8 @@ export function endUserErasureStepExecutors(
         steps.writingPracticeAssignments,
         claim.subject,
       ),
-    speaking_provider: async () => ({
-      kind: 'action_required',
-      errorCode: 'no_provider_contract',
-    }),
+    speaking_provider: async (claim) =>
+      steps.speakingProvider({ subject: claim.subject }),
     logs: gated(async () => ({
       kind: 'completed',
       evidence: { retention_days: 30 },

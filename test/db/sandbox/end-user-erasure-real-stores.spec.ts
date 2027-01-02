@@ -80,12 +80,14 @@ const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
 };
-/** Provider settings a real Writing erasure call would read. */
+/** Provider settings a real Writing or Speaking erasure call would read. */
 const PROVIDER_VARIABLES = [
   'AIHUB_WRITING_PRIVACY_ERASURE_URL',
   'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
   'AIHUB_WRITING_PRIVACY_ERASURE_DEV_URL',
   'AIHUB_WRITING_PRIVACY_ERASURE_DEV_TOKEN_FILE',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
 ] as const;
 
 describe('end-user erasure sweep with real stores', () => {
@@ -110,8 +112,10 @@ describe('end-user erasure sweep with real stores', () => {
   const chartObjects = new ChartBucket();
 
   /** Every step's store, real in the database it runs against. */
-  /** A deterministic Writing provider: the lane never calls out. */
+  /** Deterministic providers: the lane never calls out. */
   const completedWritingProvider: EndUserErasureStoreSteps['writingProvider'] =
+    async () => ({ kind: 'completed', evidence: {} });
+  const completedSpeakingProvider: EndUserErasureStoreSteps['speakingProvider'] =
     async () => ({ kind: 'completed', evidence: {} });
 
   function storesFor(environment: ErasureEnvironment) {
@@ -126,6 +130,7 @@ describe('end-user erasure sweep with real stores', () => {
         databaseNow: async () => new Date(),
       }).steps,
       writingProvider: completedWritingProvider,
+      speakingProvider: completedSpeakingProvider,
     };
   }
 
@@ -227,14 +232,14 @@ describe('end-user erasure sweep with real stores', () => {
       'control_plane',
     ],
     rounds = 12,
+    overrides: Parameters<typeof erasureStepFixture>[0] = {},
   ): Promise<void> {
     for (let round = 0; round < rounds; round += 1) {
       for (const environment of environments) {
-        await new RunEndUserErasureSweep(store, stepsFor(environment)).run(
-          environment,
-          'worker',
-          20,
-        );
+        await new RunEndUserErasureSweep(
+          store,
+          stepsFor(environment, overrides),
+        ).run(environment, 'worker', 20);
       }
     }
   }
@@ -414,7 +419,7 @@ describe('end-user erasure sweep with real stores', () => {
       },
     });
 
-    // Speaking stays held without a provider contract.
+    // Speaking stays held while speaking_provider has not completed.
     await sweepRounds(executors, 'production', 2);
     await pool.query(
       `INSERT INTO usage_records (
@@ -431,7 +436,7 @@ describe('end-user erasure sweep with real stores', () => {
     expect(before.rows).toEqual([{ actor_id: SUBJECT.endUserId }]);
 
     // Usage waits for no live Speaking job, not for the held steps, so it still
-    // runs while the provider contract is missing and anonymizes the write.
+    // runs while speaking_provider has not completed and anonymizes the write.
     await sweepRounds(executors, 'production', 3);
 
     const after = await pool.query<{ actor_id: string | null }>(
@@ -804,15 +809,10 @@ describe('end-user erasure sweep with real stores', () => {
           `${database}:${OTHER_ORG}:learner-real`,
         ],
         speakingJobs: [
-          `${database}:${ORG}:learner-real`,
           `${database}:${ORG}:learner-real-other`,
           `${database}:${OTHER_ORG}:learner-real`,
         ],
-        resultOwnership: [
-          `${database}:other_org`,
-          `${database}:other_user`,
-          `${database}:subject`,
-        ],
+        resultOwnership: [`${database}:other_org`, `${database}:other_user`],
         practiceAttempts: [
           `${database}:${ORG}:attempt_other_user`,
           `${database}:${OTHER_ORG}:attempt_other_org`,
@@ -838,8 +838,8 @@ describe('end-user erasure sweep with real stores', () => {
       };
       expect(remaining).toEqual(expected);
     }
-    // The Speaking provider step has no contract here (#288), so the steps it
-    // holds never ran and their subject rows survive.
+    // The Speaking provider step completed, so the steps it held ran and
+    // erased the subject's rows in both environments.
     const status = await store.status(SUBJECT);
     for (const stepName of [
       'speaking_grading_jobs',
@@ -851,9 +851,73 @@ describe('end-user erasure sweep with real stores', () => {
             (step) =>
               step.stepName === stepName && step.environment === environment,
           )?.status,
-        ).toBe('held');
+        ).toBe('completed');
       }
     }
+  });
+
+  it('holds Speaking rows while speaking_provider is not_configured and erases them after resume', async () => {
+    const started = await store.start({
+      ...SUBJECT,
+      reason: 'speaking-hold-and-resume',
+      requestedBy: 'operator',
+    });
+    for (const runtime of [client, sandboxClient]) {
+      await seedEveryStore(runtime, SUBJECTS);
+    }
+    const checkSpeaking = async (
+      providerStatus: 'action_required' | 'completed',
+      stepStatus: 'held' | 'completed',
+      includeSubject: boolean,
+    ) => {
+      const status = await store.status(SUBJECT);
+      const step = (name: string, environment: ErasureEnvironment) =>
+        status?.steps.find(
+          (row) => row.stepName === name && row.environment === environment,
+        );
+      expect(step('speaking_provider', 'control_plane')).toMatchObject({
+        status: providerStatus,
+        lastErrorCode:
+          providerStatus === 'action_required' ? 'not_configured' : null,
+      });
+      for (const [database, runtime] of [
+        ['production', client],
+        ['sandbox', sandboxClient],
+      ] as const) {
+        expect(step('speaking_grading_jobs', database)?.status).toBe(
+          stepStatus,
+        );
+        expect(step('speaking_result_ownership', database)?.status).toBe(
+          stepStatus,
+        );
+        const remaining = await remainingRows(runtime, database);
+        expect(remaining.speakingJobs).toEqual([
+          ...(includeSubject ? [`${database}:${ORG}:learner-real`] : []),
+          `${database}:${ORG}:learner-real-other`,
+          `${database}:${OTHER_ORG}:learner-real`,
+        ]);
+        expect(remaining.resultOwnership).toEqual([
+          `${database}:other_org`,
+          `${database}:other_user`,
+          ...(includeSubject ? [`${database}:subject`] : []),
+        ]);
+      }
+    };
+
+    await sweepAll(['control_plane', 'production', 'sandbox'], 12, {
+      speakingProvider: async () => ({
+        kind: 'action_required',
+        errorCode: 'not_configured',
+      }),
+    });
+    await checkSpeaking('action_required', 'held', true);
+
+    await expect(
+      store.resume(SUBJECT, 'operator', 'speaking-enabled'),
+    ).resolves.toBe(true);
+    await clearHeldNotBefore(started.operationId);
+    await sweepAll(['control_plane', 'production', 'sandbox']);
+    await checkSpeaking('completed', 'completed', false);
   });
 
   // #2497: a step completes on `pending`, so every store must count the rows
@@ -1021,9 +1085,8 @@ describe('end-user erasure sweep with real stores', () => {
         acceptedAt: new Date(Date.now() - 3_600_000),
         retentionExpiresAt: new Date(Date.now() + 86_400_000),
       });
-      // Speaking jobs and result ownership are held by the Speaking provider
-      // step (#288), so the sweep cannot reach their rows; the test asserts
-      // they stay held and their rows survive.
+      // Speaking jobs and result ownership are erased only after the
+      // Speaking provider step completes (#288, #2781).
       await insertSpeakingGradingJob(runtime, {
         organizationId,
         endUserId,
@@ -1039,10 +1102,10 @@ describe('end-user erasure sweep with real stores', () => {
         createdAt: new Date(),
       });
       if (label === 'subject') {
-        // A finished job is not live, so the usage step's gate lets it run;
-        // the jobs step itself stays held by the Speaking provider step. The
-        // job was just written to this database, so this is the database to
-        // settle it in.
+        // A finished job is not live, so the usage step's gate lets it run
+        // (and once speaking_provider completes, speaking_grading_jobs too).
+        // The job was just written to this database, so this is the database
+        // to settle it in.
         await runtime.orm.public.SpeakingGradingJob.where((f, { fns }) =>
           fns.and(
             f.organizationId.eq(organizationId),

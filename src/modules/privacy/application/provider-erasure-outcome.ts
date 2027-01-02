@@ -1,7 +1,7 @@
 import type { StepOutcome } from './end-user-erasure.port';
 
-/** What the Writing erasure call answered; the CLI client returns this. */
-export type WritingProviderAnswer =
+/** What a provider erasure call answered; the CLI client returns this. */
+export type ProviderErasureAnswer =
   | { readonly kind: 'completed'; readonly status: number }
   | {
       readonly kind: 'retry';
@@ -17,11 +17,16 @@ export type WritingProviderAnswer =
         | 'unexpected_status';
     };
 
-/** Maps the Writing provider answer to a step outcome with database-clock evidence. */
-export function writingProviderOutcome(
-  outcome: WritingProviderAnswer,
+export type ProviderUnavailableErrorCode =
+  | 'writing_provider_unavailable'
+  | 'speaking_provider_unavailable';
+
+/** Maps a provider erasure answer to a step outcome with database-clock evidence. */
+export function providerErasureOutcome(
+  outcome: ProviderErasureAnswer,
   before: Date,
   after: Date,
+  unavailableErrorCode: ProviderUnavailableErrorCode,
 ): StepOutcome {
   switch (outcome.kind) {
     case 'completed':
@@ -36,7 +41,7 @@ export function writingProviderOutcome(
     case 'retry':
       return {
         kind: 'unresolved',
-        errorCode: 'writing_provider_unavailable',
+        errorCode: unavailableErrorCode,
         notBefore: new Date(after.getTime() + outcome.retryAfterMs),
       };
     case 'action_required':

@@ -102,8 +102,9 @@ describeWithObjectStore('erasure steps against a real object store', () => {
           // deadline, and the fixture's fixed date predates this spec's fence.
           databaseNow: async () => new Date(),
         }).steps,
-        // No provider contract in this lane, and the real call could call out.
+        // The real provider calls could call out in this lane.
         writingProvider: async () => ({ kind: 'completed', evidence: {} }),
+        speakingProvider: async () => ({ kind: 'completed', evidence: {} }),
       },
       { batchSize: 10 },
     );

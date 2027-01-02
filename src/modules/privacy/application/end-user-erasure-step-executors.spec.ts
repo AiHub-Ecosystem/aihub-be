@@ -218,15 +218,24 @@ describe('endUserErasureStepExecutors', () => {
     expect(anonymized).toEqual([]);
   });
 
-  it('records the Speaking provider boundary as action required', async () => {
-    const executors = endUserErasureStepExecutors(erasureStepFixture());
+  it('passes the claim subject to speakingProvider', async () => {
+    const received: unknown[] = [];
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        speakingProvider: async ({ subject }) => {
+          received.push(subject);
+          return { kind: 'completed', evidence: { status: 204 } };
+        },
+      }),
+    );
 
     await expect(
       executors['speaking_provider']?.(claim('speaking_provider')),
     ).resolves.toEqual({
-      kind: 'action_required',
-      errorCode: 'no_provider_contract',
+      kind: 'completed',
+      evidence: { status: 204 },
     });
+    expect(received).toEqual([claim('speaking_provider').subject]);
   });
 
   it('declares every dynamic gate by step name in one map', () => {

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { eraseSpeakingSubject } from '@/cli/clients/speaking/speaking-privacy-erasure-client';
 import { eraseWritingSubject } from '@/cli/clients/writing/writing-privacy-erasure-client';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
@@ -8,10 +9,12 @@ import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/us
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 import {
   type EndUserErasureStoreSteps,
+  type ProviderUnavailableErrorCode,
   countedErasureStep,
+  providerErasureOutcome,
   reportedErasureStep,
-  writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureRepositoryPort,
@@ -162,6 +165,7 @@ export function operatorErasureSteps(
       async (subject) => await attempts().countGrades(subject),
     ),
     writingProvider: realWritingProvider(databaseNow),
+    speakingProvider: realSpeakingProvider(databaseNow),
     databaseNow,
   };
   return {
@@ -170,22 +174,56 @@ export function operatorErasureSteps(
   };
 }
 
+/** Runs one provider erasure call, reading its Operator settings per call. */
+async function callProviderErasure(
+  setting: string,
+  subject: ErasureSubject,
+  erase: typeof eraseWritingSubject,
+  unavailableErrorCode: ProviderUnavailableErrorCode,
+  databaseNow: () => Promise<Date>,
+) {
+  const requestedAt = await databaseNow();
+  const outcome = await erase(
+    {
+      url: process.env[`${setting}_URL`] ?? '',
+      token: tokenFromFile(`${setting}_TOKEN_FILE`),
+    },
+    subject,
+  );
+  return providerErasureOutcome(
+    outcome,
+    requestedAt,
+    await databaseNow(),
+    unavailableErrorCode,
+  );
+}
+
 /** The real Writing provider call, reading its Operator settings per call. */
 function realWritingProvider(
   databaseNow: () => Promise<Date>,
 ): EndUserErasureStoreSteps['writingProvider'] {
-  return async ({ useDev, subject }) => {
-    const setting = useDev
-      ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
-      : 'AIHUB_WRITING_PRIVACY_ERASURE';
-    const requestedAt = await databaseNow();
-    const outcome = await eraseWritingSubject(
-      {
-        url: process.env[`${setting}_URL`] ?? '',
-        token: tokenFromFile(`${setting}_TOKEN_FILE`),
-      },
+  return async ({ useDev, subject }) =>
+    await callProviderErasure(
+      useDev
+        ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
+        : 'AIHUB_WRITING_PRIVACY_ERASURE',
       subject,
+      eraseWritingSubject,
+      'writing_provider_unavailable',
+      databaseNow,
     );
-    return writingProviderOutcome(outcome, requestedAt, await databaseNow());
-  };
+}
+
+/** The real Speaking provider call, reading its Operator settings per call. */
+function realSpeakingProvider(
+  databaseNow: () => Promise<Date>,
+): EndUserErasureStoreSteps['speakingProvider'] {
+  return async ({ subject }) =>
+    await callProviderErasure(
+      'AIHUB_SPEAKING_PRIVACY_ERASURE',
+      subject,
+      eraseSpeakingSubject,
+      'speaking_provider_unavailable',
+      databaseNow,
+    );
 }

@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { prismaFromLegacyUnsafe } from '@/modules/persistence/testing/query-fake-client';
 import { endUserErasureStepExecutors } from '@/modules/privacy/public/end-user-erasure';
 import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
@@ -77,6 +81,23 @@ function steps(
 }
 
 describe('operatorErasureSteps', () => {
+  const originalEnv = { ...process.env };
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    for (const key of [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+      'AIHUB_WRITING_PRIVACY_ERASURE_URL',
+      'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+    ]) {
+      const saved = originalEnv[key];
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    }
+  });
+
   it('reports a refused chart delete as pending, not as an empty completed batch', async () => {
     // The step uses only the two delete methods; the rest are never called.
     const outcome = await steps(() =>
@@ -163,5 +184,79 @@ describe('operatorErasureSteps', () => {
     }
 
     expect(closed).toBe(1);
+  });
+
+  it('reads Speaking erasure settings on each call and uses speaking_provider_unavailable for retries', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aihub-speaking-erasure-'));
+    const tokenFile = join(dir, 'token');
+    writeFileSync(tokenFile, 'speaking-secret\n', 'utf8');
+    process.env['AIHUB_SPEAKING_PRIVACY_ERASURE_URL'] = 'https://speaking.test';
+    process.env['AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE'] = tokenFile;
+    const fetchMock = jest.fn(
+      async () =>
+        new Response(null, { status: 503, headers: { 'Retry-After': '5' } }),
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    try {
+      const composed = steps(() =>
+        chartStorage({
+          deleteStagingObject: async () => undefined,
+          deletePublishedObject: async () => undefined,
+        }),
+      );
+
+      await expect(
+        composed.steps.speakingProvider({ subject: SUBJECT }),
+      ).resolves.toEqual({
+        kind: 'unresolved',
+        errorCode: 'speaking_provider_unavailable',
+        notBefore: new Date('2026-12-15T12:00:05.000Z'),
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      writeFileSync(tokenFile, '', 'utf8');
+      await expect(
+        composed.steps.speakingProvider({ subject: SUBJECT }),
+      ).resolves.toEqual({
+        kind: 'action_required',
+        errorCode: 'not_configured',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps writing_provider_unavailable for Writing retries', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aihub-writing-erasure-'));
+    const tokenFile = join(dir, 'token');
+    writeFileSync(tokenFile, 'writing-secret\n', 'utf8');
+    process.env['AIHUB_WRITING_PRIVACY_ERASURE_URL'] = 'https://writing.test';
+    process.env['AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE'] = tokenFile;
+    const fetchMock = jest.fn(
+      async () =>
+        new Response(null, { status: 503, headers: { 'Retry-After': '10' } }),
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    try {
+      const composed = steps(() =>
+        chartStorage({
+          deleteStagingObject: async () => undefined,
+          deletePublishedObject: async () => undefined,
+        }),
+      );
+
+      await expect(
+        composed.steps.writingProvider({ useDev: false, subject: SUBJECT }),
+      ).resolves.toEqual({
+        kind: 'unresolved',
+        errorCode: 'writing_provider_unavailable',
+        notBefore: new Date('2026-12-15T12:00:10.000Z'),
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

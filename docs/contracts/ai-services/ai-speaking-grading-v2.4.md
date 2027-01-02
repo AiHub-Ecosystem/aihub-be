@@ -175,7 +175,9 @@ migrated and v2.4 cannot read them.
 
 The provider stated on 2026-11-02 that stored results do not expire
 automatically and remain until the Organization asks for deletion. It will
-notify AIHUB before introducing an expiry. Question grading normally persists
+notify AIHUB before introducing an expiry. The provider's erasure route is
+documented in
+[ai-speaking-privacy-erasure-v1.md](ai-speaking-privacy-erasure-v1.md). Question grading normally persists
 the result before returning, so it is available to read or aggregate
 immediately; v2.4 has no one-to-two-second read delay. Part and Test
 aggregation wait briefly for answers still being saved before returning 404.

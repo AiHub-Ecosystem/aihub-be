@@ -1,6 +1,6 @@
 # Customer end-user erasure
 
-This runbook covers erasure of one `(organization_id, end_user_id)` subject across AIHUB's stores in both runtime databases. It is the Operator workflow for #2259 under [ADR-0231](../adr/0231-durable-cross-store-erasure-recovery.md). It does not close an AIHUB User Account and does not ban the End-User ID permanently.
+This runbook covers erasure of one `(organization_id, end_user_id)` subject across AIHUB's stores in both runtime databases. It is the Operator workflow for #2259 under [ADR-0231](../adr/0231-durable-cross-store-erasure-recovery.md). It does not close an AIHUB User Account and does not ban the End-User ID permanently inside AIHUB (AI Speaking is an exception; see [Speaking provider credentials](#speaking-provider-credentials)).
 
 ## Before starting
 
@@ -75,9 +75,43 @@ To disable the step, clear `AIHUB_WRITING_PRIVACY_ERASURE_URL` in `.env.producti
 
 The endpoint is deployed on Production and was proven there on 2026-12-29 with a synthetic learner (#2707). The credential was delivered and the owner approved the enablement the same day (#2259). While the step is off, provider deletion is manual by both Organization values and End-User ID.
 
-## Speaking, logs and backups
+## Speaking provider credentials
 
-- Speaking jobs and result ownership stay held until a Speaking provider erasure contract exists. The Speaking provider step is `action_required` with `no_provider_contract`, so the workflow remains fenced. When that step is built, it needs one call with the original `org_...` Organization ID and one with the UUIDv5 from `speakingSandboxOrganizationId`, because Sandbox stores its results under the second value (ADR-0140 decision 2).
+The AI Speaking erasure call is optional and uses a separate static bearer token from the grading credentials (`x-client-id` / `x-secret-key`):
+
+- Production: `AIHUB_SPEAKING_PRIVACY_ERASURE_URL` and `AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE`
+
+Contract details, deleted data, remaining data, and open items are in [ai-speaking-privacy-erasure-v1.md](../contracts/ai-services/ai-speaking-privacy-erasure-v1.md) (#2781). AIHUB has not called the route yet, and no captured Production run exists on either side, so the first live test should use one synthetic learner.
+
+The call is `DELETE /v1/privacy/user-data` with the End-User ID in `X-AIHUB-User-Id`. AIHUB sends it once with the original `org_...` Organization ID and once with the UUIDv5 returned by `speakingSandboxOrganizationId` (ADR-0140 decision 2), stopping on the first answer that is not `completed`. The step completes only when both calls return `2xx`; a repeated sweep safely repeats both, and `204` does not prove that data existed. A missing credential or `401` leaves the step `action_required`. A `503` carrying `Retry-After`, a network error, or a 15 s timeout retries with `speaking_provider_unavailable`; a `503` without `Retry-After` means the provider has no token configured and leaves the step `action_required` (`provider_disabled`). `400`, `422`, and other statuses leave the step `action_required` (`unexpected_status`). The body is never read.
+
+Important limits:
+
+- **Permanent erasure.** After erasure, AI Speaking permanently blocks storing new results for that `(Organization ID, End-User ID)` pair. A later question grading call can return `200`, while reading that result back returns `404`. Customers must not reuse an erased End-User ID (ADR-0231 amendment, 2027-01-02).
+- **Abandon does not undo erasure.** Abandoning a workflow after the call ran does not undo an erasure at AI Speaking.
+- **Legacy v1 records.** Old v1 records from before 2026-10-31 are not erased automatically because they share one default Organization value across Organizations.
+- **Rotation.** Only one erasure token is valid at a time with no overlap period, so a rotation must be agreed by both teams.
+
+Vault Agent renders the optional `privacy_erasure_token` field of `secret/aihub/<environment>/ai-speaking` to `/run/secrets/aihub/speaking-privacy-erasure-token` (empty when absent). Compose passes `AIHUB_SPEAKING_PRIVACY_ERASURE_URL` to the two Production app slots only (`app` and `app-slot-b`), never to Sandbox, and sets `AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE` only when the URL is nonempty.
+
+Do not enable this step until all three conditions hold:
+
+1. The erasure token arrived through a private channel.
+2. The AIHUB owner approved enabling the step.
+3. The key-recovery condition in [vault-recovery.md](vault-recovery.md#current-state) (the paragraph naming `PRIVACY_ERASURE_HMAC_KEY`) is settled.
+
+To enable the step once those conditions hold:
+
+1. Run a release that includes this wiring (the step stays `not_configured` while the URL is empty).
+2. Add `privacy_erasure_token` to `secret/aihub/production/ai-speaking` with `vault kv patch`, never `put`, because `put` replaces the entire `ai-speaking` record including the grading credentials.
+3. Recreate only `vault-agent` and confirm `/run/secrets/aihub/speaking-privacy-erasure-token` is nonempty without printing it.
+4. Set `AIHUB_SPEAKING_PRIVACY_ERASURE_URL` in `.env.production`; it takes effect with the next release of a new revision. Re-running the CD run of the active revision skips the cutover, and a manual `blue-green-host.sh deploy` cannot pull the image outside a CD run (the host has no registry login, #366).
+5. Run `end-user:erase-resume` for workflows whose `speaking_provider` step is already `action_required`.
+
+To disable the step, clear `AIHUB_SPEAKING_PRIVACY_ERASURE_URL` in `.env.production`; it takes effect with the next release of a new revision, for the same #366 reason as above. To stop deletions without waiting for a release, remove the `privacy_erasure_token` field from `secret/aihub/production/ai-speaking` with a KV v2 merge patch setting that field to `null`; never use `put`, because `put` replaces the entire `ai-speaking` record including the grading credentials. Within about five minutes, Vault Agent re-reads the secret and renders `/run/secrets/aihub/speaking-privacy-erasure-token` empty, and the step reads that file on every provider call and answers `not_configured`.
+
+## Logs and backups
+
 - The `logs` step completes only after the 30-day retention bound from the fence start. The fence holds until then.
 - The `backups` step records that the workflow row is available for restore replay and that database dumps have a 365-day bound. Object-backup scope remains unresolved.
 
