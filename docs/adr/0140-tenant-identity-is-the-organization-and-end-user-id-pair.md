@@ -69,6 +69,8 @@ AI Speaking's [2027-01-01 reply](https://github.com/AiHub-Ecosystem/aihub-be/iss
 isolation statement covers and supplies a Production capture in which a second
 Organization with the same End-User ID gets not-found, as decision 3 requires.
 Section 5 of the [Speaking v2.4 contract](../contracts/ai-services/ai-speaking-grading-v2.4.md)
-is the current record. Production has since moved to a later revision, so the
-provider still has to confirm that the statement applies to it, and its written
-answer on caches and analytics queries is still open.
+is the current record. On 2027-01-02 the provider extended the statement to the
+revision then in Production and answered for caches and analytics. One gap
+against decision 3 remains: an internal teacher-review tool at the provider
+reads results across Organizations. Partner credentials cannot call it, but it
+is not scoped by the pair, so #1456 stays open for Speaking too.

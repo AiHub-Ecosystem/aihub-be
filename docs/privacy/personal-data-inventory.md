@@ -182,8 +182,9 @@ The implementation follows
 [ADR-0208](../adr/0208-speaking-result-ownership-erasure-and-job-completion.md).
 The provider statement is repository evidence as of 2026-11-02, not a new
 live verification. The 30-day job sweep does not delete ownership records.
-Provider evidence that another Organization cannot read a stored result, dated
-2027-01-01, and its limits are in section 5 of the
+Provider evidence that another Organization cannot read a stored result, last
+extended on 2027-01-02, and its limits, including an internal review tool at the
+provider that is not scoped by Organization, are in section 5 of the
 [Speaking v2.4 contract](../contracts/ai-services/ai-speaking-grading-v2.4.md).
 
 Ownership has no age-based prune: the provider confirmed on 2026-11-02 that

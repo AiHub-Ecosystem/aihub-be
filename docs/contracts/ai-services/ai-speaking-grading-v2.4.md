@@ -200,18 +200,34 @@ and answered `404` after it, when Sandbox began to send a different
 Organization value for the same End-User. A new grade under that value was
 stored and read back with `200`.
 
+The provider [extended the statement on 2027-01-02](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8300472261)
+to Production commit `e311e25505a2188905b493d063b1bafd9fdbc6c4`, running since
+2027-01-02 07:36 UTC, and [answered for caches, generated audio and analytics](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8300213215):
+
+| Data                                                                         | Scope the provider states                                            |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Stored question, Part and Test results                                       | The pair                                                             |
+| Redis routing state, and reuse of stored Part and Test results               | The pair                                                             |
+| Error history used in grading                                                | The pair                                                             |
+| Stored micro-exercises: read by ID, list, reuse, and the source-result check | The pair; another Organization or End-User gets `404 not_found`      |
+| Generated sentence audio                                                     | Stored separately for each learner                                   |
+| Generated single-word audio                                                  | Shared by all learners; it holds no learner reference                |
+| Internal teacher-review tool                                                 | **Not scoped by the pair**; it can read results across Organizations |
+
 Limits of this evidence:
 
-- It covers the commit above. On 2027-01-02 the Production OpenAPI document
-  listed micro-exercise routes that this commit does not have, so Production
-  has moved to a later revision. The provider has not yet said that its
-  statement applies to that revision.
-- The captures prove readback. Scoping of Part and Test aggregation rests on
-  the provider's written statement; no cross-Organization aggregation capture
-  exists.
-- The statement does not mention caches or analytics queries. AIHUB's source
-  review of that commit found cached state used by v2 grading scoped the same
-  way; the provider's written answer for both is still open.
+- It covers the commit above. A later Production revision needs a new
+  statement from the provider.
+- The internal teacher-review tool does not meet decision 3 of ADR-0140. The
+  provider says it uses a separate credential and that partner credentials
+  cannot call it. AIHUB follows up with the provider privately, and #1456 stays
+  open for it.
+- Links to generated audio need no login, so anyone who has a link can listen.
+  AIHUB does not use the micro-exercise API yet; #2778 owns that decision.
+- The captures prove readback of question results. Scoping of Part and Test
+  aggregation and of caches rests on the provider's written statement, and
+  scoping of micro-exercises on a code review by the provider and by AIHUB. No
+  cross-Organization Production capture exists for them.
 
 ## 6. AIHUB integration status
 

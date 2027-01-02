@@ -244,3 +244,9 @@ fixed removal date. It will remain available while WISPACE uses it; when
 WISPACE stops using it, the provider will notify AIHUB and then turn it off.
 The provider gave no fixed notice interval. The AIHUB `/v2` routes do not depend
 on provider `/v1`. [Source: provider answer on #1450](https://github.com/AiHub-Ecosystem/aihub-be/issues/1450#issuecomment-6581680100).
+
+On 2027-01-02 both provider v1 grading operations answered `404` and were no
+longer in the provider's published OpenAPI document. AIHUB's two `/v1` Speaking
+grading routes still call them.
+[#2783](https://github.com/AiHub-Ecosystem/aihub-be/issues/2783) asks the provider
+about the removal and owns the decision on those routes.
