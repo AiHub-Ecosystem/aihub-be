@@ -100,9 +100,10 @@ export type OperationDef = OperationDefBase &
         readonly method: 'GET';
         readonly contentType?: never;
         readonly requestSchema?: never;
-        readonly pathParamsSchema: TSchema;
+        readonly pathParamsSchema?: TSchema;
+        readonly querySchema?: TSchema;
         readonly idempotency: 'none';
-        readonly meteringMode: 'none';
+        readonly meteringMode: MeteringMode;
         readonly maxBodyBytes: 0;
       }
   );
@@ -171,4 +172,24 @@ export function completedReplayOperations(): readonly OperationId[] {
 /** Whether `operation` calls a model and therefore participates in metering. */
 export function isModelOperation(operation: OperationId): boolean {
   return OPERATION_CATALOG[operation].meteringMode === 'model';
+}
+
+/** Whether `operation` is a GET that calls a model (and therefore refuses HEAD). */
+export function isMeteredGetOperation(operation: OperationDef): boolean {
+  return operation.method === 'GET' && operation.meteringMode === 'model';
+}
+
+/**
+ * Public paths of metered GET operations, which do not accept HEAD (ADR-0293).
+ * Metered GET operations carry no path parameters, so callers match exact paths
+ * directly; `operation-catalog.spec.ts` enforces this invariant.
+ */
+export function meteredGetPaths(
+  catalog: Readonly<Record<string, OperationDef>> = OPERATION_CATALOG,
+): ReadonlySet<string> {
+  return new Set(
+    Object.values(catalog)
+      .filter(isMeteredGetOperation)
+      .map((operation) => operation.path),
+  );
 }

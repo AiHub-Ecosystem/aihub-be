@@ -41,6 +41,10 @@ import type {
   StoredPracticeGradeResponse,
 } from '@/contracts/writing/v2/practice-grades';
 import type {
+  WritingV2ProgressInsightsInput,
+  WritingV2ProgressInsightsResponse,
+} from '@/contracts/writing/v2/progress-insights';
+import type {
   CreateRetainedStandaloneMicroExerciseRequest,
   CreateRetainedStandaloneMicroExerciseResponse,
 } from '@/contracts/writing/v2/standalone-micro-exercise';
@@ -126,6 +130,10 @@ export type OperationContractMap = {
   readonly 'writing.practiceExercises.grades.create': {
     readonly input: StoredExerciseGradeDispatchInput;
     readonly output: StoredPracticeGradeResponse;
+  };
+  readonly 'writing.v2.progress-insights.get': {
+    readonly input: WritingV2ProgressInsightsInput;
+    readonly output: WritingV2ProgressInsightsResponse;
   };
   readonly 'speaking.grading': {
     readonly input: SpeakingGradeInput;

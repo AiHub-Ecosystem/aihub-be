@@ -1263,6 +1263,7 @@ active identity verification. See
 | `/v2/ielts/writing/long-writing-exercises`                          | Optional at start                              | Required          |   256 KB |           35s |
 | `/v2/ielts/writing/micro-exercises/grade`                           | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/writing/practice-exercises/{exercise_id}/grades`         | Optional at start                              | Required          |   256 KB |           20s |
+| `/v2/ielts/writing/progress-insights` (GET)                         | Required; plain ID or JWT by Organization mode | None              |     0 KB |           85s |
 | `/v2/ielts/writing/embed-sessions`                                  | Required; plain ID or JWT by Organization mode | New exercise only |   256 KB |           45s |
 | `/v2/ielts/speaking/grading-jobs`                                   | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
 | `/v2/ielts/speaking/grading-jobs/{job_id}`                          | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
@@ -1309,6 +1310,42 @@ the Speaking grading section. The create, refresh, and complete
 `/v2/speaking/audio/uploads` routes require an API key with `speaking.grade`
 and bind the recording to the same End-User ID. Refresh and complete require
 `X-User-Identity`, including when AIHUB assigned the ID at creation.
+
+### Writing progress insights
+
+`GET /v2/ielts/writing/progress-insights` reads an End-User's graded Writing
+history and returns a progress summary. The route is published, and customers
+cannot request the `writing.progress` scope yet.
+
+Send `X-User-Identity`. AIHUB does not generate an ID for this route.
+
+Two query parameters are optional:
+
+- `task_type`: `task_1` or `task_2`.
+- `limit`: integer from `1` to `50` (default `20`).
+
+Unknown, repeated, or invalid query parameters return `400 INVALID_REQUEST`.
+They are rejected before admission and quota checks.
+
+Responses use the `{ data, meta }` envelope and set `Cache-Control: no-store`.
+`data` has two shapes:
+
+- **With history:** `current_essay` (`task_type` is `task_1` or `task_2`),
+  `analysis_scope`, `score_summary`, `historical_comparison[]`, `timeline[]`
+  (at most 50 entries), `trend_details[]`, `weaknesses[]`, and
+  `progress_summary`.
+- **No data:** `status: "NO_DATA"`, `user_id`, `task_type` (`task_1`, `task_2`,
+  or `all`), `total_graded_essays`, `current_essay: null`,
+  `score_summary: null`, `analysis_scope`, four empty arrays
+  (`historical_comparison`, `timeline`, `trend_details`, `weaknesses`), and
+  `progress_summary`.
+
+**Billing:** Every successful call counts as one billable unit. This includes
+`NO_DATA`. Responses are not cached or deduplicated. A page refresh, a browser
+prefetch, and an automatic repeat in an HTTP client are billed again. Call this
+route from your server, keep the result, and turn off automatic repeats. `HEAD`
+returns `404` with no dispatch and no charge. Failed calls are not billed. A
+service outage returns an error, never `NO_DATA`.
 
 ### Enumerated values
 

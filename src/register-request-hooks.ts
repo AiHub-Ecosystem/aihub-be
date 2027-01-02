@@ -7,6 +7,7 @@ import type {
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import type { SheddingLevelPort } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
+import { registerMeteredGetHeadGuard } from './common/http/hooks/metered-get-head.hook';
 import { registerRequestIdResponseHeader } from './common/http/hooks/request-id-response-header.hook';
 import { registerRequestLifecycle } from './common/http/hooks/request-lifecycle.hook';
 import { registerRequestTiming } from './common/http/hooks/request-timing.hook';
@@ -83,6 +84,7 @@ export function registerRequestHooks(
   }
 
   registerRetiredOperationGuard(instance, retiredOperations);
+  registerMeteredGetHeadGuard(instance);
   registerBodySizeGuard(instance);
   registerRequestLifecycle(instance);
   registerWritingEmbedConcurrencyGate(instance, embedGate);

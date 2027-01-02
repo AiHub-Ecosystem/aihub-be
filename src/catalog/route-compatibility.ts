@@ -3,6 +3,7 @@ import { publicApiMajorOf } from './majors/public-api-major';
 import {
   OPERATION_CATALOG,
   type OperationDef,
+  meteredGetPaths,
 } from './operations/operation-catalog';
 import { type OperationId, operationEntries } from './operations/operation-id';
 import { matchesPathTemplate } from './operations/path-template';
@@ -417,6 +418,8 @@ const CATALOG_ROUTES: readonly CatalogRoute[] = [
   })),
 ];
 
+const METERED_GET_PATHS = meteredGetPaths();
+
 export function knownPublicRoute(
   method: string,
   url: string,
@@ -427,6 +430,7 @@ export function knownPublicRoute(
   return CATALOG_ROUTES.find(
     (route) =>
       route.method === routeMethod &&
+      !(method === 'HEAD' && METERED_GET_PATHS.has(route.path)) &&
       (isPublicRouteId(route.id)
         ? compatibleRoutePaths(route.id)
         : [route.path]

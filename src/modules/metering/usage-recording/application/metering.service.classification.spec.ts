@@ -136,4 +136,43 @@ describe('MeteringService', () => {
     ]);
     expect(repository.records[1]).not.toHaveProperty('aiProcessingMs');
   });
+
+  it('records NO_DATA zero tokens as complete and billable, and a failed 503 as unbilled', async () => {
+    const repository = new FakeUsageRepository();
+    const service = new MeteringService(
+      repository,
+      undefined,
+      INERT_QUOTA_COUNTER,
+    );
+
+    await service.finalize({
+      ...input,
+      operation: 'writing.v2.progress-insights.get',
+      outcome: 'success',
+      httpStatus: 200,
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      modelCalled: true,
+    });
+    await service.finalize({
+      ...input,
+      requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFH',
+      operation: 'writing.v2.progress-insights.get',
+      outcome: 'downstream_error',
+      httpStatus: 502,
+      errorCode: 'AI_SERVICE_ERROR',
+      modelCalled: false,
+    });
+
+    expect(repository.records[0]).toMatchObject({
+      operation: 'writing.v2.progress-insights.get',
+      billableRequests: 1,
+      meteringStatus: 'complete',
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    });
+    expect(repository.records[1]).toMatchObject({
+      operation: 'writing.v2.progress-insights.get',
+      billableRequests: 0,
+      meteringStatus: 'not_applicable',
+    });
+  });
 });

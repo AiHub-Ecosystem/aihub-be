@@ -9,6 +9,18 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.45.0] - Unreleased
+
+### Added
+
+- `GET /v2/ielts/writing/progress-insights` summarizes an End-User's graded
+  Writing history under the new `writing.progress` scope (optional `task_type`
+  and `limit` query parameters, default `20`, max `50`). Every successful call
+  is billed as one unit, including `NO_DATA`; responses carry
+  `Cache-Control: no-store`, and `HEAD` answers `404`. The route is published,
+  and customers cannot request the `writing.progress` scope yet (#2739,
+  ADR-0293).
+
 ## [2.44.1] - Unreleased
 
 ### Changed

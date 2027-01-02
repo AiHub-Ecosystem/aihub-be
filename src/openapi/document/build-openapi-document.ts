@@ -6,6 +6,7 @@ import {
 import {
   OPERATION_CATALOG,
   type OperationDef,
+  meteredGetPaths,
 } from '@/catalog/operations/operation-catalog';
 import {
   type PublicRouteDef,
@@ -59,9 +60,13 @@ function addPublicRoute(
 }
 
 // Manual because a generated HEAD operation needs bodyless copies of each GET response.
-function addHeadOperations(paths: Record<string, unknown>): void {
-  for (const pathItem of Object.values(paths)) {
+function addHeadOperations(
+  paths: Record<string, unknown>,
+  excludedPaths: ReadonlySet<string>,
+): void {
+  for (const [path, pathItem] of Object.entries(paths)) {
     if (
+      excludedPaths.has(path) ||
       !isRecord(pathItem) ||
       !isRecord(pathItem['get']) ||
       pathItem['head'] !== undefined
@@ -148,7 +153,10 @@ export function buildOpenApiDocument(
       [method]: structuredClone(source[method]),
     };
   }
-  addHeadOperations(paths);
+  const excludedHeadPaths = new Set(
+    [...meteredGetPaths(operationCatalog)].map(toOpenApiPath),
+  );
+  addHeadOperations(paths, excludedHeadPaths);
 
   const errorResponses = buildErrorResponses(groupedErrors, major.major === 2);
 

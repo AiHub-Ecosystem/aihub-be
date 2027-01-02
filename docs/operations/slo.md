@@ -47,8 +47,8 @@ downstream wait (`transport="worker"` is excluded). Operations with a catalog
 deadline (`timeoutMs`) of 60 seconds or less target 95% at or below 30 seconds;
 operations with a longer deadline target 95% at or below 90 seconds. Today the
 90-second operations are `writing.v2.task1.grade`, `writing.v2.task2.grade`,
-`speaking.v2.question-grading`, `speaking.v2.part-grading`, and
-`speaking.v2.test-grading`. The 1-second gateway threshold is 303 ms above the
+`writing.v2.progress-insights.get`, `speaking.v2.question-grading`,
+`speaking.v2.part-grading`, and `speaking.v2.test-grading`. The 1-second gateway threshold is 303 ms above the
 observed 30-day graded-request p95. The 99% provider success target is an
 internal objective because AIHUB does not control provider availability.
 

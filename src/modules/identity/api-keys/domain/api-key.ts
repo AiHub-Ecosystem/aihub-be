@@ -57,6 +57,7 @@ export function isKeyEnvironment(
 const AI_SERVICE_SCOPES: readonly string[] = [
   'writing.grade',
   'writing.exercise',
+  'writing.progress',
   'speaking.grade',
 ];
 

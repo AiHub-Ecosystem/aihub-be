@@ -1,6 +1,6 @@
 import { Value } from '@sinclair/typebox/value';
 
-import { OPERATION_CATALOG } from './operation-catalog';
+import { OPERATION_CATALOG, isMeteredGetOperation } from './operation-catalog';
 import { OPERATION_IDS } from './operation-id';
 
 describe('operation catalog', () => {
@@ -17,7 +17,9 @@ describe('operation catalog', () => {
         .every(
           (operation) =>
             operation.idempotency === 'none' &&
-            operation.meteringMode === 'none' &&
+            operation.maxBodyBytes === 0 &&
+            (operation.meteringMode === 'none' ||
+              operation.meteringMode === 'model') &&
             operation.path.startsWith('/v2/'),
         ),
     ).toBe(true);
@@ -38,17 +40,23 @@ describe('operation catalog', () => {
         .filter((operation) => operation.meteringMode === 'none')
         .every((operation) => operation.method === 'GET'),
     ).toBe(true);
+    expect(
+      entries
+        .filter(isMeteredGetOperation)
+        .every((operation) => !('pathParamsSchema' in operation)),
+    ).toBe(true);
     expect(entries.every((operation) => operation.timeoutMs > 0)).toBe(true);
   });
 
-  it('keeps downstream 503 replay disabled without an approved service contract', () => {
+  it('enables downstream 503 replay only for operations with an approved service contract', () => {
     expect(
-      Object.values(OPERATION_CATALOG).some(
-        (operation) =>
-          'retryAfter503Safe' in operation &&
-          operation.retryAfter503Safe === true,
-      ),
-    ).toBe(false);
+      Object.entries(OPERATION_CATALOG)
+        .filter(
+          ([, operation]) =>
+            'retryAfter503Safe' in operation && operation.retryAfter503Safe,
+        )
+        .map(([id]) => id),
+    ).toEqual(['writing.v2.progress-insights.get']);
   });
 
   it('allows Speaking JSON grading to finish within the public proxy budget', () => {

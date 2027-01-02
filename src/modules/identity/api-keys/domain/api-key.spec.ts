@@ -91,9 +91,10 @@ describe('API key material', () => {
     ).toBe('revoked');
   });
 
-  it('names exactly the Writing and Speaking grading scopes', () => {
+  it('names exactly the AI Service scopes', () => {
     expect(isAiServiceScope('writing.grade')).toBe(true);
     expect(isAiServiceScope('writing.exercise')).toBe(true);
+    expect(isAiServiceScope('writing.progress')).toBe(true);
     expect(isAiServiceScope('speaking.grade')).toBe(true);
     expect(isAiServiceScope('writing.read')).toBe(false);
   });

@@ -25,6 +25,10 @@ import {
   StoredPracticeGradeResponseSchema,
 } from '@/contracts/writing/v2/practice-grades';
 import {
+  WritingV2ProgressInsightsQuerySchema,
+  WritingV2ProgressInsightsResponseSchema,
+} from '@/contracts/writing/v2/progress-insights';
+import {
   CreateRetainedStandaloneMicroExerciseRequestSchema,
   CreateRetainedStandaloneMicroExerciseResponseSchema,
 } from '@/contracts/writing/v2/standalone-micro-exercise';
@@ -284,5 +288,37 @@ export const WRITING_OPERATIONS = {
     responseContract: StoredPracticeGradeResponseSchema,
     subjectScopedReplay: true,
     namedDownstreamErrors: ['INVALID_REQUEST'],
+  },
+  'writing.v2.progress-insights.get': {
+    openApi: {
+      summary: 'Get Writing progress insights for an End-User',
+      description:
+        'Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Each successful call is billed as one unit, including `NO_DATA`. `HEAD` is refused with `404`. Call this from your server, keep the result, and turn off automatic HTTP client repeats. The route is published, and customers cannot request the `writing.progress` scope yet.',
+    },
+    cacheControl: {
+      value: 'no-store',
+      description:
+        'Progress insights are not cached; each call may invoke the model and is billed.',
+    },
+    method: 'GET',
+    path: '/v2/ielts/writing/progress-insights',
+    graded: true,
+    requiredScope: 'writing.progress',
+    identityScope: 'user',
+    execution: 'sync',
+    idempotency: 'none',
+    family: 'writing',
+    meteringMode: 'model',
+    maxBodyBytes: 0,
+    // Provider enforces a 60-second end-to-end deadline (30s DB + 45s summary
+    // model in sequence inside one 60s budget); 85s lets AIHUB return 504
+    // AI_SERVICE_TIMEOUT before nginx's 95s edge timeout (ADR-0293).
+    timeoutMs: 85_000,
+    maxResponseBytes: WRITING_RESPONSE_MAX_BYTES,
+    downstream: 'ai-writing',
+    downstreamPath: '/progress-insights',
+    retryAfter503Safe: true,
+    querySchema: WritingV2ProgressInsightsQuerySchema,
+    responseContract: WritingV2ProgressInsightsResponseSchema,
   },
 } as const;

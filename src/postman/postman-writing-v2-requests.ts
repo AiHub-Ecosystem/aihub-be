@@ -453,6 +453,32 @@ export function writingV2Folder(): Record<string, unknown> {
           },
         ],
       },
+      {
+        name: '6. Get Writing progress insights',
+        request: {
+          method: 'GET',
+          header: [
+            { key: 'Accept', value: 'application/json' },
+            { key: 'X-API-Key', value: '{{apiKey}}' },
+            { key: 'X-User-Identity', value: '{{declaredUserId}}' },
+          ],
+          url: '{{baseUrl}}/v2/ielts/writing/progress-insights?limit=20',
+          description:
+            'Reads the End-User graded essay history and asks the AI Writing model to summarize progress. Requires `writing.progress` scope and `X-User-Identity`. Each successful call is billed as one unit, including `NO_DATA`. Call from your server, keep the result, and disable automatic HTTP client repeats. `HEAD` returns `404`.',
+        },
+        event: [
+          {
+            listen: 'test',
+            script: {
+              type: 'text/javascript',
+              exec: [
+                assertStatus(200),
+                ...assertEnvelope('writing.v2.progress-insights.get'),
+              ],
+            },
+          },
+        ],
+      },
     ],
   };
 }

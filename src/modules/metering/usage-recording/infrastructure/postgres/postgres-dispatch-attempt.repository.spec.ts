@@ -132,6 +132,7 @@ describe('PostgresDispatchAttemptRepository', () => {
         operation: 'writing.practiceExercises.grades.create',
         count: 0,
       },
+      { operation: 'writing.v2.progress-insights.get', count: 0 },
       { operation: 'speaking.grading', count: 0 },
       { operation: 'speaking.grading-json', count: 0 },
       { operation: 'speaking.v2.question-grading', count: 0 },

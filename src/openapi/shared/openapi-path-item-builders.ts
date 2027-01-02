@@ -54,6 +54,28 @@ export function operationToPathItem(
       return { name, in: 'path', required: true, schema };
     },
   );
+  const queryParameters = (() => {
+    if (operation.method !== 'GET' || operation.querySchema === undefined) {
+      return [];
+    }
+    const properties: unknown = operation.querySchema['properties'];
+    if (!isRecord(properties)) {
+      return [];
+    }
+    const required = new Set(
+      Array.isArray(operation.querySchema['required'])
+        ? operation.querySchema['required'].filter(
+            (name): name is string => typeof name === 'string',
+          )
+        : [],
+    );
+    return Object.entries(properties).map(([name, schema]) => ({
+      name,
+      in: 'query',
+      required: required.has(name),
+      schema,
+    }));
+  })();
   const allowsGeneratedIdentity = allowsGeneratedUserIdentity(operationId);
   const identityScope: string = operation.identityScope;
   const parameters = [
@@ -63,6 +85,7 @@ export function operationToPathItem(
       : undefined,
     idempotencyKeyParameter(operation.idempotency),
     ...pathParameters,
+    ...queryParameters,
   ].filter((parameter) => parameter !== undefined);
 
   const successHeaders = {

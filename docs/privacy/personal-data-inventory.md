@@ -312,6 +312,15 @@ of the [Writing v3 contract](../contracts/ai-services/ai-writing-grading-v3.md).
 AIHUB's durable erasure workflow is tracked
 separately under #2259.
 
+`GET /v2/ielts/writing/progress-insights` (#2739, ADR-0293) reads graded essay
+history scoped by `(organization_id, user_id)` using the same UUIDv5
+Organization ID as Writing v3 grading. AIHUB does not cache or persist the
+returned progress report (`idempotency: 'none'`, `Cache-Control: no-store`):
+`current_essay.question` and the model-generated summary/weaknesses pass
+through AIHUB transiently and are excluded from logs and traces. Usage records
+keep the `actor_id`, operation, token counts, and `billable_requests` under
+A5's 13-calendar-month retention and erasure rules.
+
 ### Speaking grading jobs (A6)
 
 Postgres `speaking_grading_jobs` stores the Organization and End-User IDs,
