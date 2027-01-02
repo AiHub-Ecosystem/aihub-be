@@ -189,7 +189,16 @@ export async function readObjectStorageBody(
 
   return new Promise<Uint8Array>((resolve, reject) => {
     let settled = false;
+    let released = false;
+    let abortError: AppError | undefined;
     const chunks: Buffer[] = [];
+    const releaseBody = (): void => {
+      if (released) return;
+      released = true;
+      releaseObjectStorageBody(body);
+    };
+    const bodyAbortError = (): AppError =>
+      (abortError ??= bodyReadAborted(code, unavailableMessage, signal));
     const finish = (outcome: () => void): void => {
       if (settled) return;
       settled = true;
@@ -198,8 +207,8 @@ export async function readObjectStorageBody(
     };
     const onAbort = (): void => {
       chunks.length = 0;
-      releaseObjectStorageBody(body);
-      finish(() => reject(bodyReadAborted(code, unavailableMessage, signal)));
+      releaseBody();
+      finish(() => reject(bodyAbortError()));
     };
     signal.addEventListener('abort', onAbort, { once: true });
 
@@ -207,11 +216,11 @@ export async function readObjectStorageBody(
       if (!isAsyncIterable(body)) {
         const bytes = await body.transformToByteArray();
         if (settled || signal.aborted) {
-          releaseObjectStorageBody(body);
-          throw bodyReadAborted(code, unavailableMessage, signal);
+          releaseBody();
+          throw bodyAbortError();
         }
         if (bytes.byteLength > maxBytes) {
-          releaseObjectStorageBody(body);
+          releaseBody();
           throw tooLarge();
         }
         return bytes;
@@ -221,8 +230,8 @@ export async function readObjectStorageBody(
       for await (const rawChunk of body) {
         if (settled || signal.aborted) {
           chunks.length = 0;
-          releaseObjectStorageBody(body);
-          throw bodyReadAborted(code, unavailableMessage, signal);
+          releaseBody();
+          throw bodyAbortError();
         }
         const chunk = Buffer.isBuffer(rawChunk)
           ? rawChunk
@@ -234,7 +243,7 @@ export async function readObjectStorageBody(
               )
             : undefined;
         if (chunk === undefined) {
-          releaseObjectStorageBody(body);
+          releaseBody();
           throw objectStorageUnavailable(
             code,
             unavailableMessage,
@@ -245,15 +254,15 @@ export async function readObjectStorageBody(
         byteSize += chunk.byteLength;
         if (byteSize > maxBytes) {
           chunks.length = 0;
-          releaseObjectStorageBody(body);
+          releaseBody();
           throw tooLarge();
         }
         chunks.push(chunk);
       }
       if (settled || signal.aborted) {
         chunks.length = 0;
-        releaseObjectStorageBody(body);
-        throw bodyReadAborted(code, unavailableMessage, signal);
+        releaseBody();
+        throw bodyAbortError();
       }
       const bytes = Buffer.concat(chunks, byteSize);
       chunks.length = 0;
@@ -264,15 +273,13 @@ export async function readObjectStorageBody(
       try {
         const bytes = await consume();
         if (signal.aborted) {
-          releaseObjectStorageBody(body);
-          finish(() =>
-            reject(bodyReadAborted(code, unavailableMessage, signal)),
-          );
+          releaseBody();
+          finish(() => reject(bodyAbortError()));
           return;
         }
         finish(() => resolve(bytes));
       } catch (error) {
-        releaseObjectStorageBody(body);
+        releaseBody();
         finish(() => reject(error));
       }
     })();

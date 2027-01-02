@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 
 import { AppError } from '@/common/errors/app-error';
+import { registry } from '@/common/observability/metrics/registry';
 import { readObjectStorageBody } from './object-storage';
 
 const BASE_OPTIONS = {
@@ -57,6 +58,68 @@ describe('readObjectStorageBody', () => {
     });
     expect(cancel).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    {
+      reason: 'deadline',
+      abortReason: Object.assign(new Error('timed out'), {
+        name: 'TimeoutError',
+      }),
+    },
+    {
+      reason: 'cancelled',
+      abortReason: Object.assign(new Error('cancelled'), {
+        name: 'AbortError',
+      }),
+    },
+  ] as const)(
+    'counts one streamed $reason abort once and releases the body once',
+    async ({ reason, abortReason }) => {
+      const controller = new AbortController();
+      let resolveRead: ((result: IteratorResult<unknown>) => void) | undefined;
+      let markReadStarted: (() => void) | undefined;
+      const readStarted = new Promise<void>((resolve) => {
+        markReadStarted = resolve;
+      });
+      const destroy = jest.fn(() =>
+        resolveRead?.({ done: true, value: undefined }),
+      );
+      const body = {
+        [Symbol.asyncIterator]: () => ({
+          next: () => {
+            markReadStarted?.();
+            return new Promise<IteratorResult<unknown>>((resolve) => {
+              resolveRead = resolve;
+            });
+          },
+        }),
+        destroy,
+      };
+      const metric = registry.getSingleMetric(
+        'aihub_object_storage_failures_total',
+      );
+      const total = async (): Promise<number> =>
+        (await metric?.get())?.values.find(
+          (entry) => entry.labels['reason'] === reason,
+        )?.value ?? 0;
+      const before = await total();
+      const pending = readObjectStorageBody(body, {
+        ...BASE_OPTIONS,
+        signal: controller.signal,
+      });
+
+      await readStarted;
+      controller.abort(abortReason);
+
+      await expect(pending).rejects.toMatchObject({
+        code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+        diagnostic: `object_storage:${reason}`,
+        retryable: true,
+      });
+      expect((await total()) - before).toBe(1);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('cancels a Web-style cancel rejection without surfacing an unhandled rejection', async () => {
     const controller = new AbortController();
