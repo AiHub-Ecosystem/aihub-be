@@ -39,8 +39,16 @@ export class JoseDpopProofVerifier implements DpopProofVerifierPort {
     private readonly now: () => number = () => Math.floor(Date.now() / 1000),
   ) {}
 
-  async verify(input: DpopProofInput): Promise<void> {
-    const jti = await this.verifyProof(input);
+  async verify(
+    input: DpopProofInput,
+    onCryptoFinished?: () => void,
+  ): Promise<void> {
+    let jti: string;
+    try {
+      jti = await this.verifyProof(input);
+    } finally {
+      onCryptoFinished?.();
+    }
 
     // A cache failure is not a verdict on the proof: it propagates unchanged so
     // the caller can fail closed instead of trusting an unchecked proof.

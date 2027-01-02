@@ -213,4 +213,41 @@ describe('JoseDpopProofVerifier', () => {
       subject(cache).verify(inputFor(key, await proofFor(key))),
     ).rejects.toBe(unavailable);
   });
+
+  it('signals onCryptoFinished before claiming the replay cache entry', async () => {
+    let cryptoFinished = 0;
+    let finishedBeforeClaim = 0;
+    const cache: DpopReplayCachePort = {
+      claim: async () => {
+        finishedBeforeClaim = cryptoFinished;
+        return true;
+      },
+    };
+    const key = await clientKey();
+
+    await expect(
+      subject(cache).verify(inputFor(key, await proofFor(key)), () => {
+        cryptoFinished += 1;
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(finishedBeforeClaim).toBe(1);
+    expect(cryptoFinished).toBe(1);
+  });
+
+  it('signals onCryptoFinished once and skips the replay cache when proof crypto fails', async () => {
+    let cryptoFinished = 0;
+    const cache = new InMemoryReplayCache();
+    const key = await clientKey();
+    const proof = await proofFor(key, { ath: accessTokenHash('x.y.z') });
+
+    await expect(
+      subject(cache).verify(inputFor(key, proof), () => {
+        cryptoFinished += 1;
+      }),
+    ).rejects.toMatchObject(INVALID);
+
+    expect(cryptoFinished).toBe(1);
+    expect(cache.claimed).toEqual([]);
+  });
 });

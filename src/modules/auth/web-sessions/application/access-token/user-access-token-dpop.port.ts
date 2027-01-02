@@ -16,9 +16,12 @@ export interface DpopProofInput {
  * Resolves with no value when the proof is valid for this request and token.
  * Any invalid proof rejects with the invalid User Access JWT error. A replay
  * cache failure rejects unchanged so the caller can fail closed.
+ *
+ * `onCryptoFinished`, when provided, is called once proof cryptography settles
+ * and before replay-cache I/O so CPU admission slots are not held on Redis.
  */
 export interface DpopProofVerifierPort {
-  verify(input: DpopProofInput): Promise<void>;
+  verify(input: DpopProofInput, onCryptoFinished?: () => void): Promise<void>;
 }
 
 export interface DpopReplayKey {

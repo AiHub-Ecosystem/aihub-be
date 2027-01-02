@@ -252,4 +252,115 @@ describe('UserAccessJwtGuard pre-verification admission', () => {
     ).resolves.toMatchObject({ code: 'RATE_LIMITED' });
     expect(verifierStarts).toHaveLength(1);
   });
+
+  it('keeps the in-flight slot occupied while DPoP proof verification is running', async () => {
+    let proofStarted = (): void => undefined;
+    const inProof = new Promise<void>((resolve) => {
+      proofStarted = resolve;
+    });
+    let releaseProof = (): void => undefined;
+    const proofDone = new Promise<void>((resolve) => {
+      releaseProof = resolve;
+    });
+    const { guard, verifierStarts } = setup({
+      maxInFlight: 1,
+      dpop: {
+        mode: 'verify',
+        verifier: {
+          verify: async () => {
+            proofStarted();
+            await proofDone;
+          },
+        },
+      },
+    });
+
+    const first = guard.canActivate(
+      context(request('192.0.2.70', VALID, 'DPoP')),
+    );
+    await inProof;
+
+    await expect(
+      refusal(guard.canActivate(context(request('192.0.2.71', VALID)))),
+    ).resolves.toMatchObject({
+      code: 'SERVICE_OVERLOADED',
+      httpStatus: 503,
+      retryable: true,
+    });
+    expect(verifierStarts).toHaveLength(1);
+
+    releaseProof();
+    await expect(first).resolves.toBe(true);
+    await expect(
+      guard.canActivate(context(request('192.0.2.71', VALID))),
+    ).resolves.toBe(true);
+  });
+
+  it('frees the in-flight slot once DPoP crypto finishes while keeping the caller budget held until replay clears', async () => {
+    let replayStarted = (): void => undefined;
+    const inReplay = new Promise<void>((resolve) => {
+      replayStarted = resolve;
+    });
+    let releaseReplay = (): void => undefined;
+    const replayDone = new Promise<void>((resolve) => {
+      releaseReplay = resolve;
+    });
+    const { guard } = setup({
+      attemptsPerCallerGroup: 1,
+      maxInFlight: 1,
+      dpop: {
+        mode: 'verify',
+        verifier: {
+          verify: async (_input, onCryptoFinished) => {
+            onCryptoFinished?.();
+            replayStarted();
+            await replayDone;
+          },
+        },
+      },
+    });
+
+    const first = guard.canActivate(
+      context(request('192.0.2.80', VALID, 'DPoP')),
+    );
+    await inReplay;
+
+    await expect(
+      guard.canActivate(context(request('192.0.2.81', VALID))),
+    ).resolves.toBe(true);
+    await expect(
+      refusal(guard.canActivate(context(request('192.0.2.80', VALID)))),
+    ).resolves.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+
+    releaseReplay();
+    await expect(first).resolves.toBe(true);
+    await expect(
+      guard.canActivate(context(request('192.0.2.80', VALID))),
+    ).resolves.toBe(true);
+  });
+
+  it('frees the in-flight slot when DPoP proof verification fails without invoking onCryptoFinished', async () => {
+    const { guard } = setup({
+      maxInFlight: 1,
+      dpop: {
+        mode: 'verify',
+        verifier: {
+          verify: async () => {
+            throw new AppError({
+              code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
+              message: 'User access token is invalid',
+              retryable: false,
+            });
+          },
+        },
+      },
+    });
+
+    await expect(
+      refusal(guard.canActivate(context(request('192.0.2.90', VALID, 'DPoP')))),
+    ).resolves.toMatchObject({ code: 'AUTH_USER_ACCESS_TOKEN_INVALID' });
+    await expect(
+      guard.canActivate(context(request('192.0.2.91', VALID))),
+    ).resolves.toBe(true);
+  });
 });
