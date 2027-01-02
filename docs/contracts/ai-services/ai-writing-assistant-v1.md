@@ -112,5 +112,5 @@ Provider usage logs include model, token/cost, latency and status. Rows carry th
 - 12 checked-in captures cover success/error for each of the five provider endpoints, plus Progress no-data, populated history, and cross-Organization no-data. All were captured on Dev revision `9455263`; the Prod request denial capture on `ad52e58` is only ingress evidence, not a new-operation success.
 - Provider unit suites reported 67 image-fetch tests and 26 contract tests passing in PR #38. These are provider-reported results, not AIHUB test results.
 - Keep #2736 open until the AIHUB contract is recorded and public choices are reflected in the dependent implementation specs.
-- The provider gate for #2737 and #2738 (#376) was met on 2027-01-02.
+- For #2737 and #2738, the image-fetch gate (#376) was met on 2027-01-02. Before customers get live traffic, the provider still owes the Production evidence [requested in #2736](https://github.com/AiHub-Ecosystem/aihub-be/issues/2736#issuecomment-8280296165): a `200` capture for each Task 2 route and the `400` for a duplicate `X-AIHUB-Organization-Id`.
 - The provider gate for #2739 was met on 2027-01-02: Production pair isolation and the 60-second deadline. #2739 still needs AIHUB's own design for a model-metered GET in the operation catalog. What is left of #1456 for Writing concerns practice sessions, not Progress.
