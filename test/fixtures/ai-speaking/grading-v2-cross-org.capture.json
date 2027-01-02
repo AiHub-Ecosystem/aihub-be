@@ -1,0 +1,47 @@
+{
+  "source": "AI Speaking Production capture, issue #1456 (issuecomment-8287435987)",
+  "captured_from": "2027-01-01T18:02:04Z",
+  "provider_production": {
+    "commit": "560925802eeea9e9cf3470ee5f90710ad2f46872",
+    "running_since": "2027-01-01T14:57:00Z"
+  },
+  "user_id_header": "synthetic_issue1456_user",
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/api/v2/speaking/questions/grading",
+      "organization_id_header": "org_issue1456_speaking_a",
+      "status": 200,
+      "response_id": "aa85b717-0e83-4ac0-81eb-9a58c66d058c"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/speaking/responses/aa85b717-0e83-4ac0-81eb-9a58c66d058c",
+      "organization_id_header": "org_issue1456_speaking_a",
+      "status": 200,
+      "response_id": "aa85b717-0e83-4ac0-81eb-9a58c66d058c"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/speaking/responses/aa85b717-0e83-4ac0-81eb-9a58c66d058c",
+      "organization_id_header": "org_issue1456_speaking_b",
+      "status": 404,
+      "body": {
+        "status": "error",
+        "error": {
+          "code": "not_found",
+          "message": "[redacted]"
+        },
+        "usage": null,
+        "data": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/speaking/responses/aa85b717-0e83-4ac0-81eb-9a58c66d058c",
+      "organization_id_header": "org_issue1456_speaking_a",
+      "status": 200,
+      "response_id": "aa85b717-0e83-4ac0-81eb-9a58c66d058c"
+    }
+  ]
+}

@@ -21,6 +21,23 @@ describe('parseSpeakingV2ProviderError', () => {
     ).toMatchObject({ code: 'NOT_FOUND', retryable: false });
   });
 
+  it("answers another Organization's record like an unknown ID (#1456)", () => {
+    const { steps } = fixtureJson(
+      'ai-speaking',
+      'grading-v2-cross-org.capture.json',
+    ) as { steps: Array<{ status: number; body?: unknown }> };
+
+    expect(steps.map(({ status }) => status)).toEqual([200, 200, 404, 200]);
+    const foreign = steps[2]?.body;
+    expect(foreign).toEqual(
+      fixtureJson('ai-speaking', 'grading-v2-not-found.404.json'),
+    );
+    expect(parseSpeakingV2ProviderError(foreign)).toMatchObject({
+      code: 'NOT_FOUND',
+      retryable: false,
+    });
+  });
+
   it('keeps captured aggregation 422 on the dispatcher generic fallback', () => {
     expect(
       parseSpeakingV2ProviderError(

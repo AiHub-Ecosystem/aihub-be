@@ -61,4 +61,14 @@ proven, and for which revision, is section 6 of the
 [Writing v3 contract](../contracts/ai-services/ai-writing-grading-v3.md). The
 pair-scoped `session_id` and the 60-second Progress deadline were not in
 Production on that date, and evidence for a version that is not deployed does
-not count, so #1456 stays open. The Speaking evidence is also still open there.
+not count, so #1456 stays open.
+
+## Speaking evidence update (2027-01-02)
+
+AI Speaking's [2027-01-01 reply](https://github.com/AiHub-Ecosystem/aihub-be/issues/1456#issuecomment-8287435987) names the Production commit its
+isolation statement covers and supplies a Production capture in which a second
+Organization with the same End-User ID gets not-found, as decision 3 requires.
+Section 5 of the [Speaking v2.4 contract](../contracts/ai-services/ai-speaking-grading-v2.4.md)
+is the current record. Production has since moved to a later revision, so the
+provider still has to confirm that the statement applies to it, and its written
+answer on caches and analytics queries is still open.
