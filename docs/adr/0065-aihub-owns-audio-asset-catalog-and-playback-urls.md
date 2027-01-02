@@ -1,6 +1,6 @@
 # ADR-0065: AIHUB owns the Audio asset catalog and its playback URLs
 
-- Status: Accepted
+- Status: Accepted; provider-generated reference audio for Speaking micro-exercises is an exception under [ADR-0291](0291-speaking-micro-exercises-public-contract.md)
 - Date: 2026-10-01
 - Related issue: [#206](https://github.com/AiHub-Ecosystem/aihub-be/issues/206)
 - Related: [ADR-0015](0015-ai-speaking-json-url-boundary.md), [ADR-0060](0060-writing-task1-sample-image-is-published-not-signed.md), [ADR-0062](0062-speaking-sample-answer-public-copy.md), [ADR-0021](0021-customer-web-speaking-sandbox-boundary.md)

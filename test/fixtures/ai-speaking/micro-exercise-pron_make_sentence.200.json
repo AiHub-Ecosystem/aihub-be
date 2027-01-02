@@ -1,0 +1,86 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 1145,
+    "completion_tokens": 406,
+    "total_tokens": 1551,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 2361.9,
+    "attempts": 1,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000008"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_pron_make_sentence_pr09_01",
+      "error_code": "PR09",
+      "criterion": "pronunciation",
+      "difficulty": "B1",
+      "instruction": "Dat cau voi cac tu goi y chua am /θ/ va /ð/, dam bao phat am dung ky thuat dat luoi giua hai rang.",
+      "number_of_questions": 3,
+      "type": "pron_make_sentence",
+      "target_sound": "/θ/-/ð/",
+      "sound_tips": {
+        "/θ/": "Đặt nhẹ đầu lưỡi giữa hai hàm răng và thổi hơi đều ra ngoài, không rung cổ họng.",
+        "/ð/": "Giữ nguyên vị trí lưỡi giữa hai hàm răng như /θ/ nhưng rung rõ dây thanh."
+      }
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "instruction": "Dat cau noi ve suy nghi va so luong nguoi voi cac tu cho truoc.",
+        "suggested_words": [
+          "think",
+          "three",
+          "birthday",
+          "thought",
+          "there"
+        ],
+        "min_target_words": 3,
+        "max_duration_sec": 30,
+        "correct": {
+          "sample_answer": "I think there are three people planning a surprise birthday party."
+        },
+        "explanation": "Chuy y phat am am /θ/ trong 'think', 'three', 'birthday', 'thought' va am /ð/ trong 'there' bang cach dat nhe dau luoi giua hai ham rang va thoi hoi nhe."
+      },
+      {
+        "questions_no": 2,
+        "instruction": "Dat cau noi ve thoi gian va su kien trong qua khu.",
+        "suggested_words": [
+          "then",
+          "Thursday",
+          "thousand",
+          "that",
+          "math"
+        ],
+        "min_target_words": 3,
+        "max_duration_sec": 30,
+        "correct": {
+          "sample_answer": "I remember that on Thursday, I had to study thousands of math formulas."
+        },
+        "explanation": "Luu y luyen tap am /ð/ trong 'that' va /θ/ trong 'Thursday', 'thousand', 'math' de tranh bi nham thanh am /t/ hoac /d/ tieng Viet."
+      },
+      {
+        "questions_no": 3,
+        "instruction": "Dat cau noi ve viec giao tiep va cam xuc hang ngay.",
+        "suggested_words": [
+          "thank",
+          "teeth",
+          "weather",
+          "both",
+          "other"
+        ],
+        "min_target_words": 3,
+        "max_duration_sec": 30,
+        "correct": {
+          "sample_answer": "I want to thank both of my friends for helping me in other ways when the weather was bad."
+        },
+        "explanation": "Dung quen dat luoi dung vi tri cho cac tu chua /θ/ nhu 'thank', 'teeth', 'both' va /ð/ nhu 'weather', 'other'."
+      }
+    ]
+  }
+}

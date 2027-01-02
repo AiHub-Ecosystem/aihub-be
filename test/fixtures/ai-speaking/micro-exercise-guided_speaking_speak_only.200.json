@@ -1,0 +1,54 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 872,
+    "completion_tokens": 291,
+    "total_tokens": 1163,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 2006.7,
+    "attempts": 1,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000004"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_guided_speaking_speak_only_lr01_01",
+      "error_code": "LR01",
+      "criterion": "lexical_resource",
+      "difficulty": "B1",
+      "instruction": "Sửa lỗi dùng từ quá chung chung (good) bằng cách thay thế bằng các tính từ miêu tả cụ thể hơn về chất lượng và trải nghiệm.",
+      "number_of_questions": 1,
+      "type": "guided_speaking_speak_only"
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "requirement": {
+          "instruction": "Hãy nói một câu trả lời hoàn chỉnh cho câu hỏi về chợ, sử dụng ít nhất một tính từ thay thế cho 'good' (ví dụ: vibrant, bustling, affordable).",
+          "target": "Use precise adjectives instead of 'good'.",
+          "hint": "Thay vì nói 'the market is a good place with good food', hãy miêu tả cụ thể hơn như 'a vibrant market with delicious street food'."
+        },
+        "checklist": [
+          {
+            "id": "c1",
+            "label": "Dùng từ vựng chính xác, tránh lặp từ 'good'."
+          },
+          {
+            "id": "c2",
+            "label": "Đảm bảo câu trả lời dài tối thiểu 20 từ."
+          }
+        ],
+        "min_words": 20,
+        "max_duration_sec": 60,
+        "correct": {
+          "sample_answer": "The local market is a vibrant place filled with delicious street food and friendly vendors, making it my favorite spot to visit every weekend."
+        },
+        "explanation": "Người học tiếng Việt hay lạm dụng từ 'good' cho mọi ngữ cảnh. Ở trình độ B1, bạn nên nâng cấp từ vựng bằng các tính từ biểu cảm hơn như 'vibrant' (sôi động) hoặc 'delicious' (ngon miệng) để ghi điểm Lexical Resource."
+      }
+    ]
+  }
+}

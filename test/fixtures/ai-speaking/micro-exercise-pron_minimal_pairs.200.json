@@ -1,0 +1,207 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 1369,
+    "completion_tokens": 818,
+    "total_tokens": 2187,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 4146.8,
+    "attempts": 1,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000005"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_pron_minimal_pairs_pr09_01",
+      "error_code": "PR09",
+      "criterion": "pronunciation",
+      "difficulty": "B1",
+      "instruction": "Nghe và chọn từ bạn nghe được để luyện tập phân biệt âm /θ/ và /ð/ với các âm thay thế thường gặp như /t/, /s/, /d/.",
+      "number_of_questions": 10,
+      "type": "pron_minimal_pairs",
+      "target_sound": "/θ/-/ð/",
+      "sound_tips": {
+        "/θ/": "Đặt nhẹ đầu lưỡi giữa hai hàm răng và thổi hơi đều ra ngoài, không rung cổ họng.",
+        "/ð/": "Giữ nguyên vị trí lưỡi giữa hai hàm răng như /θ/ nhưng rung rõ dây thanh."
+      },
+      "tts_rate": 0.85,
+      "audio_accent": "en-US"
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "tts_text": "think",
+        "options": {
+          "A": {
+            "word": "sink",
+            "ipa": "/sɪŋk/"
+          },
+          "B": {
+            "word": "think",
+            "ipa": "/θɪŋk/"
+          }
+        },
+        "correct": "B",
+        "explanation": "Âm /θ/ là âm thổi gió bằng cách đặt lưỡi giữa hai hàm răng, trong khi /s/ là âm xì qua kẽ răng hẹp; người Việt dễ nhầm /θ/ thành /s/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000007.mp3"
+      },
+      {
+        "questions_no": 2,
+        "tts_text": "free",
+        "options": {
+          "A": {
+            "word": "free",
+            "ipa": "/friː/"
+          },
+          "B": {
+            "word": "three",
+            "ipa": "/θriː/"
+          }
+        },
+        "correct": "A",
+        "explanation": "Âm /θ/ cần đưa đầu lưỡi ra giữa răng rồi kéo về, còn /f/ tạo ra bằng cách tì răng cửa trên vào môi dưới; người Việt thường phát âm nhầm lẫn hai âm này.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000008.mp3"
+      },
+      {
+        "questions_no": 3,
+        "tts_text": "then",
+        "options": {
+          "A": {
+            "word": "then",
+            "ipa": "/ðen/"
+          },
+          "B": {
+            "word": "den",
+            "ipa": "/den/"
+          }
+        },
+        "correct": "A",
+        "explanation": "Âm /ð/ là âm hữu thanh với lưỡi đặt giữa hai hàm răng, trong khi /d/ là âm tắc ổ răng; người Việt hay đọc /ð/ thành /d/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000009.mp3"
+      },
+      {
+        "questions_no": 4,
+        "tts_text": "breathe",
+        "options": {
+          "A": {
+            "word": "breeze",
+            "ipa": "/briːz/"
+          },
+          "B": {
+            "word": "breathe",
+            "ipa": "/briːð/"
+          }
+        },
+        "correct": "B",
+        "explanation": "Âm /ð/ kết thúc bằng hơi và rung dây thanh khi lưỡi ở giữa răng, còn /z/ là âm xì chân răng; người Việt dễ phát âm sai thành /z/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000010.mp3"
+      },
+      {
+        "questions_no": 5,
+        "tts_text": "tent",
+        "options": {
+          "A": {
+            "word": "tenth",
+            "ipa": "/tenθ/"
+          },
+          "B": {
+            "word": "tent",
+            "ipa": "/tent/"
+          }
+        },
+        "correct": "B",
+        "explanation": "Âm /θ/ ở cuối từ yêu cầu giữ luồng khí thoát qua khe răng, còn /t/ là âm nổ ngạc lợi; người Việt thường bỏ quên âm /θ/ hoặc thay bằng /t/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000011.mp3"
+      },
+      {
+        "questions_no": 6,
+        "tts_text": "deaf",
+        "options": {
+          "A": {
+            "word": "death",
+            "ipa": "/deθ/"
+          },
+          "B": {
+            "word": "deaf",
+            "ipa": "/def/"
+          }
+        },
+        "correct": "B",
+        "explanation": "Âm /θ/ tận cùng bằng lưỡi chạm răng và thổi gió, còn /f/ dùng môi và răng; người Việt dễ nhầm lẫn hai vị trí cấu âm này.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000012.mp3"
+      },
+      {
+        "questions_no": 7,
+        "tts_text": "moss",
+        "options": {
+          "A": {
+            "word": "moss",
+            "ipa": "/mɒs/"
+          },
+          "B": {
+            "word": "moth",
+            "ipa": "/mɒθ/"
+          }
+        },
+        "correct": "A",
+        "explanation": "Âm /θ/ cần đặt lưỡi giữa hai răng để ma sát hơi, trong khi /s/ phát âm ở phía sau; người Việt hay phát âm nhầm /θ/ thành /s/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000013.mp3"
+      },
+      {
+        "questions_no": 8,
+        "tts_text": "doze",
+        "options": {
+          "A": {
+            "word": "doze",
+            "ipa": "/dəʊz/"
+          },
+          "B": {
+            "word": "those",
+            "ipa": "/ðəʊz/"
+          }
+        },
+        "correct": "A",
+        "explanation": "Âm /ð/ đầu từ yêu cầu rung dây thanh và để lưỡi giữa răng, còn /d/ là âm tắc; người Việt thường thay /ð/ bằng /d/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000014.mp3"
+      },
+      {
+        "questions_no": 9,
+        "tts_text": "thank",
+        "options": {
+          "A": {
+            "word": "thank",
+            "ipa": "/θæŋk/"
+          },
+          "B": {
+            "word": "tank",
+            "ipa": "/tæŋk/"
+          }
+        },
+        "correct": "A",
+        "explanation": "Âm /θ/ là âm xát răng, còn /t/ là âm tắc đầu lưỡi; người Việt hay đọc /θ/ thành /t/ do ảnh hưởng của chữ 'th' tiếng Việt.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000015.mp3"
+      },
+      {
+        "questions_no": 10,
+        "tts_text": "both",
+        "options": {
+          "A": {
+            "word": "boat",
+            "ipa": "/bəʊt/"
+          },
+          "B": {
+            "word": "both",
+            "ipa": "/bəʊθ/"
+          }
+        },
+        "correct": "B",
+        "explanation": "Âm cuối /θ/ cần giữ luồng khí thoát nhẹ qua răng, trong khi /t/ chặn hoàn toàn hơi; người Việt dễ nuốt âm hoặc đổi thành /t/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000016.mp3"
+      }
+    ]
+  }
+}

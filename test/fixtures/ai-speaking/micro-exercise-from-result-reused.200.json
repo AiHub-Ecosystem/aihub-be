@@ -1,0 +1,256 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "items_count": 3,
+    "reused_count": 3,
+    "total_latency_ms": 74.3,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "cached_tokens": 0,
+    "cost": 0
+  },
+  "data": {
+    "source_type": "question_result",
+    "source_id": "00000000-0000-4000-8000-000000000009",
+    "batch_id": "00000000-0000-4000-8000-000000000010",
+    "exercise_ids": [
+      "00000000-0000-4000-8000-000000000011",
+      "00000000-0000-4000-8000-000000000012",
+      "00000000-0000-4000-8000-000000000013"
+    ],
+    "items": [
+      {
+        "meta": {
+          "id": "sp_guided_speaking_3_stage_gra01_01",
+          "type": "guided_speaking_3_stage",
+          "tts_rate": 1,
+          "criterion": "grammar_range_accuracy",
+          "difficulty": "B2",
+          "error_code": "GRA01",
+          "instruction": "Hoàn thành bài tập 3 bước để luyện tập việc sử dụng chính xác thì quá khứ đơn (Past Simple) khi kể lại các sự việc trong quá khứ.",
+          "number_of_questions": 1,
+          "audio_accent": "en-US"
+        },
+        "exercise": [
+          {
+            "stages": [
+              {
+                "key": "model_repeat",
+                "stage": 1,
+                "correct": {
+                  "sample_answer": "Yesterday, I went to the bookstore and bought a novel."
+                },
+                "tts_text": "Yesterday, I went to the bookstore and bought a novel.",
+                "question_text": "Yesterday, I went to the bookstore and bought a novel.",
+                "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000025.mp3"
+              },
+              {
+                "key": "free_speaking",
+                "ideas": [
+                  "Đi đến siêu thị vào buổi sáng",
+                  "Mua một vài món quà cho bạn bè"
+                ],
+                "stage": 2,
+                "correct": {
+                  "sample_answer": "Yesterday morning, I went to the supermarket and bought some special gifts for my friends."
+                },
+                "keywords": [
+                  "yesterday morning",
+                  "went to the supermarket",
+                  "bought some gifts"
+                ],
+                "instruction": "Nói về việc bạn đã làm gì hôm qua dựa trên các từ gợi ý.",
+                "max_duration_sec": 60
+              },
+              {
+                "key": "ielts_question",
+                "stage": 3,
+                "correct": {
+                  "sample_answer": "Yesterday, I spent most of my time preparing for an upcoming presentation. In the afternoon, I went to the local market and bought some fresh ingredients to cook dinner with my family."
+                },
+                "tts_text": "What did you do yesterday?",
+                "min_words": 25,
+                "question_text": "What did you do yesterday?",
+                "max_duration_sec": 45,
+                "auto_record_after_question": true,
+                "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000006.mp3"
+              }
+            ],
+            "checklist": [
+              {
+                "id": "check_1",
+                "label": "Đã chia động từ sang thì quá khứ đơn chính xác."
+              },
+              {
+                "id": "check_2",
+                "label": "Sử dụng từ chỉ thời gian quá khứ phù hợp (yesterday, last night)."
+              }
+            ],
+            "explanation": "Trong tiếng Anh, khi nói về các sự kiện đã xảy ra và kết thúc trong quá khứ (với các trạng từ như yesterday), bạn bắt buộc phải dùng thì quá khứ đơn. Động từ bất quy tắc như 'go' chuyển thành 'went', và 'buy' chuyển thành 'bought'.",
+            "requirement": {
+              "hint": "Chú ý đổi động từ sang dạng quá khứ (ví dụ: go -> went, buy -> bought) khi nói về ngày hôm qua.",
+              "target": "Past Simple tense (V-ed / irregular verbs)",
+              "instruction": "Sử dụng đúng thì quá khứ đơn cho các hành động đã hoàn thành trong quá khứ."
+            },
+            "questions_no": 1
+          }
+        ]
+      },
+      {
+        "meta": {
+          "id": "sp_guided_speaking_3_stage_gra07_01",
+          "type": "guided_speaking_3_stage",
+          "tts_rate": 1,
+          "criterion": "grammar_range_accuracy",
+          "difficulty": "B2",
+          "error_code": "GRA07",
+          "instruction": "Hoàn thành bài tập 3 giai đoạn để luyện tập cách dùng danh từ đếm được số nhiều và lượng từ chính xác trong IELTS Speaking Part 1.",
+          "number_of_questions": 1,
+          "audio_accent": "en-US"
+        },
+        "exercise": [
+          {
+            "stages": [
+              {
+                "key": "model_repeat",
+                "stage": 1,
+                "correct": {
+                  "sample_answer": "I ate many fresh apples yesterday."
+                },
+                "tts_text": "I ate many fresh apples yesterday.",
+                "question_text": "I ate many fresh apples yesterday.",
+                "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000026.mp3"
+              },
+              {
+                "key": "free_speaking",
+                "ideas": [
+                  "Nói về các loại trái cây bạn thường ăn",
+                  "Nói về các địa điểm bạn đã đến thăm"
+                ],
+                "stage": 2,
+                "correct": {
+                  "sample_answer": "Yesterday, I visited several local markets and bought many fresh apples."
+                },
+                "keywords": [
+                  "many",
+                  "fresh fruits",
+                  "delicious apples"
+                ],
+                "instruction": "Nói câu của riêng bạn sử dụng 'many' kèm theo một danh từ đếm được số nhiều.",
+                "max_duration_sec": 60
+              },
+              {
+                "key": "ielts_question",
+                "stage": 3,
+                "correct": {
+                  "sample_answer": "When I am extremely busy with my work, I usually consume many quick snacks and fresh apples because they are very convenient to eat on the go."
+                },
+                "tts_text": "What kinds of food do you usually eat when you are busy?",
+                "min_words": 25,
+                "question_text": "What kinds of food do you usually eat when you are busy?",
+                "max_duration_sec": 45,
+                "auto_record_after_question": true,
+                "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000027.mp3"
+              }
+            ],
+            "checklist": [
+              {
+                "id": "c1",
+                "label": "Dùng danh từ số nhiều sau 'many' hoặc 'several'."
+              },
+              {
+                "id": "c2",
+                "label": "Phát âm rõ âm /s/ hoặc /z/ ở cuối danh từ số nhiều."
+              }
+            ],
+            "explanation": "Trong tiếng Anh, danh từ đếm được (như apple, friend, place) khi đứng sau các lượng từ chỉ số lượng nhiều như 'many', 'several', 'few' bắt buộc phải ở dạng số nhiều (apples, friends, places). Người Việt Nam hay quên thêm 's/es' do tiếng Việt không có biến đổi hình thái danh từ.",
+            "requirement": {
+              "hint": "Nhớ thêm 's/es' vào sau danh từ đếm được khi đi với 'many'.",
+              "target": "Plural countable nouns with quantifying determiners",
+              "instruction": "Sử dụng đúng danh từ đếm được ở dạng số nhiều (như apples, friends, places) đi sau các lượng từ chỉ số lượng nhiều (many, several, a variety of)."
+            },
+            "questions_no": 1
+          }
+        ]
+      },
+      {
+        "meta": {
+          "id": "sp_guided_speaking_3_stage_lr01_01",
+          "type": "guided_speaking_3_stage",
+          "tts_rate": 1,
+          "criterion": "lexical_resource",
+          "difficulty": "B2",
+          "error_code": "LR01",
+          "instruction": "Hoàn thành bài tập 3 giai đoạn để khắc phục lỗi chọn từ và cấu trúc ngữ pháp khi diễn đạt quan điểm.",
+          "number_of_questions": 1,
+          "audio_accent": "en-US"
+        },
+        "exercise": [
+          {
+            "stages": [
+              {
+                "key": "model_repeat",
+                "stage": 1,
+                "correct": {
+                  "sample_answer": "I agree that yesterday was a very productive day for me."
+                },
+                "tts_text": "I agree that yesterday was a very productive day for me.",
+                "question_text": "I agree that yesterday was a very productive day for me.",
+                "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000028.mp3"
+              },
+              {
+                "key": "free_speaking",
+                "ideas": [
+                  "Đồng ý với một nhận định về công việc ngày hôm qua"
+                ],
+                "stage": 2,
+                "correct": {
+                  "sample_answer": "I agree that yesterday was quite productive because I finished all my tasks on time."
+                },
+                "keywords": [
+                  "I agree that",
+                  "productive",
+                  "yesterday"
+                ],
+                "instruction": "Sử dụng từ khóa và gợi ý dưới đây để nói một câu hoàn chỉnh bày tỏ sự đồng tình.",
+                "max_duration_sec": 60
+              },
+              {
+                "key": "ielts_question",
+                "stage": 3,
+                "correct": {
+                  "sample_answer": "Yes, I agree that planning daily activities is essential. It helps me stay organized, manage my time effectively, and reduce unnecessary stress throughout a busy week."
+                },
+                "tts_text": "Do you think it is important to plan your daily activities?",
+                "min_words": 25,
+                "question_text": "Do you think it is important to plan your daily activities?",
+                "max_duration_sec": 45,
+                "auto_record_after_question": true,
+                "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000029.mp3"
+              }
+            ],
+            "checklist": [
+              {
+                "id": "check_1",
+                "label": "Sử dụng đúng cấu trúc 'I agree that' để nêu ý kiến."
+              },
+              {
+                "id": "check_2",
+                "label": "Phát âm rõ ràng và nối âm tự nhiên."
+              }
+            ],
+            "explanation": "Trong tiếng Anh, 'agree' là động từ thường, tuyệt đối không dùng 'I am agree'. Khi muốn bày tỏ quan điểm, hãy dùng cấu trúc 'I agree that + mệnh đề' để đảm bảo tính chính xác về ngữ pháp và tự nhiên trong văn phong IELTS.",
+            "requirement": {
+              "hint": "Nhớ dùng đúng động từ 'agree' ở dạng nguyên mẫu, không thêm 'to be' (tránh lỗi 'I am agree').",
+              "target": "I agree that",
+              "instruction": "Luyện tập sử dụng chính xác cấu trúc 'I agree that' thay vì dịch sai hoặc thiếu chủ ngữ khi bày tỏ quan điểm."
+            },
+            "questions_no": 1
+          }
+        ]
+      }
+    ]
+  }
+}
