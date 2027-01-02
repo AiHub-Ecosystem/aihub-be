@@ -144,18 +144,48 @@ describe('PostgresIdempotencyRepository', () => {
     });
   });
 
-  it('reclaims an expired pending row even when the new fingerprint differs', async () => {
+  it('reclaims an expired pending row even when the new fingerprint differs and updates end_user_id', async () => {
     const client = new QueueClient([[], [{ request_id: 'req_expired' }]]);
     const repository = repositoryOver(client);
+    const expiresAt = new Date('2026-09-08T00:00:00.000Z');
 
     await expect(
       repository.reserve({
         ...baseInput,
         fingerprintHex: 'b'.repeat(64),
         requestId: 'req_expired',
+        endUserId: 'end-user-b',
+        expiresAt,
       }),
     ).resolves.toEqual({ kind: 'claimed', requestId: 'req_expired' });
     expect(client.queries).toHaveLength(2);
+    expect(client.queries[1]?.text).toContain('end_user_id = $4');
+    expect(client.queries[1]?.values).toEqual([
+      'b'.repeat(64),
+      'req_expired',
+      expiresAt,
+      'end-user-b',
+      baseInput.organizationId,
+      baseInput.organizationId,
+      baseInput.operation,
+      baseInput.actorScope,
+      baseInput.idempotencyKey,
+      'b'.repeat(64),
+    ]);
+  });
+
+  it('binds null end_user_id when reclaiming a management-scope row', async () => {
+    const client = new QueueClient([[], [{ request_id: 'req_mgmt_reclaim' }]]);
+    const repository = repositoryOver(client);
+
+    await expect(
+      repository.reserve({
+        ...baseInput,
+        actorScope: 'usr_owner',
+        requestId: 'req_mgmt_reclaim',
+      }),
+    ).resolves.toEqual({ kind: 'claimed', requestId: 'req_mgmt_reclaim' });
+    expect(client.queries[1]?.values[3]).toBeNull();
   });
 
   it('returns a fingerprint conflict without waiting on a pending row', async () => {

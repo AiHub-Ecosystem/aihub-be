@@ -4,9 +4,19 @@ import {
 } from '@/modules/idempotency/application/idempotency-operation';
 import type { IdempotencyRepositoryPort } from '@/modules/idempotency/application/idempotency-repository.port';
 
+export interface IdempotencyOwnerKey {
+  readonly organizationId: string | null;
+  readonly operation: IdempotencyOperation;
+  readonly actorScope: string;
+  readonly idempotencyKey: string;
+}
+
 export function idempotencyRepositoryContract(
   createRepo: () => IdempotencyRepositoryPort,
   reset: () => Promise<void>,
+  readEndUserId: (
+    key: IdempotencyOwnerKey,
+  ) => Promise<string | null | undefined>,
 ): void {
   let repo: IdempotencyRepositoryPort;
 
@@ -19,6 +29,8 @@ export function idempotencyRepositoryContract(
     overrides: Partial<{
       organizationId: string | null;
       operation: IdempotencyOperation;
+      actorScope: string;
+      endUserId: string;
       idempotencyKey: string;
       fingerprintHex: string;
       requestId: string;
@@ -154,5 +166,83 @@ export function idempotencyRepositoryContract(
     await repo.reserve(baseInput({ expiresAt: new Date(Date.now() - 1000) }));
     const count = await repo.cleanupExpired(undefined, 1);
     expect(count).toBe(1);
+  });
+
+  it('rebinds end_user_id when reclaiming an expired gateway record for another End-User', async () => {
+    const ownerKey: IdempotencyOwnerKey = {
+      organizationId: 'org_1',
+      operation: 'writing.task1.grade',
+      actorScope: '',
+      idempotencyKey: 'gateway-expired-owner',
+    };
+    await repo.reserve(
+      baseInput({
+        ...ownerKey,
+        endUserId: 'end-user-a',
+        requestId: 'req_a',
+        expiresAt: new Date(Date.now() - 1000),
+      }),
+    );
+    await expect(readEndUserId(ownerKey)).resolves.toBe('end-user-a');
+
+    await expect(
+      repo.reserve(
+        baseInput({
+          ...ownerKey,
+          endUserId: 'end-user-b',
+          fingerprintHex: 'b'.repeat(64),
+          requestId: 'req_b',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'claimed', requestId: 'req_b' });
+    await expect(readEndUserId(ownerKey)).resolves.toBe('end-user-b');
+  });
+
+  it('keeps end_user_id null on management claims and keeps the subject on failed gateway reclaims', async () => {
+    const managementKey: IdempotencyOwnerKey = {
+      organizationId: 'org_1',
+      operation: ORGANIZATION_CREATE_OPERATION,
+      actorScope: 'usr_owner',
+      idempotencyKey: 'management-expired-owner',
+    };
+    await repo.reserve(
+      baseInput({
+        ...managementKey,
+        requestId: 'req_mgmt_1',
+        expiresAt: new Date(Date.now() - 1000),
+      }),
+    );
+    await repo.reserve(
+      baseInput({
+        ...managementKey,
+        requestId: 'req_mgmt_2',
+      }),
+    );
+    await expect(readEndUserId(managementKey)).resolves.toBeNull();
+
+    const gatewayKey: IdempotencyOwnerKey = {
+      organizationId: 'org_1',
+      operation: 'writing.task1.grade',
+      actorScope: '',
+      idempotencyKey: 'gateway-failed-owner',
+    };
+    await repo.reserve(
+      baseInput({
+        ...gatewayKey,
+        endUserId: 'end-user-a',
+        requestId: 'req_fail_1',
+      }),
+    );
+    await repo.markFailed({ ...gatewayKey, requestId: 'req_fail_1' });
+    await expect(
+      repo.reserve(
+        baseInput({
+          ...gatewayKey,
+          endUserId: 'end-user-a',
+          requestId: 'req_fail_2',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'claimed', requestId: 'req_fail_2' });
+    await expect(readEndUserId(gatewayKey)).resolves.toBe('end-user-a');
   });
 }

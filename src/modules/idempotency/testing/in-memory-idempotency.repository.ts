@@ -11,6 +11,7 @@ import type {
 interface StoredIdempotencyRecord {
   fingerprintHex: string;
   requestId: string;
+  endUserId: string | null;
   state: 'pending' | 'completed' | 'failed';
   responseBody?: unknown;
   meteringEvidence?: unknown;
@@ -39,6 +40,16 @@ export class InMemoryIdempotencyRepository
     return `${input.organizationId}:${input.operation}:${input.actorScope ?? ''}:${input.idempotencyKey}`;
   }
 
+  endUserIdOf(input: {
+    readonly organizationId: string | null;
+    readonly operation: string;
+    readonly actorScope?: string;
+    readonly idempotencyKey: string;
+  }): string | null | undefined {
+    const record = this.records.get(this.recordKey(input));
+    return record === undefined ? undefined : record.endUserId;
+  }
+
   reserve(input: ReserveIdempotencyInput): Promise<IdempotencyReservation> {
     const key = this.recordKey(input);
     const existing = this.records.get(key);
@@ -47,6 +58,7 @@ export class InMemoryIdempotencyRepository
       this.records.set(key, {
         fingerprintHex: input.fingerprintHex,
         requestId: input.requestId,
+        endUserId: input.endUserId ?? null,
         state: 'pending',
         expiresAt: input.expiresAt,
       });
@@ -56,6 +68,7 @@ export class InMemoryIdempotencyRepository
       // Reclaim expired record.
       existing.fingerprintHex = input.fingerprintHex;
       existing.requestId = input.requestId;
+      existing.endUserId = input.endUserId ?? null;
       existing.state = 'pending';
       existing.responseBody = undefined;
       delete existing.meteringEvidence;
@@ -72,6 +85,7 @@ export class InMemoryIdempotencyRepository
     if (existing.state === 'failed') {
       existing.state = 'pending';
       existing.requestId = input.requestId;
+      existing.endUserId = input.endUserId ?? null;
       existing.responseBody = undefined;
       delete existing.meteringEvidence;
       delete existing.responseStatus;

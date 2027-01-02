@@ -100,7 +100,8 @@ const CLAIM_SQL = `
       metering_evidence = NULL,
       created_at = now(),
       completed_at = NULL,
-      expires_at = $7
+      expires_at = $7,
+      end_user_id = $8
   WHERE ${ORGANIZATION_MATCHES}
     AND operation = $2
     AND actor_scope = $3
@@ -359,6 +360,7 @@ export class PostgresIdempotencyRepository
           input.fingerprintHex,
           input.requestId,
           input.expiresAt,
+          input.endUserId ?? null,
         ],
         REQUEST_ID_CODECS,
       );

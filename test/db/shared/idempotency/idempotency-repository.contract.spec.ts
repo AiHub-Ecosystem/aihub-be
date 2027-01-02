@@ -33,4 +33,16 @@ idempotencyRepositoryContract(
   async () => {
     await pool.query('DELETE FROM idempotency_records');
   },
+  async (key) => {
+    const result = await pool.query<{ end_user_id: string | null }>(
+      `SELECT end_user_id
+       FROM idempotency_records
+       WHERE (organization_id = $1 OR ($1::text IS NULL AND organization_id IS NULL))
+         AND operation = $2
+         AND actor_scope = $3
+         AND idempotency_key = $4`,
+      [key.organizationId, key.operation, key.actorScope, key.idempotencyKey],
+    );
+    return result.rows[0]?.end_user_id;
+  },
 );
