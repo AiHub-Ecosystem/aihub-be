@@ -53,13 +53,13 @@ request below. Unknown public fields are invalid.
 
 Public fields:
 
-| Field        | Type   | Required | Limits                                                                                                                                                                  |
-| ------------ | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `question`   | string | yes      | 1–2,000 characters                                                                                                                                                      |
-| `chart_type` | enum   | yes      | `Bar Chart`, `Line Graph`, `Pie Chart`, `Table`, `Map`, `Process Diagram`, or `Multiple Graphs`                                                                         |
-| `image_url`  | URI    | yes      | HTTPS URL on any public host; maximum 2,000 characters; no userinfo or non-443 port; a literal IP must be public; readable without credentials or an expiring signature |
-| `essay`      | string | yes      | 1–20,000 characters                                                                                                                                                     |
-| `language`   | `vi`   | no       | Current downstream grading output is Vietnamese.                                                                                                                        |
+| Field        | Type   | Required | Limits                                                                                                                                                                                 |
+| ------------ | ------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `question`   | string | yes      | 1–2,000 characters                                                                                                                                                                     |
+| `chart_type` | enum   | yes      | `Bar Chart`, `Line Graph`, `Pie Chart`, `Table`, `Map`, `Process Diagram`, or `Multiple Graphs`                                                                                        |
+| `image_url`  | URI    | yes      | HTTPS URL on any public host; maximum 2,000 characters; no userinfo or non-443 port; the host must be a name, not an IP address; readable without credentials or an expiring signature |
+| `essay`      | string | yes      | 1–20,000 characters                                                                                                                                                                    |
+| `language`   | `vi`   | no       | Current downstream grading output is Vietnamese.                                                                                                                                       |
 
 Provider mapping:
 
@@ -75,7 +75,7 @@ Provider mapping:
 ### Task 1 image retrieval
 
 AIHUB performs a shape check before dispatch: it requires HTTPS, rejects URL
-userinfo and non-443 ports, and rejects non-public IP literals. It accepts
+userinfo and non-443 ports, and rejects every IP literal. It accepts
 arbitrary DNS hostnames without resolving them; the provider owns destination
 validation because it performs the fetch. The provider treats `url` as
 untrusted input and sends no customer credentials, cookies, or authentication

@@ -25,6 +25,10 @@ describe('Writing Task 1 image URL policy', () => {
     ['multicast IPv6', 'https://[ff02::1]/chart.png'],
     ['documentation IPv6', 'https://[2001:db8::1]/chart.png'],
     ['reserved IPv6', 'https://[2002::1]/chart.png'],
+    ['public IPv4', 'https://8.8.8.8/chart.png'],
+    ['public IPv4 with a trailing dot', 'https://8.8.8.8./chart.png'],
+    ['integer public IPv4 form', 'https://134744072/chart.png'],
+    ['public IPv6', 'https://[2001:4860:4860::8888]/chart.png'],
     ['localhost name', 'https://localhost/chart.png'],
     ['localhost name with a trailing dot', 'https://localhost./chart.png'],
     ['localhost subdomain', 'https://api.localhost/chart.png'],
@@ -49,8 +53,8 @@ describe('Writing Task 1 image URL policy', () => {
     'https://cdn.example:443/chart.png',
     'https://cdn.example./chart.png',
     'https://localhost-charts.example/chart.png',
-    'https://8.8.8.8/chart.png',
-    'https://[2001:4860:4860::8888]/chart.png',
+    'https://8.8.8.8.example/chart.png',
+    'https://1.example/chart.png',
   ])('accepts public URL %s without resolving DNS', (value) => {
     expect(isAllowedTask1ImageUrl(value)).toBe(true);
   });

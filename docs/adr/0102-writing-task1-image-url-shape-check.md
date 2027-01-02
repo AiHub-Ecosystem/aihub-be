@@ -48,3 +48,19 @@ case-insensitive and ignores one trailing dot. They return the same
 `INVALID_REQUEST` before dispatch. Every other DNS name stays accepted, so
 customer-owned public hosts are unaffected, and the provider's Layer B checks
 remain the control for names that resolve to private addresses.
+
+## Amendment (2027-01-02)
+
+The rule that a public IP literal is accepted is withdrawn: AIHUB now refuses
+every IP literal, IPv4 or IPv6, with the same `INVALID_REQUEST` before dispatch.
+AI Writing's controlled fetcher (#376) refuses every IP literal, so a URL that
+AIHUB accepted could only fail there after a dispatch. One rule on both sides
+also removes the list of special-use address ranges from AIHUB.
+
+This narrows a published request on `/v1` and `/v2`, which
+[ADR-0127](0127-public-api-uri-major-versioning.md) treats as breaking. The AIHUB
+owner accepted it on 2027-01-02 without a new major, as an explicit exception:
+the request cannot succeed once the provider's fetcher is in Production. Until
+then, a customer that hosts a chart on a bare public IP loses a request that
+works today. It ships in contract versions 1.36.1 and 2.44.1. The OpenAPI schema
+shape is unchanged, so the release gate needs no accepted-change entry.

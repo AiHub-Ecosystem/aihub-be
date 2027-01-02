@@ -142,6 +142,7 @@ describe('Writing grading HTTP flow', () => {
     ['file', 'file:///etc/passwd'],
     ['userinfo', 'https://user:pass@charts.customer.example/chart.png'],
     ['empty userinfo', 'https://@charts.customer.example/chart.png'],
+    ['public IPv4', 'https://8.8.8.8/chart.png'],
     ['private IPv4', 'https://10.0.0.5/chart.png'],
     ['loopback IPv4', 'https://127.0.0.1/chart.png'],
     ['short IPv4 loopback form', 'https://127.1/chart.png'],

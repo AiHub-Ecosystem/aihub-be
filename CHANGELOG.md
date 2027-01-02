@@ -9,6 +9,24 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.44.1] - Unreleased
+
+### Changed
+
+- **Breaking behavior change:** A Writing Task 1 image URL whose host is an IP
+  address is refused with `400 INVALID_REQUEST`, on grading and on the exercise
+  routes. Public addresses were accepted before. Use a host name, or upload the
+  chart to AIHUB (#376, ADR-0102). The matching `/v1` change ships as 1.36.1.
+
+## [1.36.1] - Unreleased
+
+### Changed
+
+- **Breaking behavior change:** `POST /v1/ielts/writing/task1/grade` refuses an
+  `image_url` whose host is an IP address with `400 INVALID_REQUEST`. Public
+  addresses were accepted before. Use a host name (#376, ADR-0102). The matching
+  `/v2` change ships as 2.44.1.
+
 ## [2.44.0] - Unreleased
 
 ### Added

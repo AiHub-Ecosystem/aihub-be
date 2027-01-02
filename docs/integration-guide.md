@@ -1374,9 +1374,8 @@ The `image_url` above is a real, reachable URL; the API host is a placeholder
 for your own deployment. Use a publicly hosted HTTPS image that can be fetched
 without credentials or an expiring signature. AIHUB checks the URL before
 dispatch: it rejects non-HTTPS URLs, embedded credentials, non-default ports,
-IP literals outside AIHUB's allowed public-address ranges, and host names
-reserved for private or local use. AIHUB does not resolve DNS or fetch the
-chart.
+IP addresses used as the host, and host names reserved for private or local
+use. AIHUB does not resolve DNS or fetch the chart.
 
 For Task 1 grading, AIHUB passes the image URL to AI Writing; the current
 grading implementation passes it to its configured vision provider for image
