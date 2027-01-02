@@ -20,6 +20,7 @@ export function erasureStepFixture(
     liveSpeakingJobs: async () => 0,
     practiceUpstreams: async () => ({ upstreams: [], truncated: false }),
     writingProvider: async () => ({ kind: 'completed', evidence: {} }),
+    speakingProvider: async () => ({ kind: 'completed', evidence: {} }),
     databaseNow: async () => new Date('2026-12-15T12:02:00Z'),
     ...overrides,
   };

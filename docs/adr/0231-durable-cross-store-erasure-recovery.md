@@ -1,8 +1,8 @@
 # ADR-0231: Run Cross-Store Erasure Through Durable Forward Recovery
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-05 in [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407); Amended 2026-12-15 and 2026-12-23 by #2259; [ADR-0278](0278-the-security-journal-ships-from-a-host-job-and-replays-net-acts-in-order.md) sets what restore replay must reach before traffic reopens; object-backup scope and retention amended by [ADR-0288](0288-avatar-and-writing-chart-backups-follow-the-postgres-recovery-window.md)
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-05 in [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407); Amended 2026-12-15 and 2026-12-23 by #2259; [ADR-0278](0278-the-security-journal-ships-from-a-host-job-and-replays-net-acts-in-order.md) sets what restore replay must reach before traffic reopens; object-backup scope and retention amended by [ADR-0288](0288-avatar-and-writing-chart-backups-follow-the-postgres-recovery-window.md); Amended 2027-01-02 by [#2781](https://github.com/AiHub-Ecosystem/aihub-be/issues/2781) (AI Speaking erasure exception and legacy v1 records)
 - Date: 2026-12-05
-- Related issues: [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288), [#287](https://github.com/AiHub-Ecosystem/aihub-be/issues/287), [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70), [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72), [#511](https://github.com/AiHub-Ecosystem/aihub-be/issues/511), [#876](https://github.com/AiHub-Ecosystem/aihub-be/issues/876), [#386](https://github.com/AiHub-Ecosystem/aihub-be/issues/386), [#875](https://github.com/AiHub-Ecosystem/aihub-be/issues/875), [#601](https://github.com/AiHub-Ecosystem/aihub-be/issues/601), [#1991](https://github.com/AiHub-Ecosystem/aihub-be/issues/1991)
+- Related issues: [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288), [#287](https://github.com/AiHub-Ecosystem/aihub-be/issues/287), [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70), [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72), [#511](https://github.com/AiHub-Ecosystem/aihub-be/issues/511), [#876](https://github.com/AiHub-Ecosystem/aihub-be/issues/876), [#386](https://github.com/AiHub-Ecosystem/aihub-be/issues/386), [#875](https://github.com/AiHub-Ecosystem/aihub-be/issues/875), [#601](https://github.com/AiHub-Ecosystem/aihub-be/issues/601), [#1991](https://github.com/AiHub-Ecosystem/aihub-be/issues/1991), [#2781](https://github.com/AiHub-Ecosystem/aihub-be/issues/2781)
 - Related ADRs: [ADR-0074](0074-transactional-email-outbox.md), [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md), [ADR-0208](0208-speaking-result-ownership-erasure-and-job-completion.md), [ADR-0209](0209-user-account-closure.md), [ADR-0213](0213-resumable-user-account-erasure.md), [ADR-0214](0214-erase-closed-account-avatars-at-origin.md), [ADR-0216](0216-redact-ownership-transfer-audit-detail.md)
 
 ## Context
@@ -283,3 +283,31 @@ admission fence never saw a workflow. The owner approved this change on
   Production or control-plane steps, or lift the fence while they are open.
 - **Rejected:** running Sandbox steps from the Production tier, which would give
   a Production process Sandbox database and storage credentials (ADR-0244).
+
+## Amendment (2027-01-02, #2781): AI Speaking erasure
+
+The AI Speaking team answered AIHUB's contract questions for
+`DELETE /v1/privacy/user-data` on 2027-01-02
+([ai-speaking-privacy-erasure-v1.md](../contracts/ai-services/ai-speaking-privacy-erasure-v1.md)).
+The AIHUB owner made two decisions the same day:
+
+- **Permanent-erasure exception.** AI Speaking is an exception to "erasure is
+  not a permanent ban" in sections 1 and 3. After erasure, the provider keeps a
+  keyed hash of the `(Organization ID, End-User ID)` pair permanently and never
+  stores results for that pair again. A later question grading call can return
+  `200` while reading that result back returns `404`. Customers must not reuse
+  an erased End-User ID. AIHUB's own admission fence and local stores remain
+  non-permanent.
+- **Legacy v1 records stay.** Old v1 records created before 2026-10-31 are not
+  erased automatically. They are stored under one shared default Organization
+  value, so calling the route with that value could delete another
+  Organization's learner who has the same End-User ID. They are recorded as
+  remaining data in the
+  [personal data inventory](../privacy/personal-data-inventory.md).
+
+The `speaking_provider` step calls the route with the original `org_...` value
+and then with `speakingSandboxOrganizationId(organizationId)` (ADR-0140
+decision 2), completing only when both calls return `2xx`. The step stays off
+until the erasure token is delivered into Vault, the owner approves, and the
+key-recovery condition in
+[vault-recovery.md](../operations/vault-recovery.md#current-state) is settled.

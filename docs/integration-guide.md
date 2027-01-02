@@ -605,6 +605,9 @@ Rules for a Declared User ID (the same rule applies to a signed assertion's
 - Prefer an opaque, stable id over an email address. AIHUB stores the value in
   usage records and forwards it to the AI services as-is, so an email address
   becomes personal data held by AIHUB.
+- Do not reuse the End-User ID of an erased learner. After erasure, AI Speaking
+  permanently stops storing new results for that pair: a later question grading
+  call can return `200`, while reading the result back returns `404`.
 
 **The trade-off.** AIHUB trusts a Declared User ID exactly as far as it trusts
 your API key. Anyone holding the key can name any user in your Organization, so

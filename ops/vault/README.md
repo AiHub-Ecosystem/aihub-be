@@ -107,6 +107,15 @@ to `/run/secrets/aihub/writing-privacy-erasure-token` (empty when absent).
 Because provisioning replaces the entire `ai-writing` record, keep
 `privacy_erasure_token` in each replacement once it is configured.
 
+For every realm except `sandbox`, `ai-speaking.json` also accepts the optional
+`privacy_erasure_token` field for customer end-user erasure
+([ADR-0231](../../docs/adr/0231-durable-cross-store-erasure-recovery.md#amendment-2027-01-02-2781-ai-speaking-erasure),
+[AI Speaking erasure contract](../../docs/contracts/ai-services/ai-speaking-privacy-erasure-v1.md),
+#2781). Sandbox bundles carrying it are refused. Vault Agent renders it to
+`/run/secrets/aihub/speaking-privacy-erasure-token` (empty when absent).
+Because provisioning replaces the entire `ai-speaking` record, keep
+`privacy_erasure_token` in each replacement once it is configured.
+
 `legacy-content-backend.json` contains only `internal_key`: the key AIHUB sends
 as `X-Internal-Key` to the Legacy Content Backend, the same value as
 `InternalApiKey` in Wispace's own configuration (#2250). The app treats the bundle

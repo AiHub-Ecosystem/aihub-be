@@ -80,12 +80,14 @@ const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
 };
-/** Provider settings a real Writing erasure call would read. */
+/** Provider settings a real Writing or Speaking erasure call would read. */
 const PROVIDER_VARIABLES = [
   'AIHUB_WRITING_PRIVACY_ERASURE_URL',
   'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
   'AIHUB_WRITING_PRIVACY_ERASURE_DEV_URL',
   'AIHUB_WRITING_PRIVACY_ERASURE_DEV_TOKEN_FILE',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
 ] as const;
 
 describe('end-user erasure sweep with real stores', () => {
@@ -110,8 +112,10 @@ describe('end-user erasure sweep with real stores', () => {
   const chartObjects = new ChartBucket();
 
   /** Every step's store, real in the database it runs against. */
-  /** A deterministic Writing provider: the lane never calls out. */
+  /** Deterministic providers: the lane never calls out. */
   const completedWritingProvider: EndUserErasureStoreSteps['writingProvider'] =
+    async () => ({ kind: 'completed', evidence: {} });
+  const completedSpeakingProvider: EndUserErasureStoreSteps['speakingProvider'] =
     async () => ({ kind: 'completed', evidence: {} });
 
   function storesFor(environment: ErasureEnvironment) {
@@ -126,6 +130,7 @@ describe('end-user erasure sweep with real stores', () => {
         databaseNow: async () => new Date(),
       }).steps,
       writingProvider: completedWritingProvider,
+      speakingProvider: completedSpeakingProvider,
     };
   }
 

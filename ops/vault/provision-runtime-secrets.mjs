@@ -231,7 +231,12 @@ const tierField = (field) => (sandbox ? `sandbox_${field}` : field);
 
 /** @type {Array<[string, string[], string, string[]?]>} */
 const bundles = [
-  ['ai-speaking.json', ['client_id', 'secret_key'], 'ai-speaking'],
+  [
+    'ai-speaking.json',
+    ['client_id', 'secret_key'],
+    'ai-speaking',
+    sandbox ? [] : ['privacy_erasure_token'],
+  ],
   [
     'ai-writing.json',
     ['token'],

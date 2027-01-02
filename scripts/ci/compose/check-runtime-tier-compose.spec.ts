@@ -295,6 +295,19 @@ describe('production Compose Runtime tier declarations', () => {
     ],
     ['ops-evidence-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_URL', ''],
     ['migrate-sandbox', 'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE', ''],
+    [
+      'app-sandbox',
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+      'https://speaking.example.invalid',
+    ],
+    ['app-sandbox', 'AIHUB_SPEAKING_PRIVACY_ERASURE_URL', ''],
+    [
+      'app-sandbox-slot-b',
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+      '/run/secrets/aihub/speaking-privacy-erasure-token',
+    ],
+    ['ops-evidence-sandbox', 'AIHUB_SPEAKING_PRIVACY_ERASURE_URL', ''],
+    ['migrate-sandbox', 'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE', ''],
   ])('rejects Sandbox service %s setting %s (ADR-0244)', (name, key, value) => {
     const compose = config();
     const services = compose['services'] as Record<
@@ -329,6 +342,22 @@ describe('production Compose Runtime tier declarations', () => {
       undefined,
       '/run/secrets/aihub/writing-privacy-erasure-token',
     ],
+    [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+      'https://speaking.example.invalid',
+      '',
+    ],
+    ['AIHUB_SPEAKING_PRIVACY_ERASURE_URL', '', undefined],
+    [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+      '/run/secrets/aihub/speaking-privacy-erasure-token',
+      undefined,
+    ],
+    [
+      'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
+      undefined,
+      '/run/secrets/aihub/speaking-privacy-erasure-token',
+    ],
   ])(
     'rejects Production slots that differ on %s',
     (key, appValue, slotBValue) => {
@@ -356,7 +385,7 @@ describe('production Compose Runtime tier declarations', () => {
     },
   );
 
-  it('accepts Production slots that agree on Writing erasure settings', () => {
+  it('accepts Production slots that agree on Writing and Speaking erasure settings', () => {
     const compose = config();
     const services = compose['services'] as Record<
       string,
@@ -371,6 +400,10 @@ describe('production Compose Runtime tier declarations', () => {
         'https://writing.example.invalid';
       environment['AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE'] =
         '/run/secrets/aihub/writing-privacy-erasure-token';
+      environment['AIHUB_SPEAKING_PRIVACY_ERASURE_URL'] =
+        'https://speaking.example.invalid';
+      environment['AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE'] =
+        '/run/secrets/aihub/speaking-privacy-erasure-token';
     }
 
     expect(validateRuntimeTierCompose(compose)).toEqual(

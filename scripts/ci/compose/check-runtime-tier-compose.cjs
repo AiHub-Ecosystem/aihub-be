@@ -4,14 +4,16 @@ const SCOPE = 'AIHUB_RUNTIME_DATABASE_SCOPE';
 const CONNECTION_FILE = 'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE';
 const MIGRATION_FILE = 'AIHUB_MIGRATION_SECRETS_FILE';
 const MIGRATION_TARGET = '/run/secrets/aihub-migration';
-const WRITING_ERASURE_VARS = [
+const PROVIDER_ERASURE_VARS = [
   'AIHUB_WRITING_PRIVACY_ERASURE_URL',
   'AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_TOKEN_FILE',
 ];
 
 /** @param {string} name @param {Record<string, unknown>} environment */
-function assertNoWritingErasure(name, environment) {
-  for (const key of WRITING_ERASURE_VARS) {
+function assertNoProviderErasure(name, environment) {
+  for (const key of PROVIDER_ERASURE_VARS) {
     if (environment[key] !== undefined) {
       throw new Error(`${name} must not set ${key} (ADR-0244)`);
     }
@@ -128,7 +130,7 @@ function validateRuntimeTierCompose(compose) {
         );
       }
       if (migrationExpected === 'sandbox') {
-        assertNoWritingErasure(name, environment);
+        assertNoProviderErasure(name, environment);
       }
       checked.push(name);
       continue;
@@ -158,7 +160,7 @@ function validateRuntimeTierCompose(compose) {
       );
     }
     if (declared === 'sandbox') {
-      assertNoWritingErasure(name, environment);
+      assertNoProviderErasure(name, environment);
       const production = services.app;
       const productionEnvironment =
         isRecord(production) && isRecord(production.environment)
@@ -193,7 +195,7 @@ function validateRuntimeTierCompose(compose) {
     const slotBEnv = isRecord(productionSlotB.environment)
       ? productionSlotB.environment
       : {};
-    for (const key of WRITING_ERASURE_VARS) {
+    for (const key of PROVIDER_ERASURE_VARS) {
       if (appEnv[key] !== slotBEnv[key]) {
         throw new Error(`app and app-slot-b must agree on ${key}`);
       }

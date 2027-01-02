@@ -39,8 +39,9 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'SEAWEEDFS_SANDBOX_CHART_PUBLIC_BUCKET',
   'AIHUB_SANDBOX_CHART_PUBLIC_BASE_URL',
   'AIHUB_SANDBOX_WRITING_EMBED_BUNDLE_VERSION',
-  // Only the Operator CLI erasure sweep reads it, not the Nest runtime schema (#2259).
+  // Only the Operator CLI erasure sweep reads these, not the Nest runtime schema (#2259, #2781).
   'AIHUB_WRITING_PRIVACY_ERASURE_URL',
+  'AIHUB_SPEAKING_PRIVACY_ERASURE_URL',
   'VAULT_IMAGE',
   'VAULT_ADDR',
   'VAULT_CA_CERT_FILE',
