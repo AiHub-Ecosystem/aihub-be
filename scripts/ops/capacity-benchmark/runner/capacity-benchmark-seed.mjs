@@ -7,6 +7,10 @@ import argon2 from 'argon2';
 import { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+// The image holds this file without `support/`, so the value of
+// `CAPACITY_RESPONSE_ID` is repeated here; the payloads spec compares them.
+const CAPACITY_RESPONSE_ID = 'rsp_capacity_benchmark';
+
 /** @typedef {{id: string, raw: string, hash: string, prefix: string}} GeneratedApiKey */
 /** @typedef {{generateApiKey: (id: string) => GeneratedApiKey}} ApiKeyGeneratorModule */
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -185,8 +189,8 @@ try {
          CASE sequence % 4
            WHEN 0 THEN 'writing.task1.grade'
            WHEN 1 THEN 'writing.task2.grade'
-           WHEN 2 THEN 'speaking.grading'
-           ELSE 'speaking.grading-json'
+           WHEN 2 THEN 'speaking.v2.question-grading'
+           ELSE 'speaking.v2.part-grading'
          END,
          'production', 'success', 200, 1, 100, 100, 200,
          'complete', 2200, 2000, 1800,
@@ -195,6 +199,22 @@ try {
       [index + 1, organization.id, usageRowsPerOrganization],
     );
   }
+
+  // Part grading reads only responses the End-User owns. The load generator
+  // pairs any user with any Organization, so every pair owns one.
+  await pool.query(
+    `INSERT INTO speaking_v2_result_ownership (
+       organization_id, environment, end_user_id, kind, id
+     ) SELECT organization_id, 'production', 'capacity-user-' || user_id,
+       'response', $3
+     FROM unnest($1::text[]) AS organization_id,
+       unnest($2::text[]) AS user_id`,
+    [
+      organizations.map(({ id }) => id),
+      users.map(({ userId }) => userId),
+      CAPACITY_RESPONSE_ID,
+    ],
+  );
 
   const isolation = seedsIsolation ? await seedIsolation() : undefined;
 

@@ -4,7 +4,6 @@ import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
 import {
-  APPROVED_SPEAKING_AUDIO_URL,
   K6_GRACEFUL_STOP_SECONDS,
   gradingRouteDeadlinesMs,
 } from '../support/capacity-benchmark-utils.mjs';
@@ -274,15 +273,6 @@ function grade(actor, route, phase, organization, long, assertion) {
     body = JSON.stringify(
       Object.assign({}, task2, { essay: `${task2.essay}${marker}` }),
     );
-  } else if (route === 'speaking_json') {
-    path = '/v1/ielts/speaking/grading-json';
-    body = JSON.stringify({
-      audio_url: APPROVED_SPEAKING_AUDIO_URL,
-      part: 1,
-      question_id: 'capacity_benchmark_p1',
-      prompt_text: `Describe a familiar place.${marker}`,
-      test_type: 'Practice',
-    });
   } else if (route === 'speaking_v2_part') {
     path = '/v2/ielts/speaking/parts/grade';
     const ids = actor === 'victim' ? victimResponseIds : offenderResponseIds;

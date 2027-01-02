@@ -13,12 +13,14 @@ and stored-result reads. Both majors are currently supported, and `/v1` has a
 published sunset date. Use the [integration guide](docs/integration-guide.md)
 and the API Reference for the operations, limits, and lifecycle of each major.
 
-| Capability                             | Endpoint                               | Request                     |
-| -------------------------------------- | -------------------------------------- | --------------------------- |
-| Grade IELTS Writing Task 1             | `POST /v1/ielts/writing/task1/grade`   | JSON essay request          |
-| Grade IELTS Writing Task 2             | `POST /v1/ielts/writing/task2/grade`   | JSON essay request          |
-| Grade IELTS Speaking audio             | `POST /v1/ielts/speaking/grading`      | Multipart audio upload      |
-| Grade IELTS Speaking from an audio URL | `POST /v1/ielts/speaking/grading-json` | JSON request with audio URL |
+| Capability                 | Endpoint                             | Request            |
+| -------------------------- | ------------------------------------ | ------------------ |
+| Grade IELTS Writing Task 1 | `POST /v1/ielts/writing/task1/grade` | JSON essay request |
+| Grade IELTS Writing Task 2 | `POST /v1/ielts/writing/task2/grade` | JSON essay request |
+
+The two `/v1` Speaking grading routes were retired on 2027-01-02 and answer
+`410 API_VERSION_RETIRED` ([ADR-0292](docs/adr/0292-retire-v1-speaking-grading-early.md)).
+Grade Speaking on `/v2`.
 
 The table is not a complete list of customer API operations. The generated
 `/docs` reference covers the complete API; the Customer Web's API Reference

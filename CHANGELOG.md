@@ -18,6 +18,25 @@ out.
   routes. Public addresses were accepted before. Use a host name, or upload the
   chart to AIHUB (#376, ADR-0102). The matching `/v1` change ships as 1.36.1.
 
+## [1.37.0] - Unreleased
+
+### Added
+
+- `API_VERSION_RETIRED` is now an answer on `/v1`: a route retired before its
+  major returns it with `410`, and `details` names the successor or the client
+  impact (#2783, ADR-0292).
+
+### Changed
+
+- **Breaking behavior change:** `POST /v1/ielts/speaking/grading` and
+  `POST /v1/ielts/speaking/grading-json` are retired since
+  2027-01-02T03:28:00Z, earlier than the published `/v1` sunset, because the AI
+  Speaking service removed the operations behind them. Every request answers
+  `410`; before this release it answered `502 AI_SERVICE_ERROR`. Send uploads to
+  `POST /v2/ielts/speaking/questions/grade`. The JSON route has no direct
+  successor: upload the audio and use a `/v2` grading job. The rest of `/v1`
+  keeps its sunset (#2783, ADR-0292).
+
 ## [1.36.1] - Unreleased
 
 ### Changed

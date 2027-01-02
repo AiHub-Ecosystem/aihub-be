@@ -4,8 +4,9 @@ import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter, Gauge, Trend } from 'k6/metrics';
 import {
-  APPROVED_SPEAKING_AUDIO_URL,
+  CAPACITY_RESPONSE_ID,
   K6_GRACEFUL_STOP_SECONDS,
+  SPEAKING_QUESTION_FIELDS,
   authAndGradingWorkload,
   gradingRouteDeadlinesMs,
   hasOneUserPerVu,
@@ -121,20 +122,10 @@ const baseUrl = 'http://aihub:3000';
 const stubUrl = 'http://benchmark-support:8080';
 const bffSecret = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const refreshCookieName = '__Host-aihub_refresh';
-const speakingJson = {
-  audio_url: APPROVED_SPEAKING_AUDIO_URL,
-  part: 1,
-  question_id: 'capacity_benchmark_p1',
-  prompt_text: 'Describe a familiar place.',
-  test_type: 'Practice',
-};
 const speakingAudio = new Uint8Array(1024);
 const speakingMultipart = {
   audio: http.file(speakingAudio, 'benchmark.wav', 'audio/wav'),
-  part: '1',
-  question_id: 'capacity_benchmark_p1',
-  prompt_text: 'Describe a familiar place.',
-  test_type: 'Practice',
+  ...SPEAKING_QUESTION_FIELDS,
 };
 
 const workload =
@@ -374,12 +365,16 @@ function requestGrade(name, organization, user) {
       body: task2,
     },
     speaking_multipart: {
-      path: '/v1/ielts/speaking/grading',
+      path: '/v2/ielts/speaking/questions/grade',
       body: speakingMultipart,
     },
     speaking_json: {
-      path: '/v1/ielts/speaking/grading-json',
-      body: speakingJson,
+      path: '/v2/ielts/speaking/parts/grade',
+      body: {
+        part_result_id: `prt_capacity_${__VU}_${__ITER}`,
+        part: 1,
+        response_ids: [CAPACITY_RESPONSE_ID],
+      },
     },
   }[name];
   if (route === undefined) throw new Error(`unknown grading route ${name}`);

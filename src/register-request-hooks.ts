@@ -11,6 +11,10 @@ import { registerRequestIdResponseHeader } from './common/http/hooks/request-id-
 import { registerRequestLifecycle } from './common/http/hooks/request-lifecycle.hook';
 import { registerRequestTiming } from './common/http/hooks/request-timing.hook';
 import { registerRequestTracing } from './common/http/hooks/request-tracing.hook';
+import {
+  type RetiredOperations,
+  registerRetiredOperationGuard,
+} from './common/http/hooks/retired-operation.hook';
 import { registerSecurityHeaders } from './common/http/hooks/security-headers.hook';
 import { isShuttingDown } from './common/http/runtime/background-work-drain';
 import {
@@ -56,6 +60,7 @@ export function registerRequestHooks(
   embedGate: WritingEmbedConcurrencyGate = new WritingEmbedConcurrencyGate({
     isShuttingDown,
   }),
+  retiredOperations?: RetiredOperations,
 ): void {
   // Capture ingress before tracing, body-size rejection, parsing, and Nest guards.
   registerRequestTiming(instance);
@@ -77,6 +82,7 @@ export function registerRequestHooks(
     registerSheddingGuard(instance, shedding.level, shedding.record);
   }
 
+  registerRetiredOperationGuard(instance, retiredOperations);
   registerBodySizeGuard(instance);
   registerRequestLifecycle(instance);
   registerWritingEmbedConcurrencyGate(instance, embedGate);

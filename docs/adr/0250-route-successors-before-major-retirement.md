@@ -3,6 +3,7 @@
 - Status: Accepted by the AIHUB owner on 2026-12-09 in the design discussion for [#2129](https://github.com/AiHub-Ecosystem/aihub-be/issues/2129). Backend implementation follows [spec #2386](https://github.com/AiHub-Ecosystem/aihub-be/issues/2386). Customer Web migration and the later retirement release remain pending.
 - Date: 2026-12-09
 - Amends: [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0143](0143-public-v2-serves-ai-writing-v3-grading.md) decision 4
+- Amended by: [ADR-0292](0292-retire-v1-speaking-grading-early.md) — one route can retire before its major.
 - Related issue: [#2129](https://github.com/AiHub-Ecosystem/aihub-be/issues/2129)
 - Related: [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md)
 

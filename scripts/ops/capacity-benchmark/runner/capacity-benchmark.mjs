@@ -622,7 +622,8 @@ async function runBaseline(appContainerId, dockerInfo) {
         fixtures: [
           'test/fixtures/ai-writing/grade-task1.response.json',
           'test/fixtures/ai-writing/grade-task2.response.json',
-          'test/fixtures/ai-speaking/grading.response.json',
+          'test/fixtures/ai-speaking/grading-v2-question-post.200.json',
+          'test/fixtures/ai-speaking/grading-v2-part-post.200.json',
         ],
       },
       containerImages,
@@ -1460,8 +1461,8 @@ function routeSummary(metrics, name, logTiming, durationSeconds, isRecovery) {
   const routePaths = {
     writing_task1: '/v1/ielts/writing/task1/grade',
     writing_task2: '/v1/ielts/writing/task2/grade',
-    speaking_multipart: '/v1/ielts/speaking/grading',
-    speaking_json: '/v1/ielts/speaking/grading-json',
+    speaking_multipart: '/v2/ielts/speaking/questions/grade',
+    speaking_json: '/v2/ielts/speaking/parts/grade',
     login: '/v1/auth/login',
     refresh: '/v1/auth/refresh',
     web_session_exchange: '/v1/auth/web-sessions/exchange',
@@ -1571,8 +1572,8 @@ async function requestTimingLogs(containerId, since, sinceMs) {
   const byPath = {
     '/v1/ielts/writing/task1/grade': 'writing_task1',
     '/v1/ielts/writing/task2/grade': 'writing_task2',
-    '/v1/ielts/speaking/grading': 'speaking_multipart',
-    '/v1/ielts/speaking/grading-json': 'speaking_json',
+    '/v2/ielts/speaking/questions/grade': 'speaking_multipart',
+    '/v2/ielts/speaking/parts/grade': 'speaking_json',
     '/v1/auth/login': 'login',
     '/v1/auth/refresh': 'refresh',
     '/v1/auth/web-sessions/exchange': 'web_session_exchange',
@@ -1600,8 +1601,8 @@ async function requestTimingLogs(containerId, since, sinceMs) {
     const operationToRoute = {
       'writing.task1.grade': 'writing_task1',
       'writing.task2.grade': 'writing_task2',
-      'speaking.grading': 'speaking_multipart',
-      'speaking.grading-json': 'speaking_json',
+      'speaking.v2.question-grading': 'speaking_multipart',
+      'speaking.v2.part-grading': 'speaking_json',
     };
     const name =
       (typeof event.operation === 'string'
@@ -1884,8 +1885,8 @@ async function runJobContention({
   const deadlines = {
     writing_task1: 60_000,
     writing_task2: 60_000,
-    speaking_multipart: 60_000,
-    speaking_json: 30_000,
+    speaking_multipart: 300_000,
+    speaking_json: 120_000,
   };
   const poolCounts = Object.values(load.postgresPoolWaitingPeak);
   const maxPoolWait = Math.max(0, ...poolCounts);

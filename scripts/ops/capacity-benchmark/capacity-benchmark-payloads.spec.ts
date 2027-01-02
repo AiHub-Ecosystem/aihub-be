@@ -1,11 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { AppError } from '@/common/errors/app-error';
 import { parseSpeakingV2PartResult } from '@/downstream/speaking/speaking-v2-part-response.adapter';
-import { isApprovedSpeakingAudioUrl } from '@/modules/speaking/grading/application/speaking-audio-url.policy';
+import { parseSpeakingV2QuestionResult } from '@/downstream/speaking/speaking-v2-question-response.adapter';
+import { parseQuestionFieldsV2 } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.support';
 
-import { APPROVED_SPEAKING_AUDIO_URL } from './support/capacity-benchmark-utils.mjs';
-import { partGradingResponse } from './support/part-grading-response.mjs';
+import {
+  CAPACITY_RESPONSE_ID,
+  SPEAKING_QUESTION_FIELDS,
+} from './support/capacity-benchmark-utils.mjs';
+import {
+  partGradingResponse,
+  questionGradingResponse,
+} from './support/part-grading-response.mjs';
 
 // The stages still complete when the gateway refuses every request of a route,
 // so the harness's own payloads are held to the gateway's rules here.
@@ -16,14 +24,38 @@ describe('capacity benchmark Speaking payloads', () => {
       'utf8',
     );
 
-  it('sends an audio URL the gateway approves for any Organization', () => {
-    expect(
-      isApprovedSpeakingAudioUrl(APPROVED_SPEAKING_AUDIO_URL, {
-        organizationId: 'org_benchmark',
-        audioAssetBucket: undefined,
-        sampleBucket: 'unused',
-      }),
-    ).toEqual({ approved: true });
+  it('seeds the response the load generator asks to grade', () => {
+    const seed = readFileSync(
+      resolve(__dirname, 'runner/capacity-benchmark-seed.mjs'),
+      'utf8',
+    );
+
+    expect(seed).toContain(`'${CAPACITY_RESPONSE_ID}'`);
+  });
+
+  it('sends question fields the gateway accepts', () => {
+    expect(() =>
+      parseQuestionFieldsV2(
+        new Map(Object.entries(SPEAKING_QUESTION_FIELDS)),
+        (reason) =>
+          new AppError({
+            code: 'INVALID_REQUEST',
+            message: reason,
+            retryable: false,
+          }),
+      ),
+    ).not.toThrow();
+  });
+
+  it('answers a question grading with a result the gateway accepts', () => {
+    const response = questionGradingResponse(
+      fixture('grading-v2-question-post.200.json'),
+      fixture('grading-v2-error-priority.provider-sample.json'),
+    );
+
+    expect(() =>
+      parseSpeakingV2QuestionResult(JSON.parse(response)),
+    ).not.toThrow();
   });
 
   it('answers a Part grading with a result the gateway accepts', () => {

@@ -11,7 +11,6 @@ import {
   CONCURRENCY_SCENARIOS,
   IDEMPOTENCY_SCENARIOS,
   INVITATION_SCENARIOS,
-  SPEAKING_SAMPLE_ANSWER_SCENARIOS,
   WEB_SESSION_SCENARIOS,
 } from './postman-example-scenarios';
 import { practiceV2Folder } from './postman-practice-v2-requests';
@@ -207,10 +206,6 @@ export async function buildPostmanCollection(
       {
         name: 'Organization invitation examples',
         item: INVITATION_SCENARIOS.map(scenarioToItem),
-      },
-      {
-        name: 'Speaking sample answer',
-        item: SPEAKING_SAMPLE_ANSWER_SCENARIOS.map(scenarioToItem),
       },
       {
         name: 'Customer Web Web Sessions (server-to-server, BFF only)',

@@ -4,6 +4,7 @@ import type { Tracer } from '@opentelemetry/api';
 import type { FastifyInstance } from 'fastify';
 
 import { createAppFastifyProxyOptions } from './app-fastify-proxy-options';
+import type { RetiredOperations } from './common/http/hooks/retired-operation.hook';
 import { createAppFastifyErrorOptions } from './common/http/transport/framework-error-responses';
 import { GracefulFastifyAdapter } from './common/http/transport/graceful-fastify-adapter';
 import {
@@ -45,6 +46,8 @@ export interface HttpApplicationDependencies {
   readonly resolveResendWebhookSecret?: (() => string | undefined) | undefined;
   readonly flushTelemetry?: (() => Promise<void>) | undefined;
   readonly embedGate?: WritingEmbedConcurrencyGate | undefined;
+  /** Absent in the bootstrap: the catalog decides. Specs of a retired handler empty it. */
+  readonly retiredOperations?: RetiredOperations | undefined;
 }
 
 /**
@@ -97,6 +100,7 @@ function registerHttpTransport(
     dependencies.recordUndelivered,
     dependencies.pressure,
     dependencies.embedGate,
+    dependencies.retiredOperations,
   );
 
   void Reflect.apply(instance.register, instance, [fastifyCookie]);

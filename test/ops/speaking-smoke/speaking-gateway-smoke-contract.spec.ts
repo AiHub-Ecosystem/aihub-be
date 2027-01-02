@@ -8,9 +8,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicApiMajorV1 } from '../../support/catalog/public-api-major-v1';
 
 import { isRecord } from '@/common/is-record';
+import { isSpeakingV2TestType } from '@/contracts/speaking/v2/test-type';
 import { ALLOWED_EXTENSIONS } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 
@@ -32,7 +32,7 @@ import {
 // writes for curl, so a contract change that the helper does not follow fails
 // CI instead of failing an operator's rollback check.
 
-const OPERATION_ID = 'speaking.grading';
+const OPERATION_ID = 'speaking.v2.question-grading';
 const repositoryRoot = join(__dirname, '..', '..', '..');
 const helper = join(
   repositoryRoot,
@@ -120,16 +120,12 @@ function items(value: unknown, key: string): unknown[] {
 
 /** A copy of the generated document with the operation changed. */
 function changedDocument(change: (operation: Json) => void): unknown {
-  const document: unknown = JSON.parse(
-    JSON.stringify(buildOpenApiDocument(publicApiMajorV1())),
-  );
+  const document: unknown = JSON.parse(JSON.stringify(buildOpenApiDocument()));
   change(child(child(child(document, 'paths'), expected().path), 'post'));
   return document;
 }
 
-function expected(
-  document: unknown = buildOpenApiDocument(publicApiMajorV1()),
-): ExpectedRequest {
+function expected(document: unknown = buildOpenApiDocument()): ExpectedRequest {
   return expectedRequestFrom(document, OPERATION_ID);
 }
 
@@ -277,6 +273,12 @@ describe('Speaking smoke request against the public contract', () => {
       const emitted = emittedRequestFrom(runHelper());
 
       expect(driftBetween(expected(), emitted, DELIBERATE)).toEqual([]);
+    });
+
+    it('sends a test type the contract accepts', () => {
+      const sent = /test_type=([^"]*)/u.exec(runHelper())?.[1] ?? '';
+
+      expect(isSpeakingV2TestType(sent)).toBe(true);
     });
 
     it('fails when the contract gains a required header the helper does not send', () => {

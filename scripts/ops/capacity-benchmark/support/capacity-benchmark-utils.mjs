@@ -8,8 +8,8 @@ export const K6_GRACEFUL_STOP_SECONDS = 65;
 export const gradingRouteDeadlinesMs = {
   writing_task1: 60_000,
   writing_task2: 60_000,
-  speaking_multipart: 60_000,
-  speaking_json: 30_000,
+  speaking_multipart: 300_000,
+  speaking_json: 120_000,
 };
 /** @typedef {{p50: number | null, p95: number | null, p99: number | null}} Percentiles */
 /** @typedef {{count?: number, p50: number | null, p95?: number | null, p99: number | null}} PathPercentiles */
@@ -921,6 +921,13 @@ function parseBytes(value) {
   return multiplier === undefined ? null : Math.round(amount * multiplier);
 }
 
-/** The public sample recording: the gateway refuses any other unowned URL. */
-export const APPROVED_SPEAKING_AUDIO_URL =
-  'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm';
+/** The Speaking response each seeded End-User owns: Part grading refuses any other. */
+export const CAPACITY_RESPONSE_ID = 'rsp_capacity_benchmark';
+
+/** The text fields of the question grading the load generator sends. */
+export const SPEAKING_QUESTION_FIELDS = {
+  part: '1',
+  question_id: 'capacity_benchmark_p1',
+  prompt_text: 'Describe a familiar place.',
+  test_type: 'practice',
+};

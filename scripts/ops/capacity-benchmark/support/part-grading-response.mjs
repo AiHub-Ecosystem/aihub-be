@@ -23,3 +23,21 @@ export function partGradingResponse(fixture, prioritySample, body) {
   ).part_result;
   return JSON.stringify(result);
 }
+
+/**
+ * Adds the provider's own `error_priority` sample to the captured question
+ * result, which predates that field too.
+ *
+ * @param {string} fixture `grading-v2-question-post.200.json`
+ * @param {string} prioritySample `grading-v2-error-priority.provider-sample.json`
+ * @returns {string}
+ */
+export function questionGradingResponse(fixture, prioritySample) {
+  const result = /** @type {{data: {error_priority?: unknown}}} */ (
+    JSON.parse(fixture)
+  );
+  result.data.error_priority = /** @type {{question_result: unknown}} */ (
+    JSON.parse(prioritySample)
+  ).question_result;
+  return JSON.stringify(result);
+}

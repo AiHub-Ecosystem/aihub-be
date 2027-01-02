@@ -7,7 +7,7 @@
 /** The stub answers a request that carries this marker after its long latency. */
 export const LONG_REQUEST_MARKER = 'BENCHMARK_LONG';
 
-/** @typedef {'writing_task2' | 'speaking_json' | 'speaking_v2_part'} VictimRoute */
+/** @typedef {'writing_task2' | 'speaking_v2_part'} VictimRoute */
 /** @typedef {'warmup' | 'contention' | 'recovery'} IsolationPhase */
 /** @typedef {'short' | 'short_and_long' | 'long'} LatencyMix */
 /** @typedef {'control' | 'same_operation' | 'tenant_slow' | 'provider_slow' | 'aggregation_max' | 'jwks_max' | 'assertion_abuse' | 'login_storm' | 'cpu_50' | 'cpu_30' | 'cpu_20' | 'cpu_15' | 'cpu_10' | 'heap_60' | 'heap_75' | 'heap_85'} IsolationArm */
@@ -19,11 +19,7 @@ export const LONG_REQUEST_MARKER = 'BENCHMARK_LONG';
 /** @typedef {{route: string, verdict: 'isolated' | 'breached' | 'uncalibrated' | 'inconclusive', controlP95Ms: number | null, p95Ms: number | null, p95Ratio: number | null, acceptedShare: number | null}} RouteVerdict */
 
 /** @type {VictimRoute[]} */
-export const victimRoutes = [
-  'writing_task2',
-  'speaking_json',
-  'speaking_v2_part',
-];
+export const victimRoutes = ['writing_task2', 'speaking_v2_part'];
 
 /** @type {IsolationPhase[]} */
 export const isolationPhases = ['warmup', 'contention', 'recovery'];
@@ -50,20 +46,20 @@ export const isolationArms = {
   // Several API keys of one Organization, held at its concurrency allowance.
   same_operation: {
     offenderRateRps: 12,
-    offenderRoutes: ['writing_task2', 'speaking_json'],
+    offenderRoutes: ['writing_task2', 'speaking_v2_part'],
     offenderMix: 'short_and_long',
     victimMix: 'short',
   },
   // The next two separate one tenant's slow work from a slow provider (#1884).
   tenant_slow: {
     offenderRateRps: 12,
-    offenderRoutes: ['writing_task2', 'speaking_json'],
+    offenderRoutes: ['writing_task2', 'speaking_v2_part'],
     offenderMix: 'long',
     victimMix: 'short',
   },
   provider_slow: {
     offenderRateRps: 12,
-    offenderRoutes: ['writing_task2', 'speaking_json'],
+    offenderRoutes: ['writing_task2', 'speaking_v2_part'],
     offenderMix: 'long',
     victimMix: 'long',
   },
@@ -75,7 +71,7 @@ export const isolationArms = {
   },
   jwks_max: {
     offenderRateRps: 12,
-    offenderRoutes: ['writing_task2', 'speaking_json'],
+    offenderRoutes: ['writing_task2', 'speaking_v2_part'],
     offenderMix: 'short',
     victimMix: 'short',
   },

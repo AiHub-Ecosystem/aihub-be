@@ -4,7 +4,10 @@ import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
 import process from 'node:process';
 
-import { partGradingResponse } from './part-grading-response.mjs';
+import {
+  partGradingResponse,
+  questionGradingResponse,
+} from './part-grading-response.mjs';
 
 const fixtureRoot = process.env.BENCHMARK_FIXTURE_ROOT ?? '/fixtures';
 const redisTarget = process.env.BENCHMARK_REDIS_TARGET ?? 'redis:6379';
@@ -35,6 +38,10 @@ if (
   throw new Error('invalid capacity benchmark latency or error-rate setting');
 }
 
+const errorPriority = await readFile(
+  `${fixtureRoot}/ai-speaking/grading-v2-error-priority.provider-sample.json`,
+  'utf8',
+);
 /** @type {Map<string, Buffer>} */
 const fixtures = new Map([
   [
@@ -46,23 +53,22 @@ const fixtures = new Map([
     await readFile(`${fixtureRoot}/ai-writing/grade-task2.response.json`),
   ],
   [
-    '/api/v1/speaking/grading',
-    await readFile(`${fixtureRoot}/ai-speaking/grading.response.json`),
-  ],
-  [
-    '/api/v1/speaking/grading-json',
-    await readFile(`${fixtureRoot}/ai-speaking/grading.response.json`),
+    '/api/v2/speaking/questions/grading',
+    Buffer.from(
+      questionGradingResponse(
+        await readFile(
+          `${fixtureRoot}/ai-speaking/grading-v2-question-post.200.json`,
+          'utf8',
+        ),
+        errorPriority,
+      ),
+    ),
   ],
   [
     PART_GRADING_ROUTE,
     await readFile(`${fixtureRoot}/ai-speaking/grading-v2-part-post.200.json`),
   ],
 ]);
-
-const partErrorPriority = await readFile(
-  `${fixtureRoot}/ai-speaking/grading-v2-error-priority.provider-sample.json`,
-  'utf8',
-);
 
 /** @type {Map<string, number>} */
 const requests = new Map();
@@ -138,11 +144,7 @@ function handleStubRequest(request, response) {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
         route === PART_GRADING_ROUTE
-          ? partGradingResponse(
-              fixture.toString('utf8'),
-              partErrorPriority,
-              body,
-            )
+          ? partGradingResponse(fixture.toString('utf8'), errorPriority, body)
           : fixture,
       );
     }, latencyMs);

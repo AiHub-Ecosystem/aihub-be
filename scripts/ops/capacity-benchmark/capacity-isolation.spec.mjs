@@ -229,17 +229,16 @@ await test('names the refusal a caller saw, and stops on a broken control', () =
   };
   const victim = {
     writing_task2: accepted,
-    speaking_json: accepted,
     speaking_v2_part: accepted,
   };
   assert.doesNotThrow(() => assertControlAccepted(victim, {}));
   assert.throws(
     () =>
       assertControlAccepted(
-        { ...victim, speaking_json: { ...accepted, accepted: 0 } },
+        { ...victim, speaking_v2_part: { ...accepted, accepted: 0 } },
         { INVALID_REQUEST: 120 },
       ),
-    /never accepted speaking_json: \{"INVALID_REQUEST":120\}/,
+    /never accepted speaking_v2_part: \{"INVALID_REQUEST":120\}/,
   );
 });
 

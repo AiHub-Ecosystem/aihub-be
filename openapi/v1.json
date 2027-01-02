@@ -8,7 +8,7 @@
   },
   "info": {
     "title": "AIHUB API",
-    "version": "1.36.1"
+    "version": "1.37.0"
   },
   "servers": [
     {
@@ -1553,6 +1553,8 @@
       "post": {
         "operationId": "speaking.grading",
         "summary": "Grade a Speaking response from an audio upload",
+        "description": "Retired on 2027-01-02. Every request answers `410 API_VERSION_RETIRED`. Send the same audio upload to `POST /v2/ielts/speaking/questions/grade`, which has a different response contract (ADR-0292).",
+        "deprecated": true,
         "x-required-scope": "speaking.grade",
         "x-identity-scope": "user",
         "x-idempotency": "none",
@@ -2272,6 +2274,54 @@
           "404": {
             "$ref": "#/components/responses/Error404"
           },
+          "410": {
+            "description": "Retired: every request gets this answer. `details` names the successor or the client impact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": ["API_VERSION_RETIRED"],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "413": {
             "$ref": "#/components/responses/Error413"
           },
@@ -2300,7 +2350,8 @@
       "post": {
         "operationId": "speaking.grading-json",
         "summary": "Grade a Speaking response from a JSON request",
-        "description": "Omitting X-User-Identity in Production is supported only for a catalogue sample URL and an Organization without active identity verification. A retained recording requires the identity used when it was uploaded.",
+        "description": "Retired on 2027-01-02. Every request answers `410 API_VERSION_RETIRED`. Upload audio and use the v2 grading-job flow, which has a different request and response contract (ADR-0292).",
+        "deprecated": true,
         "x-required-scope": "speaking.grade",
         "x-identity-scope": "user",
         "x-idempotency": "none",
@@ -3020,6 +3071,54 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "410": {
+            "description": "Retired: every request gets this answer. `details` names the successor or the client impact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": ["API_VERSION_RETIRED"],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/Error413"

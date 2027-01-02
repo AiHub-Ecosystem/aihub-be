@@ -4,10 +4,8 @@ import {
   findPublicApiMajor,
 } from '@/catalog/majors/public-api-majors';
 import {
-  clientImpactForRoute,
   knownPublicRoute,
-  routeSuccessor,
-  successorLink,
+  retiredRouteNotice,
 } from '@/catalog/route-compatibility';
 import { AppError } from '@/common/errors/app-error';
 
@@ -43,53 +41,26 @@ export function retiredPublicApiMajor(
 
   const retired = `v${major.major}`;
   const known = knownPublicRoute(method, url);
-  const successor = known === undefined ? undefined : routeSuccessor(known.id);
-  const clientImpact =
-    known === undefined ? undefined : clientImpactForRoute(known.id);
   const successorMajor = `v${major.sunset.successor}`;
   const successorDocs = `/docs?version=${successorMajor}`;
-  const link =
-    known === undefined
-      ? `<${successorDocs}>; rel="successor-version"; title="${successorMajor}"`
-      : successor === undefined
-        ? undefined
-        : successorLink(successor);
-  const message =
-    known === undefined
-      ? `API version ${retired} is retired; use ${successorMajor}`
-      : successor === undefined
-        ? `API route ${known.id} is retired without a successor: ${clientImpact ?? 'See the published client impact.'}`
-        : `API route ${known.id} is retired; use ${successor.id}`;
-  const details =
+  const notice =
     known === undefined
       ? {
-          retired_major: retired,
-          successor_major: successorMajor,
-          successor_docs: successorDocs,
+          message: `API version ${retired} is retired; use ${successorMajor}`,
+          details: {
+            successor_major: successorMajor,
+            successor_docs: successorDocs,
+          },
+          link: `<${successorDocs}>; rel="successor-version"; title="${successorMajor}"`,
         }
-      : {
-          retired_major: retired,
-          route_id: known.id,
-          successor:
-            successor === undefined
-              ? null
-              : {
-                  id: successor.id,
-                  method: successor.method,
-                  path: successor.path,
-                  docs: successor.docs,
-                },
-          ...(successor === undefined && clientImpact !== undefined
-            ? { client_impact: clientImpact }
-            : {}),
-        };
+      : retiredRouteNotice(known.id);
   return {
     error: new AppError({
       code: 'API_VERSION_RETIRED',
-      message,
+      message: notice.message,
       retryable: false,
-      details,
+      details: { retired_major: retired, ...notice.details },
     }),
-    ...(link === undefined ? {} : { link }),
+    ...(notice.link === undefined ? {} : { link: notice.link }),
   };
 }
