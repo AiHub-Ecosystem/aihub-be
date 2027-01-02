@@ -156,6 +156,11 @@ only provider error codes needed for safe mapping and never forwards provider
 text. An invalid error code and a `GRA02` + `reorder` combination were captured
 as HTTP 400 `invalid_request` and map to `INVALID_REQUEST`.
 
+HTTP 422 `image_unreadable` also maps to `INVALID_REQUEST` on every exercise
+operation (#376). The error envelope was captured on the Assistant route
+(`assistant_t1_422_image_unreadable.capture.json`); the provider states that the
+exercise routes return the same one.
+
 The provider confirms all three operations can return HTTP 200 soft-fail
 fallbacks after parsing or schema validation fails. The micro annotation empty
 response is a Production capture; long-writing and grading examples were

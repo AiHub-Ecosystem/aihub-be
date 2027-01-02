@@ -203,9 +203,9 @@ function parseWritingExerciseError(
       retryable: true,
     };
   }
-  return status === 400 &&
-    isRecord(body) &&
-    body['error_code'] === 'invalid_request'
+  const code = isRecord(body) ? body['error_code'] : undefined;
+  return (status === 400 && code === 'invalid_request') ||
+    (status === 422 && code === 'image_unreadable')
     ? {
         code: 'INVALID_REQUEST',
         message: 'Writing exercise request was refused by the AI service',
@@ -509,4 +509,5 @@ export const gradeStoredExerciseAdapter: DownstreamAdapterFor<'writing.practiceE
         outcome: 'succeeded' as const,
       };
     },
+    parseError: parseWritingExerciseError,
   };

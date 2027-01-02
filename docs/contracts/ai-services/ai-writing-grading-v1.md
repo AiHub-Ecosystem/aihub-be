@@ -242,8 +242,12 @@ provider detail text:
 | `400`       | Invalid request or unsupported grading input.     |
 | `401`/`403` | Provider authentication or authorization failure. |
 | `413`       | Request exceeds the configured body limit.        |
+| `422`       | Task 1 image could not be read (see below).       |
 | `429`       | Provider throttling.                              |
 | `5xx`       | Provider or model pipeline failure.               |
+
+AIHUB maps `422` with `error_code: "image_unreadable"` to `400 INVALID_REQUEST`,
+not retryable. Any other `422` stays `502 AI_SERVICE_ERROR`.
 
 ## 8. Compatibility and change control
 
