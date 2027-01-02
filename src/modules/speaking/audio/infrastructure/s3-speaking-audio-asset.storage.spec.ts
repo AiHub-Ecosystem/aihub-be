@@ -178,6 +178,84 @@ describe('S3SpeakingAudioAssetStorage', () => {
     expect(destroy).toHaveBeenCalled();
   });
 
+  it('destroys a stalled body stream and classifies a post-header timeout as deadline', async () => {
+    const controller = new AbortController();
+    const body = new Readable({ read() {} });
+    const destroy = jest.spyOn(body, 'destroy');
+    const send = jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({
+      ContentLength: 1_024,
+      Body: body,
+    });
+    const adapter = storage(send);
+
+    const pending = adapter.readObject(
+      {
+        environment: 'production',
+        objectKey: KEY,
+        contentType: 'audio/wav',
+      },
+      controller.signal,
+    );
+    await Promise.resolve();
+    controller.abort(
+      Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
+    );
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+      diagnostic: 'object_storage:deadline',
+      retryable: true,
+    });
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(body.destroyed).toBe(true);
+  });
+
+  it('stops reading a streamed body on caller abort without buffering remaining chunks', async () => {
+    const controller = new AbortController();
+    let reads = 0;
+    let destroyed = false;
+    const body = new Readable({
+      read() {
+        reads += 1;
+        if (reads === 1) {
+          this.push(Buffer.from('part-1'));
+          return;
+        }
+        // Hold the body open until abort destroys it.
+      },
+      destroy(error, callback) {
+        destroyed = true;
+        callback(error);
+      },
+    });
+    const send = jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({
+      ContentLength: 1_024,
+      Body: body,
+    });
+    const adapter = storage(send);
+
+    const pending = adapter.readObject(
+      {
+        environment: 'sandbox',
+        objectKey: KEY,
+        contentType: 'audio/wav',
+      },
+      controller.signal,
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort(
+      Object.assign(new Error('cancelled'), { name: 'AbortError' }),
+    );
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+      diagnostic: 'object_storage:cancelled',
+      retryable: true,
+    });
+    expect(destroyed).toBe(true);
+    expect(body.destroyed).toBe(true);
+  });
+
   it('treats a missing object as absent and an already-missing delete as success', async () => {
     const missing = Object.assign(new Error('missing'), {
       name: 'NotFound',

@@ -1,4 +1,7 @@
+import { Readable } from 'node:stream';
+
 import type { ListedAvatarObject } from '@/modules/avatar/application/avatar-storage.port';
+import { AVATAR_MAX_BYTES } from '@/modules/avatar/domain/avatar';
 
 import {
   KEY,
@@ -214,6 +217,97 @@ describe('S3AvatarStorage', () => {
           code: 'AVATAR_STORAGE_UNAVAILABLE',
         },
       );
+    });
+  });
+
+  describe('reading a staging object', () => {
+    it('destroys a stalled body stream on deadline after headers arrive', async () => {
+      const controller = new AbortController();
+      const body = new Readable({ read() {} });
+      const destroy = jest.spyOn(body, 'destroy');
+      const { client } = clientAnswering(async () => ({
+        ContentType: 'image/png',
+        ContentLength: 2_048,
+        Body: body,
+      }));
+
+      const pending = storage({ client }).readStagingObject(
+        KEY,
+        '"etag-123"',
+        controller.signal,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      controller.abort(
+        Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
+      );
+
+      await expect(pending).rejects.toMatchObject({
+        code: 'AVATAR_STORAGE_UNAVAILABLE',
+        diagnostic: 'object_storage:deadline',
+        retryable: true,
+      });
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(body.destroyed).toBe(true);
+    });
+
+    it('aborts a stalled transformToByteArray body read and destroys it on caller cancel', async () => {
+      const controller = new AbortController();
+      const destroy = jest.fn();
+      const { client } = clientAnswering(async () => ({
+        ContentType: 'image/png',
+        ContentLength: 2_048,
+        Body: {
+          transformToByteArray: () => new Promise<Uint8Array>(() => undefined),
+          destroy,
+        },
+      }));
+
+      const pending = storage({ client }).readStagingObject(
+        KEY,
+        '"etag-123"',
+        controller.signal,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      controller.abort(
+        Object.assign(new Error('cancelled'), { name: 'AbortError' }),
+      );
+
+      await expect(pending).rejects.toMatchObject({
+        code: 'AVATAR_STORAGE_UNAVAILABLE',
+        diagnostic: 'object_storage:cancelled',
+        retryable: true,
+      });
+      expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops and destroys an oversized streamed staging object without buffering it', async () => {
+      let pushed = 0;
+      let destroyed = false;
+      const body = new Readable({
+        read() {
+          if (pushed < 2) {
+            pushed += 1;
+            this.push(Buffer.alloc(AVATAR_MAX_BYTES, 0x61));
+          }
+        },
+        destroy(error, callback) {
+          destroyed = true;
+          callback(error);
+        },
+      });
+      const { client } = clientAnswering(async () => ({
+        ContentType: 'image/png',
+        Body: body,
+      }));
+
+      await expect(
+        storage({ client }).readStagingObject(KEY, '"etag-123"'),
+      ).rejects.toMatchObject({
+        code: 'AVATAR_STORAGE_UNAVAILABLE',
+        diagnostic: 'object_storage:unavailable',
+      });
+      expect(destroyed).toBe(true);
+      expect(body.destroyed).toBe(true);
     });
   });
 });

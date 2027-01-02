@@ -33,6 +33,8 @@ import {
   objectStorageNotFound,
   objectStorageSignal,
   objectStorageUnavailable,
+  readObjectStorageBody,
+  releaseObjectStorageBody,
 } from '@/modules/secrets/public/object-storage';
 import { listBucketObjects, validObjectKey } from './s3-avatar.support';
 
@@ -192,7 +194,23 @@ export class S3AvatarStorage implements AvatarStoragePort {
           'Avatar storage is unavailable',
         );
       }
-      const bytes = await response.Body.transformToByteArray();
+      if (
+        response.ContentLength !== undefined &&
+        (response.ContentLength < 1 ||
+          response.ContentLength > AVATAR_MAX_BYTES)
+      ) {
+        releaseObjectStorageBody(response.Body);
+        throw objectStorageUnavailable(
+          'AVATAR_STORAGE_UNAVAILABLE',
+          'Avatar storage is unavailable',
+        );
+      }
+      const bytes = await readObjectStorageBody(response.Body, {
+        code: 'AVATAR_STORAGE_UNAVAILABLE',
+        unavailableMessage: 'Avatar storage is unavailable',
+        signal,
+        maxBytes: AVATAR_MAX_BYTES,
+      });
       // A response larger than the ceiling cannot be an Avatar; refusing it
       // keeps a lying HeadObject from turning into an unbounded read.
       if (bytes.byteLength < 1 || bytes.byteLength > AVATAR_MAX_BYTES) {

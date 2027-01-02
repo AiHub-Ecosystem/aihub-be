@@ -1,5 +1,6 @@
 export { DEFAULT_SEAWEEDFS_ENDPOINT } from '@/config/runtime-configuration';
 
+import { Buffer } from 'node:buffer';
 import { AppError } from '@/common/errors/app-error';
 import type { ErrorCode } from '@/common/errors/error-code';
 import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
@@ -113,6 +114,171 @@ export function objectStorageSignal(): AbortSignal {
   return AbortSignal.timeout(30_000);
 }
 
+export type ObjectStorageBody =
+  | AsyncIterable<unknown>
+  | { readonly transformToByteArray: () => Promise<Uint8Array> };
+
+export type ObjectStorageErrorCode = Extract<
+  ErrorCode,
+  | 'AVATAR_STORAGE_UNAVAILABLE'
+  | 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE'
+  | 'WRITING_CHART_STORAGE_UNAVAILABLE'
+>;
+
+export interface ReadObjectStorageBodyOptions {
+  readonly code: ObjectStorageErrorCode;
+  readonly unavailableMessage: string;
+  readonly signal: AbortSignal;
+  readonly maxBytes: number;
+  readonly onTooLarge?: () => AppError;
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Symbol.asyncIterator in value &&
+    typeof (value as Record<symbol, unknown>)[Symbol.asyncIterator] ===
+      'function'
+  );
+}
+
+export function releaseObjectStorageBody(body: unknown): void {
+  if (!isRecord(body)) return;
+  const destroy = body['destroy'];
+  if (typeof destroy === 'function') {
+    // Destroy without an error so closing the stream never raises an unhandled
+    // 'error' event before the consumer or bulkhead observes cancellation.
+    (destroy as () => void).call(body);
+    return;
+  }
+  const cancel = body['cancel'];
+  if (typeof cancel === 'function') {
+    void Promise.resolve((cancel as () => unknown).call(body)).catch(
+      () => undefined,
+    );
+  }
+}
+
+function bodyReadAborted(
+  code: ObjectStorageErrorCode,
+  unavailableMessage: string,
+  signal: AbortSignal,
+): AppError {
+  return objectStorageUnavailable(
+    code,
+    unavailableMessage,
+    signal.reason ?? 'aborted',
+    signal,
+  );
+}
+
+export async function readObjectStorageBody(
+  body: ObjectStorageBody,
+  options: ReadObjectStorageBodyOptions,
+): Promise<Uint8Array> {
+  const { code, unavailableMessage, signal, maxBytes } = options;
+  const tooLarge = (): AppError =>
+    options.onTooLarge !== undefined
+      ? options.onTooLarge()
+      : objectStorageUnavailable(code, unavailableMessage);
+  if (signal.aborted) {
+    releaseObjectStorageBody(body);
+    throw bodyReadAborted(code, unavailableMessage, signal);
+  }
+
+  return new Promise<Uint8Array>((resolve, reject) => {
+    let settled = false;
+    const chunks: Buffer[] = [];
+    const finish = (outcome: () => void): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      outcome();
+    };
+    const onAbort = (): void => {
+      chunks.length = 0;
+      releaseObjectStorageBody(body);
+      finish(() => reject(bodyReadAborted(code, unavailableMessage, signal)));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const consume = async (): Promise<Uint8Array> => {
+      if (!isAsyncIterable(body)) {
+        const bytes = await body.transformToByteArray();
+        if (settled || signal.aborted) {
+          releaseObjectStorageBody(body);
+          throw bodyReadAborted(code, unavailableMessage, signal);
+        }
+        if (bytes.byteLength > maxBytes) {
+          releaseObjectStorageBody(body);
+          throw tooLarge();
+        }
+        return bytes;
+      }
+
+      let byteSize = 0;
+      for await (const rawChunk of body) {
+        if (settled || signal.aborted) {
+          chunks.length = 0;
+          releaseObjectStorageBody(body);
+          throw bodyReadAborted(code, unavailableMessage, signal);
+        }
+        const chunk = Buffer.isBuffer(rawChunk)
+          ? rawChunk
+          : rawChunk instanceof Uint8Array
+            ? Buffer.from(
+                rawChunk.buffer,
+                rawChunk.byteOffset,
+                rawChunk.byteLength,
+              )
+            : undefined;
+        if (chunk === undefined) {
+          releaseObjectStorageBody(body);
+          throw objectStorageUnavailable(
+            code,
+            unavailableMessage,
+            'non_byte_chunk',
+            signal,
+          );
+        }
+        byteSize += chunk.byteLength;
+        if (byteSize > maxBytes) {
+          chunks.length = 0;
+          releaseObjectStorageBody(body);
+          throw tooLarge();
+        }
+        chunks.push(chunk);
+      }
+      if (settled || signal.aborted) {
+        chunks.length = 0;
+        releaseObjectStorageBody(body);
+        throw bodyReadAborted(code, unavailableMessage, signal);
+      }
+      const bytes = Buffer.concat(chunks, byteSize);
+      chunks.length = 0;
+      return bytes;
+    };
+
+    void (async () => {
+      try {
+        const bytes = await consume();
+        if (signal.aborted) {
+          releaseObjectStorageBody(body);
+          finish(() =>
+            reject(bodyReadAborted(code, unavailableMessage, signal)),
+          );
+          return;
+        }
+        finish(() => resolve(bytes));
+      } catch (error) {
+        releaseObjectStorageBody(body);
+        finish(() => reject(error));
+      }
+    })();
+  });
+}
+
 function failureReason(
   error: unknown,
   signal?: AbortSignal,
@@ -149,12 +315,7 @@ function failureReason(
 }
 
 export function objectStorageUnavailable(
-  code: Extract<
-    ErrorCode,
-    | 'AVATAR_STORAGE_UNAVAILABLE'
-    | 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE'
-    | 'WRITING_CHART_STORAGE_UNAVAILABLE'
-  >,
+  code: ObjectStorageErrorCode,
   message: string,
   cause?: unknown,
   signal?: AbortSignal,

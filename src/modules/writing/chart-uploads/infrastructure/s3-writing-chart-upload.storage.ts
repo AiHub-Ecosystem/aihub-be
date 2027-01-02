@@ -9,10 +9,13 @@ import {
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 
+import { AppError } from '@/common/errors/app-error';
 import {
   objectStorageNotFound,
   objectStorageSignal,
   objectStorageUnavailable,
+  readObjectStorageBody,
+  releaseObjectStorageBody,
 } from '@/modules/secrets/public/object-storage';
 import type { WritingChartRevocationStoragePort } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-revocation.port';
 import {
@@ -176,6 +179,7 @@ export class S3WritingChartUploadStorage
         bytes,
       };
     } catch (error) {
+      if (error instanceof AppError) throw error;
       if (objectStorageNotFound(error)) return undefined;
       throw objectStorageUnavailable(
         'WRITING_CHART_STORAGE_UNAVAILABLE',
@@ -449,12 +453,18 @@ export class S3WritingChartUploadStorage
       response.ETag !== etag ||
       response.Body === undefined
     ) {
+      releaseObjectStorageBody(response.Body);
       throw objectStorageUnavailable(
         'WRITING_CHART_STORAGE_UNAVAILABLE',
         'Writing chart storage is unavailable',
       );
     }
-    const bytes = await response.Body.transformToByteArray();
+    const bytes = await readObjectStorageBody(response.Body, {
+      code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
+      unavailableMessage: 'Writing chart storage is unavailable',
+      signal,
+      maxBytes: Math.min(size, WRITING_CHART_MAX_BYTES),
+    });
     if (
       bytes.byteLength !== size ||
       bytes.byteLength > WRITING_CHART_MAX_BYTES

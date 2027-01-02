@@ -1,11 +1,9 @@
 import { Blob } from 'node:buffer';
-import { Readable } from 'node:stream';
 import { AIHUB_ENVIRONMENT } from '@/common/request-context/aihub-environment';
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
-  type GetObjectCommandOutput,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -18,6 +16,8 @@ import {
   objectStorageNotFound,
   objectStorageSignal,
   objectStorageUnavailable,
+  readObjectStorageBody,
+  releaseObjectStorageBody,
 } from '@/modules/secrets/public/object-storage';
 import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
@@ -60,29 +60,6 @@ function audioTooLarge(): AppError {
     message: 'Speaking audio exceeds the permitted size',
     retryable: false,
   });
-}
-
-async function readBody(
-  body: NonNullable<GetObjectCommandOutput['Body']>,
-): Promise<Uint8Array> {
-  if (!(body instanceof Readable)) {
-    const bytes = await body.transformToByteArray();
-    if (bytes.byteLength > SPEAKING_AUDIO_MAX_BYTES) throw audioTooLarge();
-    return bytes;
-  }
-
-  const chunks: Buffer[] = [];
-  let byteSize = 0;
-  for await (const chunk of body) {
-    const bytes = Buffer.from(chunk as Uint8Array);
-    byteSize += bytes.byteLength;
-    if (byteSize > SPEAKING_AUDIO_MAX_BYTES) {
-      body.destroy();
-      throw audioTooLarge();
-    }
-    chunks.push(bytes);
-  }
-  return Buffer.concat(chunks, byteSize);
 }
 
 export class S3SpeakingAudioAssetStorage
@@ -262,7 +239,7 @@ export class S3SpeakingAudioAssetStorage
         output.ContentLength !== undefined &&
         output.ContentLength > SPEAKING_AUDIO_MAX_BYTES
       ) {
-        if (output.Body instanceof Readable) output.Body.destroy();
+        releaseObjectStorageBody(output.Body);
         throw audioTooLarge();
       }
       if (output.Body === undefined) {
@@ -271,7 +248,13 @@ export class S3SpeakingAudioAssetStorage
           'Speaking audio storage is unavailable',
         );
       }
-      const bytes = await readBody(output.Body);
+      const bytes = await readObjectStorageBody(output.Body, {
+        code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+        unavailableMessage: 'Speaking audio storage is unavailable',
+        signal,
+        maxBytes: SPEAKING_AUDIO_MAX_BYTES,
+        onTooLarge: audioTooLarge,
+      });
       return {
         blob: new Blob([bytes], { type: input.contentType }),
         filename: AUDIO_FILENAMES[input.contentType],

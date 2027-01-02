@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
 
 import {
   PutObjectCommand,
@@ -6,6 +7,7 @@ import {
   type S3Client as S3ClientType,
 } from '@aws-sdk/client-s3';
 
+import { registry } from '@/common/observability/metrics/registry';
 import { createSeaweedFsS3Client } from '@/modules/secrets/infrastructure/seaweedfs-s3-client.factory';
 import { WRITING_CHART_MAX_BYTES } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import { S3WritingChartUploadStorage } from './s3-writing-chart-upload.storage';
@@ -29,6 +31,31 @@ function createStorage(send = jest.fn().mockResolvedValue({}), overrides = {}) {
       ...overrides,
     },
   );
+}
+
+function stagingGetMock(
+  size: number,
+  body: unknown,
+  getEtag = '"verified-etag"',
+) {
+  return jest.fn().mockImplementation(async (raw: unknown) => {
+    const command = raw as {
+      readonly constructor: { readonly name: string };
+    };
+    if (command.constructor.name === 'HeadObjectCommand') {
+      return {
+        ContentType: 'image/png',
+        ContentLength: size,
+        ETag: '"verified-etag"',
+      };
+    }
+    return {
+      ETag: getEtag,
+      ContentRange: `bytes 0-${size - 1}/${size}`,
+      ContentLength: size,
+      Body: body,
+    };
+  });
 }
 
 describe('S3WritingChartUploadStorage contract', () => {
@@ -156,6 +183,126 @@ describe('S3WritingChartUploadStorage contract', () => {
       bytes: new Uint8Array(),
     });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('destroys a stalled staging stream on deadline and counts the failure once', async () => {
+    const controller = new AbortController();
+    const size = 2_048;
+    const body = new Readable({ read() {} });
+    const destroy = jest.spyOn(body, 'destroy');
+    const send = stagingGetMock(size, body);
+    const metric = registry.getSingleMetric(
+      'aihub_object_storage_failures_total',
+    );
+    const before =
+      (await metric?.get())?.values.find(
+        (entry) => entry.labels['reason'] === 'deadline',
+      )?.value ?? 0;
+
+    const adapter = createStorage(send);
+    const pending = adapter.inspectObject(
+      {
+        environment: 'sandbox',
+        stagingKey: STAGING_KEY,
+        byteSize: size,
+      },
+      controller.signal,
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort(
+      Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
+    );
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
+      diagnostic: 'object_storage:deadline',
+      retryable: true,
+    });
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(body.destroyed).toBe(true);
+    const after =
+      (await metric?.get())?.values.find(
+        (entry) => entry.labels['reason'] === 'deadline',
+      )?.value ?? 0;
+    expect(after - before).toBe(1);
+  });
+
+  it('aborts a stalled transformToByteArray body read and destroys it on caller cancel', async () => {
+    const controller = new AbortController();
+    const size = 1_024;
+    const destroy = jest.fn();
+    const send = stagingGetMock(size, {
+      transformToByteArray: () => new Promise<Uint8Array>(() => undefined),
+      destroy,
+    });
+
+    const adapter = createStorage(send);
+    const pending = adapter.inspectObject(
+      {
+        environment: 'sandbox',
+        stagingKey: STAGING_KEY,
+        byteSize: size,
+      },
+      controller.signal,
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort(
+      Object.assign(new Error('cancelled'), { name: 'AbortError' }),
+    );
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
+      diagnostic: 'object_storage:cancelled',
+      retryable: true,
+    });
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops and destroys a staging stream that exceeds its declared size', async () => {
+    const size = 16;
+    const destroy = jest.fn();
+    const body = new Readable({
+      read() {
+        this.push(Buffer.alloc(size + 1, 0x61));
+        this.push(null);
+      },
+      destroy(error, callback) {
+        destroy();
+        callback(error);
+      },
+    });
+    const send = stagingGetMock(size, body);
+
+    await expect(
+      createStorage(send).inspectObject({
+        environment: 'sandbox',
+        stagingKey: STAGING_KEY,
+        byteSize: size,
+      }),
+    ).rejects.toMatchObject({
+      code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
+      diagnostic: 'object_storage:unavailable',
+    });
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('destroys the response body when GET metadata fails verification', async () => {
+    const size = 64;
+    const body = new Readable({ read() {} });
+    const destroy = jest.spyOn(body, 'destroy');
+    const send = stagingGetMock(size, body, '"other-etag"');
+
+    await expect(
+      createStorage(send).inspectObject({
+        environment: 'sandbox',
+        stagingKey: STAGING_KEY,
+        byteSize: size,
+      }),
+    ).rejects.toMatchObject({
+      code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
+    });
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(body.destroyed).toBe(true);
   });
 
   it('publishes only prepared bytes to the environment-isolated public bucket', async () => {
