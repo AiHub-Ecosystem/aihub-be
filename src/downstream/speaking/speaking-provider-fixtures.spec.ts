@@ -49,3 +49,46 @@ describe('captured AI Speaking fixtures', () => {
     },
   );
 });
+
+// Micro-exercise captures (#2778) keep the exercise text, because a model wrote
+// it from synthetic input. Links, model names and messages must stay scrubbed.
+const MICRO_EXERCISE_TYPES = [
+  'four_three_two',
+  'guided_speaking_3_stage',
+  'guided_speaking_speak_only',
+  'pron_listen_repeat',
+  'pron_make_sentence',
+  'pron_minimal_pairs',
+  'pron_read_aloud',
+  'shadowing',
+];
+const MICRO_EXERCISE_CAPTURES = readdirSync(
+  fixtureDirectory('ai-speaking'),
+).filter((name) => /^micro-exercise-.*\.json$/.test(name));
+
+describe('captured AI Speaking micro-exercise fixtures', () => {
+  it.each(MICRO_EXERCISE_TYPES)('hold a %s exercise', (type) => {
+    expect(
+      fixtureJson('ai-speaking', `micro-exercise-${type}.200.json`),
+    ).toMatchObject({ status: 'success', data: { meta: { type } } });
+  });
+
+  it.each(MICRO_EXERCISE_CAPTURES)(
+    '%s carries no real audio link, model name or error message',
+    (name) => {
+      const found = fixtureStrings(fixtureJson('ai-speaking', name));
+
+      expect(
+        found
+          .filter(
+            ({ path, value }) =>
+              (path.endsWith('.audio_url') &&
+                !/\/audio\/0{60}\d{4}\.mp3$/.test(value)) ||
+              (/\.(model|prompt_version|message)$/.test(path) &&
+                value !== '[redacted]'),
+          )
+          .map((s) => s.path),
+      ).toEqual([]);
+    },
+  );
+});

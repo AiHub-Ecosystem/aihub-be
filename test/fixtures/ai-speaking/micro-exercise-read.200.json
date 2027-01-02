@@ -1,0 +1,86 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": null,
+  "data": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "request_id": "00000000-0000-4000-8000-000000000014",
+    "batch_id": null,
+    "exercise_code": "sp_shadowing_fc02_01",
+    "source_type": null,
+    "source_response_id": null,
+    "source_aggregate_id": null,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "attempts": 1,
+    "latency_ms": 2400,
+    "created_at": "2027-01-02T09:22:38.357243+00:00",
+    "meta": {
+      "id": "sp_shadowing_fc02_01",
+      "type": "shadowing",
+      "stages": [
+        {
+          "key": "listen",
+          "stage": 1,
+          "play_audio": true,
+          "show_text_default": true
+        },
+        {
+          "key": "shadow",
+          "stage": 2,
+          "auto_stop": "audio_end",
+          "play_audio": true,
+          "show_text_default": true
+        },
+        {
+          "key": "solo",
+          "stage": 3,
+          "play_audio": false,
+          "show_text_default": true
+        }
+      ],
+      "tts_rate": 1,
+      "criterion": "fluency_coherence",
+      "difficulty": "B1",
+      "error_code": "FC02",
+      "instruction": "Luyện tập kỹ thuật Shadowing (nhại theo) để giảm thiểu từ đệm (um, uh, ờ) và tăng tính trôi chảy. Hãy chú ý các hiện tượng nối âm (‿) để câu nói liền mạch hơn.",
+      "number_of_questions": 3,
+      "audio_accent": "en-US"
+    },
+    "exercise": [
+      {
+        "correct": {
+          "sample_answer": "I usually go to the market."
+        },
+        "tts_text": "I usually go to the market.",
+        "focus_note": "Liên kết âm giữa các từ: go‿to /ɡəʊtə/ để tạo nhịp điệu tự nhiên.",
+        "explanation": "Câu ngắn giúp bạn làm quen với việc loại bỏ từ đệm 'um/uh' và đọc thẳng vào chủ ngữ và động từ.",
+        "questions_no": 1,
+        "question_text": "I usually go to the market.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000001.mp3"
+      },
+      {
+        "correct": {
+          "sample_answer": "Yesterday afternoon, I went to the local market."
+        },
+        "tts_text": "Yesterday afternoon, I went to the local market.",
+        "focus_note": "Nối âm: went‿to /wentə/. Ngắt nhịp nhẹ sau trạng từ chỉ thời gian 'Yesterday afternoon,' thay vì dùng từ ậm ừ.",
+        "explanation": "Mở rộng câu trung bình giúp duy trì nhịp điệu ổn định mà không cần khoảng trống suy nghĩ.",
+        "questions_no": 2,
+        "question_text": "Yesterday afternoon, I went to the local market.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000002.mp3"
+      },
+      {
+        "correct": {
+          "sample_answer": "After finishing work, I usually head straight to the market to buy fresh vegetables."
+        },
+        "tts_text": "After finishing work, I usually head straight to the market to buy fresh vegetables.",
+        "focus_note": "Nối âm và nuốt âm: head‿straight /hedstreɪt/, to‿buy /təbaɪ/. Giữ hơi thở đều để không bị vấp.",
+        "explanation": "Câu phức hợp giúp bạn luyện tập phản xạ nói liền mạch, thay thế hoàn toàn thói quen dùng từ đệm khi cần thêm thời gian.",
+        "questions_no": 3,
+        "question_text": "After finishing work, I usually head straight to the market to buy fresh vegetables.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000003.mp3"
+      }
+    ]
+  }
+}

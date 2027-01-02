@@ -1,0 +1,60 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 1059,
+    "completion_tokens": 336,
+    "total_tokens": 1395,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 1825.7,
+    "attempts": 1,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000002"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_four_three_two_fc02_01",
+      "error_code": "FC02",
+      "criterion": "fluency_coherence",
+      "difficulty": "B1",
+      "instruction": "Bài tập 4-3-2 giúp bạn cải thiện độ trôi chảy và giảm lạm dụng từ đệm (um, uh) khi nói về thói quen hàng ngày. Bạn sẽ nói cùng một nội dung về việc đi chợ trong 3 khoảng thời gian ngắn dần.",
+      "number_of_questions": 1,
+      "type": "four_three_two",
+      "tts_rate": 1,
+      "audio_accent": "en-US"
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "question_text": "What do you usually do in the morning?",
+        "tts_text": "What do you usually do in the morning?",
+        "auto_record_after_question": true,
+        "rounds": [
+          {
+            "round": 1,
+            "max_duration_sec": 60,
+            "goal": "Round 1 (60s): deliver full ideas and paraphrase around lexical gaps."
+          },
+          {
+            "round": 2,
+            "max_duration_sec": 45,
+            "goal": "Round 2 (45s) Accuracy Enhancement: keep the same ideas, tighten phrasing, and reduce hesitations."
+          },
+          {
+            "round": 3,
+            "max_duration_sec": 30,
+            "goal": "Round 3 (30s): deliver the core message in smooth continuous chunks without mid-clause pauses."
+          }
+        ],
+        "correct": {
+          "sample_answer": "Every morning, I usually walk to the local market to buy fresh vegetables and fruit for my family. It is a great way to start my day with energy and get everything ready for cooking."
+        },
+        "explanation": "Thay vì dùng các từ đệm như 'um', 'uh' để kéo dài thời gian khi chưa nghĩ ra từ, bạn có thể luyện tập các cụm từ liền mạch như 'Every morning', 'walk to the local market', hoặc dùng kỹ thuật nối âm. Điều này giúp câu nói tự nhiên và trôi chảy hơn.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000004.mp3"
+      }
+    ]
+  }
+}

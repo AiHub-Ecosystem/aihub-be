@@ -1,0 +1,110 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 3125,
+    "completion_tokens": 1020,
+    "total_tokens": 4145,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 5821.6,
+    "attempts": 2,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000007"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_pron_read_aloud_pr09_01",
+      "error_code": "PR09",
+      "criterion": "pronunciation",
+      "difficulty": "B1",
+      "instruction": "Đọc to các từ và câu sau. Chú ý đặt lưỡi giữa hai hàm răng để phát âm đúng /θ/ và /ð/, tránh đọc thành /t/ hay /d/. Âm thanh mẫu sẽ mở khóa sau khi bạn ghi âm.",
+      "number_of_questions": 6,
+      "type": "pron_read_aloud",
+      "target_sound": "/θ/-/ð/",
+      "sound_tips": {
+        "/θ/": "Đặt nhẹ đầu lưỡi giữa hai hàm răng và thổi hơi đều ra ngoài, không rung cổ họng.",
+        "/ð/": "Giữ nguyên vị trí lưỡi giữa hai hàm răng như /θ/ nhưng rung rõ dây thanh."
+      },
+      "tts_rate": 0.9,
+      "unlock_audio_after_attempt": true,
+      "audio_accent": "en-US"
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "item_type": "word",
+        "question_text": "[th]ink",
+        "ipa": "/θɪŋk/",
+        "tts_text": "think",
+        "correct": {
+          "sample_answer": "think"
+        },
+        "explanation": "Người Việt Nam hay đọc 'think' thành /tɪŋk/ do ảnh hưởng của chữ 'th' tiếng Việt. Hãy đặt nhẹ đầu lưỡi giữa hai răng rồi thổi hơi ra để tạo âm /θ/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000007.mp3"
+      },
+      {
+        "questions_no": 2,
+        "item_type": "word",
+        "question_text": "[thr]ee",
+        "ipa": "/θriː/",
+        "tts_text": "three",
+        "correct": {
+          "sample_answer": "three"
+        },
+        "explanation": "Tránh phát âm thành 'sri' hay 'tri'. Đảm bảo đầu lưỡi chạm nhẹ vào mặt sau của răng cửa trên để phát âm chính xác âm /θ/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000017.mp3"
+      },
+      {
+        "questions_no": 3,
+        "item_type": "word",
+        "question_text": "[th]is",
+        "ipa": "/ðɪs/",
+        "tts_text": "this",
+        "correct": {
+          "sample_answer": "this"
+        },
+        "explanation": "Âm /ð/ là âm hữu thanh. Nhiều bạn thay thế bằng âm /d/ hoặc /z/. Hãy rung dây thanh quản khi đặt lưỡi giữa hai hàm răng.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000018.mp3"
+      },
+      {
+        "questions_no": 4,
+        "item_type": "word",
+        "question_text": "[th]ere",
+        "ipa": "/ðeər/",
+        "tts_text": "there",
+        "correct": {
+          "sample_answer": "there"
+        },
+        "explanation": "Không đọc nhầm thành 'đere' hay 'zere'. Cần giữ lưỡi ở vị trí giữa răng và rung cổ họng khi phát âm từ này.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000022.mp3"
+      },
+      {
+        "questions_no": 5,
+        "item_type": "sentence",
+        "question_text": "I [th]ink [thr]ee people went [th]ere.",
+        "ipa": null,
+        "tts_text": "I think three people went there.",
+        "correct": {
+          "sample_answer": "I think three people went there."
+        },
+        "explanation": "Câu chứa cả hai âm /θ/ và /ð/. Hãy chuyển đổi mượt mà giữa đầu lưỡi giữa răng không rung (/θ/) và có rung (/ð/) mà không bị nuốt âm.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000023.mp3"
+      },
+      {
+        "questions_no": 6,
+        "item_type": "sentence",
+        "question_text": "[Th]ey [th]ought [th]is book was helpful.",
+        "ipa": null,
+        "tts_text": "They thought this book was helpful.",
+        "correct": {
+          "sample_answer": "They thought this book was helpful."
+        },
+        "explanation": "Luyện tập liên kết các từ chứa âm /θ/ và /ð/ trong câu dài, tránh biến đổi chúng thành âm /t/ hoặc /d/ quen thuộc trong tiếng Việt.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000024.mp3"
+      }
+    ]
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 1258,
+    "completion_tokens": 428,
+    "total_tokens": 1686,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 2924,
+    "attempts": 1,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000006"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_pron_listen_repeat_pr09_01",
+      "error_code": "PR09",
+      "criterion": "pronunciation",
+      "difficulty": "B1",
+      "instruction": "Nghe và lặp lại các từ và câu sau, chú ý đặt lưỡi giữa hai hàm răng để phát âm đúng âm /θ/ và /ð/ thay vì đọc thành âm t hay d tiếng Việt.",
+      "number_of_questions": 6,
+      "type": "pron_listen_repeat",
+      "target_sound": "/θ/-/ð/",
+      "sound_tips": {
+        "/θ/": "Đặt nhẹ đầu lưỡi giữa hai hàm răng và thổi hơi đều ra ngoài, không rung cổ họng.",
+        "/ð/": "Giữ nguyên vị trí lưỡi giữa hai hàm răng như /θ/ nhưng rung rõ dây thanh."
+      },
+      "tts_rate": 0.9,
+      "require_listen_first": true,
+      "audio_accent": "en-US"
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "item_type": "word",
+        "question_text": "[th]ink",
+        "ipa": "/θɪŋk/",
+        "tts_text": "think",
+        "correct": {
+          "sample_answer": "think"
+        },
+        "explanation": "Người Việt hay đọc nhầm /θ/ thành /t/ thuần túy. Hãy đưa đầu lưỡi ra giữa hàm răng và thổi nhẹ hơi.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000007.mp3"
+      },
+      {
+        "questions_no": 2,
+        "item_type": "word",
+        "question_text": "[thr]ee",
+        "ipa": "/θriː/",
+        "tts_text": "three",
+        "correct": {
+          "sample_answer": "three"
+        },
+        "explanation": "Tránh phát âm thành 'tri' tiếng Việt. Đặt lưỡi đúng vị trí /θ/ trước khi chuyển sang /r/.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000017.mp3"
+      },
+      {
+        "questions_no": 3,
+        "item_type": "word",
+        "question_text": "[th]is",
+        "ipa": "/ðɪs/",
+        "tts_text": "this",
+        "correct": {
+          "sample_answer": "this"
+        },
+        "explanation": "Âm /ð/ là âm hữu thanh. Hãy rung dây thanh quản và đặt lưỡi giữa răng, tránh đọc thành 'dít' hay 'zít'.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000018.mp3"
+      },
+      {
+        "questions_no": 4,
+        "item_type": "word",
+        "question_text": "[th]at",
+        "ipa": "/ðæt/",
+        "tts_text": "that",
+        "correct": {
+          "sample_answer": "that"
+        },
+        "explanation": "Đảm bảo có độ rung ở cổ họng khi phát âm /ð/, không thay thế bằng âm /d/ trong tiếng Việt.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000019.mp3"
+      },
+      {
+        "questions_no": 5,
+        "item_type": "sentence",
+        "question_text": "I [th]ink [th]ey are right.",
+        "ipa": null,
+        "tts_text": "I think they are right.",
+        "correct": {
+          "sample_answer": "I think they are right."
+        },
+        "explanation": "Kết hợp mượt mà giữa âm vô thanh /θ/ trong 'think' và âm hữu thanh /ð/ trong 'they' mà không dừng ngắt quãng.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000020.mp3"
+      },
+      {
+        "questions_no": 6,
+        "item_type": "sentence",
+        "question_text": "Is [th]is your book?",
+        "ipa": null,
+        "tts_text": "Is this your book?",
+        "correct": {
+          "sample_answer": "Is this your book?"
+        },
+        "explanation": "Giữ luồng hơi liên tục và rung nhẹ khi phát âm từ 'this' trong câu hỏi hàng ngày này.",
+        "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000021.mp3"
+      }
+    ]
+  }
+}

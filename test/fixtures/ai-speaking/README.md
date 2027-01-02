@@ -75,6 +75,34 @@ Every non-allowlisted string was replaced with `[redacted]`; only the root
 values are preserved. The fixture scrub spec checks these files for unredacted
 Vietnamese text and transcript-like values.
 
+## Micro-exercise captures (#2778)
+
+AIHUB captured these on 2027-01-02 in controlled Production probes, one request at a
+time. A Node script ran inside the AIHUB Sandbox app container and called AI Speaking
+directly with the credentials from the rendered runtime secret bundle. Both
+Organizations and the End-User were synthetic, and the spoken answer was
+machine-generated. The contract is
+[`ai-speaking-micro-exercises-v1.md`](../../../docs/contracts/ai-services/ai-speaking-micro-exercises-v1.md).
+
+| File                                            | Operation / result                                           | HTTP |
+| ----------------------------------------------- | ------------------------------------------------------------ | ---: |
+| `micro-exercise-<type>.200.json` (8 files)      | `POST /generate`, one file for each `meta.type`              |  200 |
+| `micro-exercise-from-result.200.json`           | `POST /from-result`, three exercises from a question result  |  200 |
+| `micro-exercise-from-result-reused.200.json`    | The same request again; `reused_count` is 3                  |  200 |
+| `micro-exercise-read.200.json`                  | `GET /{exercise_id}` by the owner                            |  200 |
+| `micro-exercise-read-cross-org.404.json`        | The same read by another Organization with the same End-User |  404 |
+| `micro-exercise-from-result-cross-org.404.json` | Another Organization uses the result as a source             |  404 |
+| `micro-exercise-unsupported-code.400.json`      | `POST /generate` with an unknown error code                  |  400 |
+| `micro-exercise-invalid-request.400.json`       | `POST /generate` with an unknown field                       |  400 |
+| `micro-exercise-wrong-secret.401.json`          | Wrong service secret                                         |  401 |
+
+The exercise text is kept, because a model wrote it from synthetic input. IDs and audio
+links are replaced with numbered placeholders, and equal values stay equal. Model,
+prompt version and error messages are `[redacted]`, and cost is `0`.
+`no_actionable_errors`, `429`, `502` and `504` were not captured.
+
+## v1 captures
+
 `grading.response.json` is the approved v1 success capture. The v1 failure
 captures below come from #247. Each file name ends with the HTTP status the
 provider returned.

@@ -1,0 +1,94 @@
+{
+  "status": "success",
+  "error": null,
+  "usage": {
+    "prompt_tokens": 1092,
+    "completion_tokens": 585,
+    "total_tokens": 1677,
+    "cached_tokens": 0,
+    "cost": 0,
+    "latency_ms": 2390.9,
+    "attempts": 1,
+    "model": "[redacted]",
+    "prompt_version": "[redacted]",
+    "reused": false,
+    "exercise_id": "00000000-0000-4000-8000-000000000003"
+  },
+  "data": {
+    "meta": {
+      "id": "sp_guided_speaking_3_stage_gra01_02",
+      "error_code": "GRA01",
+      "criterion": "grammar_range_accuracy",
+      "difficulty": "B1",
+      "instruction": "Hoàn thành bài tập 3 bước để luyện tập sử dụng đúng thì Quá khứ đơn khi kể về các sự việc trong quá khứ.",
+      "number_of_questions": 1,
+      "type": "guided_speaking_3_stage",
+      "tts_rate": 1,
+      "audio_accent": "en-US"
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "requirement": {
+          "instruction": "Sử dụng chính xác thì Quá khứ đơn (Past Simple) với động từ bất quy tắc cho các hoạt động ngày hôm qua.",
+          "target": "Past Simple Tense (e.g., went, bought, ate)",
+          "hint": "Nhớ đổi động từ nguyên mẫu sang dạng quá khứ (ví dụ: go thành went)."
+        },
+        "checklist": [
+          {
+            "id": "c1",
+            "label": "Dùng đúng dạng quá khứ của động từ (động từ thêm -ed hoặc bất quy tắc)."
+          },
+          {
+            "id": "c2",
+            "label": "Có từ chỉ thời gian trong quá khứ (yesterday, last night)."
+          }
+        ],
+        "stages": [
+          {
+            "stage": 1,
+            "key": "model_repeat",
+            "question_text": "Yesterday, I went to the local market to buy some fresh fruit.",
+            "tts_text": "Yesterday, I went to the local market to buy some fresh fruit.",
+            "correct": {
+              "sample_answer": "Yesterday, I went to the local market to buy some fresh fruit."
+            },
+            "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000005.mp3"
+          },
+          {
+            "stage": 2,
+            "key": "free_speaking",
+            "instruction": "Nói một câu hoàn chỉnh về việc bạn đã đi đâu và làm gì vào ngày hôm qua dựa trên các từ gợi ý.",
+            "ideas": [
+              "Nói về địa điểm bạn đã đến hôm qua.",
+              "Nói về một món đồ bạn đã mua hoặc một việc bạn đã làm."
+            ],
+            "keywords": [
+              "yesterday",
+              "went to",
+              "bought"
+            ],
+            "max_duration_sec": 60,
+            "correct": {
+              "sample_answer": "Yesterday, I went to the supermarket and bought some vegetables for dinner."
+            }
+          },
+          {
+            "stage": 3,
+            "key": "ielts_question",
+            "question_text": "What did you do yesterday?",
+            "tts_text": "What did you do yesterday?",
+            "auto_record_after_question": true,
+            "max_duration_sec": 45,
+            "min_words": 20,
+            "correct": {
+              "sample_answer": "Yesterday, I stayed at home in the morning to finish my project. In the afternoon, I went to the supermarket with my friend to buy some groceries for the week."
+            },
+            "audio_url": "https://api-ielts-speaking.aihubproduction.com/audio/0000000000000000000000000000000000000000000000000000000000000006.mp3"
+          }
+        ],
+        "explanation": "Trong tiếng Việt, động từ không thay đổi theo thời gian, nhưng trong tiếng Anh, khi nói về hành động đã xảy ra trong quá khứ, bạn bắt buộc phải dùng thì Quá khứ đơn (ví dụ: 'go' đổi thành 'went')."
+      }
+    ]
+  }
+}
