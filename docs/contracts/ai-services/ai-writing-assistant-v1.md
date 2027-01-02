@@ -24,7 +24,7 @@ The POST routes require AIHUB's existing durable `Idempotency-Key` behavior and 
 
 The three scopes above are new persisted API-key scope values. ADR-0128 requires values to be read before they are written. The implementation must preserve that reader-first rollout; do not start issuing keys with these scopes in the same release that first teaches N-1 to accept them.
 
-Progress Insights remains a public GET because it is a read operation in #2739. It is still model-metered: every request with history can invoke a new LLM call and cost money. Repeated GETs are not deduplicated. The current operation catalog models GET as non-dispatch and non-metered; #2739 must add catalog/dispatch support for a model-metered GET (or return for an explicit public-method decision) before implementation. Do not bypass the operation catalog.
+Progress Insights remains a public GET because it is a read operation in #2739. It is still model-metered: every request with history can invoke a new LLM call and cost money. Repeated GETs are not deduplicated. The current operation catalog models GET as free, so #2739 must first add a model-metered GET. [ADR-0293](../../adr/0293-meter-a-read-that-calls-a-model.md) (Proposed) holds that design. Do not bypass the operation catalog.
 
 Each POST uses a 256 KiB public request ceiling; Progress has no request body. All five use a 256 KiB downstream response ceiling, matching the existing Writing response limit. AIHUB validates and bounds all returned strings with the existing model-text policies (4,000 UTF-16 units for generated text; 20,000 for learner-derived quote/text where applicable), sanitizes untrusted text, and treats a response outside schema or bounds as `AI_SERVICE_CONTRACT_VIOLATION`.
 
